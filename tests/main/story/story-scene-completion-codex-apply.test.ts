@@ -27,6 +27,7 @@ describe('story scene completion codex apply', () => {
     const result = await applyStoryCompletionCodexEntities({
       deps,
       projectId: 'project-1',
+      sceneKey: 'Kitchen',
       review,
       step: 'all',
     });
@@ -48,6 +49,18 @@ describe('story scene completion codex apply', () => {
     );
     expect(result.review.canonFacts[0]?.appliedEntityId).toBe('rule-new');
     expect(result.indexedEntities).toEqual([created]);
+    expect(deps.recordRevision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        sourceSessionId: 'session-1',
+        sourceSceneKey: 'Kitchen',
+        targetKind: 'entity',
+        targetId: 'rule-new',
+        op: 'create',
+        before: null,
+        after: expect.objectContaining({ status: 'active' }),
+      }),
+    );
   });
 
   it('updates an existing rule entity and preserves unknown attribute keys', async () => {
@@ -74,7 +87,13 @@ describe('story scene completion codex apply', () => {
       ],
     });
 
-    await applyStoryCompletionCodexEntities({ deps, projectId: 'project-1', review, step: 'all' });
+    await applyStoryCompletionCodexEntities({
+      deps,
+      projectId: 'project-1',
+      sceneKey: 'Kitchen',
+      review,
+      step: 'all',
+    });
 
     expect(deps.createEntity).not.toHaveBeenCalled();
     expect(updateEntity).toHaveBeenCalledWith(
@@ -85,6 +104,16 @@ describe('story scene completion codex apply', () => {
           fact: 'Цель обряда — привязать Алину.',
           name: 'Цель обряда',
           profileStatus: 'confirmed',
+        }),
+      }),
+    );
+    expect(deps.recordRevision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetKind: 'entity',
+        targetId: 'rule-1',
+        op: 'update',
+        before: expect.objectContaining({
+          attributes_json: expect.objectContaining({ custom: 'keep', fact: 'old fact' }),
         }),
       }),
     );
@@ -103,6 +132,7 @@ describe('story scene completion codex apply', () => {
     const result = await applyStoryCompletionCodexEntities({
       deps,
       projectId: 'project-1',
+      sceneKey: 'Kitchen',
       review,
       step: 'all',
     });
@@ -126,6 +156,7 @@ describe('story scene completion codex apply', () => {
     await applyStoryCompletionCodexEntities({
       deps,
       projectId: 'project-1',
+      sceneKey: 'Kitchen',
       review,
       step: 'storylines',
     });
@@ -191,6 +222,7 @@ function stubDeps(
     listEntities: vi.fn().mockResolvedValue([]),
     createEntity: vi.fn().mockResolvedValue(storyEntityRow({})),
     updateEntity: vi.fn().mockResolvedValue(storyEntityRow({})),
+    recordRevision: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -272,6 +304,7 @@ function storyEntityRow(overrides: Partial<StoryEntityRow>): StoryEntityRow {
     visibility: 'assistant-visible',
     status: 'active',
     attributes_json: {},
+    attribute_visibility_json: {},
     created_at: timestamp,
     updated_at: timestamp,
     ...overrides,

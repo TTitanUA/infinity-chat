@@ -2,8 +2,10 @@ import { decodeJson } from '@main/db/json';
 import type { StoryEntityRow } from '@main/db/schema';
 import type {
   CreateStoryCodexEntityInput,
+  RecordStoryRevisionInput,
   UpdateStoryCodexEntityInput,
 } from '@main/db/repositories';
+import { buildStoryEntityRevisionSlice } from '@main/db/repositories/story-entity-revisions';
 import type { JsonValue } from '@shared/ipc';
 import {
   buildStoryEntityAttributes,
@@ -35,6 +37,15 @@ export type StoryCompletionCodexApplyDependencies = {
   }) => Promise<readonly StoryEntityRow[]>;
   readonly createEntity: (input: CreateStoryCodexEntityInput) => Promise<StoryEntityRow>;
   readonly updateEntity: (input: UpdateStoryCodexEntityInput) => Promise<StoryEntityRow>;
+  // Ф5: every durable create/update is logged as a revision so a scene can be reverted.
+  readonly recordRevision: (input: RecordStoryRevisionInput) => Promise<unknown>;
+};
+
+// Provenance for the revision log: who (session) and which scene applied the durable change.
+type StoryCompletionRevisionContext = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly sceneKey: string;
 };
 
 type CompletionCodexCandidate = {
@@ -46,6 +57,7 @@ type CompletionCodexCandidate = {
 export async function applyStoryCompletionCodexEntities(input: {
   readonly deps: StoryCompletionCodexApplyDependencies;
   readonly projectId: string;
+  readonly sceneKey: string;
   readonly review: StoryCompletionReviewPacket;
   readonly step: StoryCompletionReviewStep | 'all';
 }): Promise<{
@@ -55,6 +67,11 @@ export async function applyStoryCompletionCodexEntities(input: {
   const indexedEntities: StoryEntityRow[] = [];
   const applyCanon = input.step === 'all' || input.step === 'canon-facts';
   const applyStorylines = input.step === 'all' || input.step === 'storylines';
+  const revision: StoryCompletionRevisionContext = {
+    projectId: input.projectId,
+    sessionId: input.review.sessionId,
+    sceneKey: input.sceneKey,
+  };
   let canonExisting: readonly StoryEntityRow[] | null = null;
   let storylineExisting: readonly StoryEntityRow[] | null = null;
 
@@ -67,7 +84,7 @@ export async function applyStoryCompletionCodexEntities(input: {
     }
 
     canonExisting ??= await input.deps.listEntities({ projectId: input.projectId, kindId: 'rule' });
-    const entity = await applyCanonFactEntity(input.deps, input.projectId, fact, canonExisting);
+    const entity = await applyCanonFactEntity(input.deps, revision, fact, canonExisting);
     indexedEntities.push(entity);
     nextCanonFacts.push({ ...fact, appliedEntityId: entity.id });
   }
@@ -84,12 +101,7 @@ export async function applyStoryCompletionCodexEntities(input: {
       projectId: input.projectId,
       kindId: 'quest',
     });
-    const entity = await applyStorylineEntity(
-      input.deps,
-      input.projectId,
-      storyline,
-      storylineExisting,
-    );
+    const entity = await applyStorylineEntity(input.deps, revision, storyline, storylineExisting);
     indexedEntities.push(entity);
     nextStorylineUpdates.push({ ...storyline, appliedEntityId: entity.id });
   }
@@ -105,7 +117,7 @@ export async function applyStoryCompletionCodexEntities(input: {
 
 async function applyCanonFactEntity(
   deps: StoryCompletionCodexApplyDependencies,
-  projectId: string,
+  revision: StoryCompletionRevisionContext,
   fact: StoryCompletionCanonFact,
   existing: readonly StoryEntityRow[],
 ): Promise<StoryEntityRow> {
@@ -130,8 +142,17 @@ async function applyCanonFactEntity(
       sourceNodeId: target.id,
       config: storyCanonAttributeBuildConfig,
     });
+    const updated = await deps.updateEntity({
+      projectId: revision.projectId,
+      id: target.id,
+      label,
+      summary,
+      attributes,
+    });
 
-    return deps.updateEntity({ projectId, id: target.id, label, summary, attributes });
+    await recordEntityRevision(deps, revision, 'update', target, updated);
+
+    return updated;
   }
 
   const attributes = buildStoryEntityAttributes({
@@ -142,20 +163,23 @@ async function applyCanonFactEntity(
     sourceNodeId: '',
     config: storyCanonAttributeBuildConfig,
   });
-
-  return deps.createEntity({
-    projectId,
+  const created = await deps.createEntity({
+    projectId: revision.projectId,
     kindId: 'rule',
     label,
     summary,
     visibility: appliedCodexVisibility,
     attributes,
   });
+
+  await recordEntityRevision(deps, revision, 'create', null, created);
+
+  return created;
 }
 
 async function applyStorylineEntity(
   deps: StoryCompletionCodexApplyDependencies,
-  projectId: string,
+  revision: StoryCompletionRevisionContext,
   storyline: StoryCompletionStorylineUpdate,
   existing: readonly StoryEntityRow[],
 ): Promise<StoryEntityRow> {
@@ -182,8 +206,17 @@ async function applyStorylineEntity(
       sourceNodeId: target.id,
       config: storyStorylineAttributeBuildConfig,
     });
+    const updated = await deps.updateEntity({
+      projectId: revision.projectId,
+      id: target.id,
+      label,
+      summary,
+      attributes,
+    });
 
-    return deps.updateEntity({ projectId, id: target.id, label, summary, attributes });
+    await recordEntityRevision(deps, revision, 'update', target, updated);
+
+    return updated;
   }
 
   const attributes = buildStoryEntityAttributes({
@@ -194,14 +227,37 @@ async function applyStorylineEntity(
     sourceNodeId: '',
     config: storyStorylineAttributeBuildConfig,
   });
-
-  return deps.createEntity({
-    projectId,
+  const created = await deps.createEntity({
+    projectId: revision.projectId,
     kindId: 'quest',
     label,
     summary,
     visibility: appliedCodexVisibility,
     attributes,
+  });
+
+  await recordEntityRevision(deps, revision, 'create', null, created);
+
+  return created;
+}
+
+// Logs one durable entity create/update. `before` is null for creates; revert keys on that.
+async function recordEntityRevision(
+  deps: StoryCompletionCodexApplyDependencies,
+  revision: StoryCompletionRevisionContext,
+  op: 'create' | 'update',
+  before: StoryEntityRow | null,
+  after: StoryEntityRow,
+): Promise<void> {
+  await deps.recordRevision({
+    projectId: revision.projectId,
+    sourceSessionId: revision.sessionId,
+    sourceSceneKey: revision.sceneKey,
+    targetKind: 'entity',
+    targetId: after.id,
+    op,
+    before: before === null ? null : buildStoryEntityRevisionSlice(before),
+    after: buildStoryEntityRevisionSlice(after),
   });
 }
 

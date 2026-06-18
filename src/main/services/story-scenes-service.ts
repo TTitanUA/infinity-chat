@@ -142,6 +142,7 @@ export function createStoryScenesService(
     listEntities: (input) => repositories.storyCodex.listEntities(input),
     createEntity: (input) => repositories.storyCodex.createEntity(input),
     updateEntity: (input) => repositories.storyCodex.updateEntity(input),
+    recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
   };
 
   return {
@@ -506,6 +507,7 @@ export function createStoryScenesService(
       const codexApply = await applyStoryCompletionCodexEntities({
         deps: storyCodexApplyDependencies,
         projectId: parsed.projectId,
+        sceneKey: session.title,
         review: applyPlan.review,
         step: 'all',
       });
@@ -571,6 +573,7 @@ export function createStoryScenesService(
       const codexApply = await applyStoryCompletionCodexEntities({
         deps: storyCodexApplyDependencies,
         projectId: parsed.projectId,
+        sceneKey: session.title,
         review: stepPlan.review,
         step: parsed.step,
       });
