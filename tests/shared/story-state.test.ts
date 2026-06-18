@@ -4,6 +4,7 @@ import {
   createInitialStoryMechanicsState,
   MAX_STORY_ESTABLISHED_FACTS,
   MAX_STORY_SCENE_BEATS,
+  MAX_STORY_SCENE_CONDITIONS_PER_ENTITY,
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
 } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
@@ -540,6 +541,161 @@ describe('story mechanics state', () => {
     expect(current.scene.beats).toHaveLength(MAX_STORY_SCENE_BEATS);
     expect(current.scene.beats?.[0]?.id).toBe('beat-5');
     expect(current.scene.beats?.at(-1)?.id).toBe(`beat-${MAX_STORY_SCENE_BEATS + 4}`);
+  });
+
+  it('adds a condition tag and keeps it across turns until an explicit clear', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const poisoned = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          conditionDeltas: [
+            { entityId: 'hero', op: 'add', tag: 'отравлен', since: 3, severity: 'тяжёлое' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Poisoned.' },
+      },
+    });
+
+    expect(poisoned.state.scene.conditions).toEqual({
+      hero: [{ tag: 'отравлен', since: 3, severity: 'тяжёлое' }],
+    });
+
+    // A later turn that touches something else must NOT drop the active condition.
+    const laterTurn = applyStoryMechanicsDelta({
+      state: poisoned.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { location: 'Коридор' },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Moved.' },
+      },
+    });
+
+    expect(laterTurn.state.scene.conditions?.hero).toEqual([
+      { tag: 'отравлен', since: 3, severity: 'тяжёлое' },
+    ]);
+  });
+
+  it('re-adds an existing tag preserving the original since while updating severity', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { conditionDeltas: [{ entityId: 'hero', op: 'add', tag: 'ранен', since: 2 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Wounded.' },
+      },
+    });
+
+    const worsened = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          conditionDeltas: [
+            { entityId: 'hero', op: 'add', tag: 'ранен', since: 5, severity: 'тяжёлое' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Worse.' },
+      },
+    });
+
+    expect(worsened.state.scene.conditions?.hero).toEqual([
+      { tag: 'ранен', since: 2, severity: 'тяжёлое' },
+    ]);
+  });
+
+  it('clears a tag and drops the holder key when its last condition is removed', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const added = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          conditionDeltas: [
+            { entityId: 'hero', op: 'add', tag: 'отравлен', since: 1 },
+            { entityId: 'hero', op: 'add', tag: 'испуган', since: 1 },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Two conditions.' },
+      },
+    });
+
+    const cured = applyStoryMechanicsDelta({
+      state: added.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { conditionDeltas: [{ entityId: 'hero', op: 'clear', tag: 'отравлен' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Cured poison.' },
+      },
+    });
+
+    expect(cured.state.scene.conditions?.hero).toEqual([{ tag: 'испуган', since: 1 }]);
+
+    const fearGone = applyStoryMechanicsDelta({
+      state: cured.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { conditionDeltas: [{ entityId: 'hero', op: 'clear', tag: 'испуган' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Calmed down.' },
+      },
+    });
+
+    expect(fearGone.state.scene.conditions?.hero).toBeUndefined();
+  });
+
+  it('caps each condition list to the most recent MAX_STORY_SCENE_CONDITIONS_PER_ENTITY tags', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    for (let index = 0; index < MAX_STORY_SCENE_CONDITIONS_PER_ENTITY + 3; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            conditionDeltas: [{ entityId: 'hero', op: 'add', tag: `состояние-${index}`, since: index }],
+          },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Accumulate.' },
+        },
+      }).state;
+    }
+
+    const conditions = current.scene.conditions?.hero ?? [];
+    expect(conditions).toHaveLength(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
+    expect(conditions[0]?.tag).toBe('состояние-3');
+    expect(conditions.at(-1)?.tag).toBe(`состояние-${MAX_STORY_SCENE_CONDITIONS_PER_ENTITY + 2}`);
   });
 });
 

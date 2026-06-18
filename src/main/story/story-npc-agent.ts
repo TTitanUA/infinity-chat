@@ -2,6 +2,7 @@ import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types
 import type { JsonValue } from '@shared/ipc';
 import { storyCharacterAgentPsycheSignalSchema } from '@shared/story-character-agents';
 import {
+  formatStorySceneConditionLines,
   type StoryCandidate,
   type StoryNpcPrivateProposal,
   type StoryNpcPublicOutput,
@@ -324,6 +325,17 @@ function buildStoryNpcAgentMessages(input: {
   }
   if (sceneView.shared.positions.length > 0) {
     userLines.push(`Расположение: ${formatStoryPositions(sceneView.shared.positions, labelOf)}.`);
+  }
+
+  // Состояния персонажей (включая своё): держатся между ходами, снимаются только явно — учитывай их.
+  const conditionLines = formatStorySceneConditionLines(
+    sceneView.shared.conditions ?? {},
+    sceneView.shared.present,
+    labelOf,
+  );
+
+  if (conditionLines.length > 0) {
+    userLines.push('', 'Состояния персонажей:', ...conditionLines.map((line) => `- ${line}`));
   }
 
   const openQuestions = sceneView.shared.openQuestions

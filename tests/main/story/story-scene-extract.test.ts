@@ -28,6 +28,7 @@ const SHARED: StorySceneSharedMemory = {
   positions: [],
   openQuestions: [{ id: 'q-old', text: 'Кто оставил записку?', status: 'open' }],
   beats: [{ id: 'b-0-0', text: 'Макс вошёл на кухню.', turnIndex: 0 }],
+  conditions: {},
 };
 
 const STIMULUS: StoryPublicPlayerStimulus = { visibleAction: 'спрашиваю Анну', oocDirective: '' };
@@ -45,6 +46,7 @@ const EMPTY_DRAFT: StorySceneExtractionDraft = {
   resolvedQuestionIds: [],
   positions: [],
   objectStates: [],
+  conditions: [],
 };
 
 function adapterReturning(...contents: string[]): ProviderAdapter {
@@ -108,6 +110,25 @@ describe('parseStorySceneExtraction', () => {
 
     expect(draft?.newQuestions).toEqual(['Новый вопрос?']);
     expect(draft?.resolvedQuestionIds).toEqual(['q-old']);
+  });
+
+  it('parses conditions with op normalization (default add, clear synonyms)', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({
+        conditions: [
+          { who: 'Анна', tag: 'отравлена', severity: 'тяжёлое' },
+          { who: 'Макс', op: 'снять', tag: 'испуган' },
+          { who: 'Макс', action: 'cure', condition: 'ранен' },
+          { tag: 'без имени' },
+        ],
+      }),
+    );
+
+    expect(draft?.conditions).toEqual([
+      { who: 'Анна', op: 'add', tag: 'отравлена', severity: 'тяжёлое', note: null },
+      { who: 'Макс', op: 'clear', tag: 'испуган', severity: null, note: null },
+      { who: 'Макс', op: 'clear', tag: 'ранен', severity: null, note: null },
+    ]);
   });
 });
 
@@ -225,6 +246,44 @@ describe('buildStorySceneStateDelta', () => {
     expect(
       buildStorySceneStateDelta({ shared: SHARED, draft: EMPTY_DRAFT, turnIndex: 1 }),
     ).toBeNull();
+  });
+
+  it('builds condition deltas, resolving names to ids and stamping since on add only', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        conditions: [
+          { who: 'Анна', op: 'add', tag: 'отравлена', severity: 'тяжёлое', note: null },
+          { who: 'Макс', op: 'clear', tag: 'испуган', severity: null, note: null },
+          { who: 'Незнакомец', op: 'add', tag: 'ранен', severity: null, note: null },
+        ],
+      },
+      turnIndex: 4,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(delta?.scene?.conditionDeltas).toEqual([
+      { entityId: 'anna', op: 'add', tag: 'отравлена', since: 4, severity: 'тяжёлое' },
+      { entityId: 'max', op: 'clear', tag: 'испуган' },
+    ]);
+  });
+
+  it('produces condition deltas the snapshot schema accepts and that survive apply', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        conditions: [{ who: 'Анна', op: 'add', tag: 'отравлена', severity: null, note: null }],
+      },
+      turnIndex: 2,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(() => storyMechanicsStateDeltaSchema.parse(delta)).not.toThrow();
+
+    const applied = applyStoryMechanicsDelta({ state: buildBaseState(), delta: delta! });
+    expect(applied.state.scene.conditions?.anna).toEqual([{ tag: 'отравлена', since: 2 }]);
   });
 
   it('produces a delta the snapshot schema accepts and that accumulates beats', () => {

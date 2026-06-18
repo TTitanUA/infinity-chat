@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { StoryAgenticInputSplit } from './story-agentic-input';
 import type {
   StorySceneBeat,
+  StorySceneCondition,
   StorySceneObjectState,
   StorySceneOpenQuestion,
   StoryScenePosition,
@@ -132,7 +133,41 @@ export type StorySceneSharedMemory = {
   readonly positions: readonly StoryScenePosition[];
   readonly openQuestions: readonly StorySceneOpenQuestion[];
   readonly beats: readonly StorySceneBeat[];
+  // Наблюдаемые теги-состояния на персонажа (entityId → активные состояния). Видят все стадии.
+  readonly conditions: Readonly<Record<string, readonly StorySceneCondition[]>>;
 };
+
+/**
+ * Строки-состояния для промпта: `<label>: <tag>[ (severity)] (с хода N)` по каждому перечисленному
+ * персонажу с активными состояниями. Чистый формат, общий для НПС и писателя. `entityIds` задаёт
+ * и набор, и порядок (обычно — present сцены).
+ */
+export function formatStorySceneConditionLines(
+  conditions: Readonly<Record<string, readonly StorySceneCondition[]>>,
+  entityIds: readonly string[],
+  labelOf: (entityId: string) => string,
+): string[] {
+  const lines: string[] = [];
+
+  for (const entityId of entityIds) {
+    const entries = conditions[entityId];
+
+    if (entries === undefined || entries.length === 0) {
+      continue;
+    }
+
+    const formatted = entries.map(formatStorySceneConditionEntry).join(', ');
+    lines.push(`${labelOf(entityId)}: ${formatted}`);
+  }
+
+  return lines;
+}
+
+function formatStorySceneConditionEntry(condition: StorySceneCondition): string {
+  const severity = condition.severity ? ` (${condition.severity})` : '';
+
+  return `${condition.tag}${severity} (с хода ${condition.since})`;
+}
 
 export type StorySceneMemory = {
   readonly shared: StorySceneSharedMemory;

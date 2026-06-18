@@ -30,5 +30,6 @@ export function buildStorySceneSharedMemory(input: {
     positions: scene.positions ?? [],
     openQuestions: scene.openQuestions ?? [],
     beats: scene.beats ?? [],
+    conditions: scene.conditions ?? {},
   };
 }

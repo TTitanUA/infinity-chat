@@ -1,5 +1,6 @@
 import {
   formatStoryCandidateLine,
+  formatStorySceneConditionLines,
   type StoryCandidate,
   type StoryNpcPublicOutput,
 } from '@shared/story-scene-memory';
@@ -59,6 +60,9 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     `tempo: ${shared.tempo ?? 'none'}`,
     `objectStates: ${formatStoryWriterObjectStates(shared.objectStates)}`,
     `positions: ${formatStoryWriterPositions(shared.positions, labelOf)}`,
+    `conditions: ${formatStoryWriterList(
+      formatStorySceneConditionLines(shared.conditions ?? {}, shared.present, labelOf),
+    )}`,
     `openQuestions: ${formatStoryWriterList(
       shared.openQuestions
         .filter((question) => question.status === 'open')

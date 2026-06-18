@@ -1,10 +1,15 @@
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
-import type { StoryNpcPublicOutput, StorySceneSharedMemory } from '@shared/story-scene-memory';
+import {
+  formatStorySceneConditionLines,
+  type StoryNpcPublicOutput,
+  type StorySceneSharedMemory,
+} from '@shared/story-scene-memory';
 import type { StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
 import type {
   StoryMechanicsStateDelta,
   StorySceneBeat,
+  StorySceneConditionDelta,
   StorySceneObjectState,
   StorySceneOpenQuestion,
   StoryScenePosition,
@@ -35,6 +40,7 @@ export type StorySceneExtractionDraft = {
   readonly resolvedQuestionIds: readonly string[];
   readonly positions: readonly StorySceneExtractionPositionDraft[];
   readonly objectStates: readonly StorySceneExtractionObjectStateDraft[];
+  readonly conditions: readonly StorySceneExtractionConditionDraft[];
 };
 
 export type StorySceneExtractionPositionDraft = {
@@ -46,6 +52,14 @@ export type StorySceneExtractionPositionDraft = {
 export type StorySceneExtractionObjectStateDraft = {
   readonly label: string;
   readonly state: string;
+};
+
+export type StorySceneExtractionConditionDraft = {
+  readonly who: string;
+  readonly op: 'add' | 'clear';
+  readonly tag: string;
+  readonly severity: string | null;
+  readonly note: string | null;
 };
 
 export type ExtractStorySceneStateInput = {
@@ -137,6 +151,7 @@ export function parseStorySceneExtraction(rawText: string): StorySceneExtraction
     ),
     positions: coercePositionDrafts(extracted.positions),
     objectStates: coerceObjectStateDrafts(extracted.objectStates),
+    conditions: coerceConditionDrafts(extracted.conditions),
   };
 }
 
@@ -189,6 +204,11 @@ export function buildStorySceneStateDelta(input: {
   const objectStates = buildStorySceneObjectStatesDelta(draft);
   if (objectStates.length > 0) {
     scene.objectStates = objectStates;
+  }
+
+  const conditionDeltas = buildStorySceneConditionsDelta(draft, input.entityLabels, turnIndex);
+  if (conditionDeltas.length > 0) {
+    scene.conditionDeltas = conditionDeltas;
   }
 
   if (Object.keys(scene).length === 0) {
@@ -326,11 +346,62 @@ function buildStorySceneObjectStatesDelta(
   return objectStates.slice(0, 16);
 }
 
+function buildStorySceneConditionsDelta(
+  draft: StorySceneExtractionDraft,
+  entityLabels: ReadonlyMap<string, string> | undefined,
+  turnIndex: number,
+): StorySceneConditionDelta[] {
+  const idByName = buildStoryNameToIdIndex(entityLabels);
+  const deltas: StorySceneConditionDelta[] = [];
+  const seen = new Set<string>();
+
+  for (const draftCondition of draft.conditions) {
+    const entityId = resolveStoryEntityIdByName(draftCondition.who, idByName);
+    const tag = draftCondition.tag.trim();
+
+    if (entityId === null || tag.length === 0) {
+      continue;
+    }
+
+    const key = `${entityId}::${draftCondition.op}::${normalizeStoryText(tag)}`;
+
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+
+    const severity = draftCondition.severity?.trim() ?? '';
+    const note = draftCondition.note?.trim() ?? '';
+
+    deltas.push({
+      entityId,
+      op: draftCondition.op,
+      tag,
+      // `since` и детали ставим только при add; clear лишь снимает тег по (entityId, tag).
+      ...(draftCondition.op === 'add' ? { since: turnIndex } : {}),
+      ...(draftCondition.op === 'add' && severity.length > 0 ? { severity } : {}),
+      ...(draftCondition.op === 'add' && note.length > 0 ? { note } : {}),
+    });
+
+    if (deltas.length >= 32) {
+      break;
+    }
+  }
+
+  return deltas;
+}
+
 function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): ProviderChatMessage[] {
   const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
   const present = input.shared.present.map(labelOf);
   const openQuestions = input.shared.openQuestions.filter((question) => question.status === 'open');
   const recentBeats = input.shared.beats.slice(-8);
+  const currentConditions = formatStorySceneConditionLines(
+    input.shared.conditions ?? {},
+    input.shared.present,
+    labelOf,
+  );
 
   const systemContent = [
     'Ты ведёшь состояние сцены интерактивной истории. По финальной прозе хода обнови состояние.',
@@ -345,8 +416,9 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '- resolvedQuestionIds: id из списка открытых вопросов ниже, на которые в этом ходе дан ответ.',
     '- positions: где сейчас находятся персонажи, {"who":"имя","where":"где","pose":"поза или null"}.',
     '- objectStates: заметные изменения предметов или обстановки, {"label":"что","state":"состояние"}.',
-    'В positions используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
-    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[]}',
+    '- conditions: появившиеся или снятые состояния персонажей (отравлен, ранен, связан, испуган, без сознания…), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null"}. op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
+    'В positions и conditions используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
+    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[],"conditions":[]}',
   ].join('\n');
 
   const userContent = [
@@ -362,6 +434,9 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '',
     'Уже записанные факты сцены (не дублируй):',
     recentBeats.length > 0 ? recentBeats.map((beat) => `- ${beat.text}`).join('\n') : 'нет',
+    '',
+    'Текущие состояния персонажей (снимай через op:"clear", только если прошли):',
+    currentConditions.length > 0 ? currentConditions.map((line) => `- ${line}`).join('\n') : 'нет',
     '',
     `Действие игрока: ${input.stimulus.visibleAction || '—'}`,
     ...(input.stimulus.oocDirective.trim().length > 0
@@ -480,6 +555,62 @@ function coerceObjectStateDrafts(value: unknown): StorySceneExtractionObjectStat
   }
 
   return drafts;
+}
+
+function coerceConditionDrafts(value: unknown): StorySceneExtractionConditionDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionConditionDraft[] = [];
+
+  for (const entry of value) {
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
+    const tag = coerceNullableString(entry.tag ?? entry.condition ?? entry.state ?? entry.status, 80);
+
+    if (who === null || tag === null) {
+      continue;
+    }
+
+    drafts.push({
+      who,
+      op: coerceConditionOp(entry.op ?? entry.action ?? entry.change),
+      tag,
+      severity: coerceNullableString(entry.severity ?? entry.level, 40),
+      note: coerceNullableString(entry.note ?? entry.detail, 240),
+    });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
+}
+
+// Дефолт — add (состояние появилось); clear только по явному сигналу снятия/окончания.
+const STORY_CONDITION_CLEAR_WORDS = new Set([
+  'clear',
+  'remove',
+  'end',
+  'cure',
+  'снять',
+  'снято',
+  'убрать',
+  'прошло',
+  'закончилось',
+]);
+
+function coerceConditionOp(value: unknown): 'add' | 'clear' {
+  if (typeof value !== 'string') {
+    return 'add';
+  }
+
+  return STORY_CONDITION_CLEAR_WORDS.has(value.trim().toLowerCase()) ? 'clear' : 'add';
 }
 
 // --- Маппинг имён и стабильные id --------------------------------------------

@@ -14,6 +14,10 @@ export const MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES = 12;
 // Сколько свежих наблюдений одного НПС записываем за один ход (агент уже ограничивает noticed,
 // но в durable-окно кладём ещё уже, чтобы оно не забивалось за пару ходов).
 export const MAX_STORY_SCENE_PERCEPTION_DELTAS_PER_TURN = 4;
+// Сколько одновременных тегов-состояний держим на персонажа (отравлен/ранен/связан/испуган…).
+export const MAX_STORY_SCENE_CONDITIONS_PER_ENTITY = 8;
+
+export const storySceneConditionOpValues = ['add', 'clear'] as const;
 
 export const storySceneOpenQuestionStatusValues = ['open', 'resolved'] as const;
 
@@ -56,6 +60,32 @@ export const storyScenePerceptionLogEntrySchema = z
   })
   .strict();
 
+// Тег-состояние персонажа с длительностью (решение 5): живёт в стейте сцены, снимается только
+// явным clear (фикс «отравлен один ход → бегает следующий»). `since`/`until` — индексы ходов.
+export const storySceneConditionSchema = z
+  .object({
+    tag: z.string().trim().min(1).max(80),
+    severity: z.string().trim().min(1).max(40).optional(),
+    since: z.number().int().min(0),
+    until: z.number().int().min(0).optional(),
+    note: z.string().trim().min(1).max(240).optional(),
+  })
+  .strict();
+
+// Дельта состояния: явный add (поставить/обновить тег) или clear (снять). `since` для add ставит
+// экстракт по индексу хода; при add уже существующего тега `since` сохраняется (не сбрасывается).
+export const storySceneConditionDeltaSchema = z
+  .object({
+    entityId: z.string().trim().min(1).max(80),
+    op: z.enum(storySceneConditionOpValues),
+    tag: z.string().trim().min(1).max(80),
+    severity: z.string().trim().min(1).max(40).optional(),
+    since: z.number().int().min(0).optional(),
+    until: z.number().int().min(0).optional(),
+    note: z.string().trim().min(1).max(240).optional(),
+  })
+  .strict();
+
 export const storyMechanicsStatStateSchema = z
   .object({
     id: z.string().trim().min(1).max(80),
@@ -93,6 +123,14 @@ export const storyMechanicsSceneStateSchema = z
       .record(
         z.string(),
         z.array(storyScenePerceptionLogEntrySchema).max(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES),
+      )
+      .optional(),
+    // Теги-состояния на персонажа (entityId → активные состояния). Наблюдаемый слой сцены: пишется
+    // детерминированным 9a-экстрактом (add/clear) и читается в промпт НПС/писателя.
+    conditions: z
+      .record(
+        z.string(),
+        z.array(storySceneConditionSchema).max(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY),
       )
       .optional(),
   })
@@ -151,6 +189,8 @@ export const storyMechanicsSceneDeltaSchema = z
       )
       .max(32)
       .optional(),
+    // Дельты тегов-состояний за ход (add/clear), мёрж в `mergeStorySceneState`.
+    conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
   })
   .strict();
 
@@ -176,6 +216,8 @@ export type StorySceneBeat = z.output<typeof storySceneBeatSchema>;
 export type StoryScenePersistedPerceptionLogEntry = z.output<
   typeof storyScenePerceptionLogEntrySchema
 >;
+export type StorySceneCondition = z.output<typeof storySceneConditionSchema>;
+export type StorySceneConditionDelta = z.output<typeof storySceneConditionDeltaSchema>;
 export type StoryMechanicsSceneState = z.output<typeof storyMechanicsSceneStateSchema>;
 export type StoryMechanicsStatState = z.output<typeof storyMechanicsStatStateSchema>;
 export type StoryMechanicsState = z.output<typeof storyMechanicsStateSchema>;
@@ -313,6 +355,9 @@ function mergeStorySceneState(
     ...(scene.perceptionLog !== undefined
       ? { perceptionLog: cloneStoryScenePerceptionLog(scene.perceptionLog) }
       : {}),
+    ...(scene.conditions !== undefined
+      ? { conditions: cloneStorySceneConditions(scene.conditions) }
+      : {}),
   };
 
   if (sceneDelta === undefined) {
@@ -381,8 +426,90 @@ function mergeStorySceneState(
       sceneDelta.perceptionDeltas,
     );
   }
+  if (sceneDelta.conditionDeltas !== undefined && sceneDelta.conditionDeltas.length > 0) {
+    next.conditions = applyStorySceneConditionDeltas(
+      scene.conditions ?? {},
+      sceneDelta.conditionDeltas,
+    );
+  }
 
   return next;
+}
+
+function cloneStorySceneConditions(
+  conditions: Readonly<Record<string, readonly StorySceneCondition[]>>,
+): Record<string, StorySceneCondition[]> {
+  return Object.fromEntries(
+    Object.entries(conditions).map(([entityId, entries]) => [
+      entityId,
+      entries.map((entry) => ({ ...entry })),
+    ]),
+  );
+}
+
+// add — upsert по (entityId, tag): обновляет severity/until/note, СОХРАНЯЯ исходный `since`; новый
+// тег получает `since` из дельты (индекс хода). clear — снимает тег; опустевший владелец удаляется.
+// Состояние не «испаряется» само — снимается только явным clear.
+function applyStorySceneConditionDeltas(
+  existing: Readonly<Record<string, readonly StorySceneCondition[]>>,
+  deltas: readonly StorySceneConditionDelta[],
+): Record<string, StorySceneCondition[]> {
+  const next = cloneStorySceneConditions(existing);
+
+  for (const delta of deltas) {
+    const tag = delta.tag.trim();
+
+    if (tag.length === 0) {
+      continue;
+    }
+
+    if (delta.op === 'clear') {
+      const window = next[delta.entityId];
+
+      if (window === undefined) {
+        continue;
+      }
+
+      const filtered = window.filter((entry) => entry.tag !== tag);
+
+      if (filtered.length === 0) {
+        delete next[delta.entityId];
+      } else {
+        next[delta.entityId] = filtered;
+      }
+
+      continue;
+    }
+
+    const window = next[delta.entityId] ?? [];
+    const existingEntry = window.find((entry) => entry.tag === tag);
+    const merged: StorySceneCondition = {
+      tag,
+      since: existingEntry?.since ?? delta.since ?? 0,
+      ...optionalConditionField('severity', delta.severity, existingEntry?.severity),
+      ...optionalConditionField('until', delta.until, existingEntry?.until),
+      ...optionalConditionField('note', delta.note, existingEntry?.note),
+    };
+
+    const others = window.filter((entry) => entry.tag !== tag);
+    const updated = [...others, merged];
+    next[delta.entityId] =
+      updated.length <= MAX_STORY_SCENE_CONDITIONS_PER_ENTITY
+        ? updated
+        : updated.slice(updated.length - MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
+  }
+
+  return next;
+}
+
+function optionalConditionField<K extends 'severity' | 'until' | 'note'>(
+  key: K,
+  next: StorySceneCondition[K],
+  prev: StorySceneCondition[K],
+): Partial<Pick<StorySceneCondition, K>> {
+  const value = next ?? prev;
+
+  return value === undefined ? {} : ({ [key]: value } as Pick<StorySceneCondition, K>);
 }
 
 function cloneStoryScenePerceptionLog(
