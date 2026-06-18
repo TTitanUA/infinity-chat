@@ -32,6 +32,7 @@ import {
 } from './story-debug-display';
 import { buildStoryCharacterAgentDebugRows } from './story-character-agent-debug-model';
 import { buildStoryDebugSections, type StoryDebugSection } from './story-debug-sections-model';
+import { StoryGmPanel } from './StoryGmPanel';
 
 type SubjectiveProposalReviewAction = 'apply' | 'reject';
 
@@ -106,6 +107,14 @@ export function StoryDebugDialog({
                 ) : null}
               </Fragment>
             ))}
+            <section aria-labelledby="story-debug-section-gm" className={styles.debugSection}>
+              <div className={styles.debugSectionHeader}>
+                <h3 className={styles.debugSectionTitle} id="story-debug-section-gm">
+                  GM-панель (правка состояния)
+                </h3>
+              </div>
+              <StoryGmPanel projectId={message.projectId} sessionId={message.sessionId} />
+            </section>
           </div>
         </ModalBody>
         <ModalFooter>

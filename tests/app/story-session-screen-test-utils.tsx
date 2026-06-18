@@ -810,6 +810,20 @@ export function setupStorySessionScreenTestBridge(
               },
             }),
         ),
+        getLiveSceneState: vi.fn(async () => ({
+          snapshotId: null,
+          positions: [],
+          conditions: {},
+          goals: {},
+          entities: [],
+        })),
+        applyGmStateEdit: vi.fn(async () => ({
+          snapshotId: null,
+          positions: [],
+          conditions: {},
+          goals: {},
+          entities: [],
+        })),
       },
       storyCodex: {
         listEntities: vi.fn(async (input?: { readonly kindId?: string }) => {
@@ -859,6 +873,7 @@ export function setupStorySessionScreenTestBridge(
             ? entities
             : entities.filter((entity) => entity.id === 'anna' && entity.kindId === input.kindId);
         }),
+        revealAttribute: vi.fn(async () => null),
       },
       storySceneCheckpoints: {
         approve: vi.fn(async (input: IpcRequest<'storySceneCheckpoints:approve'>) =>
