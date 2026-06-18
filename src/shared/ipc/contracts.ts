@@ -697,6 +697,33 @@ export const updateStoryScenePreparationInputSchema = z
   })
   .strict();
 
+export const draftStorySceneInitialGoalsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    location: z.string().trim().max(500).default(''),
+    openingSituation: z.string().trim().max(5000).default(''),
+    characters: z
+      .array(
+        z
+          .object({
+            entityId: entityIdSchema,
+            label: z.string().trim().min(1).max(240),
+            summary: z.string().trim().max(2000).default(''),
+          })
+          .strict(),
+      )
+      .max(12)
+      .default([]),
+  })
+  .strict();
+
+export const draftStorySceneInitialGoalsResultSchema = z
+  .object({
+    goalsByEntityId: z.record(z.string(), z.array(z.string().trim().min(1).max(240)).max(3)),
+  })
+  .strict();
+
 export const updateStoryScenePlayerRoleInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -2145,6 +2172,10 @@ export const ipcContracts = {
   'storyScenes:updatePreparation': {
     input: updateStoryScenePreparationInputSchema,
     output: sessionDtoSchema,
+  },
+  'storyScenes:draftInitialGoals': {
+    input: draftStorySceneInitialGoalsInputSchema,
+    output: draftStorySceneInitialGoalsResultSchema,
   },
   'storyScenes:updatePlayerRole': {
     input: updateStoryScenePlayerRoleInputSchema,

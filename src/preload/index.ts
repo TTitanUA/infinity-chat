@@ -65,6 +65,7 @@ const bridge: ElectronBridge = {
       invokeDomain('storyScenes:regenerateCompletionStoryline', input),
     resetGenerated: (input) => invokeDomain('storyScenes:resetGenerated', input),
     updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
+    draftInitialGoals: (input) => invokeDomain('storyScenes:draftInitialGoals', input),
     updatePlayerRole: (input) => invokeDomain('storyScenes:updatePlayerRole', input),
     updateSceneDirection: (input) => invokeDomain('storyScenes:updateSceneDirection', input),
     confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),

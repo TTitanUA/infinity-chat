@@ -60,6 +60,7 @@ import { createStorySceneCheckpointSummarizer } from '@main/story/story-scene-ch
 import { createStorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
 import { createStorySceneMemoryReflectionRegenerator } from '@main/story/story-scene-memory-reflection-regenerator';
 import { createStorySceneCanonExtractor } from '@main/story/story-scene-canon-extractor';
+import { createStorySceneGoalDraftGenerator } from '@main/story/story-scene-goal-draft';
 import { createStorySceneStorylineExtractor } from '@main/story/story-scene-storyline-extractor';
 import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
@@ -383,6 +384,10 @@ export function createBackendServices(
     repositories,
     adapterRegistry: providerAdapters,
   });
+  const storySceneGoalDraftGenerator = createStorySceneGoalDraftGenerator({
+    repositories,
+    adapterRegistry: providerAdapters,
+  });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -438,6 +443,7 @@ export function createBackendServices(
       storySceneCompletionMemoryReflectionRegenerator,
       storySceneCanonExtractor,
       storySceneStorylineExtractor,
+      storySceneGoalDraftGenerator,
     }),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,

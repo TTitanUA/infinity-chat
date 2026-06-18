@@ -127,6 +127,9 @@ export type StoryScenesBridge = {
   readonly updatePreparation: (
     input: IpcRequest<'storyScenes:updatePreparation'>,
   ) => Promise<IpcResponse<'storyScenes:updatePreparation'>>;
+  readonly draftInitialGoals: (
+    input: IpcRequest<'storyScenes:draftInitialGoals'>,
+  ) => Promise<IpcResponse<'storyScenes:draftInitialGoals'>>;
   readonly updatePlayerRole: (
     input: IpcRequest<'storyScenes:updatePlayerRole'>,
   ) => Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;

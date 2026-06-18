@@ -2,7 +2,7 @@ import { useMemo, useState, type ChangeEvent, type JSX, type ReactNode } from 'r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import {
   Button,
   Field,
@@ -117,6 +117,24 @@ function StoryScenePreparationSession({
       );
       setConfirmOpen(false);
       setConfirmSnapshot(null);
+    },
+  });
+  const draftGoalsMutation = useMutation({
+    mutationFn: (input: IpcRequest<'storyScenes:draftInitialGoals'>) =>
+      window.infinity.storyScenes.draftInitialGoals(input),
+    onSuccess: (result) => {
+      setDraftOverride((current) => {
+        const base = current ?? serverDraft;
+        const merged = { ...base.sceneGoalsByEntityId };
+
+        for (const [entityId, goals] of Object.entries(result.goalsByEntityId)) {
+          if (goals.length > 0) {
+            merged[entityId] = goals.join('\n');
+          }
+        }
+
+        return { ...base, sceneGoalsByEntityId: merged };
+      });
     },
   });
   const storyEntityReferencesLoaded = characterEntitiesQuery.isSuccess;
@@ -234,6 +252,26 @@ function StoryScenePreparationSession({
 
   const handleSceneGoalsChange = (entityId: string, value: string): void => {
     updateDraft({ sceneGoalsByEntityId: { ...draft.sceneGoalsByEntityId, [entityId]: value } });
+  };
+
+  const handleGenerateGoals = (): void => {
+    if (presentEntities.length === 0) {
+      return;
+    }
+
+    const summaryByEntityId = new Map(entityReferences.map((entity) => [entity.id, entity.summary]));
+
+    draftGoalsMutation.mutate({
+      projectId,
+      sessionId,
+      location: draft.location,
+      openingSituation: draft.openingSituation,
+      characters: presentEntities.map((entity) => ({
+        entityId: entity.entityId,
+        label: entity.label,
+        summary: summaryByEntityId.get(entity.entityId) ?? '',
+      })),
+    });
   };
 
   const handleCharacterAgentToggle = (entityRef: string, checked: boolean): void => {
@@ -383,7 +421,10 @@ function StoryScenePreparationSession({
             disabled={isPreparationFormBlocked}
             entities={presentEntities}
             goalsByEntityId={draft.sceneGoalsByEntityId}
+            isGenerating={draftGoalsMutation.isPending}
+            generateError={draftGoalsMutation.isError}
             onChange={handleSceneGoalsChange}
+            onGenerate={handleGenerateGoals}
           />
           <FileReferenceSelector
             disabled={isPreparationFormBlocked}
@@ -531,14 +572,20 @@ type SceneGoalsEditorProps = {
   readonly disabled: boolean;
   readonly entities: readonly StoryScenePresentEntity[];
   readonly goalsByEntityId: Readonly<Record<string, string>>;
+  readonly isGenerating: boolean;
+  readonly generateError: boolean;
   readonly onChange: (entityId: string, value: string) => void;
+  readonly onGenerate: () => void;
 };
 
 function SceneGoalsEditor({
   disabled,
   entities,
   goalsByEntityId,
+  isGenerating,
+  generateError,
   onChange,
+  onGenerate,
 }: SceneGoalsEditorProps): JSX.Element | null {
   const { t } = useTranslation();
 
@@ -550,6 +597,22 @@ function SceneGoalsEditor({
     <section className={styles.agentPanel} aria-labelledby="story-scene-goals-title">
       <h2 id="story-scene-goals-title">{t('storySession.sceneGoals.title')}</h2>
       <p className={styles.statusText}>{t('storySession.sceneGoals.description')}</p>
+      <div>
+        <Button
+          disabled={disabled || isGenerating}
+          onClick={onGenerate}
+          type="button"
+        >
+          {isGenerating
+            ? t('storySession.sceneGoals.generating')
+            : t('storySession.sceneGoals.generate')}
+        </Button>
+      </div>
+      {generateError ? (
+        <StatusChip dotLabel={t('storySession.sceneGoals.generateError')} role="alert" tone="warning">
+          {t('storySession.sceneGoals.generateError')}
+        </StatusChip>
+      ) : null}
       <div className={styles.goalList}>
         {entities.map((entity) => (
           <Field key={entity.entityId} label={entity.label}>

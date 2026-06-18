@@ -23,6 +23,7 @@ import type { StorySceneCheckpointSummarizer } from '@main/story/story-scene-che
 import type { StorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
 import type { StorySceneCanonExtractor } from '@main/story/story-scene-canon-extractor';
 import type { StorySceneStorylineExtractor } from '@main/story/story-scene-storyline-extractor';
+import type { StorySceneGoalDraftGenerator } from '@main/story/story-scene-goal-draft';
 import type { StorySceneCodexExtractorInput } from '@main/story/story-scene-codex-extraction';
 import {
   buildFallbackStorySceneMemoryReflection,
@@ -74,6 +75,9 @@ export type StoryScenesService = {
   updatePreparation(
     input: IpcRequest<'storyScenes:updatePreparation'>,
   ): Promise<IpcResponse<'storyScenes:updatePreparation'>>;
+  draftInitialGoals(
+    input: IpcRequest<'storyScenes:draftInitialGoals'>,
+  ): Promise<IpcResponse<'storyScenes:draftInitialGoals'>>;
   updatePlayerRole(
     input: IpcRequest<'storyScenes:updatePlayerRole'>,
   ): Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
@@ -120,6 +124,7 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneCompletionMemoryReflectionRegenerator?: StorySceneMemoryReflectionRegenerator;
   readonly storySceneCanonExtractor?: StorySceneCanonExtractor;
   readonly storySceneStorylineExtractor?: StorySceneStorylineExtractor;
+  readonly storySceneGoalDraftGenerator?: StorySceneGoalDraftGenerator;
 };
 
 export function createStoryScenesService(
@@ -174,6 +179,28 @@ export function createStoryScenesService(
           settings: mergeSessionStorySettings(session.settings_json, storySettings),
         }),
       );
+    },
+
+    async draftInitialGoals(input) {
+      const parsed = ipcContracts['storyScenes:draftInitialGoals'].input.parse(input);
+
+      if (dependencies.storySceneGoalDraftGenerator === undefined) {
+        throw new Error('Генератор черновика целей сцены не подключен.');
+      }
+
+      const session = await loadSession(repositories, parsed.sessionId);
+
+      requireStorySceneSession(session);
+
+      const result = await dependencies.storySceneGoalDraftGenerator.draft({
+        projectId: session.project_id,
+        sessionId: parsed.sessionId,
+        location: parsed.location,
+        openingSituation: parsed.openingSituation,
+        characters: parsed.characters,
+      });
+
+      return { goalsByEntityId: result.goalsByEntityId };
     },
 
     async updatePlayerRole(input) {
