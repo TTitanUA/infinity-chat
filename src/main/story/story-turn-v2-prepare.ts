@@ -12,7 +12,10 @@ import type { StoryNpcAgentPersona } from './story-npc-agent';
 import { resolveStoryRerankerSelection } from './story-reranker-selection';
 import type { StoryReranker } from './story-reranker';
 import { buildStorySceneSharedMemory } from './story-scene-memory-assembly';
-import { buildStorySubjectiveContextByHolder } from './story-subjective-context';
+import {
+  buildStoryNpcFocusByHolder,
+  buildStorySubjectiveContextByHolder,
+} from './story-subjective-context';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 import {
   runStoryTurnV2Pipeline,
@@ -75,6 +78,10 @@ export async function prepareStoryV2Turn(input: {
     rows: subjectiveRows,
     storyEntityRefs: input.storyEntityRefs,
   });
+  const npcFocusByHolder = buildStoryNpcFocusByHolder({
+    holderEntityIds: aiPersonalEntityIds,
+    rows: subjectiveRows,
+  });
   const personaByEntityId = new Map(personaConfigs.map((config) => [config.entity_id, config]));
   const actorByEntityId = new Map(
     readStoryAgenticActors(input.sceneSetup).map((actor) => [actor.entityId, actor]),
@@ -85,6 +92,7 @@ export async function prepareStoryV2Turn(input: {
     const config = personaByEntityId.get(entityId);
     const actor = actorByEntityId.get(entityId);
     const label = config?.display_name || ref?.label || entityId;
+    const focus = npcFocusByHolder.get(entityId);
 
     return {
       entityId,
@@ -95,6 +103,8 @@ export async function prepareStoryV2Turn(input: {
       persona: buildStoryNpcPersona({ entityId, label, config, actor }),
       subjectiveContextBlock:
         subjectiveContextBlocks.get(entityId) ?? 'Субъективный контекст персонажа:\nnone',
+      currentThought: focus?.currentThought ?? null,
+      drive: focus?.drive ?? null,
     };
   });
 

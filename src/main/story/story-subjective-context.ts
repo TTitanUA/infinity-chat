@@ -32,6 +32,86 @@ type SubjectiveContextSections = {
   readonly sentiment: string[];
 };
 
+// Текущий фокус НПС для rerank-запроса (B3): только сырые summary активной скрытой мысли и драйва,
+// без форматирования «[stateKey, confidence…]». Реранкер сопоставляет смысл, поэтому короткая фраза
+// фокуса лучше, чем оформленная строка контекста.
+export type StoryNpcFocus = {
+  readonly currentThought: string | null;
+  readonly drive: string | null;
+};
+
+export type BuildStoryNpcFocusByHolderInput = {
+  readonly holderEntityIds: readonly string[];
+  readonly rows: readonly StorySubjectiveStateRow[];
+};
+
+export function buildStoryNpcFocusByHolder(
+  input: BuildStoryNpcFocusByHolderInput,
+): Map<string, StoryNpcFocus> {
+  return new Map(
+    input.holderEntityIds.map((holderEntityId) => [
+      holderEntityId,
+      selectStoryNpcFocus(holderEntityId, input.rows),
+    ]),
+  );
+}
+
+function selectStoryNpcFocus(
+  holderEntityId: string,
+  rows: readonly StorySubjectiveStateRow[],
+): StoryNpcFocus {
+  const currentThoughtRows: StorySubjectiveStateRow[] = [];
+  let driveSummary: string | null = null;
+
+  for (const row of rows) {
+    if (row.holder_entity_id !== holderEntityId) {
+      continue;
+    }
+
+    // Скрытая мысль о себе: target null (общая) или target === владелец (саморефлексия) — как в
+    // formatStorySubjectiveContextBlock; чужая-таргетированная мысль в фокус не идёт.
+    if (
+      row.kind === 'currentThought' &&
+      (row.target_entity_id === null || row.target_entity_id === holderEntityId)
+    ) {
+      currentThoughtRows.push(row);
+      continue;
+    }
+
+    if (
+      driveSummary === null &&
+      row.kind === 'drive' &&
+      row.target_entity_id === null &&
+      row.state_key === STORY_DRIVE_STATE_KEY
+    ) {
+      driveSummary = readStorySubjectiveSummary(row.value_json);
+    }
+  }
+
+  return {
+    currentThought: selectActiveCurrentThoughtSummary(currentThoughtRows),
+    drive: driveSummary,
+  };
+}
+
+function selectActiveCurrentThoughtSummary(
+  rows: readonly StorySubjectiveStateRow[],
+): string | null {
+  const selected = selectActiveCurrentThoughtRow(rows);
+
+  if (selected === null || isCurrentThoughtInactiveValue(selected.value_json)) {
+    return null;
+  }
+
+  return readStorySubjectiveSummary(selected.value_json);
+}
+
+function readStorySubjectiveSummary(valueJson: unknown): string | null {
+  const parsed = promptValueSchema.safeParse(valueJson);
+
+  return parsed.success ? parsed.data.summary : null;
+}
+
 export function buildStorySubjectiveContextByHolder(
   input: BuildStorySubjectiveContextByHolderInput,
 ): Map<string, string> {

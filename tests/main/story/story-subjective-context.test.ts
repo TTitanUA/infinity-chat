@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  buildStoryNpcFocusByHolder,
   buildStorySubjectiveContextByHolder,
   formatStorySubjectiveContextBlock,
 } from '@main/story/story-subjective-context';
@@ -366,6 +367,78 @@ describe('story subjective context formatting', () => {
         storyEntityRefs,
       }),
     ).toBe('Субъективный контекст персонажа:\nnone');
+  });
+
+  it('extracts the active current thought and default self drive summaries per holder (B3 focus)', () => {
+    const focus = buildStoryNpcFocusByHolder({
+      holderEntityIds: ['actor-a', 'actor-b'],
+      rows: [
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          summary: 'не выдать страх',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'защитить брата',
+        }),
+        // Directed-to-other thought and directed drive must NOT leak into the focus.
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'currentThought',
+          stateKey: 'default',
+          summary: 'directed thought should not leak',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'drive',
+          stateKey: 'directed',
+          summary: 'directed drive should not leak',
+        }),
+      ],
+    });
+
+    expect(focus.get('actor-a')).toEqual({
+      currentThought: 'не выдать страх',
+      drive: 'защитить брата',
+    });
+    // Holder with no rows yields a null focus.
+    expect(focus.get('actor-b')).toEqual({ currentThought: null, drive: null });
+  });
+
+  it('drops an inactive (cleared) current thought from the focus but keeps the drive', () => {
+    const focus = buildStoryNpcFocusByHolder({
+      holderEntityIds: ['actor-a'],
+      rows: [
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          summary: 'No active private thought: cleared.',
+          details: { currentThoughtLifecycle: 'cleared' },
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'keep the truce intact',
+        }),
+      ],
+    });
+
+    expect(focus.get('actor-a')).toEqual({
+      currentThought: null,
+      drive: 'keep the truce intact',
+    });
   });
 
   it('strips extra value_json keys and omits rows with forbidden raw details', () => {

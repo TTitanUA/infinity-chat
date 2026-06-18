@@ -53,6 +53,9 @@ export type StoryV2Npc = {
   readonly names: readonly string[];
   readonly persona: StoryNpcAgentPersona;
   readonly subjectiveContextBlock: string;
+  // Текущий фокус для rerank-запроса (B3): сырые summary активной скрытой мысли и драйва, либо null.
+  readonly currentThought: string | null;
+  readonly drive: string | null;
 };
 
 export type StoryV2NpcTurnDebug = {
@@ -156,8 +159,8 @@ export async function runStoryTurnV2Pipeline(input: {
       entityId,
       buildStoryNpcRerankQuery({
         agenda: formatStoryNpcAgenda(npcByEntityId.get(entityId)),
-        currentThought: null,
-        drive: null,
+        currentThought: npcByEntityId.get(entityId)?.currentThought ?? null,
+        drive: npcByEntityId.get(entityId)?.drive ?? null,
         beatHint: planner.beatHint,
         visibleAction: stimulus.visibleAction,
         addressees: collectStoryAddressees(input.npcs, entityId),

@@ -33,7 +33,7 @@ const SHARED: StorySceneSharedMemory = {
   beats: [],
 };
 
-function npc(entityId: string, label: string): StoryV2Npc {
+function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, 'currentThought' | 'drive'>>): StoryV2Npc {
   return {
     entityId,
     label,
@@ -47,6 +47,8 @@ function npc(entityId: string, label: string): StoryV2Npc {
       boundaries: [],
     },
     subjectiveContextBlock: 'Субъективный контекст персонажа:\nnone',
+    currentThought: focus?.currentThought ?? null,
+    drive: focus?.drive ?? null,
   };
 }
 
@@ -129,6 +131,32 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);
     // per-NPC rerank (2) + writer rerank (1) = 3 rerank calls
     expect(reranker.rerank).toHaveBeenCalledTimes(3);
+  });
+
+  it("feeds a persona's currentThought/drive focus into its per-NPC rerank query", async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),
+      JSON.stringify({ line: 'Доброе утро.' }),
+    );
+    const reranker = passthroughReranker();
+
+    await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      shared: { ...SHARED, present: ['anna'] },
+      npcs: [
+        npc('anna', 'Анна', {
+          currentThought: 'не выдать страх',
+          drive: 'защитить брата',
+        }),
+      ],
+    });
+
+    const annaRerank = (reranker.rerank as ReturnType<typeof vi.fn>).mock.calls.find((call) =>
+      (call[0] as { query: string }).query.includes('защитить брата'),
+    );
+
+    expect(annaRerank).toBeDefined();
+    expect((annaRerank?.[0] as { query: string }).query).toContain('не выдать страх');
   });
 
   it('feeds a persona its persisted perception window into the NPC agent prompt', async () => {
