@@ -3,6 +3,7 @@ import {
   buildStoryScenePreparationPayload,
   deriveStoryScenePreparationDraft,
   parseStorySceneTextList,
+  resolveStoryScenePresentEntities,
   validateStoryScenePreparationDraft,
 } from '@features/projects/story-scene-preparation-model';
 import type { IpcResponse } from '@shared/ipc';
@@ -164,9 +165,9 @@ describe('story scene preparation model', () => {
         { entityId: 'npc-cook', enabled: true, agentMode: 'manual' },
       ],
       actors: [
-        { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
-        { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
-        { controller: 'ai-personal', entityId: 'npc-cook', instructions: '', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', roleLabel: '' },
       ],
       openingSituation: 'Чайник свистит.',
       possibleDevelopments: ['разговор', 'звонок'],
@@ -212,11 +213,12 @@ describe('story scene preparation model', () => {
       {
         controller: 'player',
         entityId: 'player',
+        goals: [],
         instructions: 'Игрок действует через персонажа.',
         roleLabel: 'Игрок',
       },
-      { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'npc-cook', instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', roleLabel: '' },
     ]);
   });
 
@@ -242,9 +244,9 @@ describe('story scene preparation model', () => {
       { entityId: 'npc-cook', enabled: true, agentMode: 'manual' },
     ]);
     expect(payload.actors).toEqual([
-      { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'npc-cook', instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', roleLabel: '' },
     ]);
   });
 
@@ -425,6 +427,97 @@ describe('story scene preparation model', () => {
         [storyEntity()],
       ),
     ).toThrow('Unknown story entity reference');
+  });
+
+  it('derives per-character initial scene goals from persisted actors', () => {
+    const draft = deriveStoryScenePreparationDraft(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['mila'],
+              actors: [
+                {
+                  controller: 'ai-personal',
+                  entityId: 'mila',
+                  instructions: '',
+                  roleLabel: '',
+                  goals: ['разговорить героя', 'скрыть пропажу денег'],
+                },
+              ],
+              npcAgents: [],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: { fileIds: [], memoryItemIds: [], storyEntityIds: [], storyEventIds: [] },
+            },
+          },
+        },
+      }),
+      [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+    );
+
+    expect(draft.sceneGoalsByEntityId).toEqual({ mila: 'разговорить героя\nскрыть пропажу денег' });
+  });
+
+  it('writes per-character initial scene goals into the payload actors', () => {
+    const payload = buildStoryScenePreparationPayload(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кухня',
+        participantsText: 'CH_PLAYER_1, CH_MILA_1',
+        npcAgentsText: '',
+        openingSituation: 'Чайник свистит.',
+        sceneGoalsByEntityId: { mila: 'разговорить героя\n\nразговорить героя\n  скрыть деньги ' },
+      },
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+    );
+
+    const mila = payload.actors?.find((actor) => actor.entityId === 'mila');
+    const player = payload.actors?.find((actor) => actor.entityId === 'player');
+    // Blank lines dropped, duplicates collapsed, entries trimmed.
+    expect(mila?.goals).toEqual(['разговорить героя', 'скрыть деньги']);
+    expect(player?.goals).toEqual([]);
+  });
+
+  it('resolveStoryScenePresentEntities returns resolved participants + agents with labels', () => {
+    const present = resolveStoryScenePresentEntities(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        participantsText: 'CH_PLAYER_1\nCH_MILA_1',
+        npcAgentsText: 'CH_MILA_1\nCH_COOK_1',
+      },
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
+      ],
+    );
+
+    // Deduped across participants + agents, label resolved from references.
+    expect(present).toEqual([
+      { entityId: 'player', label: 'Игрок' },
+      { entityId: 'mila', label: 'Мила' },
+      { entityId: 'npc-cook', label: 'Повар' },
+    ]);
+  });
+
+  it('resolveStoryScenePresentEntities is empty when references are not loaded', () => {
+    expect(
+      resolveStoryScenePresentEntities({
+        ...deriveStoryScenePreparationDraft(null),
+        participantsText: 'CH_MILA_1',
+      }),
+    ).toEqual([]);
   });
 
   it('keeps known internal player role ids while resolving typed role references', () => {

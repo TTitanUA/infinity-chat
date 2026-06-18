@@ -96,6 +96,11 @@
   gap: 8px;
 }
 
+.goalList {
+  display: grid;
+  gap: 12px;
+}
+
 .fileOption,
 .agentOption {
   display: flex;

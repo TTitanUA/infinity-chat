@@ -20,10 +20,12 @@ import {
   buildStoryScenePreparationPayload,
   deriveStoryScenePreparationDraft,
   parseStorySceneTextList,
+  resolveStoryScenePresentEntities,
   validateStoryScenePreparationDraft,
   type StoryScenePreparationDraft,
   type StoryScenePreparationValidationCode,
   type StoryScenePreparationValidationErrors,
+  type StoryScenePresentEntity,
 } from './story-scene-preparation-model';
 import styles from './StoryScenePreparationScreen.module.css';
 
@@ -119,7 +121,10 @@ function StoryScenePreparationSession({
   });
   const storyEntityReferencesLoaded = characterEntitiesQuery.isSuccess;
   const isPreparationFormBlocked = !storyEntityReferencesLoaded;
-  const entityReferences = characterEntitiesQuery.data ?? [];
+  const entityReferences = useMemo(
+    () => characterEntitiesQuery.data ?? [],
+    [characterEntitiesQuery.data],
+  );
   const serverDraft = storyEntityReferencesLoaded
     ? deriveStoryScenePreparationDraft(sessionQuery.data ?? null, entityReferences)
     : maskStoryEntityReferenceDraft(
@@ -131,6 +136,10 @@ function StoryScenePreparationSession({
   const selectedAgentRefs = useMemo(
     () => new Set(parseStorySceneTextList(draft.npcAgentsText)),
     [draft.npcAgentsText],
+  );
+  const presentEntities = useMemo(
+    () => resolveStoryScenePresentEntities(draft, entityReferences),
+    [draft, entityReferences],
   );
 
   if (sessionQuery.isPending) {
@@ -221,6 +230,10 @@ function StoryScenePreparationSession({
     }
 
     updateDraft({ referenceFileIds: [...nextFileIds] });
+  };
+
+  const handleSceneGoalsChange = (entityId: string, value: string): void => {
+    updateDraft({ sceneGoalsByEntityId: { ...draft.sceneGoalsByEntityId, [entityId]: value } });
   };
 
   const handleCharacterAgentToggle = (entityRef: string, checked: boolean): void => {
@@ -366,6 +379,12 @@ function StoryScenePreparationSession({
             onToggle={handleCharacterAgentToggle}
             selectedAgentRefs={selectedAgentRefs}
           />
+          <SceneGoalsEditor
+            disabled={isPreparationFormBlocked}
+            entities={presentEntities}
+            goalsByEntityId={draft.sceneGoalsByEntityId}
+            onChange={handleSceneGoalsChange}
+          />
           <FileReferenceSelector
             disabled={isPreparationFormBlocked}
             files={filesQuery.data ?? []}
@@ -504,6 +523,49 @@ function CharacterAgentSelector({
           })}
         </div>
       ) : null}
+    </section>
+  );
+}
+
+type SceneGoalsEditorProps = {
+  readonly disabled: boolean;
+  readonly entities: readonly StoryScenePresentEntity[];
+  readonly goalsByEntityId: Readonly<Record<string, string>>;
+  readonly onChange: (entityId: string, value: string) => void;
+};
+
+function SceneGoalsEditor({
+  disabled,
+  entities,
+  goalsByEntityId,
+  onChange,
+}: SceneGoalsEditorProps): JSX.Element | null {
+  const { t } = useTranslation();
+
+  if (entities.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className={styles.agentPanel} aria-labelledby="story-scene-goals-title">
+      <h2 id="story-scene-goals-title">{t('storySession.sceneGoals.title')}</h2>
+      <p className={styles.statusText}>{t('storySession.sceneGoals.description')}</p>
+      <div className={styles.goalList}>
+        {entities.map((entity) => (
+          <Field key={entity.entityId} label={entity.label}>
+            <textarea
+              aria-label={t('storySession.sceneGoals.fieldLabel', { name: entity.label })}
+              className={styles.textarea}
+              disabled={disabled}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                onChange(entity.entityId, event.target.value)
+              }
+              placeholder={t('storySession.sceneGoals.placeholder')}
+              value={goalsByEntityId[entity.entityId] ?? ''}
+            />
+          </Field>
+        ))}
+      </div>
     </section>
   );
 }

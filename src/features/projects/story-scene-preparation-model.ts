@@ -21,6 +21,9 @@ export type StoryScenePreparationDraft = {
   readonly softLengthValue: string;
   readonly softLengthNote: string;
   readonly referenceFileIds: readonly string[];
+  // Начальные цели на сцену на персонажа (Ф4.3): entityId → текст целей построчно. Посеваются в
+  // scene.goals на старте сцены; дальше эволюционируют 9a. Отдельно от авторских persona.goals.
+  readonly sceneGoalsByEntityId: Readonly<Record<string, string>>;
 };
 
 export type StoryScenePreparationValidationCode =
@@ -61,6 +64,7 @@ export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   softLengthValue: '',
   softLengthNote: '',
   referenceFileIds: [],
+  sceneGoalsByEntityId: {},
 };
 
 const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
@@ -101,6 +105,7 @@ export function deriveStoryScenePreparationDraft(
     softLengthValue: getSoftLengthValue(setup.softLengthTarget),
     softLengthNote: getSoftLengthNote(setup.softLengthTarget),
     referenceFileIds: getReferenceFileIds(setup.references),
+    sceneGoalsByEntityId: getActorGoalsText(setup.actors),
   };
 }
 
@@ -196,6 +201,7 @@ export function buildStoryScenePreparationPayload(
     location: draft.location.trim(),
     participants,
     actors: buildStorySceneActors({
+      goalsByEntityId: parseStorySceneGoalsByEntityId(draft.sceneGoalsByEntityId),
       npcAgentIds,
       participants,
       playerRoleEntityId,
@@ -229,6 +235,7 @@ export function buildStoryScenePreparationPayload(
 }
 
 function buildStorySceneActors(input: {
+  readonly goalsByEntityId: Readonly<Record<string, readonly string[]>>;
   readonly npcAgentIds: readonly string[];
   readonly participants: readonly string[];
   readonly playerRoleEntityId: string | null;
@@ -238,6 +245,7 @@ function buildStorySceneActors(input: {
 }): NonNullable<PreparationPayload['actors']> {
   const remainingNpcAgentIds = new Set(input.npcAgentIds);
   const actors: NonNullable<PreparationPayload['actors']> = [];
+  const goalsOf = (entityId: string): string[] => [...(input.goalsByEntityId[entityId] ?? [])];
 
   for (const entityId of input.participants) {
     const isPlayer = input.playerRoleMode === 'character' && input.playerRoleEntityId === entityId;
@@ -245,6 +253,7 @@ function buildStorySceneActors(input: {
     actors.push({
       controller: isPlayer ? 'player' : 'ai-personal',
       entityId,
+      goals: goalsOf(entityId),
       instructions: isPlayer ? input.playerRoleInstructions : '',
       roleLabel: isPlayer ? input.playerRoleLabel : '',
     });
@@ -252,7 +261,13 @@ function buildStorySceneActors(input: {
   }
 
   for (const entityId of remainingNpcAgentIds) {
-    actors.push({ controller: 'ai-personal', entityId, instructions: '', roleLabel: '' });
+    actors.push({
+      controller: 'ai-personal',
+      entityId,
+      goals: goalsOf(entityId),
+      instructions: '',
+      roleLabel: '',
+    });
   }
 
   return actors;
@@ -346,6 +361,86 @@ function resolveStorySceneReferenceList(
   return parseStorySceneTextList(value)
     .map((reference) => resolveStorySceneReferenceValue(reference, referenceIndex))
     .filter((entityId): entityId is string => entityId !== null);
+}
+
+export type StoryScenePresentEntity = {
+  readonly entityId: string;
+  readonly label: string;
+};
+
+/**
+ * Список присутствующих персонажей (участники + подключённые агенты), для которых редактируется
+ * блок начальных целей. Резолвит refSlug'и черновика в entityId+label через references; если
+ * references ещё не загружены — пусто (редактор целей просто не показывается).
+ */
+export function resolveStoryScenePresentEntities(
+  draft: StoryScenePreparationDraft,
+  entityReferences: readonly StoryEntityRefLike[] = [],
+): StoryScenePresentEntity[] {
+  const referenceIndex = createStoryEntityReferenceIndexOrNull(entityReferences, undefined);
+
+  if (referenceIndex === null) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const present: StoryScenePresentEntity[] = [];
+
+  for (const reference of [
+    ...parseStorySceneTextList(draft.participantsText),
+    ...parseStorySceneTextList(draft.npcAgentsText),
+  ]) {
+    const entity = resolveStoryEntityReference(reference, referenceIndex);
+
+    if (entity === null || seen.has(entity.id)) {
+      continue;
+    }
+
+    seen.add(entity.id);
+    present.push({ entityId: entity.id, label: entity.label || entity.refSlug });
+  }
+
+  return present;
+}
+
+function getActorGoalsText(value: unknown): Record<string, string> {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+
+  const result: Record<string, string> = {};
+
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.entityId !== 'string' || item.entityId.trim().length === 0) {
+      continue;
+    }
+
+    const goals = Array.isArray(item.goals)
+      ? item.goals.filter((goal): goal is string => typeof goal === 'string')
+      : [];
+
+    if (goals.length > 0) {
+      result[item.entityId] = goals.join('\n');
+    }
+  }
+
+  return result;
+}
+
+function parseStorySceneGoalsByEntityId(
+  sceneGoalsByEntityId: Readonly<Record<string, string>> | undefined,
+): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+
+  for (const [entityId, text] of Object.entries(sceneGoalsByEntityId ?? {})) {
+    const goals = parseStorySceneTextList(text);
+
+    if (goals.length > 0) {
+      result[entityId] = goals;
+    }
+  }
+
+  return result;
 }
 
 function hasUnknownStoryEntityReference(

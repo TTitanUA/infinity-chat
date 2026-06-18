@@ -979,12 +979,14 @@ describe('shared IPC contracts', () => {
             controller: 'player',
             roleLabel: 'Главная героиня',
             instructions: 'Игрок действует через нее.',
+            goals: [],
           },
           {
             entityId: 'npc-1',
             controller: 'ai-personal',
             roleLabel: '',
             instructions: '',
+            goals: [],
           },
         ],
         npcAgents: [

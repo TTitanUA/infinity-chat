@@ -122,8 +122,8 @@ describe('StoryScenePreparationScreen agents', () => {
         sessionId: 'session-1',
         preparation: expect.objectContaining({
           actors: [
-            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
-            { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
           ],
           npcAgents: [],
         }),
