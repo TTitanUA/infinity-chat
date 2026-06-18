@@ -53,6 +53,7 @@ export interface InfinityDatabase {
   story_relations: StoryRelationsTable;
   story_state_snapshots: StoryStateSnapshotsTable;
   story_state_deltas: StoryStateDeltasTable;
+  story_entity_revisions: StoryEntityRevisionsTable;
   story_subjective_states: StorySubjectiveStatesTable;
   story_subjective_proposals: StorySubjectiveProposalsTable;
   story_character_agents: StoryCharacterAgentsTable;
@@ -413,6 +414,18 @@ export interface StoryStateDeltasTable {
   created_at: TimestampColumn;
 }
 
+export interface StoryEntityRevisionsTable {
+  id: string;
+  project_id: string;
+  source_session_id: string;
+  source_scene_key: string;
+  target_kind: 'entity' | 'relation' | 'subjective';
+  target_id: string;
+  op: 'create' | 'update';
+  delta_json: JsonColumn;
+  applied_at: TimestampColumn;
+}
+
 export interface StorySubjectiveStatesTable {
   id: string;
   project_id: string;
@@ -575,6 +588,8 @@ export type StoryStateSnapshotRow = Selectable<StoryStateSnapshotsTable>;
 export type NewStoryStateSnapshotRow = Insertable<StoryStateSnapshotsTable>;
 export type StoryStateDeltaRow = Selectable<StoryStateDeltasTable>;
 export type NewStoryStateDeltaRow = Insertable<StoryStateDeltasTable>;
+export type StoryEntityRevisionRow = Selectable<StoryEntityRevisionsTable>;
+export type NewStoryEntityRevisionRow = Insertable<StoryEntityRevisionsTable>;
 export type StorySubjectiveStateRow = Selectable<StorySubjectiveStatesTable>;
 export type NewStorySubjectiveStateRow = Insertable<StorySubjectiveStatesTable>;
 export type StorySubjectiveProposalRow = Selectable<StorySubjectiveProposalsTable>;
