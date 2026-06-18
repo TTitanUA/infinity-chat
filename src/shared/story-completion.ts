@@ -235,17 +235,71 @@ export const storyCompletionStorylineUpdateSchema = z
   })
   .strict();
 
+export const storyCompletionRelationChangeRelationSchema = z.enum([
+  'new',
+  'refinement',
+  'evolution',
+  'duplicate',
+  'conflict',
+]);
+
+export const storyCompletionVisibilitySchema = z.enum([
+  'private',
+  'assistant-visible',
+  'user-visible',
+]);
+
+export const storyCompletionExistingRelationSchema = z
+  .object({
+    id: storyIdSchema,
+    sourceEntityId: storyIdSchema,
+    targetEntityId: storyIdSchema,
+    relationType: trimmedStringSchema.min(1).max(120),
+    strength: z.number().int().min(0).max(10).default(0),
+  })
+  .strict();
+
+export const storyCompletionRelationChangeResultSchema = z
+  .object({
+    sourceEntityId: storyIdSchema,
+    targetEntityId: storyIdSchema,
+    sourceLabel: trimmedStringSchema.min(1).max(200),
+    targetLabel: trimmedStringSchema.min(1).max(200),
+    relationType: trimmedStringSchema.min(1).max(120),
+    strength: z.number().int().min(0).max(10).default(0),
+    visibility: storyCompletionVisibilitySchema.default('assistant-visible'),
+    note: codexFieldTextSchema.default(''),
+  })
+  .strict();
+
+// Objective-layer relation change extracted from a completed scene (Ф5.2). Mirrors the canon-fact
+// envelope: a deterministic relation/action classification + an existing-relation match, with the
+// model writing only the prose/type. Applies to `story_relations` and is logged as a revision.
+export const storyCompletionRelationChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    relation: storyCompletionRelationChangeRelationSchema,
+    action: storyCompletionCodexActionSchema,
+    existingRelation: storyCompletionExistingRelationSchema.nullable().default(null),
+    result: storyCompletionRelationChangeResultSchema,
+    decision: storyCompletionDecisionSchema.default('approved'),
+    appliedRelationId: storyIdSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionAppliedSchema = z
   .object({
     memoryItemIds: z.array(storyIdSchema).default([]),
     storyEventIds: z.array(storyIdSchema).default([]),
     storyEntityIds: z.array(storyIdSchema).default([]),
+    storyRelationIds: z.array(storyIdSchema).default([]),
   })
   .strict()
   .default({
     memoryItemIds: [],
     storyEventIds: [],
     storyEntityIds: [],
+    storyRelationIds: [],
   });
 
 export const storyCompletionReviewPacketSchema = z
@@ -266,6 +320,7 @@ export const storyCompletionReviewPacketSchema = z
     canonEvents: z.array(storyCompletionCanonEventSchema).max(100).default([]),
     canonFacts: z.array(storyCompletionCanonFactSchema).max(100).default([]),
     storylineUpdates: z.array(storyCompletionStorylineUpdateSchema).max(100).default([]),
+    relationChanges: z.array(storyCompletionRelationChangeSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionPatchNoteSchema).max(100).default([]),
     applied: storyCompletionAppliedSchema,
   })
@@ -345,6 +400,15 @@ export const storyCompletionReviewApplyStorylineSchema = z
   })
   .strict();
 
+export const storyCompletionReviewApplyRelationChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    decision: storyCompletionDecisionSchema,
+    action: storyCompletionCodexActionSchema.optional(),
+    result: storyCompletionRelationChangeResultSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionReviewApplyInputSchema = z
   .object({
     projectId: storyIdSchema,
@@ -359,6 +423,7 @@ export const storyCompletionReviewApplyInputSchema = z
     canonEvents: z.array(storyCompletionReviewApplyCanonEventSchema).max(100).default([]),
     canonFacts: z.array(storyCompletionReviewApplyCanonFactSchema).max(100).default([]),
     storylineUpdates: z.array(storyCompletionReviewApplyStorylineSchema).max(100).default([]),
+    relationChanges: z.array(storyCompletionReviewApplyRelationChangeSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionReviewApplyPatchNoteSchema).max(100).default([]),
   })
   .strict()
@@ -389,6 +454,11 @@ export const storyCompletionReviewApplyInputSchema = z
       ['storylineUpdates'],
     );
     addDuplicateIdIssues(
+      input.relationChanges.map((item) => item.id),
+      ctx,
+      ['relationChanges'],
+    );
+    addDuplicateIdIssues(
       input.patchNotes.map((item) => item.id),
       ctx,
       ['patchNotes'],
@@ -402,6 +472,7 @@ export const storyCompletionReviewStepSchema = z.enum([
   'canon-events',
   'canon-facts',
   'storylines',
+  'relations',
   'patch-notes',
 ]);
 
@@ -457,6 +528,16 @@ export const storyCompletionReviewRegenerateStorylineInputSchema = z
   })
   .strict();
 
+export const storyCompletionReviewRegenerateRelationChangeInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+    relationChangeId: storyIdSchema,
+    instructions: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
 function addDuplicateIdIssues(
   ids: readonly string[],
   ctx: z.RefinementCtx,
@@ -500,6 +581,9 @@ export type StoryCompletionReviewRegenerateCanonFactInput = z.output<
 export type StoryCompletionReviewRegenerateStorylineInput = z.output<
   typeof storyCompletionReviewRegenerateStorylineInputSchema
 >;
+export type StoryCompletionReviewRegenerateRelationChangeInput = z.output<
+  typeof storyCompletionReviewRegenerateRelationChangeInputSchema
+>;
 export type StoryCompletionReviewStep = z.output<typeof storyCompletionReviewStepSchema>;
 export type StoryCompletionMemorySubject = z.output<typeof storyCompletionMemorySubjectSchema>;
 export type StoryCompletionMemoryPromotion = z.output<typeof storyCompletionMemoryPromotionSchema>;
@@ -511,4 +595,8 @@ export type StoryCompletionCanonFact = z.output<typeof storyCompletionCanonFactS
 export type StoryCompletionCanonFactResult = z.output<typeof storyCompletionCanonFactResultSchema>;
 export type StoryCompletionStorylineUpdate = z.output<typeof storyCompletionStorylineUpdateSchema>;
 export type StoryCompletionStorylineResult = z.output<typeof storyCompletionStorylineResultSchema>;
+export type StoryCompletionRelationChange = z.output<typeof storyCompletionRelationChangeSchema>;
+export type StoryCompletionRelationChangeResult = z.output<
+  typeof storyCompletionRelationChangeResultSchema
+>;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;

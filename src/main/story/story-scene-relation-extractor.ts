@@ -1,0 +1,310 @@
+import { z } from 'zod';
+import { createId } from '@main/db/ids';
+import { decodeJson } from '@main/db/json';
+import type { Repositories } from '@main/db/repositories';
+import type { JsonValue, StoryRelationRow } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderChatMessage } from '@main/providers/types';
+import {
+  storyCompletionRelationChangeSchema,
+  type StoryCompletionRelationChange,
+} from '@shared/story-completion';
+import {
+  completeStoryCodexExtractionText,
+  formatStorySceneExtractionContext,
+  matchStoryCodexDirectoryEntry,
+  parseStoryCodexExtractionJson,
+  pickExtractionArray,
+  projectStoryCodexDirectory,
+  type StorySceneCodexDirectoryEntry,
+  type StorySceneCodexExtractorInput,
+} from './story-scene-codex-extraction';
+import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
+
+/**
+ * Scene-completion relation extractor (Ф5.2). Reads the played scene plus the existing entity and
+ * relation directories, and proposes new / refined objective-layer relations as
+ * `StoryCompletionRelationChange` candidates. Source/target are resolved to entity ids
+ * deterministically (refSlug or name); existing relations are matched by the resolved
+ * source→target→type triple. The model writes only the type/strength/note prose.
+ */
+
+export type StorySceneRelationExtractorResult = {
+  readonly relationChanges: readonly StoryCompletionRelationChange[];
+  readonly rawText?: string;
+};
+
+export type StorySceneRelationExtractor = {
+  readonly extract: (
+    input: StorySceneCodexExtractorInput,
+  ) => Promise<StorySceneRelationExtractorResult>;
+};
+
+const relationVisibilityValues = ['private', 'assistant-visible', 'user-visible'] as const;
+
+const relationExtractionItemSchema = z
+  .object({
+    source: z.string().trim().min(1).max(200),
+    target: z.string().trim().min(1).max(200),
+    relationType: z.string().trim().min(1).max(120),
+    strength: z.coerce.number().int().min(0).max(10).optional(),
+    visibility: z.string().trim().optional(),
+    note: z.string().trim().max(2000).optional(),
+    relation: z.string().trim().optional(),
+  })
+  .passthrough();
+
+export function createStorySceneRelationExtractor(input: {
+  readonly repositories: Repositories;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+}): StorySceneRelationExtractor {
+  return {
+    async extract(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const [entities, relations] = await Promise.all([
+        input.repositories.storyCodex.listEntities({ projectId: request.projectId }),
+        input.repositories.storyCodex.listRelations({ projectId: request.projectId }),
+      ]);
+      const directory = projectStoryCodexDirectory(entities, 'summary');
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneRelationExtractionMessages({ request, directory }),
+      });
+
+      return {
+        relationChanges: parseStorySceneRelationExtraction(rawText, directory, relations),
+        rawText,
+      };
+    },
+  };
+}
+
+export function buildStorySceneRelationExtractionMessages(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+}): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и извлекаешь связи между сущностями из завершённой сцены.',
+        'Связь — это объективное отношение между двумя сущностями (например: союзник, враг, родитель, владеет, служит).',
+        'Используй ТОЛЬКО сущности из справочника ниже. Не выдумывай сущностей и связей, которых нет в сцене.',
+        'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneRelationExtractionPrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneRelationExtractionPrompt(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+}): string {
+  const instructions = input.request.instructions?.trim();
+
+  return [
+    'Извлеки из завершённой сцены новые и изменившиеся объективные связи между сущностями.',
+    'source и target — это имена или refSlug сущностей строго из справочника. relationType — короткий тип связи.',
+    'strength — целое 0..10 (насколько сильна связь). visibility: private, assistant-visible или user-visible.',
+    'Если связь уже существует и сцена её уточняет/усиливает — relation "refinement" или "evolution".',
+    'Если связь уже полностью отражена — relation "duplicate". Если противоречит или ты не уверен — relation "conflict".',
+    'Для новых связей используй relation "new". Допустимые relation: new, refinement, evolution, duplicate, conflict.',
+    'Если новых или изменившихся связей нет, верни {"relations":[]}.',
+    'Формат строго JSON:',
+    '{"relations":[{"source":"имя или refSlug","target":"имя или refSlug","relationType":"союзник","strength":3,"visibility":"assistant-visible","note":"почему/контекст","relation":"new"}]}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.request.sessionTitle,
+      storySettings: input.request.storySettings,
+      checkpointSummaries: input.request.checkpointSummaries,
+      sceneSummary: input.request.sceneSummary,
+    }),
+    '',
+    'Справочник сущностей (используй только их):',
+    formatStoryRelationEntityDirectory(input.directory),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneRelationExtraction(
+  rawText: string,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+  relations: readonly StoryRelationRow[],
+): StoryCompletionRelationChange[] {
+  const rawItems = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
+    'relations',
+    'relationChanges',
+    'candidates',
+  ]);
+  const existingByTriple = indexRelationsByTriple(relations);
+  const result: StoryCompletionRelationChange[] = [];
+
+  for (const rawItem of rawItems) {
+    const parsed = relationExtractionItemSchema.safeParse(rawItem);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    const change = buildRelationChangeCandidate(parsed.data, directory, existingByTriple);
+
+    if (change !== null) {
+      result.push(change);
+    }
+  }
+
+  return result;
+}
+
+function buildRelationChangeCandidate(
+  data: z.output<typeof relationExtractionItemSchema>,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+  existingByTriple: ReadonlyMap<string, StoryRelationRow>,
+): StoryCompletionRelationChange | null {
+  const source = matchStoryCodexDirectoryEntry({
+    directory,
+    refSlugHint: data.source,
+    nameHint: data.source,
+    candidateName: data.source,
+  });
+  const target = matchStoryCodexDirectoryEntry({
+    directory,
+    refSlugHint: data.target,
+    nameHint: data.target,
+    candidateName: data.target,
+  });
+
+  // Both endpoints must resolve to known entities — otherwise the relation is unanchored.
+  if (source === null || target === null || source.id === target.id) {
+    return null;
+  }
+
+  const existing = existingByTriple.get(relationTripleKey(source.id, target.id, data.relationType));
+  const { relation, action } = classifyRelationChange(data.relation, existing !== undefined);
+  const visibility = normalizeRelationVisibility(data.visibility);
+
+  return storyCompletionRelationChangeSchema.parse({
+    id: createId(),
+    relation,
+    action,
+    existingRelation:
+      existing === undefined
+        ? null
+        : {
+            id: existing.id,
+            sourceEntityId: existing.source_entity_id,
+            targetEntityId: existing.target_entity_id,
+            relationType: existing.relation_type,
+            strength: existing.strength,
+          },
+    result: {
+      sourceEntityId: source.id,
+      targetEntityId: target.id,
+      sourceLabel: source.name.trim() || source.label,
+      targetLabel: target.name.trim() || target.label,
+      relationType: data.relationType,
+      strength: data.strength ?? existing?.strength ?? 0,
+      visibility,
+      note: data.note ?? '',
+    },
+    decision: 'approved',
+  });
+}
+
+function classifyRelationChange(
+  modelRelation: string | undefined,
+  matched: boolean,
+): {
+  readonly relation: StoryCompletionRelationChange['relation'];
+  readonly action: StoryCompletionRelationChange['action'];
+} {
+  const lowered = modelRelation?.trim().toLocaleLowerCase('en');
+  const allowed = ['new', 'refinement', 'evolution', 'duplicate', 'conflict'] as const;
+  const normalized = allowed.find((value) => value === lowered);
+
+  if (!matched) {
+    const relation = normalized === 'conflict' ? 'conflict' : 'new';
+
+    return { relation, action: relation === 'conflict' ? 'skip' : 'create' };
+  }
+
+  const relation = normalized === undefined || normalized === 'new' ? 'refinement' : normalized;
+  const action = relation === 'duplicate' || relation === 'conflict' ? 'skip' : 'update';
+
+  return { relation, action };
+}
+
+function normalizeRelationVisibility(
+  value: string | undefined,
+): StoryCompletionRelationChange['result']['visibility'] {
+  const lowered = value?.trim().toLocaleLowerCase('en');
+  const matched = relationVisibilityValues.find((entry) => entry === lowered);
+
+  if (matched !== undefined) {
+    return matched;
+  }
+
+  if (lowered === 'public' || lowered === 'user') {
+    return 'user-visible';
+  }
+
+  return 'assistant-visible';
+}
+
+function indexRelationsByTriple(
+  relations: readonly StoryRelationRow[],
+): Map<string, StoryRelationRow> {
+  const map = new Map<string, StoryRelationRow>();
+
+  for (const relation of relations) {
+    if (relation.status !== 'active') {
+      continue;
+    }
+
+    map.set(
+      relationTripleKey(relation.source_entity_id, relation.target_entity_id, relation.relation_type),
+      relation,
+    );
+  }
+
+  return map;
+}
+
+function relationTripleKey(sourceId: string, targetId: string, relationType: string): string {
+  return `${sourceId}|${targetId}|${relationType.trim().toLocaleLowerCase('ru')}`;
+}
+
+function formatStoryRelationEntityDirectory(
+  directory: readonly StorySceneCodexDirectoryEntry[],
+): string {
+  if (directory.length === 0) {
+    return 'нет';
+  }
+
+  return directory
+    .map((entry) => {
+      const ref = entry.refSlug ?? 'без refSlug';
+      const name = entry.name.trim() || entry.label.trim();
+
+      return `- ${name} (${ref})`;
+    })
+    .join('\n');
+}

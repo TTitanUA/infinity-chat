@@ -1,0 +1,209 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { StoryRelationRow } from '@main/db/schema';
+import {
+  applyStoryCompletionRelationChanges,
+  collectCompletionRelationAppliedIds,
+  listIncompleteCompletionRelationItems,
+  type StoryCompletionRelationApplyDependencies,
+} from '@main/story/story-scene-completion-relation-apply';
+import {
+  storyCompletionReviewPacketSchema,
+  type StoryCompletionRelationChange,
+  type StoryCompletionReviewPacket,
+} from '@shared/story-completion';
+
+const timestamp = '2026-06-18T10:00:00.000Z';
+
+describe('story scene completion relation apply', () => {
+  it('creates a relation for an approved new change and logs a create revision', async () => {
+    const created = relationRow({ id: 'rel-new' });
+    const deps = stubDeps({ createRelation: vi.fn().mockResolvedValue(created) });
+    const review = reviewPacket({ relationChanges: [relationChange()] });
+
+    const result = await applyStoryCompletionRelationChanges({
+      deps,
+      projectId: 'project-1',
+      sceneKey: 'Деревня',
+      review,
+      step: 'all',
+    });
+
+    expect(deps.createRelation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        sourceEntityId: 'anna',
+        targetEntityId: 'ben',
+        relationType: 'союзник',
+        strength: 3,
+      }),
+    );
+    expect(deps.recordRevision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceSceneKey: 'Деревня',
+        targetKind: 'relation',
+        targetId: 'rel-new',
+        op: 'create',
+        before: null,
+      }),
+    );
+    expect(result.review.relationChanges[0]?.appliedRelationId).toBe('rel-new');
+    expect(result.indexedRelations).toEqual([created]);
+    expect(collectCompletionRelationAppliedIds(result.review)).toEqual(['rel-new']);
+  });
+
+  it('updates an existing relation and logs an update revision with the prior slice', async () => {
+    const existing = relationRow({ id: 'rel-1', relation_type: 'союзник', strength: 2 });
+    const updateRelation = vi.fn().mockResolvedValue(relationRow({ id: 'rel-1', strength: 5 }));
+    const deps = stubDeps({
+      listRelations: vi.fn().mockResolvedValue([existing]),
+      updateRelation,
+    });
+    const review = reviewPacket({
+      relationChanges: [
+        relationChange({
+          relation: 'refinement',
+          action: 'update',
+          existingRelation: {
+            id: 'rel-1',
+            sourceEntityId: 'anna',
+            targetEntityId: 'ben',
+            relationType: 'союзник',
+            strength: 2,
+          },
+          result: relationResult({ strength: 5 }),
+        }),
+      ],
+    });
+
+    await applyStoryCompletionRelationChanges({
+      deps,
+      projectId: 'project-1',
+      sceneKey: 'Деревня',
+      review,
+      step: 'relations',
+    });
+
+    expect(deps.createRelation).not.toHaveBeenCalled();
+    expect(updateRelation).toHaveBeenCalledWith(expect.objectContaining({ id: 'rel-1', strength: 5 }));
+    expect(deps.recordRevision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetKind: 'relation',
+        targetId: 'rel-1',
+        op: 'update',
+        before: expect.objectContaining({ relation_type: 'союзник', strength: 2 }),
+      }),
+    );
+  });
+
+  it('skips rejected, skip-action, already-applied, and non-relation steps', async () => {
+    const rejected = stubDeps({});
+    const rejectedReview = reviewPacket({
+      relationChanges: [
+        relationChange({ id: 'rejected', decision: 'rejected' }),
+        relationChange({ id: 'skip', action: 'skip' }),
+        relationChange({ id: 'applied', appliedRelationId: 'rel-existing' }),
+      ],
+    });
+
+    const rejectedResult = await applyStoryCompletionRelationChanges({
+      deps: rejected,
+      projectId: 'project-1',
+      sceneKey: 'Деревня',
+      review: rejectedReview,
+      step: 'all',
+    });
+
+    expect(rejected.createRelation).not.toHaveBeenCalled();
+    expect(rejected.recordRevision).not.toHaveBeenCalled();
+    expect(rejectedResult.indexedRelations).toEqual([]);
+    expect(listIncompleteCompletionRelationItems(rejectedReview)).toEqual([]);
+
+    const otherStep = stubDeps({});
+    await applyStoryCompletionRelationChanges({
+      deps: otherStep,
+      projectId: 'project-1',
+      sceneKey: 'Деревня',
+      review: reviewPacket({ relationChanges: [relationChange()] }),
+      step: 'canon-facts',
+    });
+
+    expect(otherStep.createRelation).not.toHaveBeenCalled();
+  });
+});
+
+function stubDeps(
+  overrides: Partial<StoryCompletionRelationApplyDependencies>,
+): StoryCompletionRelationApplyDependencies {
+  return {
+    listRelations: vi.fn().mockResolvedValue([]),
+    createRelation: vi.fn().mockResolvedValue(relationRow({})),
+    updateRelation: vi.fn().mockResolvedValue(relationRow({})),
+    recordRevision: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+}
+
+function relationResult(
+  overrides: Partial<StoryCompletionRelationChange['result']> = {},
+): StoryCompletionRelationChange['result'] {
+  return {
+    sourceEntityId: 'anna',
+    targetEntityId: 'ben',
+    sourceLabel: 'Анна',
+    targetLabel: 'Бен',
+    relationType: 'союзник',
+    strength: 3,
+    visibility: 'assistant-visible',
+    note: '',
+    ...overrides,
+  };
+}
+
+function relationChange(
+  overrides: Partial<StoryCompletionRelationChange> = {},
+): StoryCompletionRelationChange {
+  return {
+    id: 'rel-change-1',
+    relation: 'new',
+    action: 'create',
+    existingRelation: null,
+    result: relationResult(),
+    decision: 'approved',
+    ...overrides,
+  };
+}
+
+function reviewPacket(
+  overrides: Partial<StoryCompletionReviewPacket> = {},
+): StoryCompletionReviewPacket {
+  return storyCompletionReviewPacketSchema.parse({
+    version: 1,
+    id: 'review-1',
+    status: 'pending',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: timestamp,
+    source: { lastMessageId: null, stateSnapshotId: null, summaryId: null },
+    sceneSummary: { text: 'Итог сцены.', decision: 'approved' },
+    ...overrides,
+  });
+}
+
+function relationRow(overrides: Partial<StoryRelationRow>): StoryRelationRow {
+  return {
+    id: 'rel-x',
+    project_id: 'project-1',
+    source_entity_id: 'anna',
+    target_entity_id: 'ben',
+    relation_type: 'союзник',
+    strength: 0,
+    status: 'active',
+    visibility: 'assistant-visible',
+    attributes_json: {},
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  } as StoryRelationRow;
+}

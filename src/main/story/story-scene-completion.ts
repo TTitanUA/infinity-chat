@@ -140,11 +140,13 @@ export async function buildStorySceneCompletionReview(
     ),
     canonFacts: [],
     storylineUpdates: [],
+    relationChanges: [],
     patchNotes: [],
     applied: {
       memoryItemIds: [],
       storyEventIds: [],
       storyEntityIds: [],
+      storyRelationIds: [],
     },
   };
 }

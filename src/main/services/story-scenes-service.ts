@@ -41,6 +41,15 @@ import {
   listIncompleteCompletionCodexItems,
   type StoryCompletionCodexApplyDependencies,
 } from '@main/story/story-scene-completion-codex-apply';
+import {
+  applyCompletionRelationMergeUpdates,
+  applyStoryCompletionRelationChanges,
+  assertNoAppliedCompletionRelationEdits,
+  collectCompletionRelationAppliedIds,
+  listIncompleteCompletionRelationItems,
+  type StoryCompletionRelationApplyDependencies,
+} from '@main/story/story-scene-completion-relation-apply';
+import type { StorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
@@ -51,6 +60,7 @@ import {
   type StoryCompletionMemoryReflection,
   type StoryCompletionReviewApplyInput,
   type StoryCompletionReviewPacket,
+  type StoryCompletionRelationChange,
   type StoryCompletionReviewStep,
   type StoryCompletionStorylineUpdate,
 } from '@shared/story-completion';
@@ -137,6 +147,7 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneCompletionMemoryReflectionRegenerator?: StorySceneMemoryReflectionRegenerator;
   readonly storySceneCanonExtractor?: StorySceneCanonExtractor;
   readonly storySceneStorylineExtractor?: StorySceneStorylineExtractor;
+  readonly storySceneRelationExtractor?: StorySceneRelationExtractor;
   readonly storySceneGoalDraftGenerator?: StorySceneGoalDraftGenerator;
 };
 
@@ -148,6 +159,12 @@ export function createStoryScenesService(
     listEntities: (input) => repositories.storyCodex.listEntities(input),
     createEntity: (input) => repositories.storyCodex.createEntity(input),
     updateEntity: (input) => repositories.storyCodex.updateEntity(input),
+    recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
+  };
+  const storyRelationApplyDependencies: StoryCompletionRelationApplyDependencies = {
+    listRelations: (input) => repositories.storyCodex.listRelations(input),
+    createRelation: (input) => repositories.storyCodex.createRelation(input),
+    updateRelation: (input) => repositories.storyCodex.updateRelation(input),
     recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
   };
 
@@ -483,6 +500,7 @@ export function createStoryScenesService(
           ...builtReview,
           canonFacts: codexCandidates.canonFacts,
           storylineUpdates: codexCandidates.storylineUpdates,
+          relationChanges: codexCandidates.relationChanges,
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -540,10 +558,17 @@ export function createStoryScenesService(
         review: applyPlan.review,
         step: 'all',
       });
+      const relationApply = await applyStoryCompletionRelationChanges({
+        deps: storyRelationApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: codexApply.review,
+        step: 'all',
+      });
       const appliedAt = new Date().toISOString();
-      const appliedIds = collectCompletionReviewAppliedIds(codexApply.review);
+      const appliedIds = collectCompletionReviewAppliedIds(relationApply.review);
       const appliedReview = storyCompletionReviewPacketSchema.parse({
-        ...codexApply.review,
+        ...relationApply.review,
         status: 'applied',
         updatedAt: appliedAt,
         appliedAt,
@@ -606,9 +631,16 @@ export function createStoryScenesService(
         review: stepPlan.review,
         step: parsed.step,
       });
+      const relationApply = await applyStoryCompletionRelationChanges({
+        deps: storyRelationApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: codexApply.review,
+        step: parsed.step,
+      });
       const plannedReview = storyCompletionReviewPacketSchema.parse({
-        ...codexApply.review,
-        applied: collectCompletionReviewAppliedIds(codexApply.review),
+        ...relationApply.review,
+        applied: collectCompletionReviewAppliedIds(relationApply.review),
       });
       const nextReview = areCompletionReviewsEqual(plannedReview, review)
         ? plannedReview
@@ -1014,8 +1046,9 @@ async function extractCompletionCodexCandidates(
 ): Promise<{
   readonly canonFacts: readonly StoryCompletionCanonFact[];
   readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
+  readonly relationChanges: readonly StoryCompletionRelationChange[];
 }> {
-  const [canonFacts, storylineUpdates] = await Promise.all([
+  const [canonFacts, storylineUpdates, relationChanges] = await Promise.all([
     safeExtractCompletionCodex(
       () => dependencies.storySceneCanonExtractor?.extract(request),
       (result) => result.canonFacts,
@@ -1026,9 +1059,14 @@ async function extractCompletionCodexCandidates(
       (result) => result.storylineUpdates,
       'storylines',
     ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneRelationExtractor?.extract(request),
+      (result) => result.relationChanges,
+      'relations',
+    ),
   ]);
 
-  return { canonFacts, storylineUpdates };
+  return { canonFacts, storylineUpdates, relationChanges };
 }
 
 async function safeExtractCompletionCodex<TResult, TItem>(
@@ -1395,6 +1433,10 @@ function collectCompletionReviewAppliedIds(
       ...review.applied.storyEntityIds,
       ...collectCompletionCodexAppliedEntityIds(review),
     ]),
+    storyRelationIds: uniqueIds([
+      ...review.applied.storyRelationIds,
+      ...collectCompletionRelationAppliedIds(review),
+    ]),
   };
 }
 
@@ -1417,6 +1459,7 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `canon:${item.id}`),
     ...listIncompleteCompletionCodexItems(review),
+    ...listIncompleteCompletionRelationItems(review),
     ...review.patchNotes
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `patch:${item.id}`),
@@ -1429,9 +1472,13 @@ function mergeCompletionReviewApplyInput(
 ): StoryCompletionReviewPacket {
   assertNoAppliedCompletionReviewEdits(review, input);
   assertNoAppliedCompletionCodexEdits(review, input);
+  assertNoAppliedCompletionRelationEdits(review, input);
 
-  return applyCompletionCodexMergeUpdates(
-    mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+  return applyCompletionRelationMergeUpdates(
+    applyCompletionCodexMergeUpdates(
+      mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+      input,
+    ),
     input,
   );
 }
