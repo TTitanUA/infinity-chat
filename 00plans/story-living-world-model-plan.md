@@ -269,11 +269,18 @@
 
 **Решения:** 8 (лог ревизий + откат), 9 (ревью по табам на уровне UI). **Зависит от:** Ф1–Ф4.
 
-- **5.1 Лог ревизий.** Новая таблица `story_entity_revisions` (миграция):
-  `id, project_id, entity_id|relation_id, source_session_id, source_scene_key, op,
-  delta_json, applied_at`. Сущность хранит текущее слитое значение; лог — история.
-  Репозиторий: `recordRevision`, `revertScene(sourceSceneKey)` (инверсия дельт).
-- **5.2 Расширить экстракт завершения на durable.** Сейчас пишутся только `rule`/`quest`
+**Статус:** 5.1 ✅, 5.4 ✅, 5.2-apply-wiring ✅ (существующие каналы canon/quest пишут ревизии и
+откатываются). Осталось: **5.2-новые-каналы** (атрибуты/связи/L2 — крупные LLM-экстракторы) и
+**5.3** (ревью по табам). См. журнал.
+
+- **5.1 Лог ревизий.** ✅ СДЕЛАНО (миграция 0027, репо `story-entity-revisions`). Таблица
+  `story_entity_revisions`: `id, project_id, source_session_id, source_scene_key, target_kind
+  (entity|relation|subjective), target_id, op (create|update), delta_json {before,after}, applied_at`
+  (полиморфный target вместо `entity_id|relation_id`). `recordRevision` + `revertScene(sceneKey)`
+  (инверсия newest-first с conflict-guard: пропускает таргеты, перезаписанные более поздней сценой).
+- **5.2 Расширить экстракт завершения на durable.** ⏳ ЧАСТИЧНО — apply существующих каналов
+  (`rule`/`quest`) теперь пишет ревизии через `recordRevision` (коммит, см. журнал). Осталось:
+  Сейчас пишутся только `rule`/`quest`
   (+память/события). Добавить каналы: изменения **атрибутов персонажей** (с видимостью),
   новые/обновлённые **связи** (объективный слой), консолидация **L2** (сцена→durable). Новые
   extractors по образцу `story-scene-canon-extractor.ts`; apply — расширить
@@ -283,9 +290,10 @@
   типизированных кандидатов: новый слой над `story-completion-review-sections-model.ts` —
   таб на целевую сущность, внутри все её дельты (атрибуты/связи/L2/канон). Бэкенд-формат
   кандидатов не меняем.
-- **5.4 Откат сцены в UI.** Кнопка «снести данные сцены X» → `revertScene`.
-- **Тесты:** revision round-trip + revert (инверсия), apply пишет ревизии идемпотентно,
-  регруппировка по сущностям.
+- **5.4 Откат сцены в UI.** ✅ СДЕЛАНО. IPC `storyScenes:listSceneRevisions`/`revertScene` +
+  секция «Откат данных сцены» в GM-панели (список сцен с числом правок + откат с подтверждением).
+- **Тесты:** revision round-trip + revert (инверсия) ✅, apply пишет ревизии идемпотентно ✅,
+  регруппировка по сущностям (для 5.3 — ⏳).
 
 ---
 
@@ -372,3 +380,15 @@
   GM-панель в `StoryDebugDialog` (self-contained `StoryGmPanel` + чистая `story-gm-panel-model`) —
   редакторы позиций/состояний/целей + форма раскрытия. tsc/lint зелёные; 1123 story (серийно) + 586
   app + 105 shared зелёные; DB-интеграция applyGmStateEdit/deleteState. **Дальше — Ф5 и Ф6.**
+- 2026-06-18 — **Ф5.1 + 5.4 + 5.2-apply-wiring реализованы** (3 коммита). `cb5ce4b4` (5.1): миграция
+  0027 `story_entity_revisions` + репо `recordRevision`/`listSceneRevisions`/`listTargetRevisions`/
+  `revertScene` (newest-first инверсия с conflict-guard, slice-builders для apply); полиморфный target
+  (entity/relation/subjective), composite-session FK. `a0da9449` (5.2-apply): существующий codex-apply
+  (canon→rule, storyline→quest) пишет по ревизии на каждый create/update (before=null для create),
+  sceneKey=session.title; идемпотентно по appliedEntityId. `73b05c03` (5.4): IPC
+  `listSceneRevisions`/`revertScene` + `listSceneRevisionSummaries` (группировка по сцене) + секция
+  «Откат данных сцены» в GM-панели (откат с подтверждением, инвалидация запросов). tsc/lint зелёные;
+  новые DB-интеграции (revision round-trip/revert/diverged-skip/summary, apply→ревизии идемпотентно→
+  revert) + 110 parity + 586 app зелёные. **Осталось по Ф5: 5.2-новые-каналы** (атрибуты/связи/L2 —
+  крупные LLM-экстракторы, развилка separate-vs-combined + стоимость на локалке) **и 5.3** (ревью по
+  табам). Решение по 5.1: один полиморфный target_kind+target_id вместо двух nullable колонок.
