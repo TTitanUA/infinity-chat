@@ -18,6 +18,7 @@ import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import type { StoryCandidateSource } from './story-candidate-pool';
 import {
+  buildStoryNpcPrivateRedactionTextByHolder,
   buildStoryNpcProfileContextByHolder,
   collectStoryProfileContextSceneEntityIds,
 } from './story-runtime-profile-context';
@@ -108,6 +109,12 @@ export async function prepareStoryV2Turn(input: {
     sceneEntityIds: collectStoryProfileContextSceneEntityIds(input.sceneSetup),
     holderEntityIds: aiPersonalEntityIds,
   });
+  // Ф6.1: источник firewall-редакции — приватные атрибуты холдера (вместо устаревшего private_notes).
+  const privateRedactionByHolder = buildStoryNpcPrivateRedactionTextByHolder({
+    entities: input.storyEntities,
+    profileFields: input.storyProfileFields,
+    holderEntityIds: aiPersonalEntityIds,
+  });
   const npcFocusByHolder = buildStoryNpcFocusByHolder({
     holderEntityIds: aiPersonalEntityIds,
     rows: subjectiveRows,
@@ -130,7 +137,13 @@ export async function prepareStoryV2Turn(input: {
       names: [ref?.label, ref?.name].filter(
         (name): name is string => typeof name === 'string' && name.trim().length > 0,
       ),
-      persona: buildStoryNpcPersona({ entityId, label, config, actor }),
+      persona: buildStoryNpcPersona({
+        entityId,
+        label,
+        config,
+        actor,
+        privateRedactionText: privateRedactionByHolder.get(entityId) ?? '',
+      }),
       subjectiveContextBlock:
         subjectiveContextBlocks.get(entityId) ?? 'Субъективный контекст персонажа:\nnone',
       profileContextBlock: profileContextByHolder.get(entityId) ?? '',
@@ -223,27 +236,26 @@ function buildStoryNpcPersona(input: {
   readonly label: string;
   readonly config: StoryCharacterAgentConfigRow | undefined;
   readonly actor: StoryAgenticActorLike | undefined;
+  readonly privateRedactionText: string;
 }): StoryNpcAgentPersona {
   if (input.config !== undefined) {
     return {
       entityId: input.entityId,
       displayName: input.config.display_name || input.label,
-      publicPersona: input.config.public_persona,
-      privateNotes: input.config.private_notes,
       initiative: readStoryInitiativeFromSettings(input.config.settings_json),
       goals: stringifyStoryJsonList(input.config.goals_json),
       boundaries: stringifyStoryJsonList(input.config.boundaries_json),
+      privateRedactionText: input.privateRedactionText,
     };
   }
 
   return {
     entityId: input.entityId,
     displayName: input.label,
-    publicPersona: input.actor?.instructions ?? '',
-    privateNotes: '',
     initiative: 'med',
     goals: input.actor?.roleLabel ? [input.actor.roleLabel] : [],
     boundaries: [],
+    privateRedactionText: input.privateRedactionText,
   };
 }
 

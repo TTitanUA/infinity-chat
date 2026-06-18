@@ -36,11 +36,13 @@ export const STORY_NPC_AGENT_MAX_ATTEMPTS = 3;
 export type StoryNpcAgentPersona = {
   readonly entityId: string;
   readonly displayName: string;
-  readonly publicPersona: string;
-  readonly privateNotes: string;
+  // Ф6.1: отыгрыш растворён в атрибуты сущности — публичную персону и скрытые заметки агент больше
+  // НЕ получает из конфига; характер приходит из profileContextBlock (L1-атрибуты). `initiative`/
+  // goals/boundaries — оркестрация. `privateRedactionText` — приватные атрибуты для firewall-редакции.
   readonly initiative: StoryInitiativeScale;
   readonly goals: readonly string[];
   readonly boundaries: readonly string[];
+  readonly privateRedactionText: string;
 };
 
 export type StoryNpcAgentOutcome = {
@@ -221,7 +223,7 @@ function toStoryNpcAgentOutcome(
   persona: StoryNpcAgentPersona,
   generated: GeneratedNpcOutput,
 ): StoryNpcAgentOutcome {
-  const fragments = collectStoryPrivateFragments(persona.privateNotes);
+  const fragments = collectStoryPrivateFragments(persona.privateRedactionText);
   const publicOutput = toStoryNpcPublicOutput({
     entityId: persona.entityId,
     action: redactStoryPrivateNullable(generated.action, fragments),
@@ -279,13 +281,11 @@ function buildStoryNpcAgentMessages(input: {
   const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
 
   // --- Кто ты (роль) -------------------------------------------------------
+  // Характер берётся из profileContextBlock (L1-атрибуты, Ф6.1) — отдельного поля персоны больше нет.
   const systemLines = [
     `Ты — ${persona.displayName}, персонаж интерактивной истории. Отыгрывай его от первого лица, в характере.`,
   ];
 
-  if (persona.publicPersona) {
-    systemLines.push(persona.publicPersona);
-  }
   if (persona.goals.length > 0) {
     systemLines.push(`Твои цели: ${persona.goals.join('; ')}.`);
   }
@@ -299,7 +299,7 @@ function buildStoryNpcAgentMessages(input: {
     systemLines.push(initiativeHint);
   }
 
-  const hiddenState = formatStoryNpcHiddenState(persona.privateNotes, input.subjectiveContextBlock);
+  const hiddenState = formatStoryNpcHiddenState(input.subjectiveContextBlock);
 
   if (hiddenState.length > 0) {
     systemLines.push(
@@ -440,15 +440,10 @@ function formatStoryNpcInitiativeHint(initiative: StoryInitiativeScale): string 
   return null;
 }
 
-// privateNotes + почищенный субъективный блок (без служебного заголовка и «none»).
-function formatStoryNpcHiddenState(privateNotes: string, subjectiveContextBlock: string): string[] {
+// Почищенный субъективный блок (без служебного заголовка и «none»). Ф6.1: persona/privateNotes
+// больше не источник скрытого — приватный характер приходит из profileContextBlock (L1).
+function formatStoryNpcHiddenState(subjectiveContextBlock: string): string[] {
   const lines: string[] = [];
-  const notes = privateNotes.trim();
-
-  if (notes.length > 0) {
-    lines.push(notes);
-  }
-
   const subjective = subjectiveContextBlock
     .replace(/^Субъективный контекст персонажа:\s*/u, '')
     .trim();

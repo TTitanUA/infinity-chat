@@ -316,9 +316,8 @@ function formatStoryNpcAgenda(npc: StoryV2Npc | undefined): string {
     return '';
   }
 
-  const parts = [...npc.persona.goals, npc.persona.publicPersona].filter(
-    (part) => part.trim().length > 0,
-  );
+  // Ф6.1: персона растворена в атрибуты — агенда строится из целей (характер берётся из L1).
+  const parts = [...npc.persona.goals].filter((part) => part.trim().length > 0);
 
   return parts.length === 0 ? npc.label : parts.join('. ');
 }

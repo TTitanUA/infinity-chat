@@ -129,6 +129,52 @@ export function buildStoryNpcProfileContextByHolder(input: {
   return byHolder;
 }
 
+/**
+ * Ф6.1 (растворение персоны): источник фрагментов для firewall-редакции вместо устаревшего
+ * `private_notes`. Для каждого холдера собирает значения его ПРИВАТНЫХ атрибутов (resolved private),
+ * которые затем вырезаются из публичного выхода НПС. Покрывает все включённые приватные атрибуты,
+ * а не только include_in_context — defense-in-depth (лишняя редакция невидимого секрета безвредна).
+ */
+export function buildStoryNpcPrivateRedactionTextByHolder(input: {
+  readonly entities: readonly StoryEntityRow[];
+  readonly profileFields: readonly StoryEntityProfileFieldRow[];
+  readonly holderEntityIds: readonly string[];
+}): Map<string, string> {
+  const byHolder = new Map<string, string>();
+  const holders = new Set(input.holderEntityIds);
+  const attributeFields = input.profileFields.filter(
+    (field) => field.is_enabled && field.storage_path === `attributes.${field.key}`,
+  );
+
+  for (const entity of input.entities) {
+    if (!holders.has(entity.id) || entity.status !== 'active') {
+      continue;
+    }
+
+    const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
+    const visibilityMap = normalizeStoryAttributeVisibilityMap(
+      decodeJson<JsonValue>(entity.attribute_visibility_json),
+    );
+    const privateValues = attributeFields
+      .filter((field) => isProfileFieldApplicableToAttributes(field, entity.kind_id, attributes))
+      .filter(
+        (field) =>
+          resolveAttributeVisibility(
+            { key: field.key, defaultVisibility: field.default_visibility },
+            { attributeVisibility: visibilityMap },
+          ) === 'private',
+      )
+      .map((field) => formatAttributeValue(attributes[field.key]))
+      .filter((value) => value.length > 0);
+
+    if (privateValues.length > 0) {
+      byHolder.set(entity.id, privateValues.join('\n'));
+    }
+  }
+
+  return byHolder;
+}
+
 function toPromptField(field: StoryEntityProfileFieldRow) {
   return {
     description: field.description,

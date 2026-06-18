@@ -240,12 +240,16 @@ export function StoryCharacterScreenContent({
             </select>
           </label>
           <label className={styles.field}>
-            <span>Публичная персона агента</span>
+            <span>Публичная персона агента (legacy)</span>
             <textarea
-              aria-label="Публичная персона агента"
+              aria-label="Публичная персона агента (legacy)"
               onChange={(event) => onAgentChange({ publicPersona: event.currentTarget.value })}
               value={form.agent.publicPersona}
             />
+            <small className={styles.fieldHint}>
+              Устарело: характер агента теперь берётся из атрибутов персонажа. Перенесите содержимое в
+              атрибуты — это поле больше не передаётся агенту.
+            </small>
           </label>
           <div className={styles.twoColumns}>
             <label className={styles.field}>
@@ -266,12 +270,16 @@ export function StoryCharacterScreenContent({
             </label>
           </div>
           <label className={styles.field}>
-            <span>Приватные заметки агента</span>
+            <span>Приватные заметки агента (legacy)</span>
             <textarea
-              aria-label="Приватные заметки агента"
+              aria-label="Приватные заметки агента (legacy)"
               onChange={(event) => onAgentChange({ privateNotes: event.currentTarget.value })}
               value={form.agent.privateNotes}
             />
+            <small className={styles.fieldHint}>
+              Устарело: скрытые черты и секреты задавайте приватными атрибутами персонажа — они же
+              питают защиту от утечки. Это поле больше не передаётся агенту.
+            </small>
           </label>
         </section>
 

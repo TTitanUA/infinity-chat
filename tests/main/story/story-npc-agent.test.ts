@@ -12,10 +12,10 @@ import type { StoryScenePrivateMemory, StorySceneSharedMemory } from '@shared/st
 const PERSONA: StoryNpcAgentPersona = {
   entityId: 'anna',
   displayName: 'Анна',
-  publicPersona: 'Сдержанная, наблюдательная.',
-  privateNotes: 'Анна тайно отравила деда прошлой зимой.',
+  initiative: 'med',
   goals: ['не выдать тайну'],
   boundaries: [],
+  privateRedactionText: 'Анна тайно отравила деда прошлой зимой.',
 };
 
 const SHARED: StorySceneSharedMemory = {

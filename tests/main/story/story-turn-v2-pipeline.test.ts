@@ -41,10 +41,10 @@ function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, '
     persona: {
       entityId,
       displayName: label,
-      publicPersona: `${label} — наблюдательная.`,
-      privateNotes: '',
+      initiative: 'med',
       goals: [`${label}: цель`],
       boundaries: [],
+      privateRedactionText: '',
     },
     subjectiveContextBlock: 'Субъективный контекст персонажа:\nnone',
     currentThought: focus?.currentThought ?? null,
