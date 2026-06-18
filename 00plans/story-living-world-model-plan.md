@@ -79,10 +79,32 @@
 
 ---
 
-## Ф2 — Субъектив durable на проекте + L2 как карта знаний + раскрытие
+## Ф2 — Субъектив durable на проекте + L2 как карта знаний + раскрытие — ✅ СДЕЛАНО (2026-06-18)
 
 **Решения:** 1 (эфемерная сцена + durable проект), §5a (раскрытие: привязка к атрибуту,
 триггер из прозы + ручной, «кто знает» из L2). **Зависит от:** Ф1.
+
+**Как легло (as-built):**
+- 2.1 (решение: **колонка `scope`, одна таблица**): миграция `0026` — `scope`
+  (`scene|session|project`, default `session`) + два частичных unique-индекса (project
+  identity без session_id; session identity с ним). `resolveStorySubjectiveScope(kind)` в
+  shared — единый источник правды (durable=sentiment/belief/phantom/desiredImage→project,
+  volatile=currentThought/drive→session). Upsert ветвится по scope; `listStatesForHolders`
+  отдаёт project-строки из любой сессии + volatile текущей. `isSubjectiveStateForProposal`
+  больше не сверяет session_id.
+- 2.2/2.4: `aboutAttribute` в `storySubjectiveValueSchema` (едет в value_json, без миграции;
+  коэрсер 9b сохраняет). Чистый `src/shared/story-belief-truth.ts`:
+  `classifyBeliefVsTruth` (token-overlap + префикс-стемминг + порог confidence →
+  correct/wrong/partial/unlinked) и `whoKnows` (из L2, без хранимого knownBy).
+- 2.3: промпт 9b ловит «узнал/услышал» (слух=низкий confidence) + опц. `aboutAttribute`.
+- 2.5: репо `listEntityPerspectiveStates` + IPC `storyCodex:listEntityPerspectives` + сервис
+  + preload + DTO-маппер; рендер-модель `story-character-perspectives-model.ts` (панели «как
+  его видят» / «как он видит других», бейджи verdict) + секция на экране персонажа.
+- **Follow-up:** 9b пока НЕ получает словарь fieldKeys → `aboutAttribute` снисходителен
+  (часто null); словарь подвезёт компиляция образа Ф4 (4.2). Раскрытие пока эмерджентное (из
+  прозы); ручное GM-раскрытие в инспекторе — Ф4 (4.4).
+- Тесты: scope durable-через-сессии/volatile-per-session; classify/whoKnows; perspectives-модель;
+  round-trip обновлены. tsc/lint/сьюты зелёные.
 
 - **2.1 Скоуп subjective → проект.** `story_subjective_states`/`_proposals` сейчас
   `(project_id, session_id, …)`. Решить: (а) добавить `scope` (`scene|session|project`)
@@ -109,10 +131,34 @@
 
 ---
 
-## Ф3 — Связи: объективный слой + перспектива через субъектив
+## Ф3 — Связи: объективный слой + перспектива через субъектив — ✅ СДЕЛАНО (2026-06-18)
 
 **Решения:** 4 (связь = объективный слой; перспектива в субъективе; strength = объективная
 база). **Зависит от:** Ф2. **Сливает backlog:** «Двухсторонние связи» + «rel в пул».
+
+**Как легло (as-built):**
+- 3.1: семантика объект-only задокументирована в `story-relation-screen-model.ts` (док-коммент
+  экрана) и новом `src/main/story/story-relation-candidates.ts` (рантайм-форматтер объективного
+  слоя). Перспектива сторон НЕ на связи — она в L2 (holder→target, sentiment/belief), видна на
+  экране персонажа (панель перспектив Ф2.5). `strength` оставлен как объективная авторская база.
+- 3.3 (ядро): связи заведены кандидатами ретрива. `buildStoryRelationCandidates` строит **одну
+  объективную строку на связь, продублированную под каждую сторону-холдера** (`r@holderA`,
+  `r@holderB`), каждый со своим `subjectEntityId`. Ключевое: `subjectEntityId` был неиспользуемым
+  семом — теперь это **реальный firewall** через новый `selectStoryCandidatesForSubject` (кандидат
+  без субъекта — общий; с субъектом — только своему холдеру), применяется в per-NPC реранке
+  (`rerankStoryCandidatesForNpcs`). prepare фечит `listRelations`, фильтрует
+  `active && visibility !== 'private'` (видимость гейтит объективный слой), декодит summary,
+  скоупит на `aiPersonalEntityIds`.
+- 3.2: холдер получает объективный слой СВОИХ связей через скоупленный пул + свою L2-перспективу
+  партнёра через существующий `subjectiveContextBlock` (уже holder-firewall'ится). Нарратор/писатель
+  всеведущ: relation-блок даёт `buildStoryCanonContext` (обе стороны), реранк полного пула — без
+  субъект-фильтра (дубль `r@A`/`r@B` в пуле писателя безвреден — его авторитетные связи из канона).
+- 3.4: миграция односторонних задокументирована в доке `story-relation-candidates.ts` — историческая
+  `source→target` = объективный слой; былая «перспектива source» теперь в L2; перспектива target
+  пуста до заполнения сюжетом; объективный слой читается симметрично. Данные не ломаются, миграции нет.
+- Тесты: `story-relation-candidates.test.ts` (скоуп per holder, формат, кромки),
+  `story-candidate-pool.test.ts` (+`selectStoryCandidatesForSubject` firewall),
+  `story-npc-retrieval.test.ts` (+чужая связь не течёт в реранк). tsc/lint/сьюты зелёные.
 
 - **3.1 Связь = объективный слой.** Зафиксировать семантику: `story_relations`
   (`relation_type`, `strength`, `attributes_json`) — только объективный/нейтральный слой,
@@ -222,4 +268,15 @@
 - 2026-06-18 — **Ф1 реализована** (миграции 0024/0025, contracts, repo, DTO, чистые функции
   видимости, UI-переключатель, viewer-aware firewall в profile-context + тесты). tsc/lint/тесты
   зелёные. Решение по 1.2: отдельная колонка `attribute_visibility_json` (не reserved-key).
-  Следующее — Ф2.
+- 2026-06-18 — **Ф2 реализована** (миграция 0026 scope-колонка; durable-на-проекте субъектив;
+  belief↔attribute + classifyBeliefVsTruth/whoKnows; промпт 9b узнал/услышал+aboutAttribute;
+  IPC listEntityPerspectives + панель перспектив на экране персонажа). Решение 2.1: колонка
+  scope, одна таблица. tsc/lint/сьюты зелёные. Коммиты: 8cb1463e, 268b1ab0, 2b912971.
+  Следующее — Ф3 (связи: объективный слой + перспектива через субъектив).
+- 2026-06-18 — **Ф3 реализована** (без миграции). Связь = объективный слой (док в
+  relation-screen-model + новый `story-relation-candidates`); связи заведены кандидатами ретрива,
+  субъект-скоупленные per holder; `subjectEntityId` стал реальным firewall через новый
+  `selectStoryCandidatesForSubject` (применён в per-NPC реранке); prepare фечит/фильтрует/скоупит
+  связи; L2-перспектива партнёра — через существующий holder-firewall'ленный subjectiveContextBlock;
+  писатель всеведущ (канон + полный пул). tsc/lint/сьюты зелёные. Следующее — Ф4 (живой стейт сцены:
+  состояние + образ + цели + инспектор).

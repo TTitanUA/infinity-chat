@@ -1,4 +1,5 @@
 import type { StoryCandidate } from '@shared/story-scene-memory';
+import { selectStoryCandidatesForSubject } from './story-candidate-pool';
 import type {
   StoryReranker,
   StoryRerankerSelection,
@@ -42,6 +43,8 @@ export type StoryNpcRerankRequest = {
 };
 
 // Реранкаем общий пул под каждого активного НПС параллельно; возвращаем срез на entityId.
+// Пул перед реранком субъект-скоупится под холдера (firewall Ф3): чужие субъект-привязанные
+// кандидаты (связи/память другого персонажа) в его срез не попадают.
 export async function rerankStoryCandidatesForNpcs(input: {
   readonly reranker: StoryReranker;
   readonly selection: StoryRerankerSelection;
@@ -56,7 +59,7 @@ export async function rerankStoryCandidatesForNpcs(input: {
           request.entityId,
           await input.reranker.rerank({
             query: request.query,
-            candidates: input.pool,
+            candidates: selectStoryCandidatesForSubject(input.pool, request.entityId),
             selection: input.selection,
             topK: input.topK,
           }),

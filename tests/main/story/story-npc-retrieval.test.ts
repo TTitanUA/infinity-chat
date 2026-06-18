@@ -75,4 +75,50 @@ describe('rerankStoryCandidatesForNpcs', () => {
     expect(result.get('max')?.debug.query).toBe('q-max');
     expect(rerank).toHaveBeenCalledTimes(2);
   });
+
+  it('subject-scopes the pool per holder so another holder relation does not leak', async () => {
+    const scopedPool: StoryCandidate[] = [
+      { id: 'g', kind: 'fact', text: 'общий' },
+      { id: 'rel-anna', kind: 'rel', text: 'связь Анны', subjectEntityId: 'anna' },
+      { id: 'rel-max', kind: 'rel', text: 'связь Макса', subjectEntityId: 'max' },
+    ];
+    const seenByQuery = new Map<string, readonly StoryCandidate[]>();
+    const rerank = vi.fn(
+      async (input: { query: string; candidates: readonly StoryCandidate[]; topK: number }) => {
+        seenByQuery.set(input.query, input.candidates);
+
+        return {
+          selected: input.candidates.map((candidate) => ({ candidate })),
+          debug: {
+            modelId: 'r',
+            query: input.query,
+            candidateCount: input.candidates.length,
+            topK: input.topK,
+            ranked: [],
+          },
+        };
+      },
+    );
+    const reranker: StoryReranker = { rerank };
+
+    await rerankStoryCandidatesForNpcs({
+      reranker,
+      selection: SELECTION,
+      pool: scopedPool,
+      requests: [
+        { entityId: 'anna', query: 'q-anna' },
+        { entityId: 'max', query: 'q-max' },
+      ],
+      topK: 5,
+    });
+
+    expect((seenByQuery.get('q-anna') ?? []).map((candidate) => candidate.id)).toEqual([
+      'g',
+      'rel-anna',
+    ]);
+    expect((seenByQuery.get('q-max') ?? []).map((candidate) => candidate.id)).toEqual([
+      'g',
+      'rel-max',
+    ]);
+  });
 });

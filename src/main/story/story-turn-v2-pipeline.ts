@@ -106,6 +106,8 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly shared: StorySceneSharedMemory;
   readonly establishedFacts: readonly string[];
   readonly memoryItems: readonly StoryCandidateSource[];
+  // Объективный слой связей present-холдеров, субъект-скоупленный per holder (Ф3.3).
+  readonly relations: readonly StoryCandidateSource[];
   readonly npcs: readonly StoryV2Npc[];
   readonly priorAssistantMessage: string | null;
   readonly recentTranscript: string;
@@ -125,6 +127,7 @@ export async function runStoryTurnV2Pipeline(input: {
     shared: input.shared,
     establishedFacts: input.establishedFacts,
     memoryItems: input.memoryItems,
+    relations: input.relations,
   });
 
   const npcByEntityId = new Map(input.npcs.map((npc) => [npc.entityId, npc]));

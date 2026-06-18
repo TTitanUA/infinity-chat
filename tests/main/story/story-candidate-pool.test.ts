@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStoryCandidatePool,
   MAX_STORY_CANDIDATE_TEXT,
+  selectStoryCandidatesForSubject,
   type StoryCandidatePoolInput,
 } from '@main/story/story-candidate-pool';
-import { formatStoryCandidateLine, type StorySceneSharedMemory } from '@shared/story-scene-memory';
+import {
+  formatStoryCandidateLine,
+  type StoryCandidate,
+  type StorySceneSharedMemory,
+} from '@shared/story-scene-memory';
 
 function sharedMemory(
   overrides: Partial<StorySceneSharedMemory> = {},
@@ -80,5 +85,26 @@ describe('story candidate pool', () => {
     expect(
       buildStoryCandidatePool({ shared: sharedMemory({ openQuestions: [], beats: [] }) }),
     ).toEqual([]);
+  });
+});
+
+describe('selectStoryCandidatesForSubject (firewall scope)', () => {
+  const pool: StoryCandidate[] = [
+    { id: 'g1', kind: 'fact', text: 'общий факт' },
+    { id: 'r-anna', kind: 'rel', text: 'связь Анны', subjectEntityId: 'anna' },
+    { id: 'r-max', kind: 'rel', text: 'связь Макса', subjectEntityId: 'max' },
+  ];
+
+  it('keeps global candidates and only the holder-own subject-scoped ones', () => {
+    expect(selectStoryCandidatesForSubject(pool, 'anna').map((candidate) => candidate.id)).toEqual([
+      'g1',
+      'r-anna',
+    ]);
+  });
+
+  it('does not leak another holder subject-scoped candidate', () => {
+    const annaIds = selectStoryCandidatesForSubject(pool, 'anna').map((candidate) => candidate.id);
+
+    expect(annaIds).not.toContain('r-max');
   });
 });

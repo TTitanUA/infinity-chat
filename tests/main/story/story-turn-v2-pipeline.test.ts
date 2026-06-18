@@ -98,6 +98,9 @@ function baseInput(adapter: ProviderAdapter, reranker: StoryReranker) {
     shared: SHARED,
     establishedFacts: ['Игрок пришёл из-за деда'],
     memoryItems: [{ id: 'm1', text: 'Анна не доверяет Максу' }],
+    relations: [
+      { id: 'r1@anna', text: 'Анна → Макс: бывшие (сила 40)', subjectEntityId: 'anna' },
+    ],
     npcs: [npc('anna', 'Анна'), npc('max', 'Макс')],
     priorAssistantMessage: 'Утро было тихим.',
     recentTranscript: '',

@@ -5,6 +5,15 @@ import {
   readStoryEntityNameAttribute,
 } from '@shared/story-entity-refs';
 
+/**
+ * Экран связи редактирует **объективный/нейтральный слой** `story_relations` (живая модель мира,
+ * решение 4): тип связи, `strength` (объективная авторская база — другая ось, чем живое sentiment),
+ * объективные атрибуты (summary/dynamics/tension/evidence/notes), видимость. Перспектива сторон
+ * (как один воспринимает другого) здесь НЕ хранится — это субъектив L2 (holder→target, через
+ * sentiment/belief), он копится по ходу игры и виден на экране персонажа (панель «перспективы»).
+ * Рантайм-форматтер объективного слоя для ретрива — `@main/story/story-relation-candidates`.
+ */
+
 export type StoryEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
 

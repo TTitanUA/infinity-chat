@@ -1,5 +1,6 @@
 import type { Repositories } from '@main/db/repositories';
-import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
+import { decodeJson } from '@main/db/json';
+import type { MessageRow, ProjectRow, SessionRow, StoryRelationRow } from '@main/db/schema';
 import type { ProviderAdapter } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
@@ -8,6 +9,10 @@ import type { StoryMechanicsState } from '@shared/story-state';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import type { StoryCandidateSource } from './story-candidate-pool';
+import {
+  buildStoryRelationCandidates,
+  type StoryObjectiveRelation,
+} from './story-relation-candidates';
 import type { StoryNpcAgentPersona } from './story-npc-agent';
 import { resolveStoryRerankerSelection } from './story-reranker-selection';
 import type { StoryReranker } from './story-reranker';
@@ -31,7 +36,7 @@ import {
 export async function prepareStoryV2Turn(input: {
   readonly repositories: Pick<
     Repositories,
-    'memory' | 'storySubjective' | 'storyCharacterAgents' | 'providers'
+    'memory' | 'storySubjective' | 'storyCharacterAgents' | 'storyCodex' | 'providers'
   >;
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
@@ -55,22 +60,24 @@ export async function prepareStoryV2Turn(input: {
   const presentEntityIds = collectStoryPresentEntityIds(input.sceneSetup);
   const refByEntityId = new Map(input.storyEntityRefs.map((ref) => [ref.id, ref]));
 
-  const [subjectiveRows, personaConfigs, memoryRows, rerankerSelection] = await Promise.all([
-    input.repositories.storySubjective.listStatesForHolders({
-      projectId: input.project.id,
-      sessionId: input.session.id,
-      holderEntityIds: aiPersonalEntityIds,
-    }),
-    input.repositories.storyCharacterAgents.listEnabledByEntityIds({
-      projectId: input.project.id,
-      entityIds: aiPersonalEntityIds,
-    }),
-    input.repositories.memory.listProjectMemory({
-      projectId: input.project.id,
-      sessionId: input.session.id,
-    }),
-    resolveStoryRerankerSelection(input.repositories, input.project),
-  ]);
+  const [subjectiveRows, personaConfigs, memoryRows, relationRows, rerankerSelection] =
+    await Promise.all([
+      input.repositories.storySubjective.listStatesForHolders({
+        projectId: input.project.id,
+        sessionId: input.session.id,
+        holderEntityIds: aiPersonalEntityIds,
+      }),
+      input.repositories.storyCharacterAgents.listEnabledByEntityIds({
+        projectId: input.project.id,
+        entityIds: aiPersonalEntityIds,
+      }),
+      input.repositories.memory.listProjectMemory({
+        projectId: input.project.id,
+        sessionId: input.session.id,
+      }),
+      input.repositories.storyCodex.listRelations({ projectId: input.project.id }),
+      resolveStoryRerankerSelection(input.repositories, input.project),
+    ]);
 
   const subjectiveContextBlocks = buildStorySubjectiveContextByHolder({
     holderEntityIds: aiPersonalEntityIds,
@@ -112,6 +119,16 @@ export async function prepareStoryV2Turn(input: {
     .filter((row) => row.status === 'active' && row.content.trim().length > 0)
     .map((row) => ({ id: row.id, text: row.content }));
 
+  // Связи как кандидаты ретрива (Ф3.3): объективный слой, субъект-скоупленный на сторону-холдера.
+  // Видимость гейтит объективный слой — private-связи в рантайм-пул не попадают.
+  const relationCandidates = buildStoryRelationCandidates({
+    relations: relationRows
+      .filter((row) => row.status === 'active' && row.visibility !== 'private')
+      .map(toStoryObjectiveRelation),
+    holderEntityIds: aiPersonalEntityIds,
+    labelOf: (entityId) => refByEntityId.get(entityId)?.label ?? entityId,
+  });
+
   const shared = buildStorySceneSharedMemory({
     scene: input.state.scene,
     sceneDirection: input.sceneSetup.sceneDirection,
@@ -143,6 +160,7 @@ export async function prepareStoryV2Turn(input: {
     shared,
     establishedFacts: input.state.scene.establishedFacts ?? [],
     memoryItems,
+    relations: relationCandidates,
     npcs,
     priorAssistantMessage,
     recentTranscript: input.recentTranscript,
@@ -190,6 +208,29 @@ function buildStoryNpcPersona(input: {
     goals: input.actor?.roleLabel ? [input.actor.roleLabel] : [],
     boundaries: [],
   };
+}
+
+function toStoryObjectiveRelation(row: StoryRelationRow): StoryObjectiveRelation {
+  return {
+    id: row.id,
+    sourceEntityId: row.source_entity_id,
+    targetEntityId: row.target_entity_id,
+    relationType: row.relation_type,
+    strength: row.strength,
+    summary: readStoryRelationSummary(row.attributes_json),
+  };
+}
+
+function readStoryRelationSummary(attributesJson: unknown): string | null {
+  const attributes = decodeJson<unknown>(attributesJson);
+
+  if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) {
+    return null;
+  }
+
+  const summary = (attributes as Record<string, unknown>)['summary'];
+
+  return typeof summary === 'string' ? summary : null;
 }
 
 function collectStoryPresentEntityIds(sceneSetup: StoryScenePreparation): string[] {

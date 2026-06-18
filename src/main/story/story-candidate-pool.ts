@@ -101,6 +101,21 @@ export function buildStoryCandidatePool(input: StoryCandidatePoolInput): StoryCa
   return out;
 }
 
+/**
+ * Субъект-скоуп пула под холдера (firewall Ф3): кандидат без `subjectEntityId` — общий (виден всем),
+ * кандидат с `subjectEntityId` — только своему холдеру. Так связи/память, привязанные к конкретному
+ * персонажу, не текут в пул другого. Нарратор/писатель всеведущ и реранкает НЕскоупленный пул.
+ */
+export function selectStoryCandidatesForSubject(
+  pool: readonly StoryCandidate[],
+  subjectEntityId: string,
+): StoryCandidate[] {
+  return pool.filter(
+    (candidate) =>
+      candidate.subjectEntityId === undefined || candidate.subjectEntityId === subjectEntityId,
+  );
+}
+
 function normalizeCandidateText(text: string): string {
   const collapsed = text.replace(/\s+/gu, ' ').trim();
 
