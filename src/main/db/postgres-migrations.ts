@@ -24,6 +24,7 @@ import storySubjectiveDriveSql from '../../../migrations/postgres/0022_story_sub
 import storyProfileFieldGenderScopeSql from '../../../migrations/postgres/0023_story_profile_field_gender_scope.sql?raw';
 import storyProfileFieldVisibilitySql from '../../../migrations/postgres/0024_story_profile_field_visibility.sql?raw';
 import storyEntityAttributeVisibilitySql from '../../../migrations/postgres/0025_story_entity_attribute_visibility.sql?raw';
+import storySubjectiveScopeSql from '../../../migrations/postgres/0026_story_subjective_scope.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -150,5 +151,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0025_story_entity_attribute_visibility',
     name: 'story entity per-attribute visibility overrides',
     sql: storyEntityAttributeVisibilitySql,
+  },
+  {
+    id: '0026_story_subjective_scope',
+    name: 'story subjective durability scope',
+    sql: storySubjectiveScopeSql,
   },
 ];

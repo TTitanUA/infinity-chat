@@ -2,6 +2,7 @@ import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
 import type {
   StorySubjectiveKind,
   StorySubjectiveProposalStatus,
+  StorySubjectiveScope,
   StorySubjectiveSource,
 } from '@shared/story-subjective';
 
@@ -416,6 +417,11 @@ export interface StorySubjectiveStatesTable {
   id: string;
   project_id: string;
   session_id: string;
+  scope: ColumnType<
+    StorySubjectiveScope,
+    StorySubjectiveScope | undefined,
+    StorySubjectiveScope
+  >;
   holder_entity_id: string;
   target_entity_id: string | null;
   target_entity_identity: ColumnType<string, never, never>;

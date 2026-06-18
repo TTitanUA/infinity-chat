@@ -4,7 +4,10 @@ import type {
   StorySubjectiveProposalStatus,
   StorySubjectiveSource,
 } from '@shared/story-subjective';
-import { storySubjectiveValueSchema } from '@shared/story-subjective';
+import {
+  resolveStorySubjectiveScope,
+  storySubjectiveValueSchema,
+} from '@shared/story-subjective';
 import { normalizeStorySubjectiveIdentity } from '@shared/story-subjective-identity';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
@@ -118,6 +121,7 @@ const STATE_COLUMNS = [
   'id',
   'project_id',
   'session_id',
+  'scope',
   'holder_entity_id',
   'target_entity_id',
   'target_entity_identity',
@@ -189,8 +193,15 @@ export function createStorySubjectiveRepository(
         .selectFrom('story_subjective_states')
         .select(STATE_COLUMNS)
         .where('project_id', '=', input.projectId)
-        .where('session_id', '=', input.sessionId)
         .where('holder_entity_id', 'in', holderEntityIds)
+        // Durable perspective (project scope) is visible across sessions; volatile psyche
+        // (session/scene scope) only within the current session.
+        .where((eb) =>
+          eb.or([
+            eb('scope', '=', 'project'),
+            eb.and([eb('scope', '<>', 'project'), eb('session_id', '=', input.sessionId)]),
+          ]),
+        )
         .orderBy('holder_entity_id', 'asc')
         .orderBy('kind', 'asc')
         .orderBy('state_key', 'asc')
@@ -342,45 +353,70 @@ async function upsertStorySubjectiveState(
   input: UpsertStorySubjectiveStateInput,
 ): Promise<StorySubjectiveStateRow> {
   const identity = normalizeStorySubjectiveIdentity(input);
+  const scope = resolveStorySubjectiveScope(identity.kind);
   const timestamp = nowIso();
   const value = storySubjectiveValueSchema.parse(input.value);
-  const row = await db
-    .insertInto('story_subjective_states')
-    .values({
-      id: createId(),
-      project_id: input.projectId,
-      session_id: input.sessionId,
-      holder_entity_id: input.holderEntityId,
-      target_entity_id: identity.targetEntityId,
-      kind: identity.kind,
-      state_key: identity.stateKey,
-      value_json: jsonb(value),
-      confidence: value.confidence,
-      evidence_json: jsonb(value.evidence),
-      source_message_id: input.sourceMessageId ?? null,
-      source: input.source ?? 'manual',
-      created_at: timestamp,
-      updated_at: timestamp,
-    })
-    .onConflict((oc) =>
-      oc
-        .columns([
-          'project_id',
-          'session_id',
-          'holder_entity_id',
-          'kind',
-          'state_key',
-          'target_entity_identity',
-        ])
-        .doUpdateSet((eb) => ({
-          source_message_id: eb.ref('excluded.source_message_id'),
-          source: eb.ref('excluded.source'),
-          updated_at: eb.ref('excluded.updated_at'),
-          value_json: eb.ref('excluded.value_json'),
-          confidence: eb.ref('excluded.confidence'),
-          evidence_json: eb.ref('excluded.evidence_json'),
-        })),
-    )
+  const insert = db.insertInto('story_subjective_states').values({
+    id: createId(),
+    project_id: input.projectId,
+    session_id: input.sessionId,
+    scope,
+    holder_entity_id: input.holderEntityId,
+    target_entity_id: identity.targetEntityId,
+    kind: identity.kind,
+    state_key: identity.stateKey,
+    value_json: jsonb(value),
+    confidence: value.confidence,
+    evidence_json: jsonb(value.evidence),
+    source_message_id: input.sourceMessageId ?? null,
+    source: input.source ?? 'manual',
+    created_at: timestamp,
+    updated_at: timestamp,
+  });
+  // Two partial unique indexes back the scopes: project identity ignores session_id (one
+  // opinion per project, provenance session refreshed on update), session identity keeps it.
+  const row = await (scope === 'project'
+    ? insert.onConflict((oc) =>
+        oc
+          .columns([
+            'project_id',
+            'holder_entity_id',
+            'kind',
+            'state_key',
+            'target_entity_identity',
+          ])
+          .where('scope', '=', 'project')
+          .doUpdateSet((eb) => ({
+            session_id: eb.ref('excluded.session_id'),
+            source_message_id: eb.ref('excluded.source_message_id'),
+            source: eb.ref('excluded.source'),
+            updated_at: eb.ref('excluded.updated_at'),
+            value_json: eb.ref('excluded.value_json'),
+            confidence: eb.ref('excluded.confidence'),
+            evidence_json: eb.ref('excluded.evidence_json'),
+          })),
+      )
+    : insert.onConflict((oc) =>
+        oc
+          .columns([
+            'project_id',
+            'session_id',
+            'holder_entity_id',
+            'kind',
+            'state_key',
+            'target_entity_identity',
+          ])
+          .where('scope', '<>', 'project')
+          .doUpdateSet((eb) => ({
+            source_message_id: eb.ref('excluded.source_message_id'),
+            source: eb.ref('excluded.source'),
+            updated_at: eb.ref('excluded.updated_at'),
+            value_json: eb.ref('excluded.value_json'),
+            confidence: eb.ref('excluded.confidence'),
+            evidence_json: eb.ref('excluded.evidence_json'),
+          })),
+      )
+  )
     .returning(STATE_COLUMNS)
     .executeTakeFirstOrThrow();
 

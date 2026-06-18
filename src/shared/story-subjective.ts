@@ -16,6 +16,19 @@ export const storySubjectiveProposalStatusValues = [
   'applied',
 ] as const;
 
+export const storySubjectiveScopeValues = ['scene', 'session', 'project'] as const;
+
+/**
+ * Volatile psyche (in-the-moment): ephemeral, scoped to the session/scene. Durable perspective
+ * (how the holder lastingly sees a target): accumulates at PROJECT scope across sessions.
+ */
+const storySubjectiveDurableKinds = new Set<string>([
+  'sentiment',
+  'belief',
+  'phantom',
+  'desiredImage',
+]);
+
 export const storySubjectiveSourceValues = ['manual', 'agent', 'extractor', 'system'] as const;
 
 const idSchema = z.string().trim().min(1);
@@ -35,7 +48,19 @@ const storySubjectiveValueDetailsSchema = z
 
 export const storySubjectiveKindSchema = z.enum(storySubjectiveKindValues);
 export const storySubjectiveProposalStatusSchema = z.enum(storySubjectiveProposalStatusValues);
+export const storySubjectiveScopeSchema = z.enum(storySubjectiveScopeValues);
 export const storySubjectiveSourceSchema = z.enum(storySubjectiveSourceValues);
+
+/**
+ * The storage scope a subjective kind belongs to: durable kinds persist at project level,
+ * volatile kinds (currentThought/drive) stay session-scoped. Single source of truth for both
+ * the upsert path and the durable/ephemeral read split.
+ */
+export function resolveStorySubjectiveScope(
+  kind: StorySubjectiveKind,
+): StorySubjectiveScope {
+  return storySubjectiveDurableKinds.has(kind) ? 'project' : 'session';
+}
 
 export const storySubjectiveValueSchema = z
   .object({
@@ -89,6 +114,7 @@ export const storySubjectiveProposalSchema = z
 
 export type StorySubjectiveKind = z.output<typeof storySubjectiveKindSchema>;
 export type StorySubjectiveProposalStatus = z.output<typeof storySubjectiveProposalStatusSchema>;
+export type StorySubjectiveScope = z.output<typeof storySubjectiveScopeSchema>;
 export type StorySubjectiveSource = z.output<typeof storySubjectiveSourceSchema>;
 export type StorySubjectiveValue = z.output<typeof storySubjectiveValueSchema>;
 export type StorySubjectiveState = z.output<typeof storySubjectiveStateSchema>;

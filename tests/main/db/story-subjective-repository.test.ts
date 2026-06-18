@@ -60,13 +60,15 @@ describe('story subjective repository', () => {
         stateKey: 'toward-player',
         value: subjectiveValue({ summary: 'Ben remains unsure.' }),
       });
+      // Volatile psyche stays scoped to its own session, so a currentThought written in
+      // another session must not surface in this session's list.
       await repos.storySubjective.upsertState({
         projectId: project.id,
         sessionId: otherSession.id,
         holderEntityId: anna.id,
-        targetEntityId: player.id,
-        kind: 'sentiment',
-        stateKey: 'toward-player',
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'surface',
         value: subjectiveValue({ summary: 'Anna feels differently elsewhere.' }),
       });
 
@@ -87,12 +89,109 @@ describe('story subjective repository', () => {
           id: inserted.id,
           project_id: project.id,
           session_id: session.id,
+          scope: 'project',
           holder_entity_id: anna.id,
           target_entity_id: player.id,
           kind: 'sentiment',
           state_key: 'toward-player',
         }),
       ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('keeps durable perspective at project scope across sessions, volatile psyche per session', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player } = await createStoryFixture(repos);
+      const laterSession = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Later Scene',
+      });
+
+      // Durable sentiment in session 1, then "again" in session 2 — converges to one project row.
+      const first = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({ summary: 'Anna is wary of the player.' }),
+      });
+      const converged = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: laterSession.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({ summary: 'Anna has come to trust the player.' }),
+      });
+
+      // Volatile currentThought: a distinct ephemeral row per session.
+      await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'surface',
+        value: subjectiveValue({ summary: 'First-session surface thought.' }),
+      });
+      await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: laterSession.id,
+        holderEntityId: anna.id,
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'surface',
+        value: subjectiveValue({ summary: 'Later-session surface thought.' }),
+      });
+
+      // Same durable row, updated in place; provenance session refreshed to the later session.
+      expect(converged.id).toBe(first.id);
+      expect(converged.scope).toBe('project');
+      expect(converged.session_id).toBe(laterSession.id);
+      expect(converged.value_json).toMatchObject({ summary: 'Anna has come to trust the player.' });
+
+      const fromLater = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: laterSession.id,
+        holderEntityIds: [anna.id],
+      });
+      const fromFirst = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+
+      // The durable opinion is visible from BOTH sessions (one converged row).
+      const durableFromLater = fromLater.filter((row) => row.kind === 'sentiment');
+      const durableFromFirst = fromFirst.filter((row) => row.kind === 'sentiment');
+
+      expect(durableFromLater).toHaveLength(1);
+      expect(durableFromFirst).toHaveLength(1);
+      expect(durableFromLater[0]?.value_json).toMatchObject({
+        summary: 'Anna has come to trust the player.',
+      });
+      expect(durableFromFirst[0]?.id).toBe(first.id);
+
+      // Volatile thoughts are isolated: each session sees only its own.
+      const thoughtsFromLater = fromLater.filter((row) => row.kind === 'currentThought');
+      const thoughtsFromFirst = fromFirst.filter((row) => row.kind === 'currentThought');
+
+      expect(thoughtsFromLater).toHaveLength(1);
+      expect(thoughtsFromLater[0]?.scope).toBe('session');
+      expect(thoughtsFromLater[0]?.value_json).toMatchObject({
+        summary: 'Later-session surface thought.',
+      });
+      expect(thoughtsFromFirst).toHaveLength(1);
+      expect(thoughtsFromFirst[0]?.value_json).toMatchObject({
+        summary: 'First-session surface thought.',
+      });
     } finally {
       await cleanup();
     }

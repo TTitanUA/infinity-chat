@@ -209,9 +209,10 @@ function isSubjectiveStateForProposal(
   state: StorySubjectiveStateRow,
   proposal: StorySubjectiveProposalRow,
 ): boolean {
+  // No session_id comparison: durable (project-scope) states can originate in another session.
+  // listStatesForHolders already returns the correctly-scoped set, so identity suffices.
   return (
     state.project_id === proposal.project_id &&
-    state.session_id === proposal.session_id &&
     state.holder_entity_id === proposal.holder_entity_id &&
     state.target_entity_id === proposal.target_entity_id &&
     state.kind === proposal.kind &&
