@@ -1617,6 +1617,7 @@ describe('story scenes service completion', () => {
       memoryItemIds: ['memory-reflection-created'],
       storyEventIds: ['event-scene-created', 'event-canon-created'],
       storyEntityIds: [],
+      storyRelationIds: [],
     });
     expect(result.promotedMemory).toHaveLength(0);
     expect(result.approvedCanonEvents).toHaveLength(0);
