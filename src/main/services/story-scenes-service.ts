@@ -57,8 +57,16 @@ import {
   listIncompleteCompletionAttributeItems,
   type StoryCompletionAttributeApplyDependencies,
 } from '@main/story/story-scene-completion-attribute-apply';
+import {
+  applyCompletionBeliefMergeUpdates,
+  applyStoryCompletionBeliefChanges,
+  assertNoAppliedCompletionBeliefEdits,
+  listIncompleteCompletionBeliefItems,
+  type StoryCompletionBeliefApplyDependencies,
+} from '@main/story/story-scene-completion-belief-apply';
 import type { StorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
 import type { StorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
+import type { StorySceneBeliefExtractor } from '@main/story/story-scene-belief-extractor';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
@@ -70,6 +78,7 @@ import {
   type StoryCompletionReviewApplyInput,
   type StoryCompletionReviewPacket,
   type StoryCompletionAttributeChange,
+  type StoryCompletionBeliefChange,
   type StoryCompletionRelationChange,
   type StoryCompletionReviewStep,
   type StoryCompletionStorylineUpdate,
@@ -159,6 +168,7 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneStorylineExtractor?: StorySceneStorylineExtractor;
   readonly storySceneRelationExtractor?: StorySceneRelationExtractor;
   readonly storySceneAttributeExtractor?: StorySceneAttributeExtractor;
+  readonly storySceneBeliefExtractor?: StorySceneBeliefExtractor;
   readonly storySceneGoalDraftGenerator?: StorySceneGoalDraftGenerator;
 };
 
@@ -181,6 +191,11 @@ export function createStoryScenesService(
   const storyAttributeApplyDependencies: StoryCompletionAttributeApplyDependencies = {
     listEntities: (input) => repositories.storyCodex.listEntities(input),
     updateEntity: (input) => repositories.storyCodex.updateEntity(input),
+    recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
+  };
+  const storyBeliefApplyDependencies: StoryCompletionBeliefApplyDependencies = {
+    listStatesForHolders: (input) => repositories.storySubjective.listStatesForHolders(input),
+    upsertState: (input) => repositories.storySubjective.upsertState(input),
     recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
   };
 
@@ -518,6 +533,7 @@ export function createStoryScenesService(
           storylineUpdates: codexCandidates.storylineUpdates,
           relationChanges: codexCandidates.relationChanges,
           attributeChanges: codexCandidates.attributeChanges,
+          beliefChanges: codexCandidates.beliefChanges,
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -589,10 +605,17 @@ export function createStoryScenesService(
         review: relationApply.review,
         step: 'all',
       });
+      const beliefApply = await applyStoryCompletionBeliefChanges({
+        deps: storyBeliefApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: attributeApply.review,
+        step: 'all',
+      });
       const appliedAt = new Date().toISOString();
-      const appliedIds = collectCompletionReviewAppliedIds(attributeApply.review);
+      const appliedIds = collectCompletionReviewAppliedIds(beliefApply.review);
       const appliedReview = storyCompletionReviewPacketSchema.parse({
-        ...attributeApply.review,
+        ...beliefApply.review,
         status: 'applied',
         updatedAt: appliedAt,
         appliedAt,
@@ -669,9 +692,16 @@ export function createStoryScenesService(
         review: relationApply.review,
         step: parsed.step,
       });
+      const beliefApply = await applyStoryCompletionBeliefChanges({
+        deps: storyBeliefApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: attributeApply.review,
+        step: parsed.step,
+      });
       const plannedReview = storyCompletionReviewPacketSchema.parse({
-        ...attributeApply.review,
-        applied: collectCompletionReviewAppliedIds(attributeApply.review),
+        ...beliefApply.review,
+        applied: collectCompletionReviewAppliedIds(beliefApply.review),
       });
       const nextReview = areCompletionReviewsEqual(plannedReview, review)
         ? plannedReview
@@ -1079,31 +1109,38 @@ async function extractCompletionCodexCandidates(
   readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
   readonly relationChanges: readonly StoryCompletionRelationChange[];
   readonly attributeChanges: readonly StoryCompletionAttributeChange[];
+  readonly beliefChanges: readonly StoryCompletionBeliefChange[];
 }> {
-  const [canonFacts, storylineUpdates, relationChanges, attributeChanges] = await Promise.all([
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneCanonExtractor?.extract(request),
-      (result) => result.canonFacts,
-      'canon facts',
-    ),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneStorylineExtractor?.extract(request),
-      (result) => result.storylineUpdates,
-      'storylines',
-    ),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneRelationExtractor?.extract(request),
-      (result) => result.relationChanges,
-      'relations',
-    ),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneAttributeExtractor?.extract(request),
-      (result) => result.attributeChanges,
-      'attributes',
-    ),
-  ]);
+  const [canonFacts, storylineUpdates, relationChanges, attributeChanges, beliefChanges] =
+    await Promise.all([
+      safeExtractCompletionCodex(
+        () => dependencies.storySceneCanonExtractor?.extract(request),
+        (result) => result.canonFacts,
+        'canon facts',
+      ),
+      safeExtractCompletionCodex(
+        () => dependencies.storySceneStorylineExtractor?.extract(request),
+        (result) => result.storylineUpdates,
+        'storylines',
+      ),
+      safeExtractCompletionCodex(
+        () => dependencies.storySceneRelationExtractor?.extract(request),
+        (result) => result.relationChanges,
+        'relations',
+      ),
+      safeExtractCompletionCodex(
+        () => dependencies.storySceneAttributeExtractor?.extract(request),
+        (result) => result.attributeChanges,
+        'attributes',
+      ),
+      safeExtractCompletionCodex(
+        () => dependencies.storySceneBeliefExtractor?.extract(request),
+        (result) => result.beliefChanges,
+        'beliefs',
+      ),
+    ]);
 
-  return { canonFacts, storylineUpdates, relationChanges, attributeChanges };
+  return { canonFacts, storylineUpdates, relationChanges, attributeChanges, beliefChanges };
 }
 
 async function safeExtractCompletionCodex<TResult, TItem>(
@@ -1499,6 +1536,7 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
     ...listIncompleteCompletionCodexItems(review),
     ...listIncompleteCompletionRelationItems(review),
     ...listIncompleteCompletionAttributeItems(review),
+    ...listIncompleteCompletionBeliefItems(review),
     ...review.patchNotes
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `patch:${item.id}`),
@@ -1513,11 +1551,15 @@ function mergeCompletionReviewApplyInput(
   assertNoAppliedCompletionCodexEdits(review, input);
   assertNoAppliedCompletionRelationEdits(review, input);
   assertNoAppliedCompletionAttributeEdits(review, input);
+  assertNoAppliedCompletionBeliefEdits(review, input);
 
-  return applyCompletionAttributeMergeUpdates(
-    applyCompletionRelationMergeUpdates(
-      applyCompletionCodexMergeUpdates(
-        mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+  return applyCompletionBeliefMergeUpdates(
+    applyCompletionAttributeMergeUpdates(
+      applyCompletionRelationMergeUpdates(
+        applyCompletionCodexMergeUpdates(
+          mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+          input,
+        ),
         input,
       ),
       input,

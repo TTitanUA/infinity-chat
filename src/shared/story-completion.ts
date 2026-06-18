@@ -315,6 +315,35 @@ export const storyCompletionAttributeChangeSchema = z
   })
   .strict();
 
+export const storyCompletionBeliefKindSchema = z.enum(['belief', 'sentiment']);
+
+export const storyCompletionBeliefChangeResultSchema = z
+  .object({
+    holderEntityId: storyIdSchema,
+    holderLabel: trimmedStringSchema.min(1).max(200),
+    targetEntityId: storyIdSchema,
+    targetLabel: trimmedStringSchema.min(1).max(200),
+    kind: storyCompletionBeliefKindSchema.default('belief'),
+    stateKey: trimmedStringSchema.min(1).max(120),
+    summary: trimmedStringSchema.min(1).max(storyCompletionTextMaxLength),
+    confidence: z.number().min(0).max(1).default(0.6),
+    note: codexFieldTextSchema.default(''),
+  })
+  .strict();
+
+// Durable L2 consolidation extracted at scene completion (Ф5.2): a holder's lasting belief or
+// sentiment ABOUT a target, promoted from the played scene into the project-scope subjective layer
+// and logged as a `subjective` revision. Review-gated, distinct from the per-turn 9b proposals.
+export const storyCompletionBeliefChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    action: storyCompletionCodexActionSchema,
+    result: storyCompletionBeliefChangeResultSchema,
+    decision: storyCompletionDecisionSchema.default('approved'),
+    appliedStateId: storyIdSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionAppliedSchema = z
   .object({
     memoryItemIds: z.array(storyIdSchema).default([]),
@@ -350,6 +379,7 @@ export const storyCompletionReviewPacketSchema = z
     storylineUpdates: z.array(storyCompletionStorylineUpdateSchema).max(100).default([]),
     relationChanges: z.array(storyCompletionRelationChangeSchema).max(100).default([]),
     attributeChanges: z.array(storyCompletionAttributeChangeSchema).max(100).default([]),
+    beliefChanges: z.array(storyCompletionBeliefChangeSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionPatchNoteSchema).max(100).default([]),
     applied: storyCompletionAppliedSchema,
   })
@@ -447,6 +477,15 @@ export const storyCompletionReviewApplyAttributeChangeSchema = z
   })
   .strict();
 
+export const storyCompletionReviewApplyBeliefChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    decision: storyCompletionDecisionSchema,
+    action: storyCompletionCodexActionSchema.optional(),
+    result: storyCompletionBeliefChangeResultSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionReviewApplyInputSchema = z
   .object({
     projectId: storyIdSchema,
@@ -463,6 +502,7 @@ export const storyCompletionReviewApplyInputSchema = z
     storylineUpdates: z.array(storyCompletionReviewApplyStorylineSchema).max(100).default([]),
     relationChanges: z.array(storyCompletionReviewApplyRelationChangeSchema).max(100).default([]),
     attributeChanges: z.array(storyCompletionReviewApplyAttributeChangeSchema).max(100).default([]),
+    beliefChanges: z.array(storyCompletionReviewApplyBeliefChangeSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionReviewApplyPatchNoteSchema).max(100).default([]),
   })
   .strict()
@@ -503,6 +543,11 @@ export const storyCompletionReviewApplyInputSchema = z
       ['attributeChanges'],
     );
     addDuplicateIdIssues(
+      input.beliefChanges.map((item) => item.id),
+      ctx,
+      ['beliefChanges'],
+    );
+    addDuplicateIdIssues(
       input.patchNotes.map((item) => item.id),
       ctx,
       ['patchNotes'],
@@ -518,6 +563,7 @@ export const storyCompletionReviewStepSchema = z.enum([
   'storylines',
   'relations',
   'attributes',
+  'beliefs',
   'patch-notes',
 ]);
 
@@ -649,5 +695,9 @@ export type StoryCompletionAttributeChange = z.output<
 >;
 export type StoryCompletionAttributeChangeResult = z.output<
   typeof storyCompletionAttributeChangeResultSchema
+>;
+export type StoryCompletionBeliefChange = z.output<typeof storyCompletionBeliefChangeSchema>;
+export type StoryCompletionBeliefChangeResult = z.output<
+  typeof storyCompletionBeliefChangeResultSchema
 >;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;

@@ -142,6 +142,7 @@ export async function buildStorySceneCompletionReview(
     storylineUpdates: [],
     relationChanges: [],
     attributeChanges: [],
+    beliefChanges: [],
     patchNotes: [],
     applied: {
       memoryItemIds: [],
