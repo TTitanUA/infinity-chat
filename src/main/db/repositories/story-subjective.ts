@@ -101,8 +101,17 @@ export type ApplyStorySubjectiveProposalAndUpdateAssistantMetadataInput = {
   readonly proposalId: string;
 };
 
+export type DeleteStorySubjectiveStateInput = {
+  readonly projectId: string;
+  readonly holderEntityId: string;
+  readonly targetEntityId: string;
+  readonly kind: StorySubjectiveKind;
+  readonly stateKey: string;
+};
+
 export type StorySubjectiveRepository = {
   upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
+  deleteState(input: DeleteStorySubjectiveStateInput): Promise<void>;
   listStatesForHolders(
     input: ListStorySubjectiveStatesForHoldersInput,
   ): Promise<StorySubjectiveStateRow[]>;
@@ -188,6 +197,20 @@ export function createStorySubjectiveRepository(
   return {
     async upsertState(input) {
       return upsertStorySubjectiveState(db, input);
+    },
+
+    async deleteState(input) {
+      // Used by manual GM "hide": removes a specific durable belief (holder→target about an
+      // attribute). Scope derives from kind, matching the upsert identity.
+      await db
+        .deleteFrom('story_subjective_states')
+        .where('project_id', '=', input.projectId)
+        .where('scope', '=', resolveStorySubjectiveScope(input.kind))
+        .where('holder_entity_id', '=', input.holderEntityId)
+        .where('target_entity_id', '=', input.targetEntityId)
+        .where('kind', '=', input.kind)
+        .where('state_key', '=', input.stateKey)
+        .execute();
     },
 
     async listStatesForHolders(input) {

@@ -180,6 +180,18 @@ function createHandlers(
           ipcContracts['storyScenes:draftInitialGoals'].input.parse(payload),
         ),
       ),
+    'storyScenes:getLiveSceneState': async (payload) =>
+      ok(
+        await services.storyScenes.getLiveSceneState(
+          ipcContracts['storyScenes:getLiveSceneState'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:applyGmStateEdit': async (payload) =>
+      ok(
+        await services.storyScenes.applyGmStateEdit(
+          ipcContracts['storyScenes:applyGmStateEdit'].input.parse(payload),
+        ),
+      ),
     'storyScenes:updatePlayerRole': async (payload) =>
       ok(
         await services.storyScenes.updatePlayerRole(
@@ -332,6 +344,12 @@ function createHandlers(
       ok(
         await services.storyCodex.listEntityPerspectives(
           ipcContracts['storyCodex:listEntityPerspectives'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:revealAttribute': async (payload) =>
+      ok(
+        await services.storyCodex.revealAttribute(
+          ipcContracts['storyCodex:revealAttribute'].input.parse(payload),
         ),
       ),
     'storyCodex:listProfileFields': async (payload) =>

@@ -41,6 +41,18 @@ export type ApplyStoryMechanicsStateDeltaRepositoryResult = {
   readonly applyResult: ApplyStoryMechanicsDeltaResult;
 };
 
+export type ApplyStoryGmStateEditInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly delta: StoryMechanicsStateDelta;
+};
+
+export type ApplyStoryGmStateEditRepositoryResult = {
+  readonly baseSnapshot: StoryStateSnapshotRow;
+  readonly snapshot: StoryStateSnapshotRow;
+  readonly applyResult: ApplyStoryMechanicsDeltaResult;
+};
+
 export type StoryStateRepository = {
   getOrCreateInitialSnapshot(
     input: GetOrCreateInitialSnapshotInput,
@@ -49,6 +61,12 @@ export type StoryStateRepository = {
   applyDelta(
     input: ApplyStoryMechanicsStateDeltaInput,
   ): Promise<ApplyStoryMechanicsStateDeltaRepositoryResult>;
+  // Out-of-band GM edit (no turn/message pair): creates a new immutable snapshot revision off the
+  // current one. No delta row (those are NOT NULL message-linked turn provenance); the snapshot
+  // revision IS the durable record. Delta-row provenance/rollback is a Ф5 concern.
+  applyGmStateEdit(
+    input: ApplyStoryGmStateEditInput,
+  ): Promise<ApplyStoryGmStateEditRepositoryResult>;
   listDeltasForSession(sessionId: string): Promise<StoryStateDeltaRow[]>;
 };
 
@@ -279,6 +297,42 @@ export function createStoryStateRepository(db: Kysely<InfinityDatabase>): StoryS
           delta,
           applyResult,
         };
+      });
+    },
+
+    applyGmStateEdit(input) {
+      return db.transaction().execute(async (trx) => {
+        await lockStoryStateSession(trx, input.sessionId);
+        await validateSessionProjectScope(trx, input);
+
+        const baseSnapshot = await getCurrentSnapshotRow(trx, {
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+        });
+
+        if (baseSnapshot === null) {
+          throw new RangeError('Story state snapshot is unavailable for a GM edit.');
+        }
+
+        const applyResult = applyStoryMechanicsDelta({
+          state: parseSnapshotState(baseSnapshot),
+          delta: parseDelta(input.delta),
+        });
+        const snapshot = await trx
+          .insertInto('story_state_snapshots')
+          .values({
+            id: createId(),
+            project_id: input.projectId,
+            session_id: input.sessionId,
+            source_message_id: null,
+            revision: baseSnapshot.revision + 1,
+            state_json: jsonb(applyResult.state),
+            created_at: nowIso(),
+          })
+          .returning(SNAPSHOT_COLUMNS)
+          .executeTakeFirstOrThrow();
+
+        return { baseSnapshot, snapshot, applyResult };
       });
     },
 

@@ -32,6 +32,13 @@ import {
   storySubjectiveValueSchema,
 } from '../story-subjective';
 import {
+  storySceneConditionDeltaSchema,
+  storySceneConditionSchema,
+  storySceneGoalDeltaSchema,
+  storySceneGoalSchema,
+  storyScenePositionSchema,
+} from '../story-state';
+import {
   storyAttributeVisibilityMapSchema,
   storyCodexEntityDtoSchema,
   storyCodexEntityKindDtoSchema,
@@ -724,6 +731,35 @@ export const draftStorySceneInitialGoalsResultSchema = z
   })
   .strict();
 
+export const storyLiveSceneStateDtoSchema = z
+  .object({
+    snapshotId: entityIdSchema.nullable(),
+    positions: z.array(storyScenePositionSchema),
+    conditions: z.record(z.string(), z.array(storySceneConditionSchema)),
+    goals: z.record(z.string(), z.array(storySceneGoalSchema)),
+    entities: z.array(
+      z.object({ entityId: entityIdSchema, label: z.string() }).strict(),
+    ),
+  })
+  .strict();
+
+export const getStoryLiveSceneStateInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const applyStoryGmStateEditInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    positions: z.array(storyScenePositionSchema).max(24).optional(),
+    conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
+    goalDeltas: z.array(storySceneGoalDeltaSchema).max(32).optional(),
+  })
+  .strict();
+
 export const updateStoryScenePlayerRoleInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -842,6 +878,18 @@ export const listStoryEntityPerspectivesInputSchema = z
   .object({
     projectId: entityIdSchema,
     entityId: entityIdSchema,
+  })
+  .strict();
+
+export const revealStoryAttributeInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    holderEntityId: entityIdSchema,
+    targetEntityId: entityIdSchema,
+    attributeKey: z.string().trim().min(1).max(120),
+    op: z.enum(['reveal', 'hide']),
+    value: z.string().trim().max(2000).default(''),
   })
   .strict();
 
@@ -2177,6 +2225,14 @@ export const ipcContracts = {
     input: draftStorySceneInitialGoalsInputSchema,
     output: draftStorySceneInitialGoalsResultSchema,
   },
+  'storyScenes:getLiveSceneState': {
+    input: getStoryLiveSceneStateInputSchema,
+    output: storyLiveSceneStateDtoSchema,
+  },
+  'storyScenes:applyGmStateEdit': {
+    input: applyStoryGmStateEditInputSchema,
+    output: storyLiveSceneStateDtoSchema,
+  },
   'storyScenes:updatePlayerRole': {
     input: updateStoryScenePlayerRoleInputSchema,
     output: sessionDtoSchema,
@@ -2280,6 +2336,10 @@ export const ipcContracts = {
   'storyCodex:listEntityPerspectives': {
     input: listStoryEntityPerspectivesInputSchema,
     output: z.array(storySubjectiveStateDtoSchema),
+  },
+  'storyCodex:revealAttribute': {
+    input: revealStoryAttributeInputSchema,
+    output: storySubjectiveStateDtoSchema.nullable(),
   },
   'storyCodex:listProfileFields': {
     input: listStoryProfileFieldsInputSchema,

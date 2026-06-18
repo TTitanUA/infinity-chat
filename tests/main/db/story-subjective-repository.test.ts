@@ -101,6 +101,56 @@ describe('story subjective repository', () => {
     }
   });
 
+  it('deletes a specific durable belief by identity (GM hide), leaving siblings intact', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player } = await createStoryFixture(repos);
+
+      await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'belief',
+        stateKey: 'reveal:age',
+        value: subjectiveValue({ summary: 'Игроку 30 лет' }),
+      });
+      await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'belief',
+        stateKey: 'reveal:role',
+        value: subjectiveValue({ summary: 'Игрок — шпион' }),
+      });
+
+      await repos.storySubjective.deleteState({
+        projectId: project.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'belief',
+        stateKey: 'reveal:age',
+      });
+
+      const beliefKeys = (
+        await repos.storySubjective.listStatesForHolders({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityIds: [anna.id],
+        })
+      )
+        .filter((row) => row.kind === 'belief')
+        .map((row) => row.state_key);
+
+      expect(beliefKeys).toContain('reveal:role');
+      expect(beliefKeys).not.toContain('reveal:age');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('keeps durable perspective at project scope across sessions, volatile psyche per session', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

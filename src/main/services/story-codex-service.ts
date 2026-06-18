@@ -2,6 +2,10 @@ import type { Repositories, StoryCodexEventWithLinks } from '@main/db/repositori
 import type { StoryEntityRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
+import {
+  buildStoryRevealBeliefValue,
+  storyRevealStateKey,
+} from '@main/story/story-gm-reveal';
 import type { StoryProfileFieldGenderScope } from '@shared/story-profile-fields';
 import {
   mapStoryCodexEntity,
@@ -30,6 +34,9 @@ export type StoryCodexService = {
   listEntityPerspectives(
     input: IpcRequest<'storyCodex:listEntityPerspectives'>,
   ): Promise<IpcResponse<'storyCodex:listEntityPerspectives'>>;
+  revealAttribute(
+    input: IpcRequest<'storyCodex:revealAttribute'>,
+  ): Promise<IpcResponse<'storyCodex:revealAttribute'>>;
   listProfileFields(
     input: IpcRequest<'storyCodex:listProfileFields'>,
   ): Promise<IpcResponse<'storyCodex:listProfileFields'>>;
@@ -275,6 +282,47 @@ export function createStoryCodexService(
           entityId: parsed.entityId,
         })
       ).map(mapStorySubjectiveStateDto);
+    },
+
+    async revealAttribute(input) {
+      const parsed = ipcContracts['storyCodex:revealAttribute'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+      await requireSessionBelongsToProject(repositories, parsed.projectId, parsed.sessionId);
+
+      const stateKey = storyRevealStateKey(parsed.attributeKey);
+
+      // Hide: drop the planted/learned belief. Reveal writes ONLY L2 — never mutates L1 truth.
+      if (parsed.op === 'hide') {
+        await repositories.storySubjective.deleteState({
+          projectId: parsed.projectId,
+          holderEntityId: parsed.holderEntityId,
+          targetEntityId: parsed.targetEntityId,
+          kind: 'belief',
+          stateKey,
+        });
+
+        return null;
+      }
+
+      if (parsed.value.length === 0) {
+        throw new RangeError('Текст раскрытия не может быть пустым.');
+      }
+
+      const state = await repositories.storySubjective.upsertState({
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        holderEntityId: parsed.holderEntityId,
+        targetEntityId: parsed.targetEntityId,
+        kind: 'belief',
+        stateKey,
+        value: buildStoryRevealBeliefValue({
+          value: parsed.value,
+          attributeKey: parsed.attributeKey,
+        }),
+        source: 'manual',
+      });
+
+      return mapStorySubjectiveStateDto(state);
     },
 
     async listEvents(input) {

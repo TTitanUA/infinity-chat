@@ -130,6 +130,12 @@ export type StoryScenesBridge = {
   readonly draftInitialGoals: (
     input: IpcRequest<'storyScenes:draftInitialGoals'>,
   ) => Promise<IpcResponse<'storyScenes:draftInitialGoals'>>;
+  readonly getLiveSceneState: (
+    input: IpcRequest<'storyScenes:getLiveSceneState'>,
+  ) => Promise<IpcResponse<'storyScenes:getLiveSceneState'>>;
+  readonly applyGmStateEdit: (
+    input: IpcRequest<'storyScenes:applyGmStateEdit'>,
+  ) => Promise<IpcResponse<'storyScenes:applyGmStateEdit'>>;
   readonly updatePlayerRole: (
     input: IpcRequest<'storyScenes:updatePlayerRole'>,
   ) => Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
@@ -194,6 +200,9 @@ export type StoryCodexBridge = {
   readonly listEntityPerspectives: (
     input: IpcRequest<'storyCodex:listEntityPerspectives'>,
   ) => Promise<IpcResponse<'storyCodex:listEntityPerspectives'>>;
+  readonly revealAttribute: (
+    input: IpcRequest<'storyCodex:revealAttribute'>,
+  ) => Promise<IpcResponse<'storyCodex:revealAttribute'>>;
   readonly listEvents: (
     input: IpcRequest<'storyCodex:listEvents'>,
   ) => Promise<IpcResponse<'storyCodex:listEvents'>>;

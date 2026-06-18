@@ -166,6 +166,64 @@ describe('story state repository', () => {
     }
   });
 
+  it('applies an out-of-band GM edit as a new snapshot revision without a delta row', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session } = await createStoryProject(repos);
+      const base = await repos.storyState.getOrCreateInitialSnapshot({
+        projectId: project.id,
+        sessionId: session.id,
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const result = await repos.storyState.applyGmStateEdit({
+        projectId: project.id,
+        sessionId: session.id,
+        delta: storyDelta({
+          scene: { conditionDeltas: [{ entityId: 'hero', op: 'add', tag: 'ранен', since: 0 }] },
+        }),
+      });
+
+      expect(result.baseSnapshot.id).toBe(base.id);
+      expect(result.snapshot).toMatchObject({
+        revision: 1,
+        source_message_id: null,
+        state_json: {
+          scene: expect.objectContaining({
+            conditions: { hero: [expect.objectContaining({ tag: 'ранен' })] },
+          }),
+        },
+      });
+      // GM edits are snapshot-only revisions (delta rows are NOT NULL message-linked turn provenance).
+      expect(await repos.storyState.listDeltasForSession(session.id)).toEqual([]);
+      expect((await repos.storyState.getCurrentSnapshot({ sessionId: session.id }))?.id).toBe(
+        result.snapshot.id,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects a GM edit when no snapshot exists yet', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session } = await createStoryProject(repos);
+
+      await expect(
+        repos.storyState.applyGmStateEdit({
+          projectId: project.id,
+          sessionId: session.id,
+          delta: storyDelta(),
+        }),
+      ).rejects.toThrow(RangeError);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('rejects direct DB inserts with story state references outside the owning session scope', async () => {
     const { cleanup, connection, repos } = await createMigratedRepositories();
 

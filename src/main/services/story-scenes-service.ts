@@ -62,6 +62,7 @@ import {
   type StoryScenePreparation,
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
+import { storyMechanicsStateSchema, type StoryMechanicsStateDelta } from '@shared/story-state';
 import { mapMemoryItem, mapSession } from './mappers';
 import type {
   StoryCodexEventWithLinks,
@@ -78,6 +79,12 @@ export type StoryScenesService = {
   draftInitialGoals(
     input: IpcRequest<'storyScenes:draftInitialGoals'>,
   ): Promise<IpcResponse<'storyScenes:draftInitialGoals'>>;
+  getLiveSceneState(
+    input: IpcRequest<'storyScenes:getLiveSceneState'>,
+  ): Promise<IpcResponse<'storyScenes:getLiveSceneState'>>;
+  applyGmStateEdit(
+    input: IpcRequest<'storyScenes:applyGmStateEdit'>,
+  ): Promise<IpcResponse<'storyScenes:applyGmStateEdit'>>;
   updatePlayerRole(
     input: IpcRequest<'storyScenes:updatePlayerRole'>,
   ): Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
@@ -201,6 +208,50 @@ export function createStoryScenesService(
       });
 
       return { goalsByEntityId: result.goalsByEntityId };
+    },
+
+    async getLiveSceneState(input) {
+      const parsed = ipcContracts['storyScenes:getLiveSceneState'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+
+      requireStorySceneSession(session);
+
+      return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
+    },
+
+    async applyGmStateEdit(input) {
+      const parsed = ipcContracts['storyScenes:applyGmStateEdit'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+
+      requireStorySceneSession(session);
+
+      const scene: NonNullable<StoryMechanicsStateDelta['scene']> = {};
+
+      if (parsed.positions !== undefined) {
+        scene.positions = parsed.positions;
+      }
+      if (parsed.conditionDeltas !== undefined) {
+        scene.conditionDeltas = parsed.conditionDeltas;
+      }
+      if (parsed.goalDeltas !== undefined) {
+        scene.goalDeltas = parsed.goalDeltas;
+      }
+
+      if (Object.keys(scene).length > 0) {
+        await repositories.storyState.applyGmStateEdit({
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId,
+          delta: {
+            version: 1,
+            stats: [],
+            flags: [],
+            scene,
+            debug: { mechanicsUsed: ['gm-edit'], rationale: 'Manual GM state edit.' },
+          },
+        });
+      }
+
+      return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
     },
 
     async updatePlayerRole(input) {
@@ -1662,6 +1713,32 @@ async function loadSession(repositories: Repositories, sessionId: string): Promi
   }
 
   return session;
+}
+
+async function buildStoryLiveSceneStateDto(
+  repositories: Repositories,
+  projectId: string,
+  sessionId: string,
+): Promise<IpcResponse<'storyScenes:getLiveSceneState'>> {
+  const [snapshot, entities] = await Promise.all([
+    repositories.storyState.getCurrentSnapshot({ projectId, sessionId }),
+    repositories.storyCodex.listEntities({ projectId }),
+  ]);
+  const entityDtos = entities.map((entity) => ({ entityId: entity.id, label: entity.label }));
+
+  if (snapshot === null) {
+    return { snapshotId: null, positions: [], conditions: {}, goals: {}, entities: entityDtos };
+  }
+
+  const state = storyMechanicsStateSchema.parse(snapshot.state_json);
+
+  return {
+    snapshotId: snapshot.id,
+    positions: state.scene.positions ?? [],
+    conditions: state.scene.conditions ?? {},
+    goals: state.scene.goals ?? {},
+    entities: entityDtos,
+  };
 }
 
 async function loadStoryProject(
