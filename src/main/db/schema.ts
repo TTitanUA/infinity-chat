@@ -48,6 +48,7 @@ export interface InfinityDatabase {
   story_entity_kinds: StoryEntityKindsTable;
   story_entities: StoryEntitiesTable;
   story_entity_profile_fields: StoryEntityProfileFieldsTable;
+  story_attribute_library: StoryAttributeLibraryTable;
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
@@ -340,7 +341,6 @@ export interface StoryEntityProfileFieldsTable {
   is_system: BooleanColumn;
   is_enabled: BooleanColumn;
   is_required: BooleanColumn;
-  ai_editable: BooleanColumn;
   include_in_context: BooleanColumn;
   gender_scope: ColumnType<
     'all' | 'male' | 'female',
@@ -355,6 +355,34 @@ export interface StoryEntityProfileFieldsTable {
   sort_order: ColumnType<number, number | undefined, number>;
   prompt_hint: string;
   settings_json: JsonColumn;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
+export interface StoryAttributeLibraryTable {
+  id: string;
+  kind_id: StoryEntitiesTable['kind_id'];
+  key: string;
+  label: string;
+  description: string;
+  field_type: StoryEntityProfileFieldsTable['field_type'];
+  value_format: StoryEntityProfileFieldsTable['value_format'];
+  gender_scope: ColumnType<
+    'all' | 'male' | 'female',
+    'all' | 'male' | 'female' | undefined,
+    'all' | 'male' | 'female'
+  >;
+  default_visibility: ColumnType<
+    'public' | 'private',
+    'public' | 'private' | undefined,
+    'public' | 'private'
+  >;
+  include_in_context: BooleanColumn;
+  is_required: BooleanColumn;
+  is_nsfw: BooleanColumn;
+  prompt_hint: string;
+  settings_json: JsonColumn;
+  sort_order: ColumnType<number, number | undefined, number>;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -578,6 +606,9 @@ export type NewStoryEntityRow = Insertable<StoryEntitiesTable>;
 export type StoryEntityProfileFieldRow = Selectable<StoryEntityProfileFieldsTable>;
 export type NewStoryEntityProfileFieldRow = Insertable<StoryEntityProfileFieldsTable>;
 export type StoryEntityProfileFieldUpdate = Updateable<StoryEntityProfileFieldsTable>;
+export type StoryAttributeLibraryRow = Selectable<StoryAttributeLibraryTable>;
+export type NewStoryAttributeLibraryRow = Insertable<StoryAttributeLibraryTable>;
+export type StoryAttributeLibraryUpdate = Updateable<StoryAttributeLibraryTable>;
 export type StoryEventRow = Selectable<StoryEventsTable>;
 export type NewStoryEventRow = Insertable<StoryEventsTable>;
 export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;

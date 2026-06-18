@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(23);
+    expect(postgresMigrations).toHaveLength(29);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -325,9 +325,15 @@ describe('Postgres migration runner', () => {
         '0021_story_subjective_state',
         '0022_story_subjective_drive',
         '0023_story_profile_field_gender_scope',
+        '0024_story_profile_field_visibility',
+        '0025_story_entity_attribute_visibility',
+        '0026_story_subjective_scope',
+        '0027_story_entity_revisions',
+        '0028_story_attribute_library',
+        '0029_drop_profile_field_ai_editable',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(23);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(29);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -722,6 +728,12 @@ describe('Postgres migration runner', () => {
         '0021_story_subjective_state',
         '0022_story_subjective_drive',
         '0023_story_profile_field_gender_scope',
+        '0024_story_profile_field_visibility',
+        '0025_story_entity_attribute_visibility',
+        '0026_story_subjective_scope',
+        '0027_story_entity_revisions',
+        '0028_story_attribute_library',
+        '0029_drop_profile_field_ai_editable',
       ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
@@ -995,6 +1007,12 @@ describe('Postgres migration runner', () => {
         '0021_story_subjective_state',
         '0022_story_subjective_drive',
         '0023_story_profile_field_gender_scope',
+        '0024_story_profile_field_visibility',
+        '0025_story_entity_attribute_visibility',
+        '0026_story_subjective_scope',
+        '0027_story_entity_revisions',
+        '0028_story_attribute_library',
+        '0029_drop_profile_field_ai_editable',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

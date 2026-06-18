@@ -193,14 +193,12 @@ describe('story character assistant drawer model', () => {
     expect(
       formatProfileFieldHints([
         {
-          aiEditable: true,
           description: 'Внешний вид',
           includeInContext: false,
           key: 'appearance',
           promptHint: 'Только видимые детали.',
         },
         {
-          aiEditable: true,
           description: 'Оценка внешней выразительности персонажа.',
           fieldType: 'number',
           includeInContext: true,
@@ -212,8 +210,8 @@ describe('story character assistant drawer model', () => {
       ]),
     ).toBe(
       [
-        '- appearance (tool:yes, context:no): type=unknown; format=unknown; settings=none; description=Внешний вид; aiHint=Только видимые детали.',
-        '- attractiveness_level (tool:yes, context:yes): type=number; format=number; settings=min=1, max=10, step=1, unit=ур.; description=Оценка внешней выразительности персонажа.; aiHint=Заполняй числом от 1 до 10.',
+        '- appearance (context:no): type=unknown; format=unknown; settings=none; description=Внешний вид; aiHint=Только видимые детали.',
+        '- attractiveness_level (context:yes): type=number; format=number; settings=min=1, max=10, step=1, unit=ур.; description=Оценка внешней выразительности персонажа.; aiHint=Заполняй числом от 1 до 10.',
       ].join('\n'),
     );
     expect(formatProfileFieldHints([])).toBe('Активных полей нет.');
@@ -375,7 +373,6 @@ function profile(
     displayName: 'Анна',
     fields: [
       {
-        aiEditable: true,
         description: 'Внешний вид',
         includeInContext: true,
         key: 'appearance',

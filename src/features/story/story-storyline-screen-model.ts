@@ -26,9 +26,7 @@ export type StorylineAttributesDraft = {
   readonly status: StorylineProfileStatus;
 } & Record<string, string>;
 
-export type StorylineProfileFieldDefinition = {
-  readonly aiEditable?: boolean;
-  readonly description: string;
+export type StorylineProfileFieldDefinition = {  readonly description: string;
   readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly includeInContext?: boolean;
   readonly key: StorylineProfileFieldKey;
@@ -147,9 +145,7 @@ export function createActiveProfileFieldDefinitions(
       const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
 
-      return {
-        aiEditable: field.aiEditable,
-        description: field.description || fallbackDefinition?.description || '',
+      return {        description: field.description || fallbackDefinition?.description || '',
         fieldType: field.fieldType,
         includeInContext: field.includeInContext,
         key,

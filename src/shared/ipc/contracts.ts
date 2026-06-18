@@ -59,6 +59,11 @@ import {
   storyProfileFieldPatchSchema,
 } from '../story-profile-fields';
 import {
+  storyAttributeLibraryCreateSchema,
+  storyAttributeLibraryPatchSchema,
+  storyAttributeLibraryTemplateDtoSchema,
+} from '../story-attribute-library';
+import {
   regenerateStorySceneCheckpointInputSchema,
   storySceneCheckpointDtoSchema,
   storySceneCheckpointItemScopeInputSchema,
@@ -973,7 +978,6 @@ export const updateStoryProfileFieldInputSchema = storyProfileFieldPatchSchema
       input.valueFormat !== undefined ||
       input.isEnabled !== undefined ||
       input.isRequired !== undefined ||
-      input.aiEditable !== undefined ||
       input.includeInContext !== undefined ||
       input.genderScope !== undefined ||
       input.defaultVisibility !== undefined ||
@@ -991,6 +995,52 @@ export const updateStoryProfileFieldInputSchema = storyProfileFieldPatchSchema
       path: [],
     });
   });
+
+export const listStoryAttributeLibraryInputSchema = z
+  .object({
+    kindId: storyEntityKindIdSchema.optional(),
+    includeNsfw: z.boolean().default(false),
+  })
+  .strict();
+
+export const createStoryAttributeLibraryTemplateInputSchema = storyAttributeLibraryCreateSchema;
+
+export const updateStoryAttributeLibraryTemplateInputSchema = storyAttributeLibraryPatchSchema
+  .extend({
+    id: entityIdSchema,
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    const hasUpdate =
+      input.label !== undefined ||
+      input.description !== undefined ||
+      input.fieldType !== undefined ||
+      input.valueFormat !== undefined ||
+      input.genderScope !== undefined ||
+      input.defaultVisibility !== undefined ||
+      input.includeInContext !== undefined ||
+      input.isRequired !== undefined ||
+      input.isNsfw !== undefined ||
+      input.promptHint !== undefined ||
+      input.settings !== undefined ||
+      input.sortOrder !== undefined;
+
+    if (hasUpdate) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one attribute library field must be updated.',
+      path: [],
+    });
+  });
+
+export const deleteStoryAttributeLibraryTemplateInputSchema = z
+  .object({
+    id: entityIdSchema,
+  })
+  .strict();
 
 export const archiveStoryCodexRecordInputSchema = z
   .object({
@@ -2436,6 +2486,22 @@ export const ipcContracts = {
   'storyCodex:updateProfileField': {
     input: updateStoryProfileFieldInputSchema,
     output: storyProfileFieldDtoSchema,
+  },
+  'storyLibrary:listTemplates': {
+    input: listStoryAttributeLibraryInputSchema,
+    output: z.array(storyAttributeLibraryTemplateDtoSchema),
+  },
+  'storyLibrary:createTemplate': {
+    input: createStoryAttributeLibraryTemplateInputSchema,
+    output: storyAttributeLibraryTemplateDtoSchema,
+  },
+  'storyLibrary:updateTemplate': {
+    input: updateStoryAttributeLibraryTemplateInputSchema,
+    output: storyAttributeLibraryTemplateDtoSchema,
+  },
+  'storyLibrary:deleteTemplate': {
+    input: deleteStoryAttributeLibraryTemplateInputSchema,
+    output: z.object({ id: entityIdSchema }).strict(),
   },
   'storyCodex:listEvents': {
     input: listStoryCodexEventsInputSchema,

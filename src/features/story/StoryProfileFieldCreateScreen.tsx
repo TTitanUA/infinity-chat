@@ -10,6 +10,7 @@ import {
   createProfileFieldFormFromField,
   createProfileFieldFormWithFieldType,
   createProfileFieldKeySuggestion,
+  defaultVisibilityOptions,
   fieldTypeOptions,
   genderScopeOptions,
   getProfileFieldsErrorMessage,
@@ -24,6 +25,10 @@ import {
 } from './story-profile-fields-screen-model';
 import { applyProfileFieldCreateProposalToForm } from './story-profile-field-assistant-tools';
 import type { ProfileFieldCreateToolCall } from './story-profile-field-assistant-tools';
+import {
+  libraryTemplateToProfileFieldForm,
+  type StoryAttributeLibraryTemplate,
+} from '@features/library/story-attribute-library-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StoryProfileFieldUpdateInput = IpcRequest<'storyCodex:updateProfileField'>;
@@ -48,6 +53,9 @@ export function StoryProfileFieldCreateScreen({
   const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [fields, setFields] = useState<readonly StoryProfileField[]>([]);
+  const [libraryTemplates, setLibraryTemplates] = useState<
+    readonly StoryAttributeLibraryTemplate[]
+  >([]);
   const [isNewFieldKeyTouched, setIsNewFieldKeyTouched] = useState(false);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [newFieldForm, setNewFieldForm] = useState<NewProfileFieldForm>(() =>
@@ -116,6 +124,23 @@ export function StoryProfileFieldCreateScreen({
         const sortedFields = sortProfileFields(loadedFields);
 
         setFields(sortedFields);
+
+        if (fieldId === undefined) {
+          try {
+            const templates = await window.infinity.storyLibrary.listTemplates({
+              kindId: normalizedKindId,
+              includeNsfw: loadedProject.nsfw,
+            });
+
+            if (!cancelled) {
+              setLibraryTemplates(templates);
+            }
+          } catch {
+            if (!cancelled) {
+              setLibraryTemplates([]);
+            }
+          }
+        }
 
         if (fieldId === undefined) {
           setNewFieldForm(createEmptyProfileFieldForm());
@@ -191,6 +216,19 @@ export function StoryProfileFieldCreateScreen({
     setSaveStatus('idle');
   }
 
+  function handlePickLibraryTemplate(templateId: string): void {
+    const template = libraryTemplates.find((candidate) => candidate.id === templateId);
+
+    if (template === undefined) {
+      return;
+    }
+
+    setNewFieldForm(libraryTemplateToProfileFieldForm(template));
+    setIsNewFieldKeyTouched(true);
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
+  }
+
   async function handleSaveField(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
@@ -218,7 +256,7 @@ export function StoryProfileFieldCreateScreen({
         }
 
         const updatedField = await window.infinity.storyCodex.updateProfileField({
-          aiEditable: newFieldForm.aiEditable,
+          defaultVisibility: newFieldForm.defaultVisibility,
           description: newFieldForm.description.trim(),
           fieldId,
           includeInContext: newFieldForm.includeInContext,
@@ -235,7 +273,7 @@ export function StoryProfileFieldCreateScreen({
       }
 
       const createdField = await window.infinity.storyCodex.createProfileField({
-        aiEditable: newFieldForm.aiEditable,
+        defaultVisibility: newFieldForm.defaultVisibility,
         description: newFieldForm.description.trim(),
         fieldType: newFieldForm.fieldType,
         includeInContext: newFieldForm.includeInContext,
@@ -360,6 +398,11 @@ export function StoryProfileFieldCreateScreen({
       );
     }
 
+    const existingFieldKeys = new Set(fields.map((field) => field.key));
+    const availableLibraryTemplates = libraryTemplates.filter(
+      (template) => !existingFieldKeys.has(template.key),
+    );
+
     return (
       <main className={styles.layout}>
         <form
@@ -375,6 +418,33 @@ export function StoryProfileFieldCreateScreen({
               <h2>{isEditMode ? 'Редактировать поле' : 'Новое поле'}</h2>
             </div>
           </header>
+          {!isEditMode && availableLibraryTemplates.length > 0 ? (
+            <label className={styles.formField}>
+              <span>Добавить из библиотеки</span>
+              <select
+                onChange={(event) => {
+                  const { value } = event.currentTarget;
+
+                  if (value.length > 0) {
+                    handlePickLibraryTemplate(value);
+                    event.currentTarget.value = '';
+                  }
+                }}
+                value=""
+              >
+                <option value="">Выбрать шаблон…</option>
+                {availableLibraryTemplates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.label}
+                    {template.isNsfw ? ' (18+)' : ''}
+                  </option>
+                ))}
+              </select>
+              <small className={styles.fieldHint}>
+                Заполнит форму значениями шаблона. Ключ и поля можно поправить перед сохранением.
+              </small>
+            </label>
+          ) : null}
           <div className={styles.formGrid}>
             <label className={styles.formField}>
               <span>Название поля</span>
@@ -465,6 +535,30 @@ export function StoryProfileFieldCreateScreen({
                 </select>
               </label>
             ) : null}
+            <label className={styles.formField}>
+              <span>Видимость по умолчанию</span>
+              <select
+                onChange={(event) => {
+                  const value = event.currentTarget.value as StoryProfileField['defaultVisibility'];
+
+                  setNewFieldForm((current) => ({
+                    ...current,
+                    defaultVisibility: value,
+                  }));
+                }}
+                value={newFieldForm.defaultVisibility}
+              >
+                {defaultVisibilityOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <small className={styles.fieldHint}>
+                Новый атрибут этого поля у сущности будет таким по умолчанию. На самой сущности
+                видимость можно переопределить.
+              </small>
+            </label>
           </div>
 
           <ProfileFieldTypeSettings
@@ -506,21 +600,6 @@ export function StoryProfileFieldCreateScreen({
             />
           </label>
           <div className={styles.formToggles}>
-            <label className={styles.toggle}>
-              <input
-                checked={newFieldForm.aiEditable}
-                onChange={(event) => {
-                  const { checked } = event.currentTarget;
-
-                  setNewFieldForm((current) => ({
-                    ...current,
-                    aiEditable: checked,
-                  }));
-                }}
-                type="checkbox"
-              />
-              <span>AI может править</span>
-            </label>
             <label className={styles.toggle}>
               <input
                 checked={newFieldForm.includeInContext}

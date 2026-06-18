@@ -247,6 +247,21 @@ export type StoryCodexBridge = {
   ) => Promise<IpcResponse<'storyCodex:updateRelation'>>;
 };
 
+export type StoryAttributeLibraryBridge = {
+  readonly listTemplates: (
+    input: IpcRequest<'storyLibrary:listTemplates'>,
+  ) => Promise<IpcResponse<'storyLibrary:listTemplates'>>;
+  readonly createTemplate: (
+    input: IpcRequest<'storyLibrary:createTemplate'>,
+  ) => Promise<IpcResponse<'storyLibrary:createTemplate'>>;
+  readonly updateTemplate: (
+    input: IpcRequest<'storyLibrary:updateTemplate'>,
+  ) => Promise<IpcResponse<'storyLibrary:updateTemplate'>>;
+  readonly deleteTemplate: (
+    input: IpcRequest<'storyLibrary:deleteTemplate'>,
+  ) => Promise<IpcResponse<'storyLibrary:deleteTemplate'>>;
+};
+
 export type MessagesBridge = {
   readonly listRecent: (
     input: IpcRequest<'messages:listRecent'>,
@@ -444,6 +459,7 @@ export type ElectronBridge = {
   readonly storySceneCheckpoints: StorySceneCheckpointsBridge;
   readonly storyCharacterAgents: StoryCharacterAgentsBridge;
   readonly storyCodex: StoryCodexBridge;
+  readonly storyLibrary: StoryAttributeLibraryBridge;
   readonly messages: MessagesBridge;
   readonly messageTraces: MessageTracesBridge;
   readonly chatRuntime: ChatRuntimeBridge;

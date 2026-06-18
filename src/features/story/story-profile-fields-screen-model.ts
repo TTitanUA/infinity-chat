@@ -13,7 +13,7 @@ export type NewProfileFieldSettingsForm = {
 };
 
 export type NewProfileFieldForm = {
-  readonly aiEditable: boolean;
+  readonly defaultVisibility: StoryProfileField['defaultVisibility'];
   readonly description: string;
   readonly fieldType: StoryProfileField['fieldType'];
   readonly genderScope: StoryProfileField['genderScope'];
@@ -55,6 +55,14 @@ export const genderScopeOptions = [
   readonly value: StoryProfileField['genderScope'];
 }[];
 
+export const defaultVisibilityOptions = [
+  { label: 'Публичная (видна другим)', value: 'public' },
+  { label: 'Приватная (скрыта, пока не раскроют)', value: 'private' },
+] satisfies readonly {
+  readonly label: string;
+  readonly value: StoryProfileField['defaultVisibility'];
+}[];
+
 const kindLabels: Record<StoryEntityKindId, string> = {
   character: 'Персонажи',
   faction: 'Группы',
@@ -80,7 +88,7 @@ export function getProfileFieldsKindLabel(kindId: StoryEntityKindId | null): str
 
 export function createEmptyProfileFieldForm(): NewProfileFieldForm {
   return {
-    aiEditable: true,
+    defaultVisibility: 'public',
     description: '',
     fieldType: 'tag_list',
     genderScope: 'all',
@@ -152,7 +160,7 @@ export function createProfileFieldFormFromField(field: StoryProfileField): NewPr
   }
 
   return {
-    aiEditable: field.aiEditable,
+    defaultVisibility: field.defaultVisibility,
     description: field.description,
     fieldType: field.fieldType,
     genderScope: field.genderScope,
@@ -327,6 +335,10 @@ export function describeProfileFieldValueFormat(value: StoryProfileField['valueF
 
 export function describeProfileFieldGenderScope(value: StoryProfileField['genderScope']): string {
   return genderScopeOptions.find((option) => option.value === value)?.label ?? 'Все';
+}
+
+export function describeDefaultVisibility(value: StoryProfileField['defaultVisibility']): string {
+  return value === 'private' ? 'Приватная' : 'Публичная';
 }
 
 function getAllowedValueFormatsForFieldType(

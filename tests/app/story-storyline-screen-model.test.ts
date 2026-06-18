@@ -64,7 +64,6 @@ describe('story storyline screen model', () => {
       }),
       profileField({
         key: 'beats',
-        aiEditable: false,
         includeInContext: false,
         isEnabled: true,
         sortOrder: 10,
@@ -97,7 +96,6 @@ describe('story storyline screen model', () => {
       label: 'Unknown custom',
     });
     expect(activeDefinitions[1]).toMatchObject({
-      aiEditable: false,
       includeInContext: false,
       key: 'beats',
       rows: 3,
@@ -201,7 +199,6 @@ function profileField(overrides: Partial<ProfileFieldSchema> = {}): ProfileField
     label: 'engine',
     description: '',
     storagePath: 'attributes.engine',
-    aiEditable: true,
     includeInContext: true,
     isEnabled: true,
     promptHint: '',

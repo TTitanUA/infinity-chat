@@ -307,8 +307,8 @@ function ProfileFieldCard({
         {field.kindId === 'character' ? (
           <span>{describeProfileFieldGenderScope(field.genderScope)}</span>
         ) : null}
-        {field.aiEditable ? <span>AI</span> : null}
         {field.includeInContext ? <span>контекст</span> : null}
+        {field.defaultVisibility === 'private' ? <span>приватно</span> : null}
       </div>
       <dl className={styles.fieldMeta}>
         <SummaryRow label="Хранение" value={field.storagePath} />

@@ -9,6 +9,7 @@ import { createMessagesRepository } from './messages';
 import { createProjectAiChatSettingsRepository } from './project-ai-chat-settings';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
+import { createStoryAttributeLibraryRepository } from './story-attribute-library';
 import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryCodexRepository } from './story-codex';
 import { createStoryCompletionRepository } from './story-completion';
@@ -33,6 +34,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     projectAiChatSettings: createProjectAiChatSettingsRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
+    storyAttributeLibrary: createStoryAttributeLibraryRepository(db),
     storyCharacterAgents: createStoryCharacterAgentsRepository(db),
     storyCodex: createStoryCodexRepository(db),
     storyCompletion: createStoryCompletionRepository(db),
@@ -49,6 +51,12 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
 export type Repositories = ReturnType<typeof createRepositories>;
 
 export type { AppSettingsRepository } from './app-settings';
+export type {
+  ListStoryAttributeLibraryInput,
+  StoryAttributeLibraryCreateInput,
+  StoryAttributeLibraryRepository,
+  StoryAttributeLibraryUpdateInput,
+} from './story-attribute-library';
 export type {
   FilesRepository,
   RegisterFileInput,

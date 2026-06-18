@@ -19,6 +19,7 @@ import {
 } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
+import { StoryAttributeLibraryScreen } from '@features/library/StoryAttributeLibraryScreen';
 import { NewProjectScreen } from '@features/projects/NewProjectScreen';
 import { ProjectScreen } from '@features/projects/ProjectScreen';
 import { ProjectSessionScreen } from '@features/projects/ProjectSessionScreen';
@@ -179,6 +180,12 @@ const settingsRoute = createRoute({
   component: SettingsRouteScreen,
 });
 
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library',
+  component: LibraryRouteScreen,
+});
+
 function RootLayout(): JSX.Element {
   return (
     <StartupGate>
@@ -229,6 +236,22 @@ function SettingsRouteScreen(): JSX.Element {
   }
 
   return <SettingsScreen onBack={handleBack} />;
+}
+
+function LibraryRouteScreen(): JSX.Element {
+  const navigate = useNavigate();
+  const router = useRouter();
+
+  function handleBack(): void {
+    if (router.history.canGoBack()) {
+      router.history.back();
+      return;
+    }
+
+    void navigate({ to: routePaths.projects });
+  }
+
+  return <StoryAttributeLibraryScreen onBack={handleBack} />;
 }
 
 function ProjectRouteScreen(): JSX.Element {
@@ -558,4 +581,5 @@ export const routeTree = rootRoute.addChildren([
   projectSessionRoute,
   projectSessionCompletionReviewRoute,
   settingsRoute,
+  libraryRoute,
 ]);

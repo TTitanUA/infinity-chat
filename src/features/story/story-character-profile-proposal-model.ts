@@ -65,9 +65,7 @@ export function createCharacterProfileProposal(
 ): CharacterProfileProposal | null {
   const changes: CharacterProfileProposalChange[] = [];
   const patch = toolCall.patch;
-  const activeFieldKeys = profileDefinitions
-    .filter((field) => field.aiEditable !== false)
-    .map((field) => field.key);
+  const activeFieldKeys = profileDefinitions.map((field) => field.key);
 
   addProposalChange(changes, {
     field: 'name',

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   BookOpenText,
+  Library,
   ListChecks,
   Maximize2,
   Minimize2,
@@ -193,6 +194,15 @@ export function TitleBar(): JSX.Element {
           }}
         >
           <Settings size={17} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          className={styles.settingsButton}
+          label={t('titleBar.openLibrary')}
+          onClick={() => {
+            void navigate({ to: routePaths.library });
+          }}
+        >
+          <Library size={17} aria-hidden="true" />
         </IconButton>
       </div>
       <div className={styles.centerCluster}>

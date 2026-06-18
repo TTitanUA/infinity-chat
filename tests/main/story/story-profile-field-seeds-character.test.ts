@@ -64,7 +64,6 @@ describe('story profile field character seeds', () => {
         fieldType: 'tag_list',
         valueFormat: 'sd_visual_tags',
         storagePath: 'attributes.appearance',
-        aiEditable: true,
         includeInContext: true,
       }),
     );

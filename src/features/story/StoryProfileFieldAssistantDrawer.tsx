@@ -411,13 +411,14 @@ function buildProfileFieldAssistantPrompt({
     ...modeInstructions,
     `Если пользователь просит предложить, создать или изменить поле, верни только JSON для ${PROFILE_FIELD_CREATE_TOOL_NAME}.`,
     'Не возвращай Markdown-забор, пояснения перед JSON или неподдерживаемые значения.',
-    `Формат: {"tool":"${PROFILE_FIELD_CREATE_TOOL_NAME}","summary":"коротко почему","field":{"label":"Боевой стиль","key":"combat_style","fieldType":"select","valueFormat":"enum_one","genderScope":"all","description":"...","promptHint":"...","settings":{"options":["Фехтование","Магия"]},"aiEditable":true,"includeInContext":true,"isRequired":false}}.`,
+    `Формат: {"tool":"${PROFILE_FIELD_CREATE_TOOL_NAME}","summary":"коротко почему","field":{"label":"Боевой стиль","key":"combat_style","fieldType":"select","valueFormat":"enum_one","genderScope":"all","defaultVisibility":"public","description":"...","promptHint":"...","settings":{"options":["Фехтование","Магия"]},"includeInContext":true,"isRequired":false}}.`,
     'fieldType: short_text, tag_list, number, select.',
     'valueFormat для short_text: free_text; для tag_list: compact_tags или sd_visual_tags; для number: number или range; для select: enum_one или enum_many.',
     kindId === 'character'
       ? 'genderScope для персонажей: all для всех, male только для мужских персонажей, female только для женских персонажей.'
       : 'genderScope доступен только для персонажей; для этого типа сущности всегда используй all.',
     'settings для select содержит options; для tag_list содержит separator; для number содержит min, max, step, unit.',
+    'defaultVisibility — стартовая видимость атрибута у сущности: public (виден другим персонажам) или private (скрыт, пока не раскроется по сюжету; используй для тайн, секретов, скрытых мотивов). Видимость можно переопределить на самой сущности. По умолчанию public.',
     'Ключ всегда latin_snake_case, начинается с буквы, без кириллицы.',
     `Проект: ${JSON.stringify(project.title)}.`,
     `Тип сущности: ${kindLabel}.`,

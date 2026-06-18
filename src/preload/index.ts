@@ -113,6 +113,12 @@ const bridge: ElectronBridge = {
     updateProfileField: (input) => invokeDomain('storyCodex:updateProfileField', input),
     updateRelation: (input) => invokeDomain('storyCodex:updateRelation', input),
   },
+  storyLibrary: {
+    listTemplates: (input) => invokeDomain('storyLibrary:listTemplates', input),
+    createTemplate: (input) => invokeDomain('storyLibrary:createTemplate', input),
+    updateTemplate: (input) => invokeDomain('storyLibrary:updateTemplate', input),
+    deleteTemplate: (input) => invokeDomain('storyLibrary:deleteTemplate', input),
+  },
   messages: {
     listRecent: (input) => invokeDomain('messages:listRecent', input),
     listPage: (input) => invokeDomain('messages:listPage', input),

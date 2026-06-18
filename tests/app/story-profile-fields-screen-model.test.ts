@@ -6,6 +6,7 @@ import {
   createProfileFieldFormFromField,
   createProfileFieldFormWithFieldType,
   createProfileFieldKeySuggestion,
+  describeDefaultVisibility,
   describeProfileFieldGenderScope,
   describeFieldType,
   describeProfileFieldValueFormat,
@@ -36,7 +37,7 @@ describe('story profile fields screen model', () => {
 
   it('builds a default custom profile field draft', () => {
     expect(createEmptyProfileFieldForm()).toEqual({
-      aiEditable: true,
+      defaultVisibility: 'public',
       description: '',
       fieldType: 'tag_list',
       includeInContext: true,
@@ -83,7 +84,7 @@ describe('story profile fields screen model', () => {
     expect(
       createProfileFieldFormFromField(
         profileField({
-          aiEditable: false,
+          defaultVisibility: 'private',
           description: 'Оценка внешней привлекательности персонажа.',
           fieldType: 'number',
           includeInContext: false,
@@ -102,7 +103,7 @@ describe('story profile fields screen model', () => {
         }),
       ),
     ).toEqual({
-      aiEditable: false,
+      defaultVisibility: 'private',
       description: 'Оценка внешней привлекательности персонажа.',
       fieldType: 'number',
       includeInContext: false,
@@ -223,6 +224,8 @@ describe('story profile fields screen model', () => {
     expect(describeProfileFieldGenderScope('all')).toBe('Все');
     expect(describeProfileFieldGenderScope('male')).toBe('Мужчина');
     expect(describeProfileFieldGenderScope('female')).toBe('Женщина');
+    expect(describeDefaultVisibility('public')).toBe('Публичная');
+    expect(describeDefaultVisibility('private')).toBe('Приватная');
     expect(getProfileFieldsErrorMessage(new Error('Нет доступа.'))).toBe('Нет доступа.');
     expect(getProfileFieldsErrorMessage('plain failure')).toBe('Не удалось обновить поле профиля.');
   });
@@ -241,9 +244,9 @@ function profileField(overrides: Partial<StoryProfileField> = {}): StoryProfileF
     valueFormat: 'compact_tags',
     isSystem: false,
     isRequired: false,
-    aiEditable: true,
     includeInContext: true,
     genderScope: 'all',
+    defaultVisibility: 'public',
     isEnabled: true,
     promptHint: '',
     sortOrder: 10,

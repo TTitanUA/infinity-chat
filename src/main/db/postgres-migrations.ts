@@ -26,6 +26,8 @@ import storyProfileFieldVisibilitySql from '../../../migrations/postgres/0024_st
 import storyEntityAttributeVisibilitySql from '../../../migrations/postgres/0025_story_entity_attribute_visibility.sql?raw';
 import storySubjectiveScopeSql from '../../../migrations/postgres/0026_story_subjective_scope.sql?raw';
 import storyEntityRevisionsSql from '../../../migrations/postgres/0027_story_entity_revisions.sql?raw';
+import storyAttributeLibrarySql from '../../../migrations/postgres/0028_story_attribute_library.sql?raw';
+import dropProfileFieldAiEditableSql from '../../../migrations/postgres/0029_drop_profile_field_ai_editable.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -162,5 +164,15 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0027_story_entity_revisions',
     name: 'story durable write-back revision log',
     sql: storyEntityRevisionsSql,
+  },
+  {
+    id: '0028_story_attribute_library',
+    name: 'global attribute library templates',
+    sql: storyAttributeLibrarySql,
+  },
+  {
+    id: '0029_drop_profile_field_ai_editable',
+    name: 'drop profile field ai_editable flag',
+    sql: dropProfileFieldAiEditableSql,
   },
 ];

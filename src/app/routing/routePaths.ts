@@ -2,6 +2,7 @@ export const routePaths = {
   health: '/health',
   healthStartup: '/health/startup',
   home: '/',
+  library: '/library',
   newProject: '/projects/new',
   projects: '/projects',
   settings: '/settings',

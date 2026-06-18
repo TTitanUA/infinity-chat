@@ -183,7 +183,6 @@ function profileField(overrides: Partial<ProfileFieldSchema> = {}): ProfileField
     label: 'fact',
     description: '',
     storagePath: 'attributes.fact',
-    aiEditable: true,
     includeInContext: true,
     isEnabled: true,
     promptHint: '',

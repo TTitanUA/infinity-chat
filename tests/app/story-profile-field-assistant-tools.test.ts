@@ -14,7 +14,7 @@ describe('story profile field assistant tools', () => {
         arguments: {
           summary: 'Поле для конфликтного стиля персонажа.',
           field: {
-            aiEditable: true,
+            defaultVisibility: 'private',
             description: 'Как персонаж действует в конфликте.',
             fieldType: 'select',
             genderScope: 'female',
@@ -44,7 +44,7 @@ describe('story profile field assistant tools', () => {
     );
 
     expect(form).toMatchObject({
-      aiEditable: true,
+      defaultVisibility: 'private',
       description: 'Как персонаж действует в конфликте.',
       fieldType: 'select',
       genderScope: 'female',

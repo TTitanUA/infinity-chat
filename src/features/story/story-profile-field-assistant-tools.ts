@@ -10,7 +10,7 @@ import {
 export const PROFILE_FIELD_CREATE_TOOL_NAME = 'profile_field.propose_create';
 
 export type ProfileFieldCreateProposal = {
-  readonly aiEditable?: boolean;
+  readonly defaultVisibility?: StoryProfileField['defaultVisibility'];
   readonly description?: string;
   readonly fieldType?: StoryProfileField['fieldType'];
   readonly genderScope?: StoryProfileField['genderScope'];
@@ -37,6 +37,7 @@ export type ProfileFieldCreateToolCall = {
 
 const fieldTypeValues = ['short_text', 'tag_list', 'number', 'select'] as const;
 const genderScopeValues = ['all', 'male', 'female'] as const;
+const defaultVisibilityValues = ['public', 'private'] as const;
 
 export function parseProfileFieldCreateToolCall(
   content: string,
@@ -68,7 +69,9 @@ export function applyProfileFieldCreateProposalToForm(
 
   return {
     ...typedForm,
-    ...(proposal.aiEditable === undefined ? {} : { aiEditable: proposal.aiEditable }),
+    ...(proposal.defaultVisibility === undefined
+      ? {}
+      : { defaultVisibility: proposal.defaultVisibility }),
     ...(proposal.description === undefined ? {} : { description: proposal.description }),
     ...(proposal.genderScope === undefined ? {} : { genderScope: proposal.genderScope }),
     ...(proposal.includeInContext === undefined
@@ -127,6 +130,7 @@ function readProfileFieldCreateProposal(
   const description = readTrimmedString(value.description, 2000);
   const promptHint = readTrimmedString(value.promptHint, 4000);
   const genderScope = readGenderScope(value.genderScope);
+  const defaultVisibility = readDefaultVisibility(value.defaultVisibility);
   const valueFormat = normalizeValueFormat(effectiveFieldType, readString(value.valueFormat));
   const settings = readProfileFieldSettings(value.settings, effectiveFieldType);
 
@@ -150,6 +154,10 @@ function readProfileFieldCreateProposal(
     proposal.genderScope = genderScope;
   }
 
+  if (defaultVisibility !== undefined) {
+    proposal.defaultVisibility = defaultVisibility;
+  }
+
   if (fieldType !== undefined) {
     proposal.fieldType = fieldType;
   }
@@ -162,7 +170,7 @@ function readProfileFieldCreateProposal(
     proposal.settings = settings;
   }
 
-  for (const keyName of ['aiEditable', 'includeInContext', 'isRequired'] as const) {
+  for (const keyName of ['includeInContext', 'isRequired'] as const) {
     if (typeof value[keyName] === 'boolean') {
       proposal[keyName] = value[keyName];
     }
@@ -253,6 +261,14 @@ function readFieldType(value: unknown): StoryProfileField['fieldType'] | undefin
 function readGenderScope(value: unknown): StoryProfileField['genderScope'] | undefined {
   return typeof value === 'string' && genderScopeValues.includes(value as never)
     ? (value as StoryProfileField['genderScope'])
+    : undefined;
+}
+
+function readDefaultVisibility(
+  value: unknown,
+): StoryProfileField['defaultVisibility'] | undefined {
+  return typeof value === 'string' && defaultVisibilityValues.includes(value as never)
+    ? (value as StoryProfileField['defaultVisibility'])
     : undefined;
 }
 

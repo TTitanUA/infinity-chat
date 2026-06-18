@@ -181,7 +181,6 @@ export function createStoryCodexService(
         projectId: parsed.projectId,
         fields: [
           {
-            aiEditable: parsed.aiEditable,
             description: parsed.description,
             fieldType: parsed.fieldType,
             genderScope: parsed.genderScope,
@@ -249,7 +248,6 @@ export function createStoryCodexService(
           ...(parsed.genderScope === undefined ? {} : { genderScope: parsed.genderScope }),
           ...(parsed.isEnabled === undefined ? {} : { isEnabled: parsed.isEnabled }),
           ...(parsed.isRequired === undefined ? {} : { isRequired: parsed.isRequired }),
-          ...(parsed.aiEditable === undefined ? {} : { aiEditable: parsed.aiEditable }),
           ...(parsed.includeInContext === undefined
             ? {}
             : { includeInContext: parsed.includeInContext }),

@@ -21,9 +21,7 @@ export type GroupAttributesDraft = {
   readonly type: string;
 } & Record<string, string>;
 
-export type GroupProfileFieldDefinition = {
-  readonly aiEditable?: boolean;
-  readonly description: string;
+export type GroupProfileFieldDefinition = {  readonly description: string;
   readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly includeInContext?: boolean;
   readonly key: GroupProfileFieldKey;
@@ -151,9 +149,7 @@ export function createActiveProfileFieldDefinitions(
       const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
 
-      return {
-        aiEditable: field.aiEditable,
-        description: field.description || fallbackDefinition?.description || '',
+      return {        description: field.description || fallbackDefinition?.description || '',
         fieldType: field.fieldType,
         includeInContext: field.includeInContext,
         key,
@@ -179,9 +175,7 @@ export function createAssistantProfile(
   return {
     description: form.summary,
     displayName,
-    fields: profileDefinitions.map((field) => ({
-      aiEditable: field.aiEditable !== false,
-      description: field.description,
+    fields: profileDefinitions.map((field) => ({      description: field.description,
       includeInContext: field.includeInContext !== false,
       key: field.key,
       promptHint: field.promptHint ?? '',
@@ -210,9 +204,7 @@ export function createGroupProfileProposal(
 ): GroupProfileProposal | null {
   const changes: GroupProfileProposalChange[] = [];
   const patch = toolCall.patch;
-  const activeFieldKeys = profileDefinitions
-    .filter((field) => field.aiEditable !== false)
-    .map((field) => field.key);
+  const activeFieldKeys = profileDefinitions.map((field) => field.key);
 
   addProposalChange(changes, {
     field: 'name',

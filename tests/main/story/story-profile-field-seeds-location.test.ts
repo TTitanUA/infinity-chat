@@ -57,7 +57,6 @@ describe('story profile field location seeds', () => {
         fieldType: 'tag_list',
         valueFormat: 'sd_visual_tags',
         storagePath: 'attributes.visual',
-        aiEditable: true,
         includeInContext: true,
       }),
     );

@@ -63,7 +63,6 @@ describe('story location screen model', () => {
       }),
       profileField({
         key: 'secrets',
-        aiEditable: false,
         includeInContext: false,
         isEnabled: true,
         sortOrder: 10,
@@ -94,7 +93,6 @@ describe('story location screen model', () => {
       label: 'Unknown custom',
     });
     expect(activeDefinitions[1]).toMatchObject({
-      aiEditable: false,
       includeInContext: false,
       key: 'secrets',
     });
@@ -165,17 +163,19 @@ describe('story location screen model', () => {
       form,
       [
         { ...profileFieldDefinitions[1]!, key: 'visual' },
-        { ...profileFieldDefinitions[8]!, aiEditable: false, key: 'secrets' },
+        { ...profileFieldDefinitions[8]!, key: 'secrets' },
       ],
     );
 
-    expect(proposal?.changes).toEqual([
-      expect.objectContaining({ field: 'name', nextValue: 'Дом у дороги' }),
-      expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
-      expect.objectContaining({ field: 'status', nextValue: 'confirmed' }),
-      expect.objectContaining({ field: 'visual', nextValue: 'темные окна; красная дверь' }),
-    ]);
-    expect(proposal?.changes.some((change) => change.field === 'secrets')).toBe(false);
+    expect(proposal?.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'name', nextValue: 'Дом у дороги' }),
+        expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
+        expect.objectContaining({ field: 'status', nextValue: 'confirmed' }),
+        expect.objectContaining({ field: 'visual', nextValue: 'темные окна; красная дверь' }),
+        expect.objectContaining({ field: 'secrets', nextValue: 'не менять' }),
+      ]),
+    );
 
     const nextForm = proposal!.changes.reduce(applyLocationProposalChange, form);
 
@@ -185,7 +185,7 @@ describe('story location screen model', () => {
       visibility: 'private',
       attributes: {
         status: 'confirmed',
-        secrets: 'старый тайник',
+        secrets: 'не менять',
         visual: 'темные окна; красная дверь',
       },
     });
@@ -258,7 +258,6 @@ function profileField(overrides: Partial<ProfileFieldSchema> = {}): ProfileField
     label: 'visual',
     description: '',
     storagePath: 'attributes.visual',
-    aiEditable: true,
     includeInContext: true,
     isEnabled: true,
     promptHint: '',

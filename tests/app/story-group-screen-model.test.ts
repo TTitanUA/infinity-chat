@@ -61,7 +61,6 @@ describe('story group screen model', () => {
       }),
       profileField({
         key: 'conflicts',
-        aiEditable: false,
         includeInContext: false,
         isEnabled: true,
         sortOrder: 10,
@@ -92,7 +91,6 @@ describe('story group screen model', () => {
       label: 'Unknown custom',
     });
     expect(activeDefinitions[1]).toMatchObject({
-      aiEditable: false,
       includeInContext: false,
       key: 'conflicts',
       rows: 3,
@@ -163,17 +161,19 @@ describe('story group screen model', () => {
       form,
       [
         { ...profileFieldDefinitions[2]!, key: 'role' },
-        { ...profileFieldDefinitions[5]!, aiEditable: false, key: 'conflicts' },
+        { ...profileFieldDefinitions[5]!, key: 'conflicts' },
       ],
     );
 
-    expect(proposal?.changes).toEqual([
-      expect.objectContaining({ field: 'name', nextValue: 'Соседи у дороги' }),
-      expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
-      expect.objectContaining({ field: 'status', nextValue: 'confirmed' }),
-      expect.objectContaining({ field: 'role', nextValue: 'давят на Анну' }),
-    ]);
-    expect(proposal?.changes.some((change) => change.field === 'conflicts')).toBe(false);
+    expect(proposal?.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'name', nextValue: 'Соседи у дороги' }),
+        expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
+        expect.objectContaining({ field: 'status', nextValue: 'confirmed' }),
+        expect.objectContaining({ field: 'role', nextValue: 'давят на Анну' }),
+        expect.objectContaining({ field: 'conflicts', nextValue: 'не менять' }),
+      ]),
+    );
 
     const nextForm = proposal!.changes.reduce(applyGroupProposalChange, form);
 
@@ -182,7 +182,7 @@ describe('story group screen model', () => {
       name: 'Соседи у дороги',
       visibility: 'private',
       attributes: {
-        conflicts: 'старый спор',
+        conflicts: 'не менять',
         role: 'давят на Анну',
         status: 'confirmed',
       },
@@ -256,7 +256,6 @@ function profileField(overrides: Partial<ProfileFieldSchema> = {}): ProfileField
     label: 'role',
     description: '',
     storagePath: 'attributes.role',
-    aiEditable: true,
     includeInContext: true,
     isEnabled: true,
     promptHint: '',

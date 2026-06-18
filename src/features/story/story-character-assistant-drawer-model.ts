@@ -61,7 +61,6 @@ export type StoryCharacterAssistantProfile = {
 };
 
 export type StoryCharacterAssistantProfileField = {
-  readonly aiEditable: boolean;
   readonly description: string;
   readonly fieldType?: string;
   readonly genderScope?: string;
@@ -361,7 +360,7 @@ function buildCharacterAssistantPrompt(
   project: StoryProject,
   profile: StoryCharacterAssistantProfile,
 ): string {
-  const editableFields = profile.fields.filter((field) => field.aiEditable);
+  const editableFields = profile.fields;
 
   return [
     'Ты AI ассистент карточки персонажа интерактивной истории.',
@@ -396,7 +395,7 @@ function buildGroupAssistantPrompt(
   project: StoryProject,
   profile: StoryCharacterAssistantProfile,
 ): string {
-  const editableFields = profile.fields.filter((field) => field.aiEditable);
+  const editableFields = profile.fields;
 
   return [
     'Ты AI ассистент карточки группы интерактивной истории.',
@@ -424,7 +423,7 @@ function buildLocationAssistantPrompt(
   project: StoryProject,
   profile: StoryCharacterAssistantProfile,
 ): string {
-  const editableFields = profile.fields.filter((field) => field.aiEditable);
+  const editableFields = profile.fields;
 
   return [
     'Ты AI ассистент карточки локации интерактивной истории.',

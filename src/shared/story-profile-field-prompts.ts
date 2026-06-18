@@ -7,7 +7,6 @@ export type StoryProfilePromptJsonValue =
   | { readonly [key: string]: StoryProfilePromptJsonValue };
 
 export type StoryProfilePromptField = {
-  readonly aiEditable?: boolean | null;
   readonly description?: string | null;
   readonly fieldType?: string | null;
   readonly genderScope?: string | null;
@@ -55,10 +54,9 @@ export function formatStoryProfileFieldPromptLine(
     .join('; ');
 
   if (options.includeToolContext === true) {
-    const toolFlag = field.aiEditable === false ? 'tool:no' : 'tool:yes';
     const contextFlag = field.includeInContext === false ? 'context:no' : 'context:yes';
 
-    return `- ${field.key} (${toolFlag}, ${contextFlag}): ${details}`;
+    return `- ${field.key} (${contextFlag}): ${details}`;
   }
 
   return `- ${field.key} (${getFieldLabel(field)}): ${details}`;

@@ -2,6 +2,7 @@ import { decodeJson } from '@main/db/json';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories';
 import type {
   JsonValue as DatabaseJsonValue,
+  StoryAttributeLibraryRow,
   StoryEntityKindRow,
   StoryEntityProfileFieldRow,
   StoryEntityRow,
@@ -71,13 +72,36 @@ export function mapStoryCodexProfileField(
     isSystem: row.is_system,
     isEnabled: row.is_enabled,
     isRequired: row.is_required,
-    aiEditable: row.ai_editable,
     includeInContext: row.include_in_context,
     genderScope: row.gender_scope,
     defaultVisibility: row.default_visibility,
     sortOrder: row.sort_order,
     promptHint: row.prompt_hint,
     settings: decodeJson<JsonValue>(row.settings_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+export function mapStoryAttributeLibraryTemplate(
+  row: StoryAttributeLibraryRow,
+): IpcResponse<'storyLibrary:listTemplates'>[number] {
+  return {
+    id: row.id,
+    kindId: storyEntityKindIdSchema.parse(row.kind_id),
+    key: row.key,
+    label: row.label,
+    description: row.description,
+    fieldType: row.field_type,
+    valueFormat: row.value_format,
+    genderScope: row.gender_scope,
+    defaultVisibility: row.default_visibility,
+    includeInContext: row.include_in_context,
+    isRequired: row.is_required,
+    isNsfw: row.is_nsfw,
+    promptHint: row.prompt_hint,
+    settings: decodeJson<JsonValue>(row.settings_json),
+    sortOrder: row.sort_order,
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };

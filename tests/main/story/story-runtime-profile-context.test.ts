@@ -302,7 +302,6 @@ function profileField(
   overrides: Partial<StoryEntityProfileFieldRow> = {},
 ): StoryEntityProfileFieldRow {
   return {
-    ai_editable: true,
     created_at: timestamp,
     default_visibility: 'public',
     description: '',

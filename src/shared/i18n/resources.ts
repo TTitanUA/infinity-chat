@@ -9,6 +9,7 @@ export const resources = {
         commandPalette: 'Ctrl+K',
         openCommandPalette: 'Открыть команды',
         openSettings: 'Открыть настройки',
+        openLibrary: 'Открыть библиотеку атрибутов',
         openJournal: 'Открыть журнал',
         backgroundJobs: 'Фоновые задачи',
         minimize: 'Свернуть',

@@ -9,7 +9,6 @@ import type {
 } from '@main/db/schema';
 
 export type StoryProfileFieldInput = {
-  readonly aiEditable: boolean;
   readonly description: string;
   readonly fieldType: StoryEntityProfileFieldRow['field_type'];
   readonly includeInContext: boolean;
@@ -40,7 +39,6 @@ export type UpsertStoryProfileFieldsInput = {
 };
 
 export type UpdateStoryProfileFieldInput = {
-  readonly aiEditable?: boolean;
   readonly description?: string;
   readonly fieldId: string;
   readonly fieldType?: StoryEntityProfileFieldRow['field_type'];
@@ -115,7 +113,6 @@ export function createStoryProfileFieldsRepository(
             is_system: field.isSystem,
             is_enabled: field.isEnabled,
             is_required: field.isRequired,
-            ai_editable: field.aiEditable,
             include_in_context: field.includeInContext,
             gender_scope: field.genderScope ?? 'all',
             default_visibility: field.defaultVisibility ?? 'public',
@@ -128,7 +125,6 @@ export function createStoryProfileFieldsRepository(
         )
         .onConflict((oc) =>
           oc.columns(['project_id', 'kind_id', 'key']).doUpdateSet((eb) => ({
-            ai_editable: eb.ref('excluded.ai_editable'),
             description: eb.ref('excluded.description'),
             field_type: eb.ref('excluded.field_type'),
             gender_scope: eb.ref('excluded.gender_scope'),
@@ -154,7 +150,6 @@ export function createStoryProfileFieldsRepository(
       return db
         .updateTable('story_entity_profile_fields')
         .set({
-          ...(input.aiEditable === undefined ? {} : { ai_editable: input.aiEditable }),
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(input.fieldType === undefined ? {} : { field_type: input.fieldType }),
           ...(input.genderScope === undefined ? {} : { gender_scope: input.genderScope }),

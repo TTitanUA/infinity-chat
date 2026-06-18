@@ -360,7 +360,6 @@ function storyCodexRelation(overrides: Partial<StoryCodexRelation> = {}): StoryC
 
 function storyProfileField(overrides: Partial<StoryProfileField> = {}): StoryProfileField {
   return {
-    aiEditable: true,
     createdAt: '2026-05-18T07:55:00.000Z',
     description: 'Поле профиля персонажа.',
     fieldType: 'tag_list',
@@ -990,7 +989,6 @@ function renderProjectRoute({
               .map((field) => field.sortOrder),
           ) + 10;
         const created = storyProfileField({
-          aiEditable: input.aiEditable ?? true,
           description: input.description ?? '',
           fieldType: input.fieldType ?? 'tag_list',
           id: `field-${input.key}`,
@@ -1034,9 +1032,6 @@ function renderProjectRoute({
             : {}),
           ...('isRequired' in input && input.isRequired !== undefined
             ? { isRequired: input.isRequired }
-            : {}),
-          ...('aiEditable' in input && input.aiEditable !== undefined
-            ? { aiEditable: input.aiEditable }
             : {}),
           ...('includeInContext' in input && input.includeInContext !== undefined
             ? { includeInContext: input.includeInContext }
@@ -8478,7 +8473,6 @@ describe('ProjectScreen', () => {
 
     await waitFor(() => {
       expect(storyCodexUpdateProfileField).toHaveBeenCalledWith({
-        aiEditable: true,
         description: 'Оценка внешней привлекательности персонажа.',
         fieldId: 'field-attractiveness',
         fieldType: 'select',
@@ -8720,7 +8714,7 @@ describe('ProjectScreen', () => {
 
     await waitFor(() => {
       expect(storyCodexCreateProfileField).toHaveBeenCalledWith({
-        aiEditable: true,
+        defaultVisibility: 'public',
         description: 'Короткие теги о том, как персонаж действует в конфликте.',
         fieldType: 'select',
         genderScope: 'all',

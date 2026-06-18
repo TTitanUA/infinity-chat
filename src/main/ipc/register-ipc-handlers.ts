@@ -406,6 +406,30 @@ function createHandlers(
           ipcContracts['storyCodex:updateProfileField'].input.parse(payload),
         ),
       ),
+    'storyLibrary:listTemplates': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.listTemplates(
+          ipcContracts['storyLibrary:listTemplates'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:createTemplate': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.createTemplate(
+          ipcContracts['storyLibrary:createTemplate'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:updateTemplate': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.updateTemplate(
+          ipcContracts['storyLibrary:updateTemplate'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:deleteTemplate': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.deleteTemplate(
+          ipcContracts['storyLibrary:deleteTemplate'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listEvents': async (payload) =>
       ok(
         await services.storyCodex.listEvents(

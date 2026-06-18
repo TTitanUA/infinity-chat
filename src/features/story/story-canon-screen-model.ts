@@ -25,9 +25,7 @@ export type CanonAttributesDraft = {
   readonly status: string;
 } & Record<string, string>;
 
-export type CanonProfileFieldDefinition = {
-  readonly aiEditable?: boolean;
-  readonly description: string;
+export type CanonProfileFieldDefinition = {  readonly description: string;
   readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly includeInContext?: boolean;
   readonly key: CanonProfileFieldKey;
@@ -130,9 +128,7 @@ export function createActiveProfileFieldDefinitions(
       const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
 
-      return {
-        aiEditable: field.aiEditable,
-        description: field.description || fallbackDefinition?.description || '',
+      return {        description: field.description || fallbackDefinition?.description || '',
         fieldType: field.fieldType,
         includeInContext: field.includeInContext,
         key,

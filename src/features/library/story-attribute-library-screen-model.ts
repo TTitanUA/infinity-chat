@@ -1,0 +1,93 @@
+import type { IpcResponse } from '@shared/ipc';
+import {
+  buildProfileFieldSettings,
+  createEmptyProfileFieldForm,
+  createProfileFieldFormFromField,
+  validateNewProfileFieldForm,
+  type NewProfileFieldForm,
+  type StoryProfileField,
+} from '@features/story/story-profile-fields-screen-model';
+
+/**
+ * The global attribute library reuses the project profile-field form shape (type/format/settings/
+ * visibility/gender) and adds the library-only `isNsfw` flag. Templates are kind-agnostic in the DB
+ * but the CRUD screen authors character attributes for now (decision: «пока CRUD для персонажей»).
+ */
+export type StoryAttributeLibraryTemplate = IpcResponse<'storyLibrary:listTemplates'>[number];
+
+export type LibraryTemplateForm = NewProfileFieldForm & {
+  readonly isNsfw: boolean;
+};
+
+export const LIBRARY_TEMPLATE_KIND = 'character';
+
+export function createEmptyLibraryTemplateForm(): LibraryTemplateForm {
+  return { ...createEmptyProfileFieldForm(), isNsfw: false };
+}
+
+export function createLibraryTemplateFormFromTemplate(
+  template: StoryAttributeLibraryTemplate,
+): LibraryTemplateForm {
+  const { isNsfw, ...rest } = template;
+  // Reuse the profile-field form mapper (it only reads the shared schema fields). The synthesized
+  // profile-field-only keys below are ignored by the mapper but satisfy its parameter type.
+  const field: StoryProfileField = {
+    ...rest,
+    projectId: '',
+    storagePath: `attributes.${template.key}`,
+    isSystem: false,
+    isEnabled: true,
+  };
+
+  return { ...createProfileFieldFormFromField(field), isNsfw };
+}
+
+export function validateLibraryTemplateForm(form: LibraryTemplateForm): string | null {
+  return validateNewProfileFieldForm(form);
+}
+
+/**
+ * Project-side: turn a library template into a project profile-field draft (drops the library-only
+ * `isNsfw` flag). Feeds the «добавить из библиотеки» picker on the field-create screen.
+ */
+export function libraryTemplateToProfileFieldForm(
+  template: StoryAttributeLibraryTemplate,
+): NewProfileFieldForm {
+  const form = createLibraryTemplateFormFromTemplate(template);
+
+  return {
+    defaultVisibility: form.defaultVisibility,
+    description: form.description,
+    fieldType: form.fieldType,
+    genderScope: form.genderScope,
+    includeInContext: form.includeInContext,
+    isRequired: form.isRequired,
+    key: form.key,
+    label: form.label,
+    promptHint: form.promptHint,
+    settings: form.settings,
+    valueFormat: form.valueFormat,
+  };
+}
+
+export function buildLibraryTemplateSettings(
+  form: LibraryTemplateForm,
+): ReturnType<typeof buildProfileFieldSettings> {
+  return buildProfileFieldSettings(form);
+}
+
+export function getLibraryErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+
+  return 'Не удалось обновить библиотеку атрибутов.';
+}
+
+export function sortLibraryTemplates(
+  templates: readonly StoryAttributeLibraryTemplate[],
+): readonly StoryAttributeLibraryTemplate[] {
+  return [...templates].sort(
+    (left, right) => left.sortOrder - right.sortOrder || left.key.localeCompare(right.key),
+  );
+}

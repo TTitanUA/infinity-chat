@@ -144,7 +144,6 @@ describe('story codex repository', () => {
             isSystem: false,
             isEnabled: true,
             isRequired: false,
-            aiEditable: true,
             includeInContext: true,
             defaultVisibility: 'private',
             sortOrder: 160,

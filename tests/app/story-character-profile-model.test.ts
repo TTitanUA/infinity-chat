@@ -111,7 +111,6 @@ describe('story character profile model', () => {
         }),
         profileFieldSchema({ key: 'extras', sortOrder: 20, storagePath: 'attributes.extras' }),
         profileFieldSchema({
-          aiEditable: false,
           description: 'Роль в этой истории.',
           includeInContext: false,
           key: 'role',
@@ -128,7 +127,6 @@ describe('story character profile model', () => {
       ]),
     ).toEqual([
       expect.objectContaining({
-        aiEditable: false,
         description: 'Роль в этой истории.',
         includeInContext: false,
         key: 'role',
@@ -142,7 +140,6 @@ describe('story character profile model', () => {
       }),
       expect.objectContaining({ key: 'extras', rows: 4 }),
       expect.objectContaining({
-        aiEditable: true,
         fieldType: 'short_text',
         includeInContext: true,
         key: 'unknown',
@@ -348,7 +345,6 @@ function profileFieldSchema(overrides: Partial<ProfileFieldSchema> = {}): Profil
     settings: {},
     includeInContext: true,
     genderScope: 'all',
-    aiEditable: true,
     isEnabled: true,
     isRequired: false,
     isSystem: false,

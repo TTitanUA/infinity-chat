@@ -39,7 +39,6 @@ export type CharacterAttributesDraft = {
 } & Record<string, string>;
 
 export type CharacterProfileFieldDefinition = {
-  readonly aiEditable?: boolean;
   readonly defaultVisibility?: ProfileFieldSchema['defaultVisibility'];
   readonly description: string;
   readonly fieldType?: ProfileFieldSchema['fieldType'];
@@ -197,7 +196,6 @@ export function createActiveProfileFieldDefinitions(
       const isGenderField = key === 'gender';
 
       return {
-        aiEditable: field.aiEditable,
         defaultVisibility: field.defaultVisibility,
         description: field.description || fallbackDefinition?.description || '',
         fieldType: isGenderField ? 'select' : field.fieldType,
@@ -255,7 +253,6 @@ export function createAssistantProfile(
     importance: form.attributes.importance,
     name: form.name,
     fields: profileDefinitions.map((field) => ({
-      aiEditable: field.aiEditable !== false,
       description: field.description,
       genderScope: field.genderScope ?? 'all',
       includeInContext: field.includeInContext !== false,
