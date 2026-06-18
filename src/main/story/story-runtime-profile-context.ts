@@ -98,6 +98,37 @@ export function buildStoryRuntimeProfileContext(input: {
   ].join('\n');
 }
 
+/**
+ * Per-NPC компиляция образа сцены (живая модель мира Ф4.2, детерминированный срез): для каждого
+ * холдера — его viewer-aware L1 (свой полный профиль public+private + только публичные атрибуты
+ * других present). Это тот самый firewall-сем Ф1: per-NPC агент впервые получает сырые L1-атрибуты,
+ * не нарушая приватность чужого. Кэш на сцену и LLM-подсказка начальных целей — отложены (срез
+ * чистый и дешёвый, пересобирается на ход). Возвращает только холдеров с непустым блоком.
+ */
+export function buildStoryNpcProfileContextByHolder(input: {
+  readonly entities: readonly StoryEntityRow[];
+  readonly profileFields: readonly StoryEntityProfileFieldRow[];
+  readonly sceneEntityIds: readonly string[];
+  readonly holderEntityIds: readonly string[];
+}): Map<string, string> {
+  const byHolder = new Map<string, string>();
+
+  for (const holderEntityId of input.holderEntityIds) {
+    const block = buildStoryRuntimeProfileContext({
+      entities: input.entities,
+      profileFields: input.profileFields,
+      sceneEntityIds: input.sceneEntityIds,
+      viewerEntityId: holderEntityId,
+    });
+
+    if (block !== null) {
+      byHolder.set(holderEntityId, block);
+    }
+  }
+
+  return byHolder;
+}
+
 function toPromptField(field: StoryEntityProfileFieldRow) {
   return {
     description: field.description,

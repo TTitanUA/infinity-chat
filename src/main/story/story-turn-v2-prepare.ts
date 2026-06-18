@@ -1,6 +1,13 @@
 import type { Repositories } from '@main/db/repositories';
 import { decodeJson } from '@main/db/json';
-import type { MessageRow, ProjectRow, SessionRow, StoryRelationRow } from '@main/db/schema';
+import type {
+  MessageRow,
+  ProjectRow,
+  SessionRow,
+  StoryEntityProfileFieldRow,
+  StoryEntityRow,
+  StoryRelationRow,
+} from '@main/db/schema';
 import type { ProviderAdapter } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
@@ -9,6 +16,10 @@ import type { StoryMechanicsState } from '@shared/story-state';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import type { StoryCandidateSource } from './story-candidate-pool';
+import {
+  buildStoryNpcProfileContextByHolder,
+  collectStoryProfileContextSceneEntityIds,
+} from './story-runtime-profile-context';
 import {
   buildStoryRelationCandidates,
   type StoryObjectiveRelation,
@@ -49,6 +60,9 @@ export async function prepareStoryV2Turn(input: {
   readonly sceneSetup: StoryScenePreparation;
   readonly state: StoryMechanicsState;
   readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  // Durable L1 для компиляции образа сцены (Ф4.2): из них собирается per-NPC viewer-aware срез.
+  readonly storyEntities: readonly StoryEntityRow[];
+  readonly storyProfileFields: readonly StoryEntityProfileFieldRow[];
   readonly inputSplit: StoryAgenticInputSplit;
   readonly publicRecentMessages: readonly MessageRow[];
   readonly currentAssistantMessageId: string;
@@ -85,6 +99,14 @@ export async function prepareStoryV2Turn(input: {
     rows: subjectiveRows,
     storyEntityRefs: input.storyEntityRefs,
   });
+  // Образ сцены на старте/ход (Ф4.2): per-NPC viewer-aware L1 (свой полный профиль + только
+  // публичные атрибуты других present). Это первый канал, дающий агенту НПС сырые L1-атрибуты.
+  const profileContextByHolder = buildStoryNpcProfileContextByHolder({
+    entities: input.storyEntities,
+    profileFields: input.storyProfileFields,
+    sceneEntityIds: collectStoryProfileContextSceneEntityIds(input.sceneSetup),
+    holderEntityIds: aiPersonalEntityIds,
+  });
   const npcFocusByHolder = buildStoryNpcFocusByHolder({
     holderEntityIds: aiPersonalEntityIds,
     rows: subjectiveRows,
@@ -110,6 +132,7 @@ export async function prepareStoryV2Turn(input: {
       persona: buildStoryNpcPersona({ entityId, label, config, actor }),
       subjectiveContextBlock:
         subjectiveContextBlocks.get(entityId) ?? 'Субъективный контекст персонажа:\nnone',
+      profileContextBlock: profileContextByHolder.get(entityId) ?? '',
       currentThought: focus?.currentThought ?? null,
       drive: focus?.drive ?? null,
     };

@@ -2,7 +2,10 @@
 
 import { describe, expect, it } from 'vitest';
 import type { StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema';
-import { buildStoryRuntimeProfileContext } from '@main/story/story-runtime-profile-context';
+import {
+  buildStoryNpcProfileContextByHolder,
+  buildStoryRuntimeProfileContext,
+} from '@main/story/story-runtime-profile-context';
 
 const timestamp = '2026-06-12T10:00:00.000Z';
 
@@ -208,6 +211,72 @@ describe('story runtime profile context', () => {
     // default is public; B's own public role is unaffected.
     expect(viewerB).not.toContain('тайный агент');
     expect(viewerB).toContain('role=врач');
+  });
+});
+
+describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
+  const entities = [
+    storyEntity({
+      attributes_json: { role: 'капитан', fears: 'высоты' },
+      id: 'character-a',
+      label: 'Alpha',
+      ref_slug: 'CH_A_1',
+    }),
+    storyEntity({
+      attributes_json: { role: 'врач', fears: 'крови' },
+      id: 'character-b',
+      label: 'Beta',
+      ref_slug: 'CH_B_1',
+    }),
+  ];
+  const profileFields = [
+    profileField({
+      default_visibility: 'public',
+      key: 'role',
+      label: 'Роль',
+      storage_path: 'attributes.role',
+    }),
+    profileField({
+      default_visibility: 'private',
+      key: 'fears',
+      label: 'Страхи',
+      sort_order: 20,
+      storage_path: 'attributes.fears',
+    }),
+  ];
+  const sceneEntityIds = ['character-a', 'character-b'];
+
+  it('builds one viewer-aware block per holder that withholds others private attributes', () => {
+    const byHolder = buildStoryNpcProfileContextByHolder({
+      entities,
+      profileFields,
+      sceneEntityIds,
+      holderEntityIds: ['character-a', 'character-b'],
+    });
+
+    const blockA = byHolder.get('character-a') ?? '';
+    const blockB = byHolder.get('character-b') ?? '';
+
+    // A sees own private fear, not B's; both public roles visible.
+    expect(blockA).toContain('fears=высоты');
+    expect(blockA).not.toContain('fears=крови');
+    expect(blockA).toContain('role=врач');
+
+    // B sees own private fear, not A's.
+    expect(blockB).toContain('fears=крови');
+    expect(blockB).not.toContain('fears=высоты');
+    expect(blockB).toContain('role=капитан');
+  });
+
+  it('omits holders when there is no in-context profile schema at all', () => {
+    const byHolder = buildStoryNpcProfileContextByHolder({
+      entities,
+      profileFields: [],
+      sceneEntityIds,
+      holderEntityIds: ['character-a'],
+    });
+
+    expect(byHolder.has('character-a')).toBe(false);
   });
 });
 

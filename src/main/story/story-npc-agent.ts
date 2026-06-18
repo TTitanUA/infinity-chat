@@ -157,6 +157,7 @@ export async function runStoryNpcAgent(input: {
   readonly persona: StoryNpcAgentPersona;
   readonly sceneView: StoryNpcSceneView;
   readonly subjectiveContextBlock: string;
+  readonly profileContextBlock?: string;
   readonly topK: readonly StoryCandidate[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
@@ -261,6 +262,7 @@ function buildStoryNpcAgentMessages(input: {
   readonly persona: StoryNpcAgentPersona;
   readonly sceneView: StoryNpcSceneView;
   readonly subjectiveContextBlock: string;
+  readonly profileContextBlock?: string;
   readonly topK: readonly StoryCandidate[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
@@ -336,6 +338,14 @@ function buildStoryNpcAgentMessages(input: {
 
   if (conditionLines.length > 0) {
     userLines.push('', 'Состояния персонажей:', ...conditionLines.map((line) => `- ${line}`));
+  }
+
+  // Образ сцены (Ф4.2): твой L1 (свой полный профиль + публичные факты о других). Firewall уже
+  // вырезал приватные атрибуты чужих — здесь только то, что тебе позволено знать.
+  const profileContext = input.profileContextBlock?.trim() ?? '';
+
+  if (profileContext.length > 0) {
+    userLines.push('', profileContext);
   }
 
   const openQuestions = sceneView.shared.openQuestions

@@ -254,6 +254,8 @@ export async function createStoryNarratorResponse(input: {
             sceneSetup: preparedSceneContext.sceneSetup,
             state: stateBefore,
             storyEntityRefs,
+            storyEntities,
+            storyProfileFields,
             inputSplit,
             publicRecentMessages,
             currentAssistantMessageId: assistantStreamingMessage.id,

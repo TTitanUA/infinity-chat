@@ -53,6 +53,8 @@ export type StoryV2Npc = {
   readonly names: readonly string[];
   readonly persona: StoryNpcAgentPersona;
   readonly subjectiveContextBlock: string;
+  // Образ сцены (Ф4.2): viewer-aware L1-срез этого НПС (свой полный профиль + публичный чужой).
+  readonly profileContextBlock: string;
   // Текущий фокус для rerank-запроса (B3): сырые summary активной скрытой мысли и драйва, либо null.
   readonly currentThought: string | null;
   readonly drive: string | null;
@@ -227,6 +229,7 @@ export async function runStoryTurnV2Pipeline(input: {
       persona: npc.persona,
       sceneView,
       subjectiveContextBlock: npc.subjectiveContextBlock,
+      profileContextBlock: npc.profileContextBlock,
       topK: topKCandidates,
       ancestorPublicOutputs,
       stimulus,
