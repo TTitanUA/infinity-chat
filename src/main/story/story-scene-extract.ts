@@ -6,14 +6,15 @@ import {
   type StorySceneSharedMemory,
 } from '@shared/story-scene-memory';
 import type { StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
-import type {
-  StoryMechanicsStateDelta,
-  StorySceneBeat,
-  StorySceneConditionDelta,
-  StorySceneGoalDelta,
-  StorySceneObjectState,
-  StorySceneOpenQuestion,
-  StoryScenePosition,
+import {
+  deriveStorySceneGoalId,
+  type StoryMechanicsStateDelta,
+  type StorySceneBeat,
+  type StorySceneConditionDelta,
+  type StorySceneGoalDelta,
+  type StorySceneObjectState,
+  type StorySceneOpenQuestion,
+  type StoryScenePosition,
 } from '@shared/story-state';
 import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
 
@@ -429,7 +430,7 @@ function buildStorySceneGoalsDelta(
       continue;
     }
 
-    const goalId = stableStorySlugId('goal', text);
+    const goalId = deriveStorySceneGoalId(text);
     const key = `${entityId}::${draftGoal.op}::${goalId}`;
 
     if (seen.has(key)) {

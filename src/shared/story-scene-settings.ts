@@ -96,6 +96,13 @@ export const storySceneActorSchema = z
     controller: storySceneActorControllerSchema,
     roleLabel: trimmedStringSchema.max(240).default(''),
     instructions: trimmedStringSchema.max(2000).default(''),
+    // Начальные цели персонажа на эту сцену (Ф4.3): посеваются в приватный scene.goals на старте,
+    // дальше эволюционируют 9a-экстрактом. Отдельны от авторских persona.goals (стоящая база).
+    goals: z
+      .array(trimmedStringSchema.max(240))
+      .max(10)
+      .default([])
+      .transform((values) => uniqueNonEmpty(values)),
   })
   .strict();
 

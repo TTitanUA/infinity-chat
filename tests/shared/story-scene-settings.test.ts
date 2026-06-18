@@ -77,6 +77,27 @@ describe('story scene settings contracts', () => {
     });
   });
 
+  it('keeps per-actor initial scene goals (trimmed + deduped), default empty', () => {
+    const preparation = storySceneDraftPreparationInputSchema.parse({
+      actors: [
+        {
+          controller: 'ai-personal',
+          entityId: 'max',
+          goals: ['  разговорить героя  ', 'разговорить героя', ''],
+        },
+        { controller: 'player', entityId: 'hero' },
+      ],
+      location: 'Stairwell',
+      openingSituation: 'Max waits.',
+      participants: ['hero', 'max'],
+    });
+
+    const max = preparation.actors.find((actor) => actor.entityId === 'max');
+    const hero = preparation.actors.find((actor) => actor.entityId === 'hero');
+    expect(max?.goals).toEqual(['разговорить героя']);
+    expect(hero?.goals).toEqual([]);
+  });
+
   it('requires location, participants and opening situation for confirmed preparation', () => {
     const parsed = confirmedStoryScenePreparationSchema.safeParse({
       confirmed: true,

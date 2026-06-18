@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyStoryMechanicsDelta,
+  buildInitialStorySceneGoals,
   createInitialStoryMechanicsState,
+  deriveStorySceneGoalId,
   formatStorySceneActiveGoalTexts,
   MAX_STORY_ESTABLISHED_FACTS,
   MAX_STORY_SCENE_BEATS,
@@ -911,6 +913,98 @@ describe('story mechanics state', () => {
         { id: 'g4', text: 'ещё активная', status: 'active', since: 2 },
       ]),
     ).toEqual(['активная', 'ещё активная']);
+  });
+
+  it('seeds scene.goals from scene-prep actors[].goals (status active, since 0)', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: {
+        ...confirmedSceneSetup(),
+        actors: [
+          { entityId: 'hero', controller: 'player', roleLabel: '', instructions: '', goals: [] },
+          {
+            entityId: 'roommate',
+            controller: 'ai-personal',
+            roleLabel: '',
+            instructions: '',
+            goals: ['разговорить героя', 'скрыть пропажу денег'],
+          },
+        ],
+      },
+    });
+
+    expect(state.scene.goals?.roommate).toEqual([
+      { id: deriveStorySceneGoalId('разговорить героя'), text: 'разговорить героя', status: 'active', since: 0 },
+      { id: deriveStorySceneGoalId('скрыть пропажу денег'), text: 'скрыть пропажу денег', status: 'active', since: 0 },
+    ]);
+    // An actor with no goals contributes no holder key.
+    expect(state.scene.goals?.hero).toBeUndefined();
+  });
+
+  it('omits scene.goals entirely when no actor carries an initial goal', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    expect(state.scene.goals).toBeUndefined();
+  });
+
+  it('seeded goal ids match what the 9a extractor derives, so a close by text removes them', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: {
+        ...confirmedSceneSetup(),
+        actors: [
+          {
+            entityId: 'roommate',
+            controller: 'ai-personal',
+            roleLabel: '',
+            instructions: '',
+            goals: ['скрыть пропажу денег'],
+          },
+        ],
+      },
+    });
+
+    // 9a closes by deriving the same id from the (verbatim) goal text.
+    const closed = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [
+            { entityId: 'roommate', op: 'close', id: deriveStorySceneGoalId('скрыть пропажу денег') },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Goal abandoned.' },
+      },
+    });
+
+    expect(closed.state.scene.goals?.roommate).toBeUndefined();
+  });
+
+  it('buildInitialStorySceneGoals dedupes by id within an actor and caps the window', () => {
+    const manyGoals = Array.from(
+      { length: MAX_STORY_SCENE_GOALS_PER_ENTITY + 3 },
+      (_value, index) => `цель ${index}`,
+    );
+
+    const seeded = buildInitialStorySceneGoals([
+      { entityId: 'a', goals: ['найти ключ', '  найти ключ  ', ''] },
+      { entityId: 'b', goals: manyGoals },
+      { entityId: 'c', goals: [] },
+    ]);
+
+    // Duplicate (after trim) collapses to one goal.
+    expect(seeded.a).toHaveLength(1);
+    expect(seeded.a?.[0]?.text).toBe('найти ключ');
+    // Window capped.
+    expect(seeded.b).toHaveLength(MAX_STORY_SCENE_GOALS_PER_ENTITY);
+    // Empty actor omitted.
+    expect(seeded.c).toBeUndefined();
   });
 });
 

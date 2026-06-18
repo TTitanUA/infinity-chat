@@ -299,6 +299,10 @@ export function createInitialStoryMechanicsState(
     return stateStat;
   });
 
+  // Начальные цели на сцену (Ф4.3): посев из подготовки (actors[].goals) → приватный слой scene.goals.
+  // Дальше их эволюционирует 9a; авторские persona.goals остаются стоящей базой и сюда НЕ копируются.
+  const goals = buildInitialStorySceneGoals(input.sceneSetup.actors ?? []);
+
   return storyMechanicsStateSchema.parse({
     version: 1,
     stats,
@@ -310,6 +314,7 @@ export function createInitialStoryMechanicsState(
       toneTags: [],
       objective:
         input.sceneSetup.openingSituation.length > 0 ? input.sceneSetup.openingSituation : null,
+      ...(Object.keys(goals).length > 0 ? { goals } : {}),
     },
   });
 }
@@ -653,6 +658,71 @@ function applyStorySceneGoalDeltas(
  */
 export function formatStorySceneActiveGoalTexts(goals: readonly StorySceneGoal[]): string[] {
   return goals.filter((goal) => goal.status === 'active').map((goal) => goal.text);
+}
+
+/**
+ * Детерминированный id цели из её текста (`goal-<slug>`). ЕДИНЫЙ источник правды: им пользуются и
+ * посев начальных целей из подготовки сцены, и 9a-экстракт (add/close) — иначе close по тексту не
+ * нашёл бы посеянную цель. Чистый, без внешних зависимостей.
+ */
+export function deriveStorySceneGoalId(text: string): string {
+  const slug = text
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 70);
+
+  return slug.length > 0 ? `goal-${slug}` : `goal-${hashStorySceneGoalText(text)}`;
+}
+
+function hashStorySceneGoalText(text: string): string {
+  let hash = 2_166_136_261;
+
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * Посев начальных целей сцены из подготовки: акторы с непустыми `goals` → `scene.goals` (status
+ * active, since 0), id — через `deriveStorySceneGoalId`. Дедуп по id внутри актора, лимит окна.
+ * Возвращает запись, пригодную прямо в `scene.goals` (пустые акторы опускаются).
+ */
+export function buildInitialStorySceneGoals(
+  actors: ReadonlyArray<{ readonly entityId: string; readonly goals?: readonly string[] }>,
+): Record<string, StorySceneGoal[]> {
+  const seeded: Record<string, StorySceneGoal[]> = {};
+
+  for (const actor of actors) {
+    const byId = new Map<string, StorySceneGoal>();
+
+    for (const raw of actor.goals ?? []) {
+      const text = raw.trim();
+
+      if (text.length === 0) {
+        continue;
+      }
+
+      const id = deriveStorySceneGoalId(text);
+
+      if (!byId.has(id)) {
+        byId.set(id, { id, text, status: 'active', since: 0 });
+      }
+    }
+
+    const goals = [...byId.values()].slice(0, MAX_STORY_SCENE_GOALS_PER_ENTITY);
+
+    if (goals.length > 0) {
+      seeded[actor.entityId] = goals;
+    }
+  }
+
+  return seeded;
 }
 
 function cloneStoryScenePerceptionLog(
