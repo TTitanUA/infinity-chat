@@ -1,5 +1,5 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
-import type { StoryEntityVisibility } from '@shared/story-codex';
+import { STORY_AUTHORED_SENTIMENT_STATE_KEY } from '@shared/story-subjective';
 import {
   formatStoryEntityRef as formatSharedStoryEntityRef,
   readStoryEntityNameAttribute,
@@ -8,9 +8,11 @@ import {
 /**
  * Экран связи редактирует **объективный/нейтральный слой** `story_relations` (живая модель мира,
  * решение 4): тип связи, `strength` (объективная авторская база — другая ось, чем живое sentiment),
- * объективные атрибуты (summary/dynamics/tension/evidence/notes), видимость. Перспектива сторон
- * (как один воспринимает другого) здесь НЕ хранится — это субъектив L2 (holder→target, через
- * sentiment/belief), он копится по ходу игры и виден на экране персонажа (панель «перспективы»).
+ * и summary (единственный текст, что доходит до модели — в пул ретрива каждого NPC). Прежние
+ * dynamics/tension/evidence/notes модель не читала — убраны из редактора (старые значения в json
+ * сохраняются). Видимость убрана: связь всегда видна модели (приватность — на атрибутах персонажа,
+ * не на связи). Перспектива сторон (как один воспринимает другого) здесь НЕ хранится — это субъектив
+ * L2 (holder→target), он копится по ходу игры и виден на экране персонажа (панель «перспективы»).
  * Рантайм-форматтер объективного слоя для ретрива — `@main/story/story-relation-candidates`.
  */
 
@@ -19,17 +21,12 @@ export type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
 
 export type RelationForm = {
   readonly attributes: {
-    readonly dynamics: string;
-    readonly evidence: string;
-    readonly notes: string;
     readonly summary: string;
-    readonly tension: string;
   };
   readonly relationType: string;
   readonly sourceEntityId: string;
   readonly strength: string;
   readonly targetEntityId: string;
-  readonly visibility: StoryEntityVisibility;
 };
 
 export function formatStoryEntityRef(entity: StoryEntity): string {
@@ -49,18 +46,82 @@ export function createRelationForm(relation: StoryRelation): RelationForm {
 
   return {
     attributes: {
-      dynamics: getRecordString(attributes, 'dynamics'),
-      evidence: getRecordString(attributes, 'evidence'),
-      notes: getRecordString(attributes, 'notes'),
       summary: getRecordString(attributes, 'summary'),
-      tension: getRecordString(attributes, 'tension'),
     },
     relationType: relation.relationType,
     sourceEntityId: relation.sourceEntityId,
     strength: String(relation.strength),
     targetEntityId: relation.targetEntityId,
-    visibility: relation.visibility,
   };
+}
+
+/**
+ * Per-side starting attitude one party holds toward the other (durable L2 sentiment, Ф3). The
+ * objective relation row stays shared; this is `holder→target` perspective seeded by the author and
+ * persisted via `storyCodex:authorRelationPerspective`. An empty summary clears the baseline.
+ */
+export type StoryRelationPerspectiveState = IpcResponse<'storyCodex:listEntityPerspectives'>[number];
+
+export type RelationPerspectiveDraft = {
+  readonly summary: string;
+  readonly band: number | null;
+};
+
+export const emptyRelationPerspectiveDraft: RelationPerspectiveDraft = {
+  summary: '',
+  band: null,
+};
+
+export type RelationPerspectiveBandOption = {
+  readonly value: number;
+  readonly label: string;
+};
+
+export const relationPerspectiveBandOptions: readonly RelationPerspectiveBandOption[] = [
+  { value: -3, label: 'Враждебно (−3)' },
+  { value: -2, label: 'Холодно (−2)' },
+  { value: -1, label: 'Настороженно (−1)' },
+  { value: 0, label: 'Нейтрально (0)' },
+  { value: 1, label: 'Тепло (+1)' },
+  { value: 2, label: 'Дружелюбно (+2)' },
+  { value: 3, label: 'Очень близко (+3)' },
+];
+
+export function createRelationPerspectiveDraft(
+  states: readonly StoryRelationPerspectiveState[],
+  holderEntityId: string,
+  targetEntityId: string,
+): RelationPerspectiveDraft {
+  const match = states.find(
+    (state) =>
+      state.kind === 'sentiment' &&
+      state.stateKey === STORY_AUTHORED_SENTIMENT_STATE_KEY &&
+      state.holderEntityId === holderEntityId &&
+      state.targetEntityId === targetEntityId,
+  );
+
+  if (match === undefined) {
+    return emptyRelationPerspectiveDraft;
+  }
+
+  return { summary: match.value.summary, band: match.value.band };
+}
+
+export function parseRelationPerspectiveBand(raw: string): number | null {
+  if (raw.trim().length === 0) {
+    return null;
+  }
+
+  const parsed = Number.parseInt(raw, 10);
+
+  return Number.isFinite(parsed) ? Math.max(-3, Math.min(3, parsed)) : null;
+}
+
+export function relationPerspectiveDraftsEqual(
+  left: RelationPerspectiveDraft,
+  right: RelationPerspectiveDraft,
+): boolean {
+  return left.summary.trim() === right.summary.trim() && left.band === right.band;
 }
 
 export function createRelationAttributes(
@@ -69,11 +130,9 @@ export function createRelationAttributes(
 ): Record<string, JsonValue> {
   const attributes = { ...toRecord(existingAttributes) };
 
+  // Only summary is author-editable now; any legacy dynamics/tension/evidence/notes in the row are
+  // preserved untouched (the runtime never read them anyway).
   setStringAttribute(attributes, 'summary', form.attributes.summary);
-  setStringAttribute(attributes, 'dynamics', form.attributes.dynamics);
-  setStringAttribute(attributes, 'tension', form.attributes.tension);
-  setStringAttribute(attributes, 'evidence', form.attributes.evidence);
-  setStringAttribute(attributes, 'notes', form.attributes.notes);
 
   return attributes;
 }

@@ -218,6 +218,9 @@ export type StoryCodexBridge = {
   readonly revealAttribute: (
     input: IpcRequest<'storyCodex:revealAttribute'>,
   ) => Promise<IpcResponse<'storyCodex:revealAttribute'>>;
+  readonly authorRelationPerspective: (
+    input: IpcRequest<'storyCodex:authorRelationPerspective'>,
+  ) => Promise<IpcResponse<'storyCodex:authorRelationPerspective'>>;
   readonly listEvents: (
     input: IpcRequest<'storyCodex:listEvents'>,
   ) => Promise<IpcResponse<'storyCodex:listEvents'>>;

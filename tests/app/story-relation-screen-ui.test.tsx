@@ -46,11 +46,7 @@ describe('story relation screen UI', () => {
     const form = createRelationForm(
       relation({
         attributes: {
-          dynamics: 'старый долг',
-          evidence: 'общее письмо',
-          notes: 'проверить после сцены',
           summary: 'Анна доверяет дому.',
-          tension: 'скрытый конфликт',
         },
         relationType: 'живет рядом',
         strength: 12,
@@ -67,7 +63,11 @@ describe('story relation screen UI', () => {
         form={form}
         onAttributesChange={onAttributesChange}
         onFormChange={onFormChange}
+        onSourcePerspectiveChange={vi.fn()}
         onSubmit={onSubmit}
+        onTargetPerspectiveChange={vi.fn()}
+        sourcePerspective={{ summary: '', band: null }}
+        targetPerspective={{ summary: '', band: null }}
       />,
     );
 
@@ -78,32 +78,18 @@ describe('story relation screen UI', () => {
 
     fireEvent.change(screen.getByLabelText('Тип связи'), { target: { value: 'старшие друзья' } });
     fireEvent.change(screen.getByLabelText('Сила связи'), { target: { value: '42' } });
-    fireEvent.change(screen.getByLabelText('Видимость'), { target: { value: 'private' } });
     fireEvent.change(screen.getByLabelText('Сводка'), {
       target: { value: 'Анна прячет письмо в доме.' },
-    });
-    fireEvent.change(screen.getByLabelText('Динамика'), {
-      target: { value: 'доверие растет' },
-    });
-    fireEvent.change(screen.getByLabelText('Напряжение'), {
-      target: { value: 'ложь может всплыть' },
-    });
-    fireEvent.change(screen.getByLabelText('Основание'), {
-      target: { value: 'письмо найдено в сцене' },
-    });
-    fireEvent.change(screen.getByLabelText('Заметки'), {
-      target: { value: 'проверить канон' },
     });
     fireEvent.submit(screen.getByLabelText('Тип связи').closest('form') as HTMLFormElement);
 
     expect(onFormChange).toHaveBeenCalledWith({ relationType: 'старшие друзья' });
     expect(onFormChange).toHaveBeenCalledWith({ strength: '42' });
-    expect(onFormChange).toHaveBeenCalledWith({ visibility: 'private' });
     expect(onAttributesChange).toHaveBeenCalledWith({ summary: 'Анна прячет письмо в доме.' });
-    expect(onAttributesChange).toHaveBeenCalledWith({ dynamics: 'доверие растет' });
-    expect(onAttributesChange).toHaveBeenCalledWith({ tension: 'ложь может всплыть' });
-    expect(onAttributesChange).toHaveBeenCalledWith({ evidence: 'письмо найдено в сцене' });
-    expect(onAttributesChange).toHaveBeenCalledWith({ notes: 'проверить канон' });
+    // Dead authoring fields and the visibility select are gone from the editor.
+    expect(screen.queryByLabelText('Видимость')).toBeNull();
+    expect(screen.queryByLabelText('Динамика')).toBeNull();
+    expect(screen.queryByLabelText('Заметки')).toBeNull();
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
@@ -114,12 +100,65 @@ describe('story relation screen UI', () => {
         form={createRelationForm(relation())}
         onAttributesChange={vi.fn()}
         onFormChange={vi.fn()}
+        onSourcePerspectiveChange={vi.fn()}
         onSubmit={vi.fn()}
+        onTargetPerspectiveChange={vi.fn()}
+        sourcePerspective={{ summary: '', band: null }}
+        targetPerspective={{ summary: '', band: null }}
       />,
     );
 
     expect(screen.getAllByText('Анна (CH_ANNA_1)').length).toBeGreaterThan(0);
     expect(screen.getByText('Не найдено')).toBeInTheDocument();
+  });
+
+  it('edits per-side starting attitudes for each relation direction', () => {
+    const onSourcePerspectiveChange = vi.fn();
+    const onTargetPerspectiveChange = vi.fn();
+
+    render(
+      <StoryRelationScreenContent
+        entityOptions={[
+          { id: 'character-alina', label: 'Алина' },
+          { id: 'character-kolya', label: 'Коля' },
+        ]}
+        form={createRelationForm(
+          relation({
+            sourceEntityId: 'character-alina',
+            targetEntityId: 'character-kolya',
+            relationType: 'брат/сестра',
+          }),
+        )}
+        onAttributesChange={vi.fn()}
+        onFormChange={vi.fn()}
+        onSourcePerspectiveChange={onSourcePerspectiveChange}
+        onSubmit={vi.fn()}
+        onTargetPerspectiveChange={onTargetPerspectiveChange}
+        sourcePerspective={{ summary: '', band: null }}
+        targetPerspective={{ summary: 'Смотрит снизу вверх.', band: 2 }}
+      />,
+    );
+
+    expect(screen.getByText('Стартовые перспективы сторон')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Как «Алина» относится к «Коля»'), {
+      target: { value: 'Опекает младшего брата.' },
+    });
+    expect(onSourcePerspectiveChange).toHaveBeenCalledWith({ summary: 'Опекает младшего брата.' });
+
+    fireEvent.change(screen.getByLabelText('Тепло: «Алина» → «Коля»'), {
+      target: { value: '3' },
+    });
+    expect(onSourcePerspectiveChange).toHaveBeenCalledWith({ band: 3 });
+
+    // The reverse direction reflects its own prefilled draft and clears warmth back to null.
+    expect(screen.getByLabelText('Как «Коля» относится к «Алина»')).toHaveValue(
+      'Смотрит снизу вверх.',
+    );
+    fireEvent.change(screen.getByLabelText('Тепло: «Коля» → «Алина»'), {
+      target: { value: '' },
+    });
+    expect(onTargetPerspectiveChange).toHaveBeenCalledWith({ band: null });
   });
 });
 

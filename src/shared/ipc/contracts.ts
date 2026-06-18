@@ -934,6 +934,25 @@ export const revealStoryAttributeInputSchema = z
   })
   .strict();
 
+/**
+ * Author-side seeding of one party's starting attitude toward another (living-world Ф3): the
+ * durable L2 sentiment `holder→target` that the relation editor exposes per direction. An empty
+ * summary clears the authored baseline. `band` is the warmth dial (−3 hostile … +3 warm).
+ */
+export const authorRelationPerspectiveInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    holderEntityId: entityIdSchema,
+    targetEntityId: entityIdSchema,
+    summary: z.string().trim().max(2000),
+    band: z.number().int().min(-3).max(3).nullable().default(null),
+  })
+  .strict()
+  .refine((input) => input.holderEntityId !== input.targetEntityId, {
+    message: 'Стороны перспективы должны различаться.',
+    path: ['targetEntityId'],
+  });
+
 export const createStoryProfileFieldInputSchema = storyProfileFieldCreateSchema
   .extend({
     projectId: entityIdSchema,
@@ -2400,6 +2419,10 @@ export const ipcContracts = {
   },
   'storyCodex:revealAttribute': {
     input: revealStoryAttributeInputSchema,
+    output: storySubjectiveStateDtoSchema.nullable(),
+  },
+  'storyCodex:authorRelationPerspective': {
+    input: authorRelationPerspectiveInputSchema,
     output: storySubjectiveStateDtoSchema.nullable(),
   },
   'storyCodex:listProfileFields': {

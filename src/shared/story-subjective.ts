@@ -31,6 +31,12 @@ const storySubjectiveDurableKinds = new Set<string>([
 
 export const storySubjectiveSourceValues = ['manual', 'agent', 'extractor', 'system'] as const;
 
+/**
+ * Stable state key for an author-seeded baseline sentiment (`holder→target`). Shared so the main
+ * write path and the renderer's relation editor agree on the single row to upsert/prefill.
+ */
+export const STORY_AUTHORED_SENTIMENT_STATE_KEY = 'baseline';
+
 const idSchema = z.string().trim().min(1);
 const timestampSchema = z.string().datetime();
 const storySubjectiveValueDetailsSchema = z

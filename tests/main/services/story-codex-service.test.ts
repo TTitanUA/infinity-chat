@@ -315,6 +315,90 @@ describe('story codex service', () => {
     }
   });
 
+  it('authors and clears per-side starting attitudes as durable L2 sentiment', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Семейная история',
+        type: 'interactive-story',
+        tags: [],
+      });
+      // Authoring has no active session; project-scope L2 still needs a provenance session.
+      await fixture.backend.repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Сцена 1',
+      });
+
+      const anna = await fixture.backend.services.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Алина',
+      });
+      const kolya = await fixture.backend.services.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Коля',
+      });
+
+      const seeded = await fixture.backend.services.storyCodex.authorRelationPerspective({
+        projectId: project.id,
+        holderEntityId: anna.id,
+        targetEntityId: kolya.id,
+        summary: '  Опекает младшего брата.  ',
+        band: 2,
+      });
+
+      expect(seeded).toMatchObject({
+        holderEntityId: anna.id,
+        targetEntityId: kolya.id,
+        kind: 'sentiment',
+        stateKey: 'baseline',
+        source: 'manual',
+        value: expect.objectContaining({ summary: 'Опекает младшего брата.', band: 2 }),
+      });
+
+      await expect(
+        fixture.backend.services.storyCodex.listEntityPerspectives({
+          projectId: project.id,
+          entityId: kolya.id,
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({ holderEntityId: anna.id, targetEntityId: kolya.id }),
+      ]);
+
+      // Empty summary clears the authored baseline and reports nothing persisted.
+      await expect(
+        fixture.backend.services.storyCodex.authorRelationPerspective({
+          projectId: project.id,
+          holderEntityId: anna.id,
+          targetEntityId: kolya.id,
+          summary: '   ',
+          band: null,
+        }),
+      ).resolves.toBeNull();
+      await expect(
+        fixture.backend.services.storyCodex.listEntityPerspectives({
+          projectId: project.id,
+          entityId: kolya.id,
+        }),
+      ).resolves.toEqual([]);
+
+      // Both parties must differ.
+      await expect(
+        fixture.backend.services.storyCodex.authorRelationPerspective({
+          projectId: project.id,
+          holderEntityId: anna.id,
+          targetEntityId: anna.id,
+          summary: 'сам с собой',
+          band: 0,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('rejects story entity rows without ref slugs at the database boundary', async () => {
     const fixture = await createBackendFixture();
 

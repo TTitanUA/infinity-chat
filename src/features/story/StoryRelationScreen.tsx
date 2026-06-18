@@ -13,10 +13,14 @@ import {
   clampRelationStrength,
   createRelationAttributes,
   createRelationForm,
+  createRelationPerspectiveDraft,
+  emptyRelationPerspectiveDraft,
   formatStoryEntityRef,
   getRelationDeleteErrorMessage,
   getRelationSaveErrorMessage,
+  relationPerspectiveDraftsEqual,
   type RelationForm,
+  type RelationPerspectiveDraft,
   type StoryEntity,
   type StoryRelation,
 } from './story-relation-screen-model';
@@ -47,6 +51,18 @@ export function StoryRelationScreen({
   const [relation, setRelation] = useState<StoryRelation | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [sourcePerspective, setSourcePerspective] = useState<RelationPerspectiveDraft>(
+    emptyRelationPerspectiveDraft,
+  );
+  const [targetPerspective, setTargetPerspective] = useState<RelationPerspectiveDraft>(
+    emptyRelationPerspectiveDraft,
+  );
+  const [initialSourcePerspective, setInitialSourcePerspective] = useState<RelationPerspectiveDraft>(
+    emptyRelationPerspectiveDraft,
+  );
+  const [initialTargetPerspective, setInitialTargetPerspective] = useState<RelationPerspectiveDraft>(
+    emptyRelationPerspectiveDraft,
+  );
   const entityOptions = useMemo(
     () => entities.map((entity) => ({ id: entity.id, label: formatStoryEntityRef(entity) })),
     [entities],
@@ -96,10 +112,45 @@ export function StoryRelationScreen({
 
         const loadedRelation = loadedRelations.find((item) => item.id === relationId) ?? null;
 
+        // Per-side starting attitudes live in durable L2; one perspectives fetch on the source
+        // entity returns both directions (it is holder in one, target in the other).
+        const perspectiveStates =
+          loadedRelation === null
+            ? []
+            : await window.infinity.storyCodex.listEntityPerspectives({
+                projectId,
+                entityId: loadedRelation.sourceEntityId,
+              });
+
+        if (cancelled) {
+          return;
+        }
+
+        const loadedSourcePerspective =
+          loadedRelation === null
+            ? emptyRelationPerspectiveDraft
+            : createRelationPerspectiveDraft(
+                perspectiveStates,
+                loadedRelation.sourceEntityId,
+                loadedRelation.targetEntityId,
+              );
+        const loadedTargetPerspective =
+          loadedRelation === null
+            ? emptyRelationPerspectiveDraft
+            : createRelationPerspectiveDraft(
+                perspectiveStates,
+                loadedRelation.targetEntityId,
+                loadedRelation.sourceEntityId,
+              );
+
         setEntities(loadedEntities);
         setProject(loadedProject);
         setRelation(loadedRelation);
         setForm(loadedRelation === null ? null : createRelationForm(loadedRelation));
+        setSourcePerspective(loadedSourcePerspective);
+        setTargetPerspective(loadedTargetPerspective);
+        setInitialSourcePerspective(loadedSourcePerspective);
+        setInitialTargetPerspective(loadedTargetPerspective);
         setLoadStatus(loadedRelation === null ? 'not-found' : 'loaded');
       } catch {
         if (!cancelled) {
@@ -144,8 +195,30 @@ export function StoryRelationScreen({
         projectId,
         relationType,
         strength: clampRelationStrength(Number.parseInt(form.strength, 10)),
-        visibility: form.visibility,
       });
+
+      // Persist per-side starting attitudes (durable L2) only when the author edited them.
+      if (!relationPerspectiveDraftsEqual(sourcePerspective, initialSourcePerspective)) {
+        await window.infinity.storyCodex.authorRelationPerspective({
+          projectId,
+          holderEntityId: savedRelation.sourceEntityId,
+          targetEntityId: savedRelation.targetEntityId,
+          summary: sourcePerspective.summary,
+          band: sourcePerspective.band,
+        });
+        setInitialSourcePerspective(sourcePerspective);
+      }
+
+      if (!relationPerspectiveDraftsEqual(targetPerspective, initialTargetPerspective)) {
+        await window.infinity.storyCodex.authorRelationPerspective({
+          projectId,
+          holderEntityId: savedRelation.targetEntityId,
+          targetEntityId: savedRelation.sourceEntityId,
+          summary: targetPerspective.summary,
+          band: targetPerspective.band,
+        });
+        setInitialTargetPerspective(targetPerspective);
+      }
 
       setRelation(savedRelation);
       setForm(createRelationForm(savedRelation));
@@ -220,6 +293,14 @@ export function StoryRelationScreen({
             },
           },
     );
+  }
+
+  function updateSourcePerspective(patch: Partial<RelationPerspectiveDraft>): void {
+    setSourcePerspective((current) => ({ ...current, ...patch }));
+  }
+
+  function updateTargetPerspective(patch: Partial<RelationPerspectiveDraft>): void {
+    setTargetPerspective((current) => ({ ...current, ...patch }));
   }
 
   return (
@@ -320,7 +401,11 @@ export function StoryRelationScreen({
         form={form}
         onAttributesChange={updateAttributes}
         onFormChange={updateForm}
+        onSourcePerspectiveChange={updateSourcePerspective}
         onSubmit={handleSubmit}
+        onTargetPerspectiveChange={updateTargetPerspective}
+        sourcePerspective={sourcePerspective}
+        targetPerspective={targetPerspective}
       />
     );
   }

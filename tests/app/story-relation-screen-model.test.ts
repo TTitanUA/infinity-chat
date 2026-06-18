@@ -4,13 +4,18 @@ import {
   clampRelationStrength,
   createRelationAttributes,
   createRelationForm,
+  createRelationPerspectiveDraft,
+  emptyRelationPerspectiveDraft,
   formatStoryEntityRef,
   getRelationDeleteErrorMessage,
   getRelationSaveErrorMessage,
+  parseRelationPerspectiveBand,
+  relationPerspectiveDraftsEqual,
 } from '@features/story/story-relation-screen-model';
 
 type StoryEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
+type StorySubjectiveState = IpcResponse<'storyCodex:listEntityPerspectives'>[number];
 
 const timestamp = '2026-06-08T12:00:00.000Z';
 
@@ -19,11 +24,9 @@ describe('story relation screen model', () => {
     const form = createRelationForm(
       relation({
         attributes: {
+          // Legacy fields the editor no longer surfaces are ignored.
           dynamics: ['старый долг', 'новое доверие'],
-          evidence: true,
-          notes: null,
           summary: 'Соседи по старому дому.',
-          tension: 2,
         },
         relationType: 'союзники',
         strength: 130,
@@ -33,21 +36,16 @@ describe('story relation screen model', () => {
 
     expect(form).toEqual({
       attributes: {
-        dynamics: 'старый долг; новое доверие',
-        evidence: 'true',
-        notes: '',
         summary: 'Соседи по старому дому.',
-        tension: '2',
       },
       relationType: 'союзники',
       sourceEntityId: 'character-anna',
       strength: '130',
       targetEntityId: 'location-house',
-      visibility: 'private',
     });
   });
 
-  it('builds trimmed save attributes and removes blank relation fields', () => {
+  it('saves the trimmed summary and preserves untouched legacy attributes', () => {
     const form = createRelationForm(relation());
 
     expect(
@@ -60,20 +58,15 @@ describe('story relation screen model', () => {
         },
         {
           ...form,
-          attributes: {
-            dynamics: '',
-            evidence: '  общее письмо  ',
-            notes: '   ',
-            summary: '  доверяют ключу  ',
-            tension: '  скрытое напряжение  ',
-          },
+          attributes: { summary: '  доверяют ключу  ' },
         },
       ),
     ).toEqual({
-      evidence: 'общее письмо',
+      // Legacy keys stay verbatim — only summary is author-editable now.
+      dynamics: 'old dynamics',
       legacy: 'keep',
+      notes: 'remove me',
       summary: 'доверяют ключу',
-      tension: 'скрытое напряжение',
     });
   });
 
@@ -93,6 +86,56 @@ describe('story relation screen model', () => {
     expect(getRelationDeleteErrorMessage('bad')).toBe('Не удалось удалить связь.');
     expect(getRelationSaveErrorMessage(new Error('provider failed'))).toBe('provider failed');
   });
+
+  it('builds a per-direction perspective draft from the authored baseline sentiment', () => {
+    const states = [
+      // Authored baseline for Anna -> Kolya.
+      subjectiveState({
+        holderEntityId: 'character-anna',
+        targetEntityId: 'character-kolya',
+        summary: 'Опекает младшего брата.',
+        band: 2,
+      }),
+      // A play-accumulated sentiment under a different key must be ignored.
+      subjectiveState({
+        holderEntityId: 'character-anna',
+        targetEntityId: 'character-kolya',
+        stateKey: 'after-quarrel',
+        summary: 'Обиделась.',
+        band: -1,
+      }),
+    ];
+
+    expect(createRelationPerspectiveDraft(states, 'character-anna', 'character-kolya')).toEqual({
+      summary: 'Опекает младшего брата.',
+      band: 2,
+    });
+    // No baseline for the reverse direction yet.
+    expect(createRelationPerspectiveDraft(states, 'character-kolya', 'character-anna')).toBe(
+      emptyRelationPerspectiveDraft,
+    );
+  });
+
+  it('parses the warmth select value, defaulting blanks to null and clamping range', () => {
+    expect(parseRelationPerspectiveBand('')).toBeNull();
+    expect(parseRelationPerspectiveBand('   ')).toBeNull();
+    expect(parseRelationPerspectiveBand('2')).toBe(2);
+    expect(parseRelationPerspectiveBand('-3')).toBe(-3);
+    expect(parseRelationPerspectiveBand('9')).toBe(3);
+    expect(parseRelationPerspectiveBand('not-a-number')).toBeNull();
+  });
+
+  it('treats whitespace-only summary changes as equal drafts', () => {
+    expect(
+      relationPerspectiveDraftsEqual({ summary: 'тепло', band: 1 }, { summary: '  тепло  ', band: 1 }),
+    ).toBe(true);
+    expect(
+      relationPerspectiveDraftsEqual({ summary: 'тепло', band: 1 }, { summary: 'тепло', band: 2 }),
+    ).toBe(false);
+    expect(
+      relationPerspectiveDraftsEqual({ summary: 'a', band: null }, { summary: 'b', band: null }),
+    ).toBe(false);
+  });
 });
 
 function entity(overrides: Partial<StoryEntity> = {}): StoryEntity {
@@ -108,6 +151,39 @@ function entity(overrides: Partial<StoryEntity> = {}): StoryEntity {
     createdAt: timestamp,
     updatedAt: timestamp,
     ...overrides,
+  };
+}
+
+function subjectiveState(
+  overrides: Partial<StorySubjectiveState> & {
+    readonly summary?: string;
+    readonly band?: number | null;
+  } = {},
+): StorySubjectiveState {
+  const { summary, band, ...rest } = overrides;
+
+  return {
+    id: 'state-1',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    holderEntityId: 'character-anna',
+    targetEntityId: 'character-kolya',
+    kind: 'sentiment',
+    stateKey: 'baseline',
+    value: {
+      summary: summary ?? 'Опекает.',
+      evidence: ['Задано автором'],
+      confidence: 0.9,
+      polarity: 0,
+      band: band === undefined ? null : band,
+      details: {},
+      aboutAttribute: null,
+    },
+    sourceMessageId: null,
+    source: 'manual',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...rest,
   };
 }
 

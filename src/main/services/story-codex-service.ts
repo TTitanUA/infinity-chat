@@ -6,6 +6,10 @@ import {
   buildStoryRevealBeliefValue,
   storyRevealStateKey,
 } from '@main/story/story-gm-reveal';
+import {
+  STORY_AUTHORED_SENTIMENT_STATE_KEY,
+  buildStoryAuthoredSentimentValue,
+} from '@main/story/story-authored-perspective';
 import type { StoryProfileFieldGenderScope } from '@shared/story-profile-fields';
 import {
   mapStoryCodexEntity,
@@ -37,6 +41,9 @@ export type StoryCodexService = {
   revealAttribute(
     input: IpcRequest<'storyCodex:revealAttribute'>,
   ): Promise<IpcResponse<'storyCodex:revealAttribute'>>;
+  authorRelationPerspective(
+    input: IpcRequest<'storyCodex:authorRelationPerspective'>,
+  ): Promise<IpcResponse<'storyCodex:authorRelationPerspective'>>;
   listProfileFields(
     input: IpcRequest<'storyCodex:listProfileFields'>,
   ): Promise<IpcResponse<'storyCodex:listProfileFields'>>;
@@ -325,6 +332,47 @@ export function createStoryCodexService(
       return mapStorySubjectiveStateDto(state);
     },
 
+    async authorRelationPerspective(input) {
+      const parsed = ipcContracts['storyCodex:authorRelationPerspective'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+      await requireActiveEntities(repositories, parsed.projectId, [
+        parsed.holderEntityId,
+        parsed.targetEntityId,
+      ]);
+
+      const summary = parsed.summary.trim();
+
+      // Empty summary clears the authored baseline (the party "has no set starting attitude").
+      if (summary.length === 0) {
+        await repositories.storySubjective.deleteState({
+          projectId: parsed.projectId,
+          holderEntityId: parsed.holderEntityId,
+          targetEntityId: parsed.targetEntityId,
+          kind: 'sentiment',
+          stateKey: STORY_AUTHORED_SENTIMENT_STATE_KEY,
+        });
+
+        return null;
+      }
+
+      // Project-scope L2 keeps a provenance session; authoring has no active session, so anchor it
+      // to the project's original session (upsert refreshes it on later edits anyway).
+      const sessionId = await resolveStoryAuthoringSessionId(repositories, parsed.projectId);
+
+      const state = await repositories.storySubjective.upsertState({
+        projectId: parsed.projectId,
+        sessionId,
+        holderEntityId: parsed.holderEntityId,
+        targetEntityId: parsed.targetEntityId,
+        kind: 'sentiment',
+        stateKey: STORY_AUTHORED_SENTIMENT_STATE_KEY,
+        value: buildStoryAuthoredSentimentValue({ summary, band: parsed.band }),
+        source: 'manual',
+      });
+
+      return mapStorySubjectiveStateDto(state);
+    },
+
     async listEvents(input) {
       const parsed = ipcContracts['storyCodex:listEvents'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
@@ -592,6 +640,22 @@ async function deleteStoryEventSafely(
   } catch (error) {
     console.warn('Story event semantic deletion failed.', error);
   }
+}
+
+async function resolveStoryAuthoringSessionId(
+  repositories: Repositories,
+  projectId: string,
+): Promise<string> {
+  const sessions = await repositories.sessions.listSessions(projectId);
+
+  if (sessions.length === 0) {
+    throw new RangeError('У проекта нет сессии для записи перспективы.');
+  }
+
+  // The project's original session (oldest) is the stable provenance anchor for authored L2.
+  return sessions.reduce((oldest, session) =>
+    session.created_at < oldest.created_at ? session : oldest,
+  ).id;
 }
 
 async function requireSessionBelongsToProject(

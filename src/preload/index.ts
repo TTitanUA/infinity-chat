@@ -102,6 +102,8 @@ const bridge: ElectronBridge = {
     listEntityKinds: () => invokeDomain('storyCodex:listEntityKinds'),
     listEntityPerspectives: (input) => invokeDomain('storyCodex:listEntityPerspectives', input),
     revealAttribute: (input) => invokeDomain('storyCodex:revealAttribute', input),
+    authorRelationPerspective: (input) =>
+      invokeDomain('storyCodex:authorRelationPerspective', input),
     listEvents: (input) => invokeDomain('storyCodex:listEvents', input),
     createProfileField: (input) => invokeDomain('storyCodex:createProfileField', input),
     listProfileFields: (input) => invokeDomain('storyCodex:listProfileFields', input),

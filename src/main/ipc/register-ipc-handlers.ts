@@ -382,6 +382,12 @@ function createHandlers(
           ipcContracts['storyCodex:revealAttribute'].input.parse(payload),
         ),
       ),
+    'storyCodex:authorRelationPerspective': async (payload) =>
+      ok(
+        await services.storyCodex.authorRelationPerspective(
+          ipcContracts['storyCodex:authorRelationPerspective'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listProfileFields': async (payload) =>
       ok(
         await services.storyCodex.listProfileFields(
