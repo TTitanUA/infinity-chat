@@ -27,6 +27,13 @@ type StorySourcedSubjectiveProposalDraft = StorySubjectiveProposalDraft & {
   readonly source: StorySubjectiveSource;
 };
 
+// Результат одной per-NPC рефлексии (9b ×N): черновики этого holder + его трейс (null при сбое).
+type StoryV2HolderExtractorRun = {
+  readonly holderEntityId: string;
+  readonly drafts: StorySubjectiveProposalDraft[];
+  readonly trace: StoryV2SubjectiveExtractorTrace | null;
+};
+
 function readStorySourcedDraftSource(draft: StorySubjectiveProposalDraft): StorySubjectiveSource {
   const source = (draft as { readonly source?: unknown }).source;
 
@@ -84,7 +91,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
     });
   }
 
-  let trace: StoryV2SubjectiveExtractorTrace | null = null;
+  const extractorTraces: StoryV2SubjectiveHolderTrace[] = [];
 
   try {
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
@@ -105,28 +112,52 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
           holderEntityIds: input.holderEntityIds,
         }),
       );
-    // 'extractor'-ветка: durable-психика, реконсилированная из финальной прозы.
+    // 'extractor'-ветка (9b ×N): отдельная рефлексия на КАЖДОГО holder по финальной прозе. Локалка
+    // точнее извлекает состояние одного субъекта, чем жонглирует всеми сразу, а поздно ходящий НПС
+    // обрабатывает чужие действия (вся проза — его материал). Прогоны независимы → параллельно.
+    const extractorRuns = await Promise.all(
+      input.holderEntityIds.map(async (holderEntityId): Promise<StoryV2HolderExtractorRun> => {
+        let holderTrace: StoryV2SubjectiveExtractorTrace | null = null;
+        const drafts = await runStoryV2SubjectiveProposalExtractor({
+          adapter: input.adapter,
+          providerId: input.providerId,
+          model: input.model,
+          settings: input.settings,
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+          storyEntityRefs: input.storyEntityRefs,
+          holderEntityIds: [holderEntityId],
+          inputSplit: input.inputSplit,
+          npcPrivateProposals: input.npcPrivateProposals.filter(
+            (proposal) => proposal.entityId === holderEntityId,
+          ),
+          currentSubjectiveRows,
+          finalProse: input.assistantMessage.content,
+          ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
+          captureTrace: (captured) => {
+            holderTrace = captured;
+          },
+        });
+
+        return {
+          holderEntityId,
+          // Per-NPC изоляция: рефлексия НПС пишет durable-психику только про себя, не про соседей.
+          drafts: drafts.filter((draft) => draft.holderEntityId === holderEntityId),
+          trace: holderTrace,
+        };
+      }),
+    );
+
+    for (const run of extractorRuns) {
+      if (run.trace !== null) {
+        extractorTraces.push({ holderEntityId: run.holderEntityId, ...run.trace });
+      }
+    }
+
     const extractorDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
       normalizeStorySubjectiveProposalDrafts(
-        (
-          await runStoryV2SubjectiveProposalExtractor({
-            adapter: input.adapter,
-            providerId: input.providerId,
-            model: input.model,
-            settings: input.settings,
-            ...(input.signal === undefined ? {} : { signal: input.signal }),
-            storyEntityRefs: input.storyEntityRefs,
-            holderEntityIds: input.holderEntityIds,
-            inputSplit: input.inputSplit,
-            npcPrivateProposals: input.npcPrivateProposals,
-            currentSubjectiveRows,
-            finalProse: input.assistantMessage.content,
-            ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
-            captureTrace: (captured) => {
-              trace = captured;
-            },
-          })
-        ).map((draft) => ({ ...draft, source: 'extractor' as const })),
+        extractorRuns
+          .flatMap((run) => run.drafts)
+          .map((draft) => ({ ...draft, source: 'extractor' as const })),
       );
     // Агент-самоотчёт побеждает: extractor не должен дублировать то, что НПС уже сказал про себя.
     const dedupedExtractorDrafts = dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(
@@ -150,7 +181,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
     const subjectiveProposalQuality = policyResult.quality;
     const subjectiveExtractDebug = buildStoryV2SubjectiveExtractDebug({
       status: 'ok',
-      trace,
+      traces: extractorTraces,
       pipeline: {
         agentDrafts: agentDrafts.length,
         extractorDrafts: extractorDrafts.length,
@@ -201,7 +232,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
         }),
         buildStoryV2SubjectiveExtractDebug({
           status: 'error',
-          trace,
+          traces: extractorTraces,
           error: error instanceof Error ? error.message : 'Subjective proposal extraction failed.',
         }),
       ),
@@ -209,14 +240,21 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
   }
 }
 
+// Трейс одной per-NPC рефлексии (9b ×N): тот же трейс экстрактора + id владельца.
+type StoryV2SubjectiveHolderTrace = StoryV2SubjectiveExtractorTrace & {
+  readonly holderEntityId: string;
+};
+
 /**
  * Свободный debug-блок 9b под `story.v2.subjectiveExtract`. Кладём именно в v2 (а не в строгий,
  * охраняемый `subjectiveProposals`), потому что v2-debug автор-владелец и не проходит фильтр
  * запрещённых полей — туда можно положить сырой ответ модели и постадийные счётчики отсева.
+ * Per-NPC прогоны (9b ×N): postage-счётчики парса суммируем, сырые промпты/ответы кладём
+ * пер-holder в `traces`.
  */
 function buildStoryV2SubjectiveExtractDebug(input: {
   readonly status: 'ok' | 'skipped' | 'error';
-  readonly trace: StoryV2SubjectiveExtractorTrace | null;
+  readonly traces: readonly StoryV2SubjectiveHolderTrace[];
   readonly pipeline?: {
     readonly agentDrafts: number;
     readonly extractorDrafts: number;
@@ -227,28 +265,39 @@ function buildStoryV2SubjectiveExtractDebug(input: {
   };
   readonly error?: string;
 }): Record<string, unknown> {
-  const trace = input.trace;
+  const { traces } = input;
+
+  if (traces.length === 0) {
+    return {
+      status: input.status,
+      ...(input.error === undefined ? {} : { error: input.error }),
+    };
+  }
+
+  const aggregate = traces.reduce(
+    (acc, trace) => ({
+      rawCandidates: acc.rawCandidates + trace.parseStats.rawCandidates,
+      parsed: acc.parsed + trace.parseStats.kept,
+      droppedSchema: acc.droppedSchema + trace.parseStats.droppedSchema,
+      droppedUnknownEntity: acc.droppedUnknownEntity + trace.parseStats.droppedUnknownEntity,
+      droppedIdentity: acc.droppedIdentity + trace.parseStats.droppedIdentity,
+    }),
+    { rawCandidates: 0, parsed: 0, droppedSchema: 0, droppedUnknownEntity: 0, droppedIdentity: 0 },
+  );
 
   return {
     status: input.status,
     ...(input.error === undefined ? {} : { error: input.error }),
-    ...(trace === null
-      ? {}
-      : {
-          pipeline: {
-            rawCandidates: trace.parseStats.rawCandidates,
-            parsed: trace.parseStats.kept,
-            droppedSchema: trace.parseStats.droppedSchema,
-            droppedUnknownEntity: trace.parseStats.droppedUnknownEntity,
-            droppedIdentity: trace.parseStats.droppedIdentity,
-            ...(input.pipeline ?? {}),
-          },
-          trace: {
-            systemPrompt: trace.systemPrompt,
-            userPrompt: trace.userPrompt,
-            rawResponse: trace.rawResponse,
-          },
-        }),
+    pipeline: {
+      ...aggregate,
+      ...(input.pipeline ?? {}),
+    },
+    traces: traces.map((trace) => ({
+      holderEntityId: trace.holderEntityId,
+      systemPrompt: trace.systemPrompt,
+      userPrompt: trace.userPrompt,
+      rawResponse: trace.rawResponse,
+    })),
   };
 }
 

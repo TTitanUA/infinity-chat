@@ -359,10 +359,138 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     const subjectiveExtract = (story.v2 as { subjectiveExtract: unknown }).subjectiveExtract as {
       status: string;
       pipeline: { rawCandidates: number; parsed: number; kept: number };
-      trace: { rawResponse: string };
+      traces: { holderEntityId: string; rawResponse: string }[];
     };
     expect(subjectiveExtract.status).toBe('ok');
     expect(subjectiveExtract.pipeline).toMatchObject({ rawCandidates: 1, parsed: 1, kept: 1 });
-    expect(subjectiveExtract.trace.rawResponse).toContain('меньше доверять');
+    expect(subjectiveExtract.traces).toHaveLength(1);
+    expect(subjectiveExtract.traces[0]).toMatchObject({ holderEntityId: 'anna' });
+    expect(subjectiveExtract.traces[0]?.rawResponse).toContain('меньше доверять');
+  });
+
+  it('runs one reflection per holder (9b ×N) and keeps each holder to its own psyche', async () => {
+    const createProposalsForAssistantMessage = vi.fn(
+      async (args: {
+        proposals: {
+          holderEntityId: string;
+          source: string;
+          proposedValue: { summary: string };
+        }[];
+        buildAssistantMetadata: (rows: unknown[]) => unknown;
+      }) => ({
+        assistantMessage: {
+          id: 'assistant-1',
+          metadata_json: args.buildAssistantMetadata(
+            args.proposals.map((proposal, index) => ({
+              id: `prop-${index}`,
+              holder_entity_id: proposal.holderEntityId,
+              target_entity_id: null,
+              kind: 'sentiment',
+              state_key: 'k',
+              proposed_value_json: proposal.proposedValue,
+              confidence: 0.8,
+              source: proposal.source,
+              status: 'pending',
+              rationale: '',
+            })),
+          ),
+        },
+        proposals: [],
+      }),
+    );
+    const repositories = {
+      messages: { updateMessage: vi.fn() },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+        listPendingProposals: vi.fn(async () => []),
+        createProposalsForAssistantMessage,
+      },
+    };
+    const input = baseInput(repositories, ['anna', 'max']);
+    // Anna's reflection also hallucinates a draft about Max — per-NPC isolation must drop it.
+    input.adapter = adapterReturning(
+      JSON.stringify({
+        proposals: [
+          {
+            holderEntityId: 'anna',
+            targetEntityId: 'max',
+            kind: 'sentiment',
+            stateKey: 'trust',
+            proposedValue: {
+              summary: 'Анна меньше доверяет Максу.',
+              evidence: ['Отвела взгляд.'],
+              confidence: 0.8,
+              polarity: -1,
+              band: null,
+              details: {},
+            },
+            rationale: 'из прозы',
+          },
+          {
+            holderEntityId: 'max',
+            targetEntityId: 'anna',
+            kind: 'sentiment',
+            stateKey: 'leak',
+            proposedValue: {
+              summary: 'ЛИШНЕЕ-про-Макса-из-прогона-Анны',
+              evidence: ['x'],
+              confidence: 0.8,
+              polarity: 0,
+              band: null,
+              details: {},
+            },
+            rationale: '',
+          },
+        ],
+      }),
+      JSON.stringify({
+        proposals: [
+          {
+            holderEntityId: 'max',
+            targetEntityId: 'anna',
+            kind: 'sentiment',
+            stateKey: 'curiosity',
+            proposedValue: {
+              summary: 'Макс заинтригован Анной.',
+              evidence: ['Подался вперёд.'],
+              confidence: 0.8,
+              polarity: 0.5,
+              band: null,
+              details: {},
+            },
+            rationale: 'из прозы',
+          },
+        ],
+      }),
+    );
+
+    const result = await updateStoryV2SubjectiveProposalMetadata(input);
+
+    // One extractor call per holder.
+    expect((input.adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2);
+
+    const created = createProposalsForAssistantMessage.mock.calls[0]?.[0] as {
+      proposals: { holderEntityId: string; proposedValue: { summary: string } }[];
+    };
+    expect(created.proposals.map((proposal) => proposal.holderEntityId).sort()).toEqual([
+      'anna',
+      'max',
+    ]);
+    // The cross-holder hallucination from Anna's run never reaches the queue.
+    expect(
+      created.proposals.some((proposal) => proposal.proposedValue.summary.includes('ЛИШНЕЕ')),
+    ).toBe(false);
+
+    const subjectiveExtract = (
+      result as { metadata_json: { story: { v2: { subjectiveExtract: unknown } } } }
+    ).metadata_json.story.v2.subjectiveExtract as {
+      pipeline: { extractorDrafts: number };
+      traces: { holderEntityId: string }[];
+    };
+    expect(subjectiveExtract.traces.map((trace) => trace.holderEntityId).sort()).toEqual([
+      'anna',
+      'max',
+    ]);
+    expect(subjectiveExtract.pipeline.extractorDrafts).toBe(2);
   });
 });
