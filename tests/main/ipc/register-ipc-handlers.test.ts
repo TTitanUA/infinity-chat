@@ -1451,6 +1451,9 @@ describe('registerIpcHandlers', () => {
       memoryReflections: [],
       patchNotes: [],
       storylineUpdates: [],
+      relationChanges: [],
+      attributeChanges: [],
+      beliefChanges: [],
     });
   });
 
@@ -1490,7 +1493,10 @@ describe('registerIpcHandlers', () => {
       data: expect.objectContaining({ entityId: 'character-anna', enabled: true }),
     });
     expect(services.storyCharacterAgents.listCharacterAgents).toHaveBeenCalledWith(listPayload);
-    expect(services.storyCharacterAgents.updateCharacterAgent).toHaveBeenCalledWith(updatePayload);
+    expect(services.storyCharacterAgents.updateCharacterAgent).toHaveBeenCalledWith({
+      ...updatePayload,
+      config: { ...updatePayload.config, initiative: 'med', voice: 'natural' },
+    });
   });
 
   it('routes story codex requests through typed services', async () => {

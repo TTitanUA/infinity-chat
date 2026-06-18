@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryRelationRow } from '@main/db/schema';
-import { parseStorySceneRelationExtraction } from '@main/story/story-scene-relation-extractor';
+import {
+  parseStorySceneRelationExtraction,
+  parseStorySceneRelationRegeneration,
+} from '@main/story/story-scene-relation-extractor';
 import type { StorySceneCodexDirectoryEntry } from '@main/story/story-scene-codex-extraction';
+import type { StoryCompletionRelationChange } from '@shared/story-completion';
 
 const directory: StorySceneCodexDirectoryEntry[] = [
   { id: 'anna', refSlug: 'CH_ANNA', label: 'Anna', name: 'Анна', detail: '' },
@@ -77,6 +81,63 @@ describe('parseStorySceneRelationExtraction', () => {
     expect(parseStorySceneRelationExtraction(raw, directory, [])).toEqual([]);
   });
 });
+
+describe('parseStorySceneRelationRegeneration', () => {
+  it('rewrites prose fields, keeps fixed endpoints, and reclassifies as new when unmatched', () => {
+    const raw = JSON.stringify({
+      change: {
+        relationType: 'соперник',
+        strength: 7,
+        visibility: 'user-visible',
+        note: 'Поссорились из-за наследства.',
+        relation: 'refinement',
+      },
+    });
+
+    const regenerated = parseStorySceneRelationRegeneration(raw, relationCandidate());
+
+    expect(regenerated).toMatchObject({
+      relation: 'new',
+      action: 'create',
+      result: {
+        sourceEntityId: 'anna',
+        targetEntityId: 'ben',
+        relationType: 'соперник',
+        strength: 7,
+        visibility: 'user-visible',
+        note: 'Поссорились из-за наследства.',
+      },
+    });
+  });
+
+  it('falls back to the candidate draft when JSON is unusable', () => {
+    const regenerated = parseStorySceneRelationRegeneration('not json {', relationCandidate());
+
+    expect(regenerated.result.relationType).toBe('союзник');
+    expect(regenerated.result.strength).toBe(3);
+    expect(regenerated.action).toBe('create');
+  });
+});
+
+function relationCandidate(): StoryCompletionRelationChange {
+  return {
+    id: 'rel-change-1',
+    relation: 'new',
+    action: 'create',
+    existingRelation: null,
+    result: {
+      sourceEntityId: 'anna',
+      targetEntityId: 'ben',
+      sourceLabel: 'Анна',
+      targetLabel: 'Бен',
+      relationType: 'союзник',
+      strength: 3,
+      visibility: 'assistant-visible',
+      note: 'Сражались бок о бок.',
+    },
+    decision: 'approved',
+  };
+}
 
 function relationRow(overrides: Partial<StoryRelationRow>): StoryRelationRow {
   return {

@@ -15,7 +15,9 @@ import {
   matchStoryCodexDirectoryEntry,
   parseStoryCodexExtractionJson,
   pickExtractionArray,
+  pickExtractionRecord,
   projectStoryCodexDirectory,
+  safeParseStoryCodexExtractionJson,
   type StorySceneCodexDirectoryEntry,
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
@@ -33,10 +35,23 @@ export type StorySceneAttributeExtractorResult = {
   readonly rawText?: string;
 };
 
+export type StorySceneAttributeRegenerateInput = StorySceneCodexExtractorInput & {
+  readonly candidate: StoryCompletionAttributeChange;
+};
+
+export type StorySceneAttributeRegenerateResult = {
+  readonly result: StoryCompletionAttributeChange['result'];
+  readonly action: StoryCompletionAttributeChange['action'];
+  readonly rawText?: string;
+};
+
 export type StorySceneAttributeExtractor = {
   readonly extract: (
     input: StorySceneCodexExtractorInput,
   ) => Promise<StorySceneAttributeExtractorResult>;
+  readonly regenerate: (
+    input: StorySceneAttributeRegenerateInput,
+  ) => Promise<StorySceneAttributeRegenerateResult>;
 };
 
 const attributeExtractionItemSchema = z
@@ -82,6 +97,29 @@ export function createStorySceneAttributeExtractor(input: {
 
       return {
         attributeChanges: parseStorySceneAttributeExtraction(rawText, directory, attributesById),
+        rawText,
+      };
+    },
+
+    async regenerate(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneAttributeRegenerateMessages(request),
+      });
+
+      return {
+        ...parseStorySceneAttributeRegeneration(rawText, request.candidate),
         rawText,
       };
     },
@@ -170,6 +208,101 @@ export function parseStorySceneAttributeExtraction(
   }
 
   return result;
+}
+
+export function buildStorySceneAttributeRegenerateMessages(
+  input: StorySceneAttributeRegenerateInput,
+): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и переписываешь одно изменение атрибута персонажа по сцене.',
+        'Персонаж зафиксирован — НЕ меняй его. Меняется только значение атрибута, его видимость и пояснение (ключ можно уточнить).',
+        'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneAttributeRegeneratePrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneAttributeRegeneratePrompt(
+  input: StorySceneAttributeRegenerateInput,
+): string {
+  const instructions = input.instructions?.trim();
+  const { result } = input.candidate;
+
+  return [
+    'Перегенерируй одно долговременное изменение атрибута на основе сцены и текущего черновика.',
+    `Персонаж зафиксирован: ${result.entityLabel}. Не меняй его.`,
+    'attributeKey — ключ атрибута (можно оставить или уточнить). value — новое значение одной строкой.',
+    'visibility: public (видно игроку) или private (скрытая черта).',
+    'Формат строго JSON:',
+    '{"change":{"attributeKey":"отношение_к_деревне","value":"новое значение","visibility":"public","note":"почему/контекст"}}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    `Текущий черновик атрибута: ${JSON.stringify(result)}`,
+    input.candidate.existingAttributeValue === null
+      ? null
+      : `Прежнее значение атрибута: ${input.candidate.existingAttributeValue}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    }),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneAttributeRegeneration(
+  rawText: string,
+  candidate: StoryCompletionAttributeChange,
+): {
+  readonly result: StoryCompletionAttributeChange['result'];
+  readonly action: StoryCompletionAttributeChange['action'];
+} {
+  const record = pickExtractionRecord(safeParseStoryCodexExtractionJson(rawText), [
+    'change',
+    'attributeChange',
+    'result',
+  ]);
+  const parsed = attributeExtractionItemSchema
+    .partial({ entity: true, attributeKey: true, value: true })
+    .safeParse(record ?? {});
+  const data = parsed.success ? parsed.data : {};
+  const attributeKey = (data.attributeKey ?? '').trim() || candidate.result.attributeKey;
+  const value = data.value === undefined ? candidate.result.value : data.value;
+  const action =
+    candidate.existingAttributeValue !== null && candidate.existingAttributeValue === value.trim()
+      ? 'skip'
+      : 'update';
+  const validated = storyCompletionAttributeChangeSchema.parse({
+    ...candidate,
+    action,
+    result: {
+      ...candidate.result,
+      attributeKey,
+      value,
+      visibility:
+        data.visibility === undefined
+          ? candidate.result.visibility
+          : normalizeAttributeVisibility(data.visibility),
+      note: data.note ?? candidate.result.note,
+    },
+  });
+
+  return {
+    action: validated.action,
+    result: validated.result,
+  };
 }
 
 function buildAttributeChangeCandidate(

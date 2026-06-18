@@ -1199,10 +1199,13 @@ describe('shared IPC contracts', () => {
     });
     expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual({
       ...review,
-      applied: { ...review.applied, storyEntityIds: [] },
+      applied: { ...review.applied, storyEntityIds: [], storyRelationIds: [] },
       canonFacts: [],
       memoryReflections: [],
       storylineUpdates: [],
+      relationChanges: [],
+      attributeChanges: [],
+      beliefChanges: [],
     });
     expect(
       ipcContracts['storyScenes:getCompletionReview'].output.parse(reviewWithReflection),
@@ -2344,6 +2347,8 @@ describe('shared IPC contracts', () => {
       displayName: 'Анна',
       publicPersona: 'Внимательная и мягкая.',
       privateNotes: 'SECRET_CONTRACT_NOTE хранит письмо.',
+      initiative: 'med',
+      voice: 'natural',
       goals: ['понять настроение игрока'],
       boundaries: ['не раскрывать письмо'],
       createdAt: timestamp,
@@ -2359,6 +2364,8 @@ describe('shared IPC contracts', () => {
       enabled: true,
       displayName: 'Анна',
       publicPersona: 'Внимательная и мягкая.',
+      initiative: 'med',
+      voice: 'natural',
       goals: ['понять настроение игрока'],
       boundaries: ['не раскрывать письмо'],
       createdAt: timestamp,
@@ -2399,6 +2406,8 @@ describe('shared IPC contracts', () => {
         displayName: 'Анна',
         publicPersona: 'Внимательная.',
         privateNotes: 'SECRET_CONTRACT_NOTE',
+        initiative: 'med',
+        voice: 'natural',
         goals: ['понять игрока'],
         boundaries: ['не раскрывать письмо'],
       },

@@ -15,7 +15,9 @@ import {
   matchStoryCodexDirectoryEntry,
   parseStoryCodexExtractionJson,
   pickExtractionArray,
+  pickExtractionRecord,
   projectStoryCodexDirectory,
+  safeParseStoryCodexExtractionJson,
   type StorySceneCodexDirectoryEntry,
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
@@ -34,10 +36,24 @@ export type StorySceneRelationExtractorResult = {
   readonly rawText?: string;
 };
 
+export type StorySceneRelationRegenerateInput = StorySceneCodexExtractorInput & {
+  readonly candidate: StoryCompletionRelationChange;
+};
+
+export type StorySceneRelationRegenerateResult = {
+  readonly result: StoryCompletionRelationChange['result'];
+  readonly relation: StoryCompletionRelationChange['relation'];
+  readonly action: StoryCompletionRelationChange['action'];
+  readonly rawText?: string;
+};
+
 export type StorySceneRelationExtractor = {
   readonly extract: (
     input: StorySceneCodexExtractorInput,
   ) => Promise<StorySceneRelationExtractorResult>;
+  readonly regenerate: (
+    input: StorySceneRelationRegenerateInput,
+  ) => Promise<StorySceneRelationRegenerateResult>;
 };
 
 const relationVisibilityValues = ['private', 'assistant-visible', 'user-visible'] as const;
@@ -83,6 +99,29 @@ export function createStorySceneRelationExtractor(input: {
 
       return {
         relationChanges: parseStorySceneRelationExtraction(rawText, directory, relations),
+        rawText,
+      };
+    },
+
+    async regenerate(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneRelationRegenerateMessages(request),
+      });
+
+      return {
+        ...parseStorySceneRelationRegeneration(rawText, request.candidate),
         rawText,
       };
     },
@@ -172,6 +211,99 @@ export function parseStorySceneRelationExtraction(
   }
 
   return result;
+}
+
+export function buildStorySceneRelationRegenerateMessages(
+  input: StorySceneRelationRegenerateInput,
+): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и переписываешь одну связь между сущностями по сцене.',
+        'Стороны связи (source и target) уже зафиксированы — НЕ меняй их. Меняется только тип, сила, видимость и пояснение.',
+        'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneRelationRegeneratePrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneRelationRegeneratePrompt(
+  input: StorySceneRelationRegenerateInput,
+): string {
+  const instructions = input.instructions?.trim();
+  const { result } = input.candidate;
+
+  return [
+    'Перегенерируй одну объективную связь на основе сцены и текущего черновика.',
+    `Стороны связи зафиксированы: source = ${result.sourceLabel}, target = ${result.targetLabel}. Не меняй их.`,
+    'relationType — короткий тип связи. strength — целое 0..10. visibility: private, assistant-visible или user-visible.',
+    'relation выбирай из: new, refinement, evolution, duplicate, conflict.',
+    'Формат строго JSON:',
+    '{"change":{"relationType":"союзник","strength":3,"visibility":"assistant-visible","note":"почему/контекст","relation":"refinement"}}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    `Текущий черновик связи: ${JSON.stringify(result)}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    }),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneRelationRegeneration(
+  rawText: string,
+  candidate: StoryCompletionRelationChange,
+): {
+  readonly result: StoryCompletionRelationChange['result'];
+  readonly relation: StoryCompletionRelationChange['relation'];
+  readonly action: StoryCompletionRelationChange['action'];
+} {
+  const record = pickExtractionRecord(safeParseStoryCodexExtractionJson(rawText), [
+    'change',
+    'relationChange',
+    'result',
+  ]);
+  const parsed = relationExtractionItemSchema
+    .partial({ source: true, target: true, relationType: true })
+    .safeParse(record ?? {});
+  const data = parsed.success ? parsed.data : {};
+  const { relation, action } = classifyRelationChange(
+    data.relation,
+    candidate.existingRelation !== null,
+  );
+  const validated = storyCompletionRelationChangeSchema.parse({
+    ...candidate,
+    relation,
+    action,
+    result: {
+      ...candidate.result,
+      relationType: (data.relationType ?? '').trim() || candidate.result.relationType,
+      strength: data.strength ?? candidate.result.strength,
+      visibility:
+        data.visibility === undefined
+          ? candidate.result.visibility
+          : normalizeRelationVisibility(data.visibility),
+      note: data.note ?? candidate.result.note,
+    },
+  });
+
+  return {
+    relation: validated.relation,
+    action: validated.action,
+    result: validated.result,
+  };
 }
 
 function buildRelationChangeCandidate(

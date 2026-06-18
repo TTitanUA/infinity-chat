@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
 import {
   storyCompletionCanonFactSchema,
+  storyCompletionRelationChangeSchema,
   storyCompletionStorylineUpdateSchema,
 } from '@shared/story-completion';
 import {
@@ -1103,6 +1104,120 @@ describe('story scenes service completion', () => {
       id: 'line-1',
       result: { state: 'кульминация' },
     });
+  });
+
+  it('regenerates a single relation change and updates only that candidate', async () => {
+    const change1 = storyCompletionRelationChangeSchema.parse({
+      id: 'rel-1',
+      relation: 'new',
+      action: 'create',
+      existingRelation: null,
+      result: {
+        sourceEntityId: 'anna',
+        targetEntityId: 'ben',
+        sourceLabel: 'Анна',
+        targetLabel: 'Бен',
+        relationType: 'союзник',
+        strength: 3,
+        visibility: 'assistant-visible',
+        note: 'Старый контекст.',
+      },
+      decision: 'approved',
+    });
+    const change2 = storyCompletionRelationChangeSchema.parse({
+      id: 'rel-2',
+      relation: 'new',
+      action: 'create',
+      existingRelation: null,
+      result: {
+        sourceEntityId: 'ben',
+        targetEntityId: 'anna',
+        sourceLabel: 'Бен',
+        targetLabel: 'Анна',
+        relationType: 'должник',
+        strength: 1,
+        visibility: 'assistant-visible',
+        note: '',
+      },
+      decision: 'approved',
+    });
+    const review = completionReviewPacket({ relationChanges: [change1, change2] });
+    const { repositories } = createRepositoriesMock({ session: completedSceneSessionRow(review) });
+    const storySceneRelationExtractor = {
+      extract: vi.fn(),
+      regenerate: vi.fn(async () => ({
+        result: { ...change1.result, relationType: 'соперник', strength: 7 },
+        relation: 'new' as const,
+        action: 'create' as const,
+      })),
+    };
+    const service = createStoryScenesService(repositories, { storySceneRelationExtractor });
+
+    const result = await service.regenerateCompletionRelationChange({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      relationChangeId: 'rel-1',
+      instructions: 'Сделай связь враждебной.',
+    });
+
+    expect(storySceneRelationExtractor.regenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instructions: 'Сделай связь враждебной.',
+        candidate: expect.objectContaining({ id: 'rel-1' }),
+      }),
+    );
+    expect(result.review.relationChanges[0]).toMatchObject({
+      id: 'rel-1',
+      decision: 'approved',
+      result: { relationType: 'соперник', strength: 7 },
+    });
+    expect(result.review.relationChanges[1]).toEqual(change2);
+  });
+
+  it('rejects regenerating an unknown or applied relation change', async () => {
+    const applied = storyCompletionRelationChangeSchema.parse({
+      id: 'rel-applied',
+      relation: 'new',
+      action: 'create',
+      existingRelation: null,
+      result: {
+        sourceEntityId: 'anna',
+        targetEntityId: 'ben',
+        sourceLabel: 'Анна',
+        targetLabel: 'Бен',
+        relationType: 'союзник',
+        strength: 3,
+        visibility: 'assistant-visible',
+        note: '',
+      },
+      decision: 'approved',
+      appliedRelationId: 'relation-x',
+    });
+    const review = completionReviewPacket({ relationChanges: [applied] });
+    const { repositories } = createRepositoriesMock({ session: completedSceneSessionRow(review) });
+    const storySceneRelationExtractor = { extract: vi.fn(), regenerate: vi.fn() };
+    const service = createStoryScenesService(repositories, { storySceneRelationExtractor });
+
+    await expect(
+      service.regenerateCompletionRelationChange({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        relationChangeId: 'missing',
+        instructions: '',
+      }),
+    ).rejects.toThrow('Unknown completion relation change');
+    await expect(
+      service.regenerateCompletionRelationChange({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        relationChangeId: 'rel-applied',
+        instructions: '',
+      }),
+    ).rejects.toThrow('Связь уже применена');
+    expect(storySceneRelationExtractor.regenerate).not.toHaveBeenCalled();
   });
 
   it('creates and uses a completion tail checkpoint before building the review', async () => {

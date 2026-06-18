@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseStorySceneBeliefExtraction } from '@main/story/story-scene-belief-extractor';
+import {
+  parseStorySceneBeliefExtraction,
+  parseStorySceneBeliefRegeneration,
+} from '@main/story/story-scene-belief-extractor';
 import type { StorySceneCodexDirectoryEntry } from '@main/story/story-scene-codex-extraction';
+import type { StoryCompletionBeliefChange } from '@shared/story-completion';
 
 const directory: StorySceneCodexDirectoryEntry[] = [
   { id: 'anna', refSlug: 'CH_ANNA', label: 'Anna', name: 'Анна', detail: '' },
@@ -61,3 +65,65 @@ describe('parseStorySceneBeliefExtraction', () => {
     expect(parseStorySceneBeliefExtraction(raw, directory)).toEqual([]);
   });
 });
+
+describe('parseStorySceneBeliefRegeneration', () => {
+  it('rewrites prose/kind/confidence and keeps the fixed holder and target', () => {
+    const raw = JSON.stringify({
+      change: {
+        kind: 'sentiment',
+        stateKey: 'неприязнь',
+        summary: 'Анна теперь сторонится Бена.',
+        confidence: 0.4,
+        note: 'После ссоры.',
+      },
+    });
+
+    const regenerated = parseStorySceneBeliefRegeneration(raw, beliefCandidate());
+
+    expect(regenerated).toMatchObject({
+      action: 'create',
+      result: {
+        holderEntityId: 'anna',
+        targetEntityId: 'ben',
+        kind: 'sentiment',
+        stateKey: 'неприязнь',
+        summary: 'Анна теперь сторонится Бена.',
+        confidence: 0.4,
+        note: 'После ссоры.',
+      },
+    });
+  });
+
+  it('honours duplicate as skip and falls back to the draft on unusable JSON', () => {
+    expect(
+      parseStorySceneBeliefRegeneration(
+        JSON.stringify({ change: { relation: 'duplicate' } }),
+        beliefCandidate(),
+      ).action,
+    ).toBe('skip');
+
+    const fallback = parseStorySceneBeliefRegeneration('not json {', beliefCandidate());
+
+    expect(fallback.result.summary).toBe('Анна считает Бена надёжным.');
+    expect(fallback.action).toBe('create');
+  });
+});
+
+function beliefCandidate(): StoryCompletionBeliefChange {
+  return {
+    id: 'belief-change-1',
+    action: 'create',
+    result: {
+      holderEntityId: 'anna',
+      holderLabel: 'Анна',
+      targetEntityId: 'ben',
+      targetLabel: 'Бен',
+      kind: 'belief',
+      stateKey: 'about-ch-ben',
+      summary: 'Анна считает Бена надёжным.',
+      confidence: 0.6,
+      note: '',
+    },
+    decision: 'approved',
+  };
+}

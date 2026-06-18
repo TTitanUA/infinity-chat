@@ -276,6 +276,24 @@ function createHandlers(
           ipcContracts['storyScenes:regenerateCompletionStoryline'].input.parse(payload),
         ),
       ),
+    'storyScenes:regenerateCompletionRelationChange': async (payload) =>
+      ok(
+        await services.storyScenes.regenerateCompletionRelationChange(
+          ipcContracts['storyScenes:regenerateCompletionRelationChange'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:regenerateCompletionAttributeChange': async (payload) =>
+      ok(
+        await services.storyScenes.regenerateCompletionAttributeChange(
+          ipcContracts['storyScenes:regenerateCompletionAttributeChange'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:regenerateCompletionBeliefChange': async (payload) =>
+      ok(
+        await services.storyScenes.regenerateCompletionBeliefChange(
+          ipcContracts['storyScenes:regenerateCompletionBeliefChange'].input.parse(payload),
+        ),
+      ),
     'storyScenes:finalizeCompletionReview': async (payload) =>
       ok(
         await services.storyScenes.finalizeCompletionReview(

@@ -63,6 +63,12 @@ const bridge: ElectronBridge = {
       invokeDomain('storyScenes:regenerateCompletionCanonFact', input),
     regenerateCompletionStoryline: (input) =>
       invokeDomain('storyScenes:regenerateCompletionStoryline', input),
+    regenerateCompletionRelationChange: (input) =>
+      invokeDomain('storyScenes:regenerateCompletionRelationChange', input),
+    regenerateCompletionAttributeChange: (input) =>
+      invokeDomain('storyScenes:regenerateCompletionAttributeChange', input),
+    regenerateCompletionBeliefChange: (input) =>
+      invokeDomain('storyScenes:regenerateCompletionBeliefChange', input),
     resetGenerated: (input) => invokeDomain('storyScenes:resetGenerated', input),
     updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
     draftInitialGoals: (input) => invokeDomain('storyScenes:draftInitialGoals', input),

@@ -15,7 +15,9 @@ import {
   matchStoryCodexDirectoryEntry,
   parseStoryCodexExtractionJson,
   pickExtractionArray,
+  pickExtractionRecord,
   projectStoryCodexDirectory,
+  safeParseStoryCodexExtractionJson,
   type StorySceneCodexDirectoryEntry,
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
@@ -33,10 +35,23 @@ export type StorySceneBeliefExtractorResult = {
   readonly rawText?: string;
 };
 
+export type StorySceneBeliefRegenerateInput = StorySceneCodexExtractorInput & {
+  readonly candidate: StoryCompletionBeliefChange;
+};
+
+export type StorySceneBeliefRegenerateResult = {
+  readonly result: StoryCompletionBeliefChange['result'];
+  readonly action: StoryCompletionBeliefChange['action'];
+  readonly rawText?: string;
+};
+
 export type StorySceneBeliefExtractor = {
   readonly extract: (
     input: StorySceneCodexExtractorInput,
   ) => Promise<StorySceneBeliefExtractorResult>;
+  readonly regenerate: (
+    input: StorySceneBeliefRegenerateInput,
+  ) => Promise<StorySceneBeliefRegenerateResult>;
 };
 
 const beliefExtractionItemSchema = z
@@ -81,6 +96,29 @@ export function createStorySceneBeliefExtractor(input: {
 
       return {
         beliefChanges: parseStorySceneBeliefExtraction(rawText, directory),
+        rawText,
+      };
+    },
+
+    async regenerate(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneBeliefRegenerateMessages(request),
+      });
+
+      return {
+        ...parseStorySceneBeliefRegeneration(rawText, request.candidate),
         rawText,
       };
     },
@@ -166,6 +204,99 @@ export function parseStorySceneBeliefExtraction(
   }
 
   return result;
+}
+
+export function buildStorySceneBeliefRegenerateMessages(
+  input: StorySceneBeliefRegenerateInput,
+): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и переписываешь одно долговременное мнение/чувство персонажа о другом по сцене.',
+        'Носитель (holder) и цель (target) зафиксированы — НЕ меняй их. Меняется формулировка, тип, тема, уверенность и пояснение.',
+        'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneBeliefRegeneratePrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneBeliefRegeneratePrompt(
+  input: StorySceneBeliefRegenerateInput,
+): string {
+  const instructions = input.instructions?.trim();
+  const { result } = input.candidate;
+
+  return [
+    'Перегенерируй одно долговременное мнение/чувство на основе сцены и текущего черновика.',
+    `Стороны зафиксированы: holder = ${result.holderLabel}, target = ${result.targetLabel}. Не меняй их.`,
+    'kind: belief (суждение) или sentiment (чувство). stateKey — короткий ключ темы. summary — формулировка одной-двумя фразами.',
+    'confidence — 0..1.',
+    'Формат строго JSON:',
+    '{"change":{"kind":"belief","stateKey":"about-player","summary":"...","confidence":0.7,"note":"контекст"}}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    `Текущий черновик мнения: ${JSON.stringify(result)}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    }),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneBeliefRegeneration(
+  rawText: string,
+  candidate: StoryCompletionBeliefChange,
+): {
+  readonly result: StoryCompletionBeliefChange['result'];
+  readonly action: StoryCompletionBeliefChange['action'];
+} {
+  const record = pickExtractionRecord(safeParseStoryCodexExtractionJson(rawText), [
+    'change',
+    'beliefChange',
+    'belief',
+    'result',
+  ]);
+  const parsed = beliefExtractionItemSchema
+    .partial({ holder: true, target: true, summary: true })
+    .safeParse(record ?? {});
+  const data = parsed.success ? parsed.data : {};
+  const kind =
+    data.kind === undefined
+      ? candidate.result.kind
+      : data.kind.trim().toLocaleLowerCase('en') === 'sentiment'
+        ? 'sentiment'
+        : 'belief';
+  const lowered = data.relation?.trim().toLocaleLowerCase('en');
+  const action = lowered === 'duplicate' || lowered === 'conflict' ? 'skip' : candidate.action;
+  const validated = storyCompletionBeliefChangeSchema.parse({
+    ...candidate,
+    action,
+    result: {
+      ...candidate.result,
+      kind,
+      stateKey: (data.stateKey ?? '').trim() || candidate.result.stateKey,
+      summary: (data.summary ?? '').trim() || candidate.result.summary,
+      confidence: data.confidence ?? candidate.result.confidence,
+      note: data.note ?? candidate.result.note,
+    },
+  });
+
+  return {
+    action: validated.action,
+    result: validated.result,
+  };
 }
 
 function buildBeliefChangeCandidate(

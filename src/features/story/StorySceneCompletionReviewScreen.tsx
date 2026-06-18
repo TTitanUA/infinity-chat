@@ -130,6 +130,11 @@ type StorylineRegenerationAction = {
   readonly storylineId: string;
   readonly instructions: string;
 };
+type DurableRegenerationAction = {
+  readonly channel: StoryDurableReviewChannel;
+  readonly id: string;
+  readonly instructions: string;
+};
 type MemoryReflectionRenderItem = {
   readonly draft: CompletionReviewDraft['memoryReflections'][number];
   readonly index: number;
@@ -359,6 +364,49 @@ export function StorySceneCompletionReviewScreen({
       queryClient.setQueryData(reviewQueryKey, result.review);
     },
   });
+  const regenerateDurableMutation = useMutation({
+    mutationFn: (action: DurableRegenerationAction) => {
+      if (review === null) {
+        throw new Error('Completion review is unavailable.');
+      }
+
+      const base = {
+        projectId,
+        sessionId,
+        reviewId: review.id,
+        instructions: action.instructions,
+      };
+
+      if (action.channel === 'relation') {
+        return window.infinity.storyScenes.regenerateCompletionRelationChange({
+          ...base,
+          relationChangeId: action.id,
+        });
+      }
+
+      if (action.channel === 'attribute') {
+        return window.infinity.storyScenes.regenerateCompletionAttributeChange({
+          ...base,
+          attributeChangeId: action.id,
+        });
+      }
+
+      return window.infinity.storyScenes.regenerateCompletionBeliefChange({
+        ...base,
+        beliefChangeId: action.id,
+      });
+    },
+    onError: (error) => {
+      setApplyError(
+        toStorySessionUserFacingError(error, 'Не удалось перегенерировать запись живого мира.'),
+      );
+    },
+    onSuccess: (result) => {
+      setApplyError(null);
+      queryClient.setQueryData(storyScenePreparationSessionQueryKey(sessionId), result.session);
+      queryClient.setQueryData(reviewQueryKey, result.review);
+    },
+  });
   const finalizeMutation = useMutation({
     mutationFn: () => {
       if (review === null) {
@@ -388,7 +436,8 @@ export function StorySceneCompletionReviewScreen({
     regenerateSummaryMutation.isPending ||
     regenerateMemoryReflectionMutation.isPending ||
     regenerateCanonFactMutation.isPending ||
-    regenerateStorylineMutation.isPending;
+    regenerateStorylineMutation.isPending ||
+    regenerateDurableMutation.isPending;
 
   function handleBack(): void {
     void onBackToSession();
@@ -491,6 +540,9 @@ export function StorySceneCompletionReviewScreen({
             onRegenerateStoryline={(storylineId, instructions) =>
               regenerateStorylineMutation.mutate({ storylineId, instructions })
             }
+            onRegenerateDurable={(channel, id, instructions) =>
+              regenerateDurableMutation.mutate({ channel, id, instructions })
+            }
             onUpdateCheckpoint={(checkpointId, content) =>
               checkpointMutation.mutate({ kind: 'update', checkpointId, content })
             }
@@ -517,6 +569,7 @@ function StorySceneCompletionReviewStepEditor({
   onRegenerateMemoryReflection,
   onRegenerateCanonFact,
   onRegenerateStoryline,
+  onRegenerateDurable,
   onUpdateCheckpoint,
   review,
 }: {
@@ -537,6 +590,11 @@ function StorySceneCompletionReviewStepEditor({
   readonly onRegenerateMemoryReflection: (reflectionId: string, instructions: string) => void;
   readonly onRegenerateCanonFact: (canonFactId: string, instructions: string) => void;
   readonly onRegenerateStoryline: (storylineId: string, instructions: string) => void;
+  readonly onRegenerateDurable: (
+    channel: StoryDurableReviewChannel,
+    id: string,
+    instructions: string,
+  ) => void;
   readonly onUpdateCheckpoint: (checkpointId: string, content: string) => void;
   readonly review: CompletionReview;
 }): JSX.Element {
@@ -550,6 +608,7 @@ function StorySceneCompletionReviewStepEditor({
     useState<MemoryReflectionInstructionDrafts>({});
   const [canonFactInstructions, setCanonFactInstructions] = useState<Record<string, string>>({});
   const [storylineInstructions, setStorylineInstructions] = useState<Record<string, string>>({});
+  const [durableInstructions, setDurableInstructions] = useState<Record<string, string>>({});
   const hasCheckpointDraftChanges = hasAnyCheckpointDraftChanges(checkpoints, checkpointDrafts);
   const sceneSummaryApplied = review.sceneSummary.appliedStoryEventId !== undefined;
   const canRegenerateSummary = !sceneSummaryApplied && !hasCheckpointDraftChanges;
@@ -1007,11 +1066,22 @@ function StorySceneCompletionReviewStepEditor({
                       }
                       detail={item.detail}
                       disabled={isApplying || item.applied || item.skipped}
+                      instructions={durableInstructions[item.id] ?? ''}
                       key={item.id}
                       label={item.title}
                       meta={[item.skipped ? 'без изменений' : item.applied ? 'записано' : '']}
                       onCheckedChange={(decision) =>
                         updateDurableDecision(channelKey, item.id, decision)
+                      }
+                      onInstructionsChange={(value) =>
+                        setDurableInstructions({ ...durableInstructions, [item.id]: value })
+                      }
+                      onRegenerate={() =>
+                        onRegenerateDurable(
+                          item.channel,
+                          item.id,
+                          durableInstructions[item.id] ?? '',
+                        )
                       }
                     />
                   );
@@ -1563,16 +1633,22 @@ function DurableReviewItem({
   checked,
   detail,
   disabled,
+  instructions,
   label,
   meta,
   onCheckedChange,
+  onInstructionsChange,
+  onRegenerate,
 }: {
   readonly checked: boolean;
   readonly detail: string;
   readonly disabled: boolean;
+  readonly instructions: string;
   readonly label: string;
   readonly meta: readonly string[];
   readonly onCheckedChange: (decision: CompletionReviewDecision) => void;
+  readonly onInstructionsChange: (value: string) => void;
+  readonly onRegenerate: () => void;
 }): JSX.Element {
   return (
     <article className={styles.reviewItem}>
@@ -1597,6 +1673,28 @@ function DurableReviewItem({
         </div>
       </div>
       <p className={styles.durableDetail}>{detail}</p>
+      <label className={styles.fieldLabel}>
+        <span>Инструкция для перегенерации</span>
+        <textarea
+          aria-label={`Инструкция для записи живого мира: ${label}`}
+          className={`${styles.textarea} ${styles.instructionTextarea}`}
+          disabled={disabled}
+          onChange={(event) => onInstructionsChange(event.currentTarget.value)}
+          placeholder="Например: смягчи формулировку, оставь только устойчивое изменение."
+          value={instructions}
+        />
+      </label>
+      <div className={styles.inlineActions}>
+        <Button
+          aria-label={`Перегенерировать запись живого мира: ${label}`}
+          disabled={disabled}
+          onClick={onRegenerate}
+          variant="secondary"
+        >
+          <RefreshCw aria-hidden="true" size={16} />
+          Перегенерировать с указаниями
+        </Button>
+      </div>
     </article>
   );
 }

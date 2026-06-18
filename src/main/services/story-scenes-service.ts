@@ -154,6 +154,15 @@ export type StoryScenesService = {
   regenerateCompletionStoryline(
     input: IpcRequest<'storyScenes:regenerateCompletionStoryline'>,
   ): Promise<IpcResponse<'storyScenes:regenerateCompletionStoryline'>>;
+  regenerateCompletionRelationChange(
+    input: IpcRequest<'storyScenes:regenerateCompletionRelationChange'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionRelationChange'>>;
+  regenerateCompletionAttributeChange(
+    input: IpcRequest<'storyScenes:regenerateCompletionAttributeChange'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionAttributeChange'>>;
+  regenerateCompletionBeliefChange(
+    input: IpcRequest<'storyScenes:regenerateCompletionBeliefChange'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionBeliefChange'>>;
   finalizeCompletionReview(
     input: IpcRequest<'storyScenes:finalizeCompletionReview'>,
   ): Promise<IpcResponse<'storyScenes:finalizeCompletionReview'>>;
@@ -1032,6 +1041,195 @@ export function createStoryScenesService(
                 ...item,
                 decision: 'approved',
                 relation: generated.relation,
+                action: generated.action,
+                result: generated.result,
+              }
+            : item,
+        ),
+      });
+
+      return persistRegeneratedCompletionReview(repositories, {
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        review,
+        nextReview,
+      });
+    },
+
+    async regenerateCompletionRelationChange(input) {
+      const parsed =
+        ipcContracts['storyScenes:regenerateCompletionRelationChange'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const candidate = review.relationChanges.find((item) => item.id === parsed.relationChangeId);
+
+      if (candidate === undefined) {
+        throw new RangeError(`Unknown completion relation change: ${parsed.relationChangeId}.`);
+      }
+
+      if (candidate.appliedRelationId !== undefined || candidate.decision === 'rejected') {
+        throw new RangeError('Связь уже применена и не может быть перегенерирована.');
+      }
+
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+        await repositories.summaries.listStorySceneCheckpoints({
+          projectId: parsed.projectId,
+          sessionId: session.id,
+        }),
+      );
+      const generated =
+        dependencies.storySceneRelationExtractor === undefined
+          ? { result: candidate.result, relation: candidate.relation, action: candidate.action }
+          : await dependencies.storySceneRelationExtractor.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              sceneSummary: review.sceneSummary.text,
+              instructions: parsed.instructions,
+              candidate,
+            });
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt: new Date().toISOString(),
+        relationChanges: review.relationChanges.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: 'approved',
+                relation: generated.relation,
+                action: generated.action,
+                result: generated.result,
+              }
+            : item,
+        ),
+      });
+
+      return persistRegeneratedCompletionReview(repositories, {
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        review,
+        nextReview,
+      });
+    },
+
+    async regenerateCompletionAttributeChange(input) {
+      const parsed =
+        ipcContracts['storyScenes:regenerateCompletionAttributeChange'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const candidate = review.attributeChanges.find(
+        (item) => item.id === parsed.attributeChangeId,
+      );
+
+      if (candidate === undefined) {
+        throw new RangeError(`Unknown completion attribute change: ${parsed.attributeChangeId}.`);
+      }
+
+      if (candidate.appliedEntityId !== undefined || candidate.decision === 'rejected') {
+        throw new RangeError('Атрибут уже применён и не может быть перегенерирован.');
+      }
+
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+        await repositories.summaries.listStorySceneCheckpoints({
+          projectId: parsed.projectId,
+          sessionId: session.id,
+        }),
+      );
+      const generated =
+        dependencies.storySceneAttributeExtractor === undefined
+          ? { result: candidate.result, action: candidate.action }
+          : await dependencies.storySceneAttributeExtractor.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              sceneSummary: review.sceneSummary.text,
+              instructions: parsed.instructions,
+              candidate,
+            });
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt: new Date().toISOString(),
+        attributeChanges: review.attributeChanges.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: 'approved',
+                action: generated.action,
+                result: generated.result,
+              }
+            : item,
+        ),
+      });
+
+      return persistRegeneratedCompletionReview(repositories, {
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        review,
+        nextReview,
+      });
+    },
+
+    async regenerateCompletionBeliefChange(input) {
+      const parsed =
+        ipcContracts['storyScenes:regenerateCompletionBeliefChange'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const candidate = review.beliefChanges.find((item) => item.id === parsed.beliefChangeId);
+
+      if (candidate === undefined) {
+        throw new RangeError(`Unknown completion belief change: ${parsed.beliefChangeId}.`);
+      }
+
+      if (candidate.appliedStateId !== undefined || candidate.decision === 'rejected') {
+        throw new RangeError('Мнение уже применено и не может быть перегенерировано.');
+      }
+
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+        await repositories.summaries.listStorySceneCheckpoints({
+          projectId: parsed.projectId,
+          sessionId: session.id,
+        }),
+      );
+      const generated =
+        dependencies.storySceneBeliefExtractor === undefined
+          ? { result: candidate.result, action: candidate.action }
+          : await dependencies.storySceneBeliefExtractor.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              sceneSummary: review.sceneSummary.text,
+              instructions: parsed.instructions,
+              candidate,
+            });
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt: new Date().toISOString(),
+        beliefChanges: review.beliefChanges.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: 'approved',
                 action: generated.action,
                 result: generated.result,
               }
