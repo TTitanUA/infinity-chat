@@ -1,6 +1,7 @@
 import type { FormEventHandler, JSX } from 'react';
-import { Bot, Check, Eye, Trash2, X } from 'lucide-react';
-import type { StoryEntityVisibility } from '@shared/story-codex';
+import { Bot, Check, Eye, EyeOff, Trash2, X } from 'lucide-react';
+import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
+import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
 import {
   Button,
   ModalBackdrop,
@@ -39,6 +40,7 @@ export function StoryCharacterScreenContent({
   onAllAgentProposalChanges,
   onAllProposalChanges,
   onAttributesChange,
+  onFieldVisibilityChange,
   onFormChange,
   onProposalChangeStatus,
   onSubmit,
@@ -55,6 +57,7 @@ export function StoryCharacterScreenContent({
   readonly onAllAgentProposalChanges: (accepted: boolean) => void;
   readonly onAllProposalChanges: (accepted: boolean) => void;
   readonly onAttributesChange: (patch: Partial<CharacterAttributesDraft>) => void;
+  readonly onFieldVisibilityChange: (fieldKey: string, visibility: StoryAttributeVisibility) => void;
   readonly onFormChange: (patch: Partial<CharacterForm>) => void;
   readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
@@ -173,9 +176,11 @@ export function StoryCharacterScreenContent({
           <div className={styles.profileFields}>
             {activeProfileFieldDefinitions.map((field) => (
               <ProfileFieldControl
+                attributeVisibility={form.attributeVisibility}
                 field={field}
                 key={field.key}
                 onAttributesChange={onAttributesChange}
+                onFieldVisibilityChange={onFieldVisibilityChange}
                 renderInlineProposal={renderInlineProposal}
                 value={form.attributes[field.key] ?? ''}
               />
@@ -260,21 +265,45 @@ export function StoryCharacterScreenContent({
 }
 
 function ProfileFieldControl({
+  attributeVisibility,
   field,
   onAttributesChange,
+  onFieldVisibilityChange,
   renderInlineProposal,
   value,
 }: {
+  readonly attributeVisibility: CharacterForm['attributeVisibility'];
   readonly field: CharacterProfileFieldDefinition;
   readonly onAttributesChange: (patch: Partial<CharacterAttributesDraft>) => void;
+  readonly onFieldVisibilityChange: (fieldKey: string, visibility: StoryAttributeVisibility) => void;
   readonly renderInlineProposal: (field: CharacterProposalField) => JSX.Element | null;
   readonly value: string;
 }): JSX.Element {
   const selectOptions = getProfileFieldSelectOptions(field);
+  const visibilityField = { key: field.key, defaultVisibility: field.defaultVisibility };
+  const visibility = resolveAttributeVisibility(visibilityField, { attributeVisibility });
+  const isPrivate = visibility === 'private';
 
   return (
     <label className={styles.profileField}>
-      <span className={styles.fieldCode}>{field.label}</span>
+      <div className={styles.fieldHeader}>
+        <span className={styles.fieldCode}>{field.label}</span>
+        <button
+          aria-label={
+            isPrivate
+              ? `Поле «${field.label}» приватно: другие не видят его, пока не узнают по сюжету`
+              : `Поле «${field.label}» публично: видно всем присутствующим`
+          }
+          aria-pressed={isPrivate}
+          className={styles.fieldVisibilityToggle}
+          data-visibility={visibility}
+          onClick={() => onFieldVisibilityChange(field.key, isPrivate ? 'public' : 'private')}
+          type="button"
+        >
+          {isPrivate ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+          {isPrivate ? 'Приватно' : 'Публично'}
+        </button>
+      </div>
       <span className={styles.fieldDescription}>{field.description}</span>
       {field.fieldType === 'select' && selectOptions.length > 0 ? (
         <select

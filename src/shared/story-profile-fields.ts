@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { jsonValueSchema } from './ipc/json';
-import { storyEntityKindIdSchema } from './story-codex';
+import { storyAttributeVisibilitySchema, storyEntityKindIdSchema } from './story-codex';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
@@ -40,6 +40,7 @@ export const storyProfileFieldDtoSchema = z
     aiEditable: z.boolean(),
     includeInContext: z.boolean(),
     genderScope: storyProfileFieldGenderScopeSchema.default('all'),
+    defaultVisibility: storyAttributeVisibilitySchema.default('public'),
     sortOrder: z.number().int().min(0).max(100000),
     promptHint: trimmedStringSchema.max(4000),
     settings: jsonValueSchema,
@@ -64,6 +65,7 @@ export const storyProfileFieldCreateSchema = z
     aiEditable: z.boolean().default(true),
     includeInContext: z.boolean().default(true),
     genderScope: storyProfileFieldGenderScopeSchema.default('all'),
+    defaultVisibility: storyAttributeVisibilitySchema.default('public'),
     sortOrder: z.number().int().min(0).max(100000).optional(),
     promptHint: trimmedStringSchema.max(4000).default(''),
     settings: jsonValueSchema.default({}),
@@ -81,6 +83,7 @@ export const storyProfileFieldPatchSchema = z
     aiEditable: z.boolean().optional(),
     includeInContext: z.boolean().optional(),
     genderScope: storyProfileFieldGenderScopeSchema.optional(),
+    defaultVisibility: storyAttributeVisibilitySchema.optional(),
     sortOrder: z.number().int().min(0).max(100000).optional(),
     promptHint: trimmedStringSchema.max(4000).optional(),
     settings: jsonValueSchema.optional(),

@@ -313,6 +313,7 @@ export interface StoryEntitiesTable {
   visibility: 'private' | 'assistant-visible' | 'user-visible';
   status: 'active' | 'archived' | 'deleted';
   attributes_json: JsonColumn;
+  attribute_visibility_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -343,6 +344,11 @@ export interface StoryEntityProfileFieldsTable {
     'all' | 'male' | 'female',
     'all' | 'male' | 'female' | undefined,
     'all' | 'male' | 'female'
+  >;
+  default_visibility: ColumnType<
+    'public' | 'private',
+    'public' | 'private' | undefined,
+    'public' | 'private'
   >;
   sort_order: ColumnType<number, number | undefined, number>;
   prompt_hint: string;

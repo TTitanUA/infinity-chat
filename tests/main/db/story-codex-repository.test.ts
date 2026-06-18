@@ -116,6 +116,90 @@ describe('story codex repository', () => {
     }
   });
 
+  it('round-trips per-attribute visibility overrides and profile field default visibility', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Тайны',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      // Profile-field default visibility persists and reads back.
+      const [field] = await repos.storyProfileFields.upsertFields({
+        projectId: project.id,
+        fields: [
+          {
+            kindId: 'character',
+            key: 'fears',
+            label: 'Страхи',
+            description: '',
+            fieldType: 'tag_list',
+            valueFormat: 'compact_tags',
+            storagePath: 'attributes.fears',
+            isSystem: false,
+            isEnabled: true,
+            isRequired: false,
+            aiEditable: true,
+            includeInContext: true,
+            defaultVisibility: 'private',
+            sortOrder: 160,
+            promptHint: '',
+            settings: {},
+          },
+        ],
+      });
+
+      expect(field).toMatchObject({ key: 'fears', default_visibility: 'private' });
+
+      const listed = await repos.storyProfileFields.listFields({
+        projectId: project.id,
+        kindId: 'character',
+      });
+
+      expect(listed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'fears', default_visibility: 'private' }),
+        ]),
+      );
+
+      // Entity per-attribute override map persists on create and on update.
+      const created = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Тень',
+        attributes: { role: 'агент' },
+        attributeVisibility: { role: 'private' },
+      });
+
+      expect(created.attribute_visibility_json).toEqual({ role: 'private' });
+
+      const updated = await repos.storyCodex.updateEntity({
+        projectId: project.id,
+        id: created.id,
+        attributeVisibility: { role: 'public', fears: 'private' },
+      });
+
+      expect(updated.attribute_visibility_json).toEqual({ role: 'public', fears: 'private' });
+
+      // Defaults to an empty map when never set.
+      const plain = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Обычный',
+      });
+
+      expect(plain.attribute_visibility_json).toEqual({});
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
   it('rejects relation and event links that cross project boundaries', async () => {
     const fixture = await createPostgresTestDb();
     const db = createPostgresKysely(fixture.pool);

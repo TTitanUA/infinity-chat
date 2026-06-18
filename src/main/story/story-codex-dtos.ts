@@ -10,6 +10,7 @@ import type {
   TimestampValue,
 } from '@main/db/schema';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
+import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
 import { storyEntityKindIdSchema } from '@shared/story-codex';
 import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 
@@ -44,6 +45,9 @@ export function mapStoryCodexEntity(
     visibility: row.visibility,
     status: row.status,
     attributes,
+    attributeVisibility: normalizeStoryAttributeVisibilityMap(
+      decodeJson<JsonValue>(row.attribute_visibility_json),
+    ),
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };
@@ -68,6 +72,7 @@ export function mapStoryCodexProfileField(
     aiEditable: row.ai_editable,
     includeInContext: row.include_in_context,
     genderScope: row.gender_scope,
+    defaultVisibility: row.default_visibility,
     sortOrder: row.sort_order,
     promptHint: row.prompt_hint,
     settings: decodeJson<JsonValue>(row.settings_json),

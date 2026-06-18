@@ -100,6 +100,7 @@ export function createStoryCodexService(
         summary: parsed.summary,
         visibility: parsed.visibility,
         attributes: parsed.attributes,
+        attributeVisibility: parsed.attributeVisibility,
       });
 
       await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);
@@ -119,6 +120,9 @@ export function createStoryCodexService(
         ...(parsed.visibility === undefined ? {} : { visibility: parsed.visibility }),
         ...(parsed.status === undefined ? {} : { status: parsed.status }),
         ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
+        ...(parsed.attributeVisibility === undefined
+          ? {}
+          : { attributeVisibility: parsed.attributeVisibility }),
       });
 
       await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);

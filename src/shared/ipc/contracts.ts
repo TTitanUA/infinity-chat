@@ -32,6 +32,7 @@ import {
   storySubjectiveValueSchema,
 } from '../story-subjective';
 import {
+  storyAttributeVisibilityMapSchema,
   storyCodexEntityDtoSchema,
   storyCodexEntityKindDtoSchema,
   storyCodexEventDtoSchema,
@@ -767,6 +768,7 @@ export const createStoryCodexEntityInputSchema = z
     summary: z.string().trim().max(5000).default(''),
     visibility: storyEntityVisibilitySchema.default('assistant-visible'),
     attributes: jsonValueSchema.default({}),
+    attributeVisibility: storyAttributeVisibilityMapSchema.default({}),
   })
   .strict();
 
@@ -779,6 +781,7 @@ export const updateStoryCodexEntityInputSchema = z
     visibility: storyEntityVisibilitySchema.optional(),
     status: storyWritableEntityStatusSchema.optional(),
     attributes: jsonValueSchema.optional(),
+    attributeVisibility: storyAttributeVisibilityMapSchema.optional(),
   })
   .strict()
   .superRefine((input, ctx) => {
@@ -787,7 +790,8 @@ export const updateStoryCodexEntityInputSchema = z
       input.summary !== undefined ||
       input.visibility !== undefined ||
       input.status !== undefined ||
-      input.attributes !== undefined
+      input.attributes !== undefined ||
+      input.attributeVisibility !== undefined
     ) {
       return;
     }
@@ -830,6 +834,7 @@ export const updateStoryProfileFieldInputSchema = storyProfileFieldPatchSchema
       input.aiEditable !== undefined ||
       input.includeInContext !== undefined ||
       input.genderScope !== undefined ||
+      input.defaultVisibility !== undefined ||
       input.sortOrder !== undefined ||
       input.promptHint !== undefined ||
       input.settings !== undefined;

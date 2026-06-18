@@ -14,6 +14,7 @@ export type StoryProfileFieldInput = {
   readonly fieldType: StoryEntityProfileFieldRow['field_type'];
   readonly includeInContext: boolean;
   readonly genderScope?: StoryEntityProfileFieldRow['gender_scope'];
+  readonly defaultVisibility?: StoryEntityProfileFieldRow['default_visibility'];
   readonly isEnabled: boolean;
   readonly isRequired: boolean;
   readonly isSystem: boolean;
@@ -45,6 +46,7 @@ export type UpdateStoryProfileFieldInput = {
   readonly fieldType?: StoryEntityProfileFieldRow['field_type'];
   readonly includeInContext?: boolean;
   readonly genderScope?: StoryEntityProfileFieldRow['gender_scope'];
+  readonly defaultVisibility?: StoryEntityProfileFieldRow['default_visibility'];
   readonly isEnabled?: boolean;
   readonly isRequired?: boolean;
   readonly label?: string;
@@ -116,6 +118,7 @@ export function createStoryProfileFieldsRepository(
             ai_editable: field.aiEditable,
             include_in_context: field.includeInContext,
             gender_scope: field.genderScope ?? 'all',
+            default_visibility: field.defaultVisibility ?? 'public',
             sort_order: field.sortOrder,
             prompt_hint: field.promptHint,
             settings_json: jsonb(field.settings),
@@ -129,6 +132,7 @@ export function createStoryProfileFieldsRepository(
             description: eb.ref('excluded.description'),
             field_type: eb.ref('excluded.field_type'),
             gender_scope: eb.ref('excluded.gender_scope'),
+            default_visibility: eb.ref('excluded.default_visibility'),
             include_in_context: eb.ref('excluded.include_in_context'),
             is_required: eb.ref('excluded.is_required'),
             label: eb.ref('excluded.label'),
@@ -154,6 +158,9 @@ export function createStoryProfileFieldsRepository(
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(input.fieldType === undefined ? {} : { field_type: input.fieldType }),
           ...(input.genderScope === undefined ? {} : { gender_scope: input.genderScope }),
+          ...(input.defaultVisibility === undefined
+            ? {}
+            : { default_visibility: input.defaultVisibility }),
           ...(input.includeInContext === undefined
             ? {}
             : { include_in_context: input.includeInContext }),

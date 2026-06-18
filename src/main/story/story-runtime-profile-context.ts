@@ -2,6 +2,10 @@ import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { JsonValue, StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema';
 import {
+  normalizeStoryAttributeVisibilityMap,
+  resolveAttributeVisibility,
+} from '@shared/story-attribute-visibility';
+import {
   compareStoryProfilePromptFields,
   formatStoryProfileFieldPromptLine,
   type StoryProfilePromptJsonValue,
@@ -45,6 +49,12 @@ export function buildStoryRuntimeProfileContext(input: {
   readonly entities: readonly StoryEntityRow[];
   readonly profileFields: readonly StoryEntityProfileFieldRow[];
   readonly sceneEntityIds: readonly string[];
+  /**
+   * Firewall (L1): when set to a holder's entity id, private attributes of every OTHER scene
+   * entity are withheld — the viewer sees its own full L1 plus only the public L1 of others.
+   * Omit (or `null`) for omniscient consumers (narrator/writer/choices) that see everything.
+   */
+  readonly viewerEntityId?: string | null;
 }): string | null {
   const contextFields = input.profileFields
     .filter((field) => field.is_enabled && field.include_in_context)
@@ -69,8 +79,13 @@ export function buildStoryRuntimeProfileContext(input: {
     .map((field) => toPromptField(field))
     .sort(compareStoryProfilePromptFields)
     .map((field) => formatStoryProfileFieldPromptLine(field, { includeRequired: true }));
+  const omniscient = input.viewerEntityId === undefined || input.viewerEntityId === null;
   const valueLines = sceneEntities
-    .map((entity) => formatEntityProfileValues(entity, contextFields))
+    .map((entity) =>
+      formatEntityProfileValues(entity, contextFields, {
+        includePrivate: omniscient || entity.id === input.viewerEntityId,
+      }),
+    )
     .filter((line): line is string => line !== null);
 
   return [
@@ -101,10 +116,24 @@ function toPromptField(field: StoryEntityProfileFieldRow) {
 function formatEntityProfileValues(
   entity: StoryEntityRow,
   fields: readonly StoryEntityProfileFieldRow[],
+  options: { readonly includePrivate: boolean },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
+  const visibilityMap = options.includePrivate
+    ? null
+    : normalizeStoryAttributeVisibilityMap(
+        decodeJson<JsonValue>(entity.attribute_visibility_json),
+      );
   const values = fields
     .filter((field) => isProfileFieldApplicableToAttributes(field, entity.kind_id, attributes))
+    .filter(
+      (field) =>
+        options.includePrivate ||
+        resolveAttributeVisibility(
+          { key: field.key, defaultVisibility: field.default_visibility },
+          { attributeVisibility: visibilityMap },
+        ) === 'public',
+    )
     .map((field) => {
       const value = formatAttributeValue(attributes[field.key]);
 

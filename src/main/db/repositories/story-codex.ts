@@ -28,6 +28,7 @@ export type CreateStoryCodexEntityInput = {
   readonly summary?: string;
   readonly visibility?: StoryEntityRow['visibility'];
   readonly attributes?: unknown;
+  readonly attributeVisibility?: unknown;
 };
 
 export type UpdateStoryCodexEntityInput = {
@@ -38,6 +39,7 @@ export type UpdateStoryCodexEntityInput = {
   readonly visibility?: StoryEntityRow['visibility'];
   readonly status?: Exclude<StoryEntityRow['status'], 'deleted'>;
   readonly attributes?: unknown;
+  readonly attributeVisibility?: unknown;
 };
 
 export type ArchiveStoryCodexRecordInput = {
@@ -179,6 +181,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
               visibility: input.visibility ?? 'assistant-visible',
               status: 'active',
               attributes_json: jsonb(input.attributes ?? {}),
+              attribute_visibility_json: jsonb(input.attributeVisibility ?? {}),
               created_at: timestamp,
               updated_at: timestamp,
             })
@@ -208,6 +211,9 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
           ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.attributes === undefined ? {} : { attributes_json: jsonb(input.attributes) }),
+          ...(input.attributeVisibility === undefined
+            ? {}
+            : { attribute_visibility_json: jsonb(input.attributeVisibility) }),
           updated_at: nowIso(),
         })
         .where('project_id', '=', input.projectId)

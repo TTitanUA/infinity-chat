@@ -119,11 +119,102 @@ describe('story runtime profile context', () => {
     expect(context).not.toContain('Артем (CH_ARTEM_1) [character]: pregnancy_notes=');
     expect(context).not.toContain('не должно попасть');
   });
+
+  it('withholds other characters private attributes from a viewer (L1 firewall)', () => {
+    const entities = [
+      storyEntity({
+        attributes_json: { role: 'капитан', fears: 'высоты' },
+        id: 'character-a',
+        label: 'Alpha',
+        ref_slug: 'CH_A_1',
+      }),
+      storyEntity({
+        attributes_json: { role: 'врач', fears: 'крови' },
+        id: 'character-b',
+        label: 'Beta',
+        ref_slug: 'CH_B_1',
+      }),
+    ];
+    const profileFields = [
+      profileField({
+        default_visibility: 'public',
+        key: 'role',
+        label: 'Роль',
+        storage_path: 'attributes.role',
+      }),
+      profileField({
+        default_visibility: 'private',
+        key: 'fears',
+        label: 'Страхи',
+        sort_order: 20,
+        storage_path: 'attributes.fears',
+      }),
+    ];
+    const sceneEntityIds = ['character-a', 'character-b'];
+
+    // Omniscient (narrator/writer): every private attribute is visible.
+    const omniscient = buildStoryRuntimeProfileContext({ entities, profileFields, sceneEntityIds });
+
+    expect(omniscient).toContain('fears=высоты');
+    expect(omniscient).toContain('fears=крови');
+
+    // Viewer = B: sees own private fears, but NOT A's private fears; A's public role stays.
+    const viewerB = buildStoryRuntimeProfileContext({
+      entities,
+      profileFields,
+      sceneEntityIds,
+      viewerEntityId: 'character-b',
+    });
+
+    expect(viewerB).toContain('fears=крови');
+    expect(viewerB).not.toContain('fears=высоты');
+    expect(viewerB).toContain('role=капитан');
+    expect(viewerB).toContain('role=врач');
+  });
+
+  it('respects a per-entity visibility override over the field default', () => {
+    const entities = [
+      storyEntity({
+        attributes_json: { role: 'тайный агент' },
+        attribute_visibility_json: { role: 'private' },
+        id: 'character-a',
+        label: 'Alpha',
+        ref_slug: 'CH_A_1',
+      }),
+      storyEntity({
+        attributes_json: { role: 'врач' },
+        id: 'character-b',
+        label: 'Beta',
+        ref_slug: 'CH_B_1',
+      }),
+    ];
+    const profileFields = [
+      profileField({
+        default_visibility: 'public',
+        key: 'role',
+        label: 'Роль',
+        storage_path: 'attributes.role',
+      }),
+    ];
+
+    const viewerB = buildStoryRuntimeProfileContext({
+      entities,
+      profileFields,
+      sceneEntityIds: ['character-a', 'character-b'],
+      viewerEntityId: 'character-b',
+    });
+
+    // A overrode public→private for `role`, so it is withheld from B even though the field
+    // default is public; B's own public role is unaffected.
+    expect(viewerB).not.toContain('тайный агент');
+    expect(viewerB).toContain('role=врач');
+  });
 });
 
 function storyEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
   return {
     attributes_json: {},
+    attribute_visibility_json: {},
     created_at: timestamp,
     id: 'character-hero',
     kind_id: 'character',
@@ -144,6 +235,7 @@ function profileField(
   return {
     ai_editable: true,
     created_at: timestamp,
+    default_visibility: 'public',
     description: '',
     field_type: 'short_text',
     gender_scope: 'all',

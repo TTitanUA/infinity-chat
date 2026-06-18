@@ -1569,6 +1569,7 @@ describe('registerIpcHandlers', () => {
     expect(services.storyCodex.createEntity).toHaveBeenCalledWith({
       ...entityPayload,
       attributes: {},
+      attributeVisibility: {},
       visibility: 'assistant-visible',
     });
     expect(services.storyCodex.listProfileFields).toHaveBeenCalledWith({

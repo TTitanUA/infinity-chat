@@ -1,5 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
-import type { StoryEntityVisibility } from '@shared/story-codex';
+import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
+import type { StoryAttributeVisibilityMap, StoryEntityVisibility } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
@@ -38,6 +39,7 @@ export type CharacterAttributesDraft = {
 
 export type CharacterProfileFieldDefinition = {
   readonly aiEditable?: boolean;
+  readonly defaultVisibility?: ProfileFieldSchema['defaultVisibility'];
   readonly description: string;
   readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly genderScope?: ProfileFieldSchema['genderScope'];
@@ -62,6 +64,7 @@ export type CharacterAgentDraft = {
 
 export type CharacterForm = {
   readonly attributes: CharacterAttributesDraft;
+  readonly attributeVisibility: StoryAttributeVisibilityMap;
   readonly agent: CharacterAgentDraft;
   readonly label: string;
   readonly name: string;
@@ -124,11 +127,13 @@ export const profileFieldDefinitions = [
     label: 'role',
   },
   {
+    defaultVisibility: 'private',
     description: 'Главные цели и желания. Что персонаж хочет добиться.',
     key: 'goals',
     label: 'goals',
   },
   {
+    defaultVisibility: 'private',
     description: 'Страхи и уязвимости. Что персонаж пытается избежать.',
     key: 'fears',
     label: 'fears',
@@ -160,6 +165,7 @@ export function createCharacterForm(
 
   return {
     attributes,
+    attributeVisibility: normalizeStoryAttributeVisibilityMap(entity.attributeVisibility),
     agent: {
       boundariesText: (agent?.boundaries ?? []).join('\n'),
       displayName: agent?.displayName ?? name,
@@ -187,6 +193,7 @@ export function createActiveProfileFieldDefinitions(
 
       return {
         aiEditable: field.aiEditable,
+        defaultVisibility: field.defaultVisibility,
         description: field.description || fallbackDefinition?.description || '',
         fieldType: isGenderField ? 'select' : field.fieldType,
         genderScope: field.genderScope,

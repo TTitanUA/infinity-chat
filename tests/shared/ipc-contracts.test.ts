@@ -2421,6 +2421,7 @@ describe('shared IPC contracts', () => {
       visibility: 'assistant-visible',
       status: 'active',
       attributes: { name: 'Анна', voice: 'quiet' },
+      attributeVisibility: {},
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -2440,6 +2441,7 @@ describe('shared IPC contracts', () => {
       aiEditable: true,
       includeInContext: true,
       genderScope: 'all',
+      defaultVisibility: 'public',
       sortOrder: 20,
       promptHint: 'Используй это имя в нарративе.',
       settings: {},
@@ -2529,6 +2531,7 @@ describe('shared IPC contracts', () => {
       summary: 'Соседка',
       visibility: 'assistant-visible',
       attributes: { name: 'Анна' },
+      attributeVisibility: {},
     });
     expect(
       ipcContracts['storyCodex:listProfileFields'].input.parse({

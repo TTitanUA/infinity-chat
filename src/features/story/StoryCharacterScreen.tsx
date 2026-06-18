@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Bot, Save, SlidersHorizontal, Trash2, UserRound } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
+import type { StoryAttributeVisibility } from '@shared/story-codex';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
@@ -257,6 +258,7 @@ export function StoryCharacterScreen({
               summary: form.summary.trim(),
               visibility: form.visibility,
               attributes,
+              attributeVisibility: form.attributeVisibility,
             })
           : await window.infinity.storyCodex.updateEntity({
               projectId,
@@ -265,6 +267,7 @@ export function StoryCharacterScreen({
               summary: form.summary.trim(),
               visibility: form.visibility,
               attributes,
+              attributeVisibility: form.attributeVisibility,
             });
 
       setEntity(savedEntity);
@@ -497,6 +500,19 @@ export function StoryCharacterScreen({
     setSaveStatus('idle');
   }
 
+  function updateFieldVisibility(fieldKey: string, visibility: StoryAttributeVisibility): void {
+    setForm((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            attributeVisibility: { ...current.attributeVisibility, [fieldKey]: visibility },
+          },
+    );
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
+  }
+
   function updateAgent(patch: Partial<CharacterAgentDraft>): void {
     setForm((current) =>
       current === null ? current : { ...current, agent: { ...current.agent, ...patch } },
@@ -639,6 +655,7 @@ export function StoryCharacterScreen({
         onAllAgentProposalChanges={handleAllAgentProposalChanges}
         onAllProposalChanges={handleAllProposalChanges}
         onAttributesChange={updateAttributes}
+        onFieldVisibilityChange={updateFieldVisibility}
         onFormChange={updateForm}
         onProposalChangeStatus={handleProposalChangeStatus}
         onSubmit={handleSubmit}

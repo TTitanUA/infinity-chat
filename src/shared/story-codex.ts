@@ -17,6 +17,19 @@ export const storyEntityKindIdSchema = z.enum([
   'magic-system',
 ]);
 export const storyEntityVisibilitySchema = z.enum(['private', 'assistant-visible', 'user-visible']);
+
+/**
+ * Per-attribute visibility tier (L1 firewall).
+ * `public` — visible to every present character; `private` — hidden truth that only the
+ * holder sees about itself; others learn it solely through play (as an L2 belief).
+ */
+export const storyAttributeVisibilitySchema = z.enum(['public', 'private']);
+
+/** Per-entity override map: attribute fieldKey → visibility tier. Falls back to the field default. */
+export const storyAttributeVisibilityMapSchema = z.record(
+  z.string(),
+  storyAttributeVisibilitySchema,
+);
 export const storyEntityStatusSchema = z.enum(['active', 'archived', 'deleted']);
 export const storyWritableEntityStatusSchema = z.enum(['active', 'archived']);
 export const storyEventStatusSchema = z.enum(['draft', 'canon', 'alternate', 'archived']);
@@ -44,6 +57,7 @@ export const storyCodexEntityDtoSchema = z
     visibility: storyEntityVisibilitySchema,
     status: storyEntityStatusSchema,
     attributes: jsonValueSchema,
+    attributeVisibility: storyAttributeVisibilityMapSchema.default({}),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
   })
@@ -91,6 +105,8 @@ export const storyCodexRelationDtoSchema = z
 
 export type StoryEntityKindId = z.output<typeof storyEntityKindIdSchema>;
 export type StoryEntityVisibility = z.output<typeof storyEntityVisibilitySchema>;
+export type StoryAttributeVisibility = z.output<typeof storyAttributeVisibilitySchema>;
+export type StoryAttributeVisibilityMap = z.output<typeof storyAttributeVisibilityMapSchema>;
 export type StoryEntityStatus = z.output<typeof storyEntityStatusSchema>;
 export type StoryEventStatus = z.output<typeof storyEventStatusSchema>;
 export type StoryRelationStatus = z.output<typeof storyRelationStatusSchema>;

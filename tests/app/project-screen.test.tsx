@@ -7098,6 +7098,7 @@ describe('ProjectScreen', () => {
         label: 'Максим',
         summary: '12 лет, прячет обиду за иронией.',
         visibility: 'assistant-visible',
+        attributeVisibility: {},
         attributes: expect.objectContaining({
           sourceNodeId: 'character-maxim',
           name: 'Максим',
