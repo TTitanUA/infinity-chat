@@ -47,7 +47,7 @@ export async function applyStoryCompletionBeliefChanges(input: {
   readonly appliedStateIds: readonly string[];
   readonly review: StoryCompletionReviewPacket;
 }> {
-  const apply = input.step === 'all' || input.step === 'beliefs';
+  const apply = input.step === 'all' || input.step === 'beliefs' || input.step === 'durable';
 
   if (!apply) {
     return { appliedStateIds: [], review: input.review };

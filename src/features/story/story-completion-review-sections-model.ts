@@ -8,6 +8,7 @@ export type CompletionReviewSectionId =
   | 'canon-events'
   | 'canon-facts'
   | 'storylines'
+  | 'durable'
   | 'patch-notes';
 
 export type CompletionReviewSectionSummary = {
@@ -29,6 +30,9 @@ export type CompletionReviewSectionInput = {
   readonly canonEvents: readonly CompletionReviewDecisionItem[];
   readonly canonFacts?: readonly CompletionReviewDecisionItem[];
   readonly storylineUpdates?: readonly CompletionReviewDecisionItem[];
+  readonly relationChanges?: readonly CompletionReviewDecisionItem[];
+  readonly attributeChanges?: readonly CompletionReviewDecisionItem[];
+  readonly beliefChanges?: readonly CompletionReviewDecisionItem[];
   readonly patchNotes: readonly CompletionReviewDecisionItem[];
 };
 
@@ -61,6 +65,11 @@ const sectionDefinitions = {
   storylines: {
     title: 'Сюжетные линии',
     description: 'Одобренные линии создадут или обновят записи сюжетных линий в кодексе истории.',
+  },
+  durable: {
+    title: 'Живой мир',
+    description:
+      'Одобренные изменения атрибутов, связей и мнений персонажей запишутся в durable-данные мира.',
   },
   'patch-notes': {
     title: 'Patch notes',
@@ -101,6 +110,12 @@ export function buildCompletionReviewSections(
     );
   }
 
+  const durableItems = collectDurableItems(review);
+
+  if (durableItems.length > 0) {
+    sections.push(createSection('durable', countApprovedItems(durableItems), durableItems.length));
+  }
+
   sections.push(
     createSection('patch-notes', countApprovedItems(review.patchNotes), review.patchNotes.length),
   );
@@ -115,8 +130,19 @@ export function countApprovedCompletionReviewItems(review: CompletionReviewSecti
     countApprovedItems(review.canonEvents) +
     countApprovedItems(review.canonFacts ?? []) +
     countApprovedItems(review.storylineUpdates ?? []) +
+    countApprovedItems(collectDurableItems(review)) +
     countApprovedItems(review.patchNotes)
   );
+}
+
+function collectDurableItems(
+  review: CompletionReviewSectionInput,
+): readonly CompletionReviewDecisionItem[] {
+  return [
+    ...(review.relationChanges ?? []),
+    ...(review.attributeChanges ?? []),
+    ...(review.beliefChanges ?? []),
+  ];
 }
 
 function createSection(

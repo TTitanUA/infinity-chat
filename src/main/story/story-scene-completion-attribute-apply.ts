@@ -42,7 +42,8 @@ export async function applyStoryCompletionAttributeChanges(input: {
   readonly indexedEntities: readonly StoryEntityRow[];
   readonly review: StoryCompletionReviewPacket;
 }> {
-  const apply = input.step === 'all' || input.step === 'attributes';
+  const apply =
+    input.step === 'all' || input.step === 'attributes' || input.step === 'durable';
 
   if (!apply) {
     return { indexedEntities: [], review: input.review };

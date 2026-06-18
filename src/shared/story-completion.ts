@@ -564,6 +564,7 @@ export const storyCompletionReviewStepSchema = z.enum([
   'relations',
   'attributes',
   'beliefs',
+  'durable',
   'patch-notes',
 ]);
 

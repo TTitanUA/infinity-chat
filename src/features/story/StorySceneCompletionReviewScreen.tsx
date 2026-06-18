@@ -22,6 +22,10 @@ import {
   type CompletionReviewCanonFactDraft,
   type CompletionReviewStorylineDraft,
 } from './story-completion-review-codex-model';
+import {
+  buildStoryEntityReviewGroups,
+  type StoryDurableReviewChannel,
+} from './story-completion-entity-review-model';
 import { StoryCompletionCodexReviewItems } from './StoryCompletionCodexReviewSection';
 import { StorySceneCompletionReviewReadOnlyView } from './StorySceneCompletionReviewReadOnlyView';
 import {
@@ -39,11 +43,14 @@ type CompletionReviewDecision = CompletionReview['sceneSummary']['decision'];
 type CompletionReviewMemoryReflectionAction = CompletionReview['memoryReflections'][number]['action'];
 type StorySceneCompletionReviewApplyPayload = Pick<
   IpcRequest<'storyScenes:applyCompletionReviewStep'>,
+  | 'attributeChanges'
+  | 'beliefChanges'
   | 'canonEvents'
   | 'canonFacts'
   | 'memoryPromotions'
   | 'memoryReflections'
   | 'patchNotes'
+  | 'relationChanges'
   | 'sceneSummary'
   | 'storylineUpdates'
 >;
@@ -67,6 +74,11 @@ type CompletionReviewDraftPatchNotes = NonNullable<
   StorySceneCompletionReviewApplyPayload['patchNotes']
 >;
 
+type CompletionReviewDurableDecision = {
+  readonly id: string;
+  readonly decision: CompletionReviewDecision;
+};
+
 type CompletionReviewDraft = {
   readonly sceneSummary: CompletionReviewDraftSceneSummary;
   readonly memoryPromotions: CompletionReviewDraftMemoryPromotions;
@@ -74,8 +86,13 @@ type CompletionReviewDraft = {
   readonly canonEvents: CompletionReviewDraftCanonEvents;
   readonly canonFacts: CompletionReviewCanonFactDraft[];
   readonly storylineUpdates: CompletionReviewStorylineDraft[];
+  readonly relationChanges: CompletionReviewDurableDecision[];
+  readonly attributeChanges: CompletionReviewDurableDecision[];
+  readonly beliefChanges: CompletionReviewDurableDecision[];
   readonly patchNotes: CompletionReviewDraftPatchNotes;
 };
+
+type CompletionReviewDurableChannel = 'relationChanges' | 'attributeChanges' | 'beliefChanges';
 type CheckpointDraft = {
   readonly content: string;
   readonly instructions: string;
@@ -524,6 +541,7 @@ function StorySceneCompletionReviewStepEditor({
   readonly review: CompletionReview;
 }): JSX.Element {
   const [draft, setDraft] = useState(() => createCompletionReviewDraft(review));
+  const durableGroups = useMemo(() => buildStoryEntityReviewGroups(review), [review]);
   const [checkpointDrafts, setCheckpointDrafts] = useState(() =>
     createCheckpointDrafts(checkpoints),
   );
@@ -695,6 +713,17 @@ function StorySceneCompletionReviewStepEditor({
     setDraft({
       ...draft,
       patchNotes: draft.patchNotes.map((item) => (item.id === id ? { ...item, ...update } : item)),
+    });
+  }
+
+  function updateDurableDecision(
+    channel: CompletionReviewDurableChannel,
+    id: string,
+    decision: CompletionReviewDecision,
+  ) {
+    setDraft({
+      ...draft,
+      [channel]: draft[channel].map((item) => (item.id === id ? { ...item, decision } : item)),
     });
   }
 
@@ -948,6 +977,49 @@ function StorySceneCompletionReviewStepEditor({
             onRegenerate={(id) => onRegenerateStoryline(id, storylineInstructions[id] ?? '')}
           />
         </StepSection>
+
+        {durableGroups.length === 0 ? null : (
+          <StepSection
+            actionLabel="Записать в мир"
+            disabled={isApplying}
+            isComplete={isDurableComplete(review, draft)}
+            onApply={() =>
+              onApplyStep('durable', {
+                relationChanges: draft.relationChanges,
+                attributeChanges: draft.attributeChanges,
+                beliefChanges: draft.beliefChanges,
+              })
+            }
+            statusLabel={getDurableStatus(review, draft)}
+            title="Живой мир (durable)"
+          >
+            {durableGroups.map((group) => (
+              <div className={styles.durableGroup} key={group.entityId}>
+                <h4 className={styles.durableGroupTitle}>{group.label}</h4>
+                {group.items.map((item) => {
+                  const channelKey = durableChannelKey(item.channel);
+
+                  return (
+                    <DurableReviewItem
+                      checked={
+                        findDurableDecision(draft[channelKey], item.id) === 'approved' &&
+                        !item.skipped
+                      }
+                      detail={item.detail}
+                      disabled={isApplying || item.applied || item.skipped}
+                      key={item.id}
+                      label={item.title}
+                      meta={[item.skipped ? 'без изменений' : item.applied ? 'записано' : '']}
+                      onCheckedChange={(decision) =>
+                        updateDurableDecision(channelKey, item.id, decision)
+                      }
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </StepSection>
+        )}
 
         <StepSection
           actionLabel="Сохранить правки"
@@ -1487,6 +1559,100 @@ function ReviewItem({
   );
 }
 
+function DurableReviewItem({
+  checked,
+  detail,
+  disabled,
+  label,
+  meta,
+  onCheckedChange,
+}: {
+  readonly checked: boolean;
+  readonly detail: string;
+  readonly disabled: boolean;
+  readonly label: string;
+  readonly meta: readonly string[];
+  readonly onCheckedChange: (decision: CompletionReviewDecision) => void;
+}): JSX.Element {
+  return (
+    <article className={styles.reviewItem}>
+      <div className={styles.reviewItemHeader}>
+        <label className={styles.checkboxLabel}>
+          <input
+            checked={checked}
+            disabled={disabled}
+            onChange={(event) =>
+              onCheckedChange(event.currentTarget.checked ? 'approved' : 'rejected')
+            }
+            type="checkbox"
+          />
+          <span>{label}</span>
+        </label>
+        <div className={styles.metaList}>
+          {meta
+            .filter((item) => item.length > 0)
+            .map((item) => (
+              <span key={item}>{item}</span>
+            ))}
+        </div>
+      </div>
+      <p className={styles.durableDetail}>{detail}</p>
+    </article>
+  );
+}
+
+function durableChannelKey(channel: StoryDurableReviewChannel): CompletionReviewDurableChannel {
+  if (channel === 'attribute') {
+    return 'attributeChanges';
+  }
+
+  if (channel === 'relation') {
+    return 'relationChanges';
+  }
+
+  return 'beliefChanges';
+}
+
+function findDurableDecision(
+  items: readonly CompletionReviewDurableDecision[],
+  id: string,
+): CompletionReviewDecision | undefined {
+  return items.find((item) => item.id === id)?.decision;
+}
+
+function countDurablePending(review: CompletionReview, draft: CompletionReviewDraft): number {
+  const relation = (review.relationChanges ?? []).filter(
+    (item) =>
+      item.action !== 'skip' &&
+      item.appliedRelationId === undefined &&
+      findDurableDecision(draft.relationChanges, item.id) === 'approved',
+  ).length;
+  const attribute = (review.attributeChanges ?? []).filter(
+    (item) =>
+      item.action !== 'skip' &&
+      item.appliedEntityId === undefined &&
+      findDurableDecision(draft.attributeChanges, item.id) === 'approved',
+  ).length;
+  const belief = (review.beliefChanges ?? []).filter(
+    (item) =>
+      item.action !== 'skip' &&
+      item.appliedStateId === undefined &&
+      findDurableDecision(draft.beliefChanges, item.id) === 'approved',
+  ).length;
+
+  return relation + attribute + belief;
+}
+
+function isDurableComplete(review: CompletionReview, draft: CompletionReviewDraft): boolean {
+  return countDurablePending(review, draft) === 0;
+}
+
+function getDurableStatus(review: CompletionReview, draft: CompletionReviewDraft): string {
+  const pending = countDurablePending(review, draft);
+
+  return pending === 0 ? 'Живой мир: всё записано' : `Живой мир: ${pending} ожидает записи`;
+}
+
 function createCompletionReviewDraft(review: CompletionReview): CompletionReviewDraft {
   return {
     sceneSummary: {
@@ -1530,6 +1696,18 @@ function createCompletionReviewDraft(review: CompletionReview): CompletionReview
     })),
     canonFacts: createCanonFactDrafts(review.canonFacts),
     storylineUpdates: createStorylineDrafts(review.storylineUpdates),
+    relationChanges: (review.relationChanges ?? []).map((item) => ({
+      id: item.id,
+      decision: item.decision,
+    })),
+    attributeChanges: (review.attributeChanges ?? []).map((item) => ({
+      id: item.id,
+      decision: item.decision,
+    })),
+    beliefChanges: (review.beliefChanges ?? []).map((item) => ({
+      id: item.id,
+      decision: item.decision,
+    })),
     patchNotes: review.patchNotes.map((item) => ({
       id: item.id,
       decision: item.decision,
@@ -1573,6 +1751,21 @@ function getCompletionReviewDraftKey(review: CompletionReview): string {
       item.id,
       item.appliedEntityId ?? null,
       item.action,
+      item.decision,
+    ]),
+    relationChanges: (review.relationChanges ?? []).map((item) => [
+      item.id,
+      item.appliedRelationId ?? null,
+      item.decision,
+    ]),
+    attributeChanges: (review.attributeChanges ?? []).map((item) => [
+      item.id,
+      item.appliedEntityId ?? null,
+      item.decision,
+    ]),
+    beliefChanges: (review.beliefChanges ?? []).map((item) => [
+      item.id,
+      item.appliedStateId ?? null,
       item.decision,
     ]),
     patchNotes: review.patchNotes.map((item) => [item.id, item.appliedStoryEventId ?? null]),
@@ -1720,6 +1913,20 @@ function hasIncompleteApprovedItems(review: CompletionReview): boolean {
     ) ||
     review.canonFacts.some(isCodexCandidateApplicable) ||
     review.storylineUpdates.some(isCodexCandidateApplicable) ||
+    (review.relationChanges ?? []).some(
+      (item) =>
+        item.decision === 'approved' &&
+        item.action !== 'skip' &&
+        item.appliedRelationId === undefined,
+    ) ||
+    (review.attributeChanges ?? []).some(
+      (item) =>
+        item.decision === 'approved' && item.action !== 'skip' && item.appliedEntityId === undefined,
+    ) ||
+    (review.beliefChanges ?? []).some(
+      (item) =>
+        item.decision === 'approved' && item.action !== 'skip' && item.appliedStateId === undefined,
+    ) ||
     review.patchNotes.some(
       (item) => item.decision === 'approved' && item.appliedStoryEventId === undefined,
     )

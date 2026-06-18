@@ -47,7 +47,8 @@ export async function applyStoryCompletionRelationChanges(input: {
   readonly indexedRelations: readonly StoryRelationRow[];
   readonly review: StoryCompletionReviewPacket;
 }> {
-  const apply = input.step === 'all' || input.step === 'relations';
+  const apply =
+    input.step === 'all' || input.step === 'relations' || input.step === 'durable';
 
   if (!apply) {
     return { indexedRelations: [], review: input.review };

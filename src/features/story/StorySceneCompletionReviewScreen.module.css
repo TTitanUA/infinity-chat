@@ -413,6 +413,27 @@
   font-size: 0.82rem;
 }
 
+.durableGroup {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+  border-radius: 8px;
+}
+
+.durableGroupTitle {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--color-text);
+}
+
+.durableDetail {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+  font-size: 0.86rem;
+}
+
 .error {
   border: 1px solid color-mix(in srgb, var(--color-danger) 65%, var(--color-border));
   border-radius: 8px;
