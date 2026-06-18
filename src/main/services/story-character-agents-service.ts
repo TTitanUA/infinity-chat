@@ -83,6 +83,7 @@ function mapAgentListRow(
     displayName: row.display_name || row.character_name,
     publicPersona: row.public_persona,
     initiative: row.initiative,
+    voice: row.voice,
     goals,
     boundaries,
     createdAt: row.created_at === null ? null : timestampToIso(row.created_at),

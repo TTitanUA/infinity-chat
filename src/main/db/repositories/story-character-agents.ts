@@ -3,9 +3,11 @@ import {
   storyCharacterAgentConfigSchema,
   storyCharacterAgentIntentSchema,
   storyInitiativeScaleSchema,
+  storyVoiceScaleSchema,
   type StoryCharacterAgentConfig,
   type StoryCharacterAgentIntent,
   type StoryInitiativeScale,
+  type StoryVoiceScale,
 } from '@shared/story-character-agents';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
@@ -60,6 +62,7 @@ export type StoryCharacterAgentListRow = {
   readonly goals_json: JsonValue;
   readonly boundaries_json: JsonValue;
   readonly initiative: StoryInitiativeScale;
+  readonly voice: StoryVoiceScale;
   readonly created_at: StoryCharacterAgentRow['created_at'] | null;
   readonly updated_at: StoryCharacterAgentRow['updated_at'] | null;
 };
@@ -129,7 +132,7 @@ export function createStoryCharacterAgentsRepository(
           private_notes: config.privateNotes,
           goals_json: jsonb(config.goals),
           boundaries_json: jsonb(config.boundaries),
-          settings_json: jsonb({ initiative: config.initiative }),
+          settings_json: jsonb({ initiative: config.initiative, voice: config.voice }),
           created_at: timestamp,
           updated_at: timestamp,
         })
@@ -141,7 +144,7 @@ export function createStoryCharacterAgentsRepository(
             private_notes: config.privateNotes,
             goals_json: jsonb(config.goals),
             boundaries_json: jsonb(config.boundaries),
-            settings_json: jsonb({ initiative: config.initiative }),
+            settings_json: jsonb({ initiative: config.initiative, voice: config.voice }),
             updated_at: timestamp,
           }),
         )
@@ -203,6 +206,7 @@ export function createStoryCharacterAgentsRepository(
         goals_json: decodeJson<JsonValue>(row.goals_json),
         boundaries_json: decodeJson<JsonValue>(row.boundaries_json),
         initiative: readStoryInitiativeFromSettings(row.settings_json),
+        voice: readStoryVoiceFromSettings(row.settings_json),
         created_at: row.created_at,
         updated_at: row.updated_at,
       }));
@@ -316,6 +320,20 @@ export function readStoryInitiativeFromSettings(settings: unknown): StoryInitiat
   }
 
   return 'med';
+}
+
+export function readStoryVoiceFromSettings(settings: unknown): StoryVoiceScale {
+  if (typeof settings === 'object' && settings !== null && !Array.isArray(settings)) {
+    const parsed = storyVoiceScaleSchema.safeParse(
+      (settings as { readonly voice?: unknown }).voice,
+    );
+
+    if (parsed.success) {
+      return parsed.data;
+    }
+  }
+
+  return 'natural';
 }
 
 function toAgentRow(row: StoryCharacterAgentRow): StoryCharacterAgentRow {

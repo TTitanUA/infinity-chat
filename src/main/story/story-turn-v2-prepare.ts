@@ -1,5 +1,8 @@
 import type { Repositories } from '@main/db/repositories';
-import { readStoryInitiativeFromSettings } from '@main/db/repositories/story-character-agents';
+import {
+  readStoryInitiativeFromSettings,
+  readStoryVoiceFromSettings,
+} from '@main/db/repositories/story-character-agents';
 import { decodeJson } from '@main/db/json';
 import type {
   MessageRow,
@@ -243,6 +246,7 @@ function buildStoryNpcPersona(input: {
       entityId: input.entityId,
       displayName: input.config.display_name || input.label,
       initiative: readStoryInitiativeFromSettings(input.config.settings_json),
+      voice: readStoryVoiceFromSettings(input.config.settings_json),
       goals: stringifyStoryJsonList(input.config.goals_json),
       boundaries: stringifyStoryJsonList(input.config.boundaries_json),
       privateRedactionText: input.privateRedactionText,
@@ -253,6 +257,7 @@ function buildStoryNpcPersona(input: {
     entityId: input.entityId,
     displayName: input.label,
     initiative: 'med',
+    voice: 'natural',
     goals: input.actor?.roleLabel ? [input.actor.roleLabel] : [],
     boundaries: [],
     privateRedactionText: input.privateRedactionText,

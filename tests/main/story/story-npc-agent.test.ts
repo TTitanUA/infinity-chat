@@ -13,6 +13,7 @@ const PERSONA: StoryNpcAgentPersona = {
   entityId: 'anna',
   displayName: 'Анна',
   initiative: 'med',
+  voice: 'natural',
   goals: ['не выдать тайну'],
   boundaries: [],
   privateRedactionText: 'Анна тайно отравила деда прошлой зимой.',
@@ -248,6 +249,29 @@ describe('runStoryNpcAgent', () => {
     expect(trace?.userPrompt).toContain('- не дать Максу заговорить');
     // Authored persona goals stay in the system role line, not duplicated as scene goals.
     expect(trace?.systemPrompt).toContain('не выдать тайну');
+  });
+
+  it('adds a verbosity hint for non-natural voice, and none for natural', async () => {
+    async function capturePrompt(voice: StoryNpcAgentPersona['voice']): Promise<string> {
+      let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+      const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+      await runStoryNpcAgent({
+        ...baseInput(adapter),
+        persona: { ...PERSONA, voice },
+        captureTrace: (trace) => {
+          captured = trace;
+        },
+      });
+
+      const trace = captured as { systemPrompt: string } | null;
+
+      return trace?.systemPrompt ?? '';
+    }
+
+    expect(await capturePrompt('verbose')).toContain('Речь: говори развёрнуто');
+    expect(await capturePrompt('terse')).toContain('Речь: говори коротко');
+    expect(await capturePrompt('natural')).not.toContain('Речь:');
   });
 
   it('retries once then succeeds on valid JSON', async () => {

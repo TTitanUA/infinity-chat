@@ -3,6 +3,7 @@ import type { JsonValue } from '@shared/ipc';
 import {
   storyCharacterAgentPsycheSignalSchema,
   type StoryInitiativeScale,
+  type StoryVoiceScale,
 } from '@shared/story-character-agents';
 import {
   formatStorySceneConditionLines,
@@ -38,8 +39,11 @@ export type StoryNpcAgentPersona = {
   readonly displayName: string;
   // Ф6.1: отыгрыш растворён в атрибуты сущности — публичную персону и скрытые заметки агент больше
   // НЕ получает из конфига; характер приходит из profileContextBlock (L1-атрибуты). `initiative`/
-  // goals/boundaries — оркестрация. `privateRedactionText` — приватные атрибуты для firewall-редакции.
+  // `voice`/goals/boundaries — оркестрация. `privateRedactionText` — приватные атрибуты для firewall-редакции.
   readonly initiative: StoryInitiativeScale;
+  // Многословность реплик (оркестрация, не характер): краткость↔развёрнутость. Манера речи/акцент —
+  // в L1-атрибуте `manners`, приходит через profileContextBlock; voice не дублирует его.
+  readonly voice: StoryVoiceScale;
   readonly goals: readonly string[];
   readonly boundaries: readonly string[];
   readonly privateRedactionText: string;
@@ -299,6 +303,12 @@ function buildStoryNpcAgentMessages(input: {
     systemLines.push(initiativeHint);
   }
 
+  const voiceHint = formatStoryNpcVoiceHint(persona.voice);
+
+  if (voiceHint !== null) {
+    systemLines.push(voiceHint);
+  }
+
   const hiddenState = formatStoryNpcHiddenState(input.subjectiveContextBlock);
 
   if (hiddenState.length > 0) {
@@ -435,6 +445,20 @@ function formatStoryNpcInitiativeHint(initiative: StoryInitiativeScale): string 
 
   if (initiative === 'low') {
     return 'Инициатива: ты сдержан — вступай в основном когда к тебе обращаются или это явно уместно; иначе можешь промолчать.';
+  }
+
+  return null;
+}
+
+// Подсказка по многословности (Ф6.1 follow-up): мягкая, про длину реплик, а не про характер.
+// 'natural' — без подсказки (нейтрально). Манера/акцент задаются атрибутом `manners`, не здесь.
+function formatStoryNpcVoiceHint(voice: StoryVoiceScale): string | null {
+  if (voice === 'terse') {
+    return 'Речь: говори коротко и по делу — обрывистые фразы, без лишних слов.';
+  }
+
+  if (voice === 'verbose') {
+    return 'Речь: говори развёрнуто — полнее раскрывай мысль, можешь добавить деталь или образ.';
   }
 
   return null;

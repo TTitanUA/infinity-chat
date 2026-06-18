@@ -16,6 +16,10 @@ export const storyInitiativeScaleValues = ['low', 'med', 'high'] as const;
 export const storyInitiativeScaleSchema = z.enum(storyInitiativeScaleValues);
 export type StoryInitiativeScale = z.output<typeof storyInitiativeScaleSchema>;
 
+export const storyVoiceScaleValues = ['terse', 'natural', 'verbose'] as const;
+export const storyVoiceScaleSchema = z.enum(storyVoiceScaleValues);
+export type StoryVoiceScale = z.output<typeof storyVoiceScaleSchema>;
+
 export const storyCharacterAgentConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
@@ -25,6 +29,10 @@ export const storyCharacterAgentConfigSchema = z
     // Orchestration knob (Ф6.2): how readily this NPC takes the floor when not directly addressed.
     // Soft prior on focus/planner order, never a hard override. Stored in settings_json.
     initiative: storyInitiativeScaleSchema.default('med'),
+    // Orchestration knob (Ф6.1 follow-up): line verbosity/length. A generation-form dial, NOT a
+    // character-content channel — speech mannerisms/accent live in the `manners` L1 attribute and
+    // reach the agent via profileContextBlock. Stored in settings_json alongside `initiative`.
+    voice: storyVoiceScaleSchema.default('natural'),
     goals: uniqueTrimmedListSchema(20, 500),
     boundaries: uniqueTrimmedListSchema(20, 500),
   })

@@ -122,7 +122,7 @@ describe('story character agents repository', () => {
           id: config.id,
           entity_id: anna.id,
           private_notes: 'SECRET_ANNA_FEAR боится потерять квартиру.',
-          settings_json: { initiative: 'high' },
+          settings_json: { initiative: 'high', voice: 'natural' },
         }),
       ]);
       await expect(

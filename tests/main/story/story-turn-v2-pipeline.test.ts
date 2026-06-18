@@ -42,6 +42,7 @@ function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, '
       entityId,
       displayName: label,
       initiative: 'med',
+      voice: 'natural',
       goals: [`${label}: цель`],
       boundaries: [],
       privateRedactionText: '',

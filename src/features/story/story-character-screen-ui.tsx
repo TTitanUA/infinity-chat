@@ -1,7 +1,7 @@
 import type { FormEventHandler, JSX } from 'react';
 import { Bot, Check, Eye, EyeOff, Trash2, X } from 'lucide-react';
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
-import type { StoryInitiativeScale } from '@shared/story-character-agents';
+import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
 import {
   describeStoryPerspectiveVerdict,
@@ -238,6 +238,23 @@ export function StoryCharacterScreenContent({
               <option value="med">Обычная</option>
               <option value="high">Высокая (берёт слово сам)</option>
             </select>
+          </label>
+          <label className={styles.field}>
+            <span>Многословность реплик</span>
+            <select
+              aria-label="Многословность реплик агента"
+              onChange={(event) =>
+                onAgentChange({ voice: event.currentTarget.value as StoryVoiceScale })
+              }
+              value={form.agent.voice}
+            >
+              <option value="terse">Краткая (по делу)</option>
+              <option value="natural">Обычная</option>
+              <option value="verbose">Развёрнутая</option>
+            </select>
+            <small className={styles.fieldHint}>
+              Только длина реплик. Манера речи, акцент и привычки задаются атрибутом «manners».
+            </small>
           </label>
           <label className={styles.field}>
             <span>Публичная персона агента (legacy)</span>
