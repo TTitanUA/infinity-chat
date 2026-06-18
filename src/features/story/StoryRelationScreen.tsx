@@ -10,6 +10,7 @@ import {
   type RelationFormPatch,
 } from './story-relation-screen-ui';
 import {
+  canHoldStoryRelationPerspective,
   clampRelationStrength,
   createRelationAttributes,
   createRelationForm,
@@ -64,7 +65,12 @@ export function StoryRelationScreen({
     emptyRelationPerspectiveDraft,
   );
   const entityOptions = useMemo(
-    () => entities.map((entity) => ({ id: entity.id, label: formatStoryEntityRef(entity) })),
+    () =>
+      entities.map((entity) => ({
+        id: entity.id,
+        kindId: entity.kindId,
+        label: formatStoryEntityRef(entity),
+      })),
     [entities],
   );
   const title = relation?.relationType.trim() || form?.relationType.trim() || 'Связь';
@@ -197,8 +203,17 @@ export function StoryRelationScreen({
         strength: clampRelationStrength(Number.parseInt(form.strength, 10)),
       });
 
-      // Persist per-side starting attitudes (durable L2) only when the author edited them.
-      if (!relationPerspectiveDraftsEqual(sourcePerspective, initialSourcePerspective)) {
+      // Persist per-side starting attitudes (durable L2) only when the author edited them, and only
+      // for a direction whose holder can actually hold one (a character). A place/item never feels.
+      const sourceKindId = entities.find((entity) => entity.id === savedRelation.sourceEntityId)
+        ?.kindId;
+      const targetKindId = entities.find((entity) => entity.id === savedRelation.targetEntityId)
+        ?.kindId;
+
+      if (
+        canHoldStoryRelationPerspective(sourceKindId) &&
+        !relationPerspectiveDraftsEqual(sourcePerspective, initialSourcePerspective)
+      ) {
         await window.infinity.storyCodex.authorRelationPerspective({
           projectId,
           holderEntityId: savedRelation.sourceEntityId,
@@ -209,7 +224,10 @@ export function StoryRelationScreen({
         setInitialSourcePerspective(sourcePerspective);
       }
 
-      if (!relationPerspectiveDraftsEqual(targetPerspective, initialTargetPerspective)) {
+      if (
+        canHoldStoryRelationPerspective(targetKindId) &&
+        !relationPerspectiveDraftsEqual(targetPerspective, initialTargetPerspective)
+      ) {
         await window.infinity.storyCodex.authorRelationPerspective({
           projectId,
           holderEntityId: savedRelation.targetEntityId,

@@ -10,6 +10,7 @@ import {
 } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
 import {
+  canHoldStoryRelationPerspective,
   parseRelationPerspectiveBand,
   relationPerspectiveBandOptions,
   type RelationForm,
@@ -18,6 +19,7 @@ import {
 
 export type RelationEntityOption = {
   readonly id: string;
+  readonly kindId: string;
   readonly label: string;
 };
 
@@ -46,9 +48,35 @@ export function StoryRelationScreenContent({
   readonly sourcePerspective: RelationPerspectiveDraft;
   readonly targetPerspective: RelationPerspectiveDraft;
 }): JSX.Element {
+  const optionById = new Map(entityOptions.map((entity) => [entity.id, entity] as const));
   const entityNameById = new Map(entityOptions.map((entity) => [entity.id, entity.label] as const));
-  const sourceLabel = entityNameById.get(form.sourceEntityId) ?? 'Сторона A';
-  const targetLabel = entityNameById.get(form.targetEntityId) ?? 'Сторона B';
+  const sourceOption = optionById.get(form.sourceEntityId);
+  const targetOption = optionById.get(form.targetEntityId);
+  const sourceLabel = sourceOption?.label ?? 'Сторона A';
+  const targetLabel = targetOption?.label ?? 'Сторона B';
+
+  // A perspective is editable only for a direction whose holder is a character; the relation
+  // "type" (which directions make sense) is derived purely from the endpoint kinds.
+  const perspectiveDirections = [
+    canHoldStoryRelationPerspective(sourceOption?.kindId)
+      ? {
+          key: 'source',
+          holderLabel: sourceLabel,
+          otherLabel: targetLabel,
+          draft: sourcePerspective,
+          onChange: onSourcePerspectiveChange,
+        }
+      : null,
+    canHoldStoryRelationPerspective(targetOption?.kindId)
+      ? {
+          key: 'target',
+          holderLabel: targetLabel,
+          otherLabel: sourceLabel,
+          draft: targetPerspective,
+          onChange: onTargetPerspectiveChange,
+        }
+      : null,
+  ].filter((direction): direction is NonNullable<typeof direction> => direction !== null);
 
   return (
     <form className={styles.form} onSubmit={onSubmit}>
@@ -133,28 +161,28 @@ export function StoryRelationScreenContent({
         </label>
       </section>
 
-      <section className={styles.block}>
-        <h2>Стартовые перспективы сторон</h2>
-        <p className={styles.fieldHint}>
-          Как каждая сторона воспринимает другую на старте (субъектив L2). Связь выше — общий
-          объективный факт; здесь — отдельное мнение каждого. Дальше оно копится по ходу игры и видно
-          в панели «Перспективы» персонажа. Пустое поле — стартового отношения нет.
-        </p>
-        <div className={styles.twoColumns}>
-          <RelationPerspectiveEditor
-            draft={sourcePerspective}
-            holderLabel={sourceLabel}
-            onChange={onSourcePerspectiveChange}
-            targetLabel={targetLabel}
-          />
-          <RelationPerspectiveEditor
-            draft={targetPerspective}
-            holderLabel={targetLabel}
-            onChange={onTargetPerspectiveChange}
-            targetLabel={sourceLabel}
-          />
-        </div>
-      </section>
+      {perspectiveDirections.length > 0 ? (
+        <section className={styles.block}>
+          <h2>Стартовые перспективы сторон</h2>
+          <p className={styles.fieldHint}>
+            Как персонаж воспринимает другую сторону на старте (субъектив L2). Связь выше — общий
+            объективный факт; здесь — личное мнение персонажа. Дальше оно копится по ходу игры и видно
+            в панели «Перспективы». Только у персонажей: место, предмет или правило ничего не
+            «чувствует». Пустое поле — стартового отношения нет.
+          </p>
+          <div className={perspectiveDirections.length > 1 ? styles.twoColumns : undefined}>
+            {perspectiveDirections.map((direction) => (
+              <RelationPerspectiveEditor
+                draft={direction.draft}
+                holderLabel={direction.holderLabel}
+                key={direction.key}
+                onChange={direction.onChange}
+                targetLabel={direction.otherLabel}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </form>
   );
 }

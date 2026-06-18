@@ -124,6 +124,17 @@ export function relationPerspectiveDraftsEqual(
   return left.summary.trim() === right.summary.trim() && left.band === right.band;
 }
 
+/**
+ * A `holder → target` perspective only makes sense when the HOLDER can hold an attitude. Only
+ * characters qualify: they are the NPC agents whose L2 sentiment the runtime reads and whose
+ * «Перспективы» panel surfaces it. A place / item / rule / group «feeling» something is nonsense
+ * and would be inert + invisible, so its direction is hidden. The target may be any kind — a
+ * character can have a starting attitude toward a place, object or rule.
+ */
+export function canHoldStoryRelationPerspective(kindId: string | undefined): boolean {
+  return kindId === 'character';
+}
+
 export function createRelationAttributes(
   existingAttributes: JsonValue | undefined,
   form: RelationForm,

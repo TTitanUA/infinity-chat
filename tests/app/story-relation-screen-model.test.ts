@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  canHoldStoryRelationPerspective,
   clampRelationStrength,
   createRelationAttributes,
   createRelationForm,
@@ -123,6 +124,14 @@ describe('story relation screen model', () => {
     expect(parseRelationPerspectiveBand('-3')).toBe(-3);
     expect(parseRelationPerspectiveBand('9')).toBe(3);
     expect(parseRelationPerspectiveBand('not-a-number')).toBeNull();
+  });
+
+  it('only lets characters hold a relation perspective', () => {
+    expect(canHoldStoryRelationPerspective('character')).toBe(true);
+    expect(canHoldStoryRelationPerspective('location')).toBe(false);
+    expect(canHoldStoryRelationPerspective('faction')).toBe(false);
+    expect(canHoldStoryRelationPerspective('item')).toBe(false);
+    expect(canHoldStoryRelationPerspective(undefined)).toBe(false);
   });
 
   it('treats whitespace-only summary changes as equal drafts', () => {

@@ -57,8 +57,8 @@ describe('story relation screen UI', () => {
     render(
       <StoryRelationScreenContent
         entityOptions={[
-          { id: 'character-anna', label: 'Анна (CH_ANNA_1)' },
-          { id: 'location-house', label: 'Дом (LC_DOM_1)' },
+          { id: 'character-anna', kindId: 'character', label: 'Анна (CH_ANNA_1)' },
+          { id: 'location-house', kindId: 'location', label: 'Дом (LC_DOM_1)' },
         ]}
         form={form}
         onAttributesChange={onAttributesChange}
@@ -96,7 +96,7 @@ describe('story relation screen UI', () => {
   it('renders not found summary labels for missing relation endpoints', () => {
     render(
       <StoryRelationScreenContent
-        entityOptions={[{ id: 'character-anna', label: 'Анна (CH_ANNA_1)' }]}
+        entityOptions={[{ id: 'character-anna', kindId: 'character', label: 'Анна (CH_ANNA_1)' }]}
         form={createRelationForm(relation())}
         onAttributesChange={vi.fn()}
         onFormChange={vi.fn()}
@@ -119,8 +119,8 @@ describe('story relation screen UI', () => {
     render(
       <StoryRelationScreenContent
         entityOptions={[
-          { id: 'character-alina', label: 'Алина' },
-          { id: 'character-kolya', label: 'Коля' },
+          { id: 'character-alina', kindId: 'character', label: 'Алина' },
+          { id: 'character-kolya', kindId: 'character', label: 'Коля' },
         ]}
         form={createRelationForm(
           relation({
@@ -159,6 +159,64 @@ describe('story relation screen UI', () => {
       target: { value: '' },
     });
     expect(onTargetPerspectiveChange).toHaveBeenCalledWith({ band: null });
+  });
+
+  it('shows only the character direction for a character↔location relation', () => {
+    render(
+      <StoryRelationScreenContent
+        entityOptions={[
+          { id: 'character-alina', kindId: 'character', label: 'Алина' },
+          { id: 'location-house', kindId: 'location', label: 'Дом дедушки' },
+        ]}
+        form={createRelationForm(
+          relation({
+            sourceEntityId: 'character-alina',
+            targetEntityId: 'location-house',
+            relationType: 'живёт/быт',
+          }),
+        )}
+        onAttributesChange={vi.fn()}
+        onFormChange={vi.fn()}
+        onSourcePerspectiveChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onTargetPerspectiveChange={vi.fn()}
+        sourcePerspective={{ summary: '', band: null }}
+        targetPerspective={{ summary: '', band: null }}
+      />,
+    );
+
+    expect(screen.getByText('Стартовые перспективы сторон')).toBeInTheDocument();
+    // The character can hold an attitude toward the place...
+    expect(screen.getByLabelText('Как «Алина» относится к «Дом дедушки»')).toBeInTheDocument();
+    // ...but the place cannot hold one toward the character.
+    expect(screen.queryByLabelText('Как «Дом дедушки» относится к «Алина»')).toBeNull();
+  });
+
+  it('hides the perspectives section entirely when neither side is a character', () => {
+    render(
+      <StoryRelationScreenContent
+        entityOptions={[
+          { id: 'location-house', kindId: 'location', label: 'Дом' },
+          { id: 'location-village', kindId: 'location', label: 'Деревня' },
+        ]}
+        form={createRelationForm(
+          relation({
+            sourceEntityId: 'location-house',
+            targetEntityId: 'location-village',
+            relationType: 'находится в',
+          }),
+        )}
+        onAttributesChange={vi.fn()}
+        onFormChange={vi.fn()}
+        onSourcePerspectiveChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onTargetPerspectiveChange={vi.fn()}
+        sourcePerspective={{ summary: '', band: null }}
+        targetPerspective={{ summary: '', band: null }}
+      />,
+    );
+
+    expect(screen.queryByText('Стартовые перспективы сторон')).toBeNull();
   });
 });
 
