@@ -8,7 +8,6 @@ import {
   readExpectedToolCallRecord,
   readScalarString,
   readToolArguments,
-  truncateStoryMapText,
   type StoryLayerProfileAttributes,
 } from './story-project-hub-layer-parser-utils';
 import { STORY_RELATIONS_NORMALIZE_TOOL_NAME } from './story-project-hub-relation-prompts';
@@ -28,14 +27,11 @@ export type NormalizedRelationProfile = {
 };
 
 type ExtractedRelationProfile = {
-  readonly dynamics: string;
-  readonly evidence: string;
   readonly relationType: string;
   readonly sourceEntityId: string;
   readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
-  readonly tension: string;
 };
 
 export function parseRelationProfileNormalizationToolCall(
@@ -88,7 +84,6 @@ function readRelationProfileNormalizationToolCall(
     strength: relation.strength,
     summary:
       normalizeInlineText(relation.summary) ||
-      truncateStoryMapText(normalizeInlineText(relation.dynamics || relation.evidence), 260) ||
       fallbackCandidate.evidence ||
       'Связь из черновика.',
     targetEntityId: relation.targetEntityId,
@@ -115,14 +110,17 @@ function readExtractedRelationProfile(
   }
 
   return {
-    dynamics: readScalarString(value.dynamics) ?? '',
-    evidence: readScalarString(value.evidence) ?? fallbackCandidate.evidence,
     relationType,
     sourceEntityId: fallbackCandidate.sourceEntityId,
     strength: clampRelationStrengthValue(value.strength ?? fallbackCandidate.strength),
-    summary: readScalarString(value.summary) ?? readScalarString(value.description) ?? '',
+    // Summary is the only stored/used text; salvage a model's stray dynamics/description into it.
+    // Use falsy fallthrough (||) so an empty-string summary still drops to the next source.
+    summary:
+      readScalarString(value.summary) ||
+      readScalarString(value.description) ||
+      readScalarString(value.dynamics) ||
+      '',
     targetEntityId: fallbackCandidate.targetEntityId,
-    tension: readScalarString(value.tension) ?? '',
   };
 }
 
@@ -185,10 +183,8 @@ function createExtractedRelationAttributes(
     storyRelationProfileVersion: 1,
   };
 
+  // Only summary is stored now — it is the single relation text the runtime reads.
   addStringAttribute(attributes, 'summary', relation.summary);
-  addStringAttribute(attributes, 'dynamics', relation.dynamics);
-  addStringAttribute(attributes, 'tension', relation.tension);
-  addStringAttribute(attributes, 'evidence', relation.evidence);
 
   return attributes;
 }

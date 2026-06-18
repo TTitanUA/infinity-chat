@@ -49,12 +49,11 @@ describe('story-project-hub-relation-profile-parser', () => {
 
     expect(normalized).toEqual({
       attributes: {
-        dynamics: 'Дом задает летнюю базу Ники.',
-        evidence: 'Она живет в доме у маяка.',
+        // Only summary is stored; a model's stray dynamics is salvaged into it.
         profileStatus: 'candidate',
         sourceNodeId: 'candidate-relation-1',
         storyRelationProfileVersion: 1,
-        tension: 'Дом связан с запретом на подпол.',
+        summary: 'Дом задает летнюю базу Ники.',
       },
       label: 'Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): летняя база',
       relationType: 'летняя база',
@@ -84,7 +83,7 @@ describe('story-project-hub-relation-profile-parser', () => {
 
     expect(normalized).toMatchObject({
       attributes: {
-        evidence: 'Текст прямо связывает Нику и дом.',
+        // Sparse profile stores no summary attribute; the card summary falls back to candidate evidence.
         profileStatus: 'candidate',
         sourceNodeId: 'candidate-relation-1',
         storyRelationProfileVersion: 1,

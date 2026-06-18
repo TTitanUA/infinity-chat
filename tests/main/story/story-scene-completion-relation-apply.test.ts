@@ -18,7 +18,11 @@ describe('story scene completion relation apply', () => {
   it('creates a relation for an approved new change and logs a create revision', async () => {
     const created = relationRow({ id: 'rel-new' });
     const deps = stubDeps({ createRelation: vi.fn().mockResolvedValue(created) });
-    const review = reviewPacket({ relationChanges: [relationChange()] });
+    const review = reviewPacket({
+      relationChanges: [
+        relationChange({ result: relationResult({ note: 'Анна и Бен сражались бок о бок.' }) }),
+      ],
+    });
 
     const result = await applyStoryCompletionRelationChanges({
       deps,
@@ -35,6 +39,8 @@ describe('story scene completion relation apply', () => {
         targetEntityId: 'ben',
         relationType: 'союзник',
         strength: 3,
+        // The model's relation prose is stored as `summary` so the runtime feeds it to NPCs.
+        attributes: expect.objectContaining({ summary: 'Анна и Бен сражались бок о бок.' }),
       }),
     );
     expect(deps.recordRevision).toHaveBeenCalledWith(

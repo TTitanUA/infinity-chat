@@ -141,6 +141,8 @@ describe('story-project-hub-relation-prompts', () => {
 
     expect(prosePrompt).toContain('Это третий, творческий проход');
     expect(prosePrompt).toContain('Связь: Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): место каникул');
+    // The prose pass steers the model to an objective, shared fact (no one-sided feelings).
+    expect(prosePrompt).toContain('личное отношение героя хранится отдельно');
     expect(normalizationPrompt).toContain(`Имя tool: ${STORY_RELATIONS_NORMALIZE_TOOL_NAME}`);
     expect(normalizationPrompt).toContain('"sourceRefSlug": "CH_NIKA_1"');
     expect(normalizationPrompt).toContain('"targetRefSlug": "LOC_HOUSE_1"');
@@ -148,6 +150,10 @@ describe('story-project-hub-relation-prompts', () => {
     expect(normalizationPrompt).toContain(
       'Не превращай relationType в имена или роли участников',
     );
+    // summary is explained as the single field that reaches scenes; dead output fields are gone.
+    expect(normalizationPrompt).toContain('ЕДИНСТВЕННОЕ текстовое поле связи');
+    expect(normalizationPrompt).not.toContain('"dynamics"');
+    expect(normalizationPrompt).not.toContain('"tension"');
   });
 
   it('formats only active existing relations with known endpoints', () => {

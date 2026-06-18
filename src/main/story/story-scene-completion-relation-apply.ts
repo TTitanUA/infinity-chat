@@ -123,7 +123,9 @@ async function applyRelationChange(
 
 function buildRelationAttributes(change: StoryCompletionRelationChange): Record<string, unknown> {
   return {
-    note: change.result.note,
+    // The relation has no separate prose field — `note` IS its objective summary, so store it under
+    // `summary`, the only relation text the runtime injects into the NPC context.
+    summary: change.result.note,
     sourceLabel: change.result.sourceLabel,
     targetLabel: change.result.targetLabel,
   };

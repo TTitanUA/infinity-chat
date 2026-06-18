@@ -127,10 +127,10 @@ describe('story-project-hub-relation-profile-runner', () => {
       status: 'profiles',
     });
     expect(result.status === 'profiles' ? result.profiles[0]?.attributes : {}).toMatchObject({
-      dynamics: 'они проверяют доверие друг друга в каждой семейной сцене',
       sourceNodeId: 'relation-candidate-0-siblings',
       storyRelationProfileVersion: 1,
-      tension: 'обида Максима на внимание родителей к Алине',
+      // Only summary is stored now — dynamics/tension are no longer persisted.
+      summary: 'Брат и сестра близки, но сейчас конфликтуют.',
     });
     expect(ensureAssistantSession).toHaveBeenCalledWith(
       expect.objectContaining({
