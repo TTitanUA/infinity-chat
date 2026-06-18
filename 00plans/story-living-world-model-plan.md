@@ -278,14 +278,19 @@
   (entity|relation|subjective), target_id, op (create|update), delta_json {before,after}, applied_at`
   (полиморфный target вместо `entity_id|relation_id`). `recordRevision` + `revertScene(sceneKey)`
   (инверсия newest-first с conflict-guard: пропускает таргеты, перезаписанные более поздней сценой).
-- **5.2 Расширить экстракт завершения на durable.** ⏳ ЧАСТИЧНО — apply существующих каналов
-  (`rule`/`quest`) теперь пишет ревизии через `recordRevision` (коммит, см. журнал). Осталось:
-  Сейчас пишутся только `rule`/`quest`
-  (+память/события). Добавить каналы: изменения **атрибутов персонажей** (с видимостью),
-  новые/обновлённые **связи** (объективный слой), консолидация **L2** (сцена→durable). Новые
-  extractors по образцу `story-scene-canon-extractor.ts`; apply — расширить
-  `story-scene-completion-codex-apply.ts` (сейчас только `rule`/`quest`), писать через
-  `recordRevision`.
+- **5.2 Расширить экстракт завершения на durable.** ⏳ БЭКЕНД ГОТОВ, остался экран-ревью.
+  apply `rule`/`quest` пишет ревизии (см. журнал). **Все 3 новых канала реализованы (бэкенд):**
+  **связи** (`story-scene-relation-extractor` + `…-relation-apply`, targetKind relation),
+  **атрибуты персонажей с видимостью** (`…-attribute-extractor` + `…-attribute-apply`, мердж в
+  `attributes_json`/`attribute_visibility_json`, targetKind entity), **консолидация L2**
+  (`…-belief-extractor` + `…-belief-apply`, upsert durable belief/sentiment, targetKind subjective).
+  Каждый: кандидат-массив в пакете (`relationChanges`/`attributeChanges`/`beliefChanges`) +
+  applyInput-вариант + review-step + extract в `complete()` + оба apply-пути (цепочкой) + merge/
+  assertNoAppliedEdits + composition root. Пишут через `recordRevision` → откатываются `revertScene`.
+  **Осталось 5.2-UI:** секции экрана-ревью для 3 каналов (карточки + draft-обвязка + section-summary)
+  — чтобы гейтить кандидаты до применения; пока approved-кандидаты применяются на finalize и
+  откатываются из GM-панели. Регенерейт-инпут-схемы для связей заведены; per-candidate regenerate
+  IPC для новых каналов не делал.
 - **5.3 Ревью по табам.** Регруппировка на уровне UI/модели поверх существующих
   типизированных кандидатов: новый слой над `story-completion-review-sections-model.ts` —
   таб на целевую сущность, внутри все её дельты (атрибуты/связи/L2/канон). Бэкенд-формат
@@ -392,3 +397,16 @@
   revert) + 110 parity + 586 app зелёные. **Осталось по Ф5: 5.2-новые-каналы** (атрибуты/связи/L2 —
   крупные LLM-экстракторы, развилка separate-vs-combined + стоимость на локалке) **и 5.3** (ревью по
   табам). Решение по 5.1: один полиморфный target_kind+target_id вместо двух nullable колонок.
+- 2026-06-18 — **Ф5.2 — все 3 новых durable-канала реализованы (бэкенд)** по выбору пользователя
+  «все 3», паттерн отдельного массива на канал (как canon/storyline). `d2364917` связи
+  (`story-scene-relation-extractor` + `…-relation-apply`): резолв source/target по entity-directory,
+  матч существующих по triple, targetKind relation. `89aa17c9` атрибуты
+  (`…-attribute-extractor` + `…-attribute-apply`): мердж ключа в `attributes_json`/
+  `attribute_visibility_json`, мульти-правки одной сущности через working-row map, targetKind entity.
+  `aa45a46a` L2 (`…-belief-extractor` + `…-belief-apply`): upsert durable belief/sentiment с чтением
+  before по нормализованной идентичности, targetKind subjective. Каждый канал прокинут в схему пакета +
+  applyInput + review-step + `complete()` + оба apply-пути (цепочка codex→relation→attribute→belief) +
+  listIncomplete + merge/assertNoAppliedEdits + composition root; всё пишет через `recordRevision`.
+  tsc/lint зелёные; новые unit-тесты экстракторов+apply на канал + shared(105)+app(586)+completion
+  зелёные. **Осталось по Ф5: 5.2-UI** (секции экрана-ревью для 3 каналов — гейтинг до применения; пока
+  approved применяются на finalize и откатываются GM-панелью) **и 5.3** (ревью по табам на сущность).
