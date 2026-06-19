@@ -1395,6 +1395,12 @@ export const chatMessageTraceNodeKindSchema = z.enum([
   'providerResponse',
   'providerError',
   'memoryExtraction',
+  'storyRetrieval',
+  'storyPlanner',
+  'storyNpcAgent',
+  'storyWriter',
+  'storySceneExtraction',
+  'storyPsycheExtraction',
 ]);
 
 export const chatMessageTraceNodeStatusSchema = z.enum(['pending', 'success', 'skipped', 'error']);

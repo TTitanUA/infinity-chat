@@ -10,6 +10,7 @@ import type { MessageRow } from '@main/db/schema';
 import type { ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import type { StoryRuntimeResponsePlan } from './story-runtime-setup';
+import type { StoryTurnV2Debug } from './story-turn-v2-pipeline';
 
 type StoryTraceModelSelection = {
   readonly source: StoryRuntimeResponsePlan['modelSelection']['source'];
@@ -32,6 +33,9 @@ export function createStoryNarratorTraceRecorder(input: {
   readonly assistantMessageId: string;
   readonly userMessage: StoryTraceUserMessage;
   readonly modelSelection: StoryTraceModelSelection;
+  // 'legacy' seeds the linear writer/provider chain (non-agentic scenes); 'v2' seeds only the
+  // player-action node and leaves the agentic pipeline graph to recordStoryV2TraceGraph.
+  readonly variant?: 'legacy' | 'v2';
 }): StoryNarratorTraceRecorder {
   const recorder = createMessageTraceRecorder({
     mode: input.traceMode ?? 'production',
@@ -41,14 +45,205 @@ export function createStoryNarratorTraceRecorder(input: {
     assistantMessageId: input.assistantMessageId,
   });
 
-  recordStoryTraceEdges(recorder);
   recordStoryTraceUserInput(recorder, input.userMessage);
-  recordStoryTraceModelSelection(recorder, {
-    modelSelection: input.modelSelection,
-    runId: input.runId,
-  });
+
+  if ((input.variant ?? 'legacy') === 'legacy') {
+    recordStoryTraceEdges(recorder);
+    recordStoryTraceModelSelection(recorder, {
+      modelSelection: input.modelSelection,
+      runId: input.runId,
+    });
+  }
 
   return recorder;
+}
+
+// Builds the v2 agentic pipeline graph (RAG → planner → NPC×N → writer → extraction) onto a
+// recorder seeded with variant 'v2'. The planner/NPC/writer data comes from the typed turn debug;
+// the post-prose extraction blocks (9a/9b) are read defensively from the finalized message metadata.
+export function recordStoryV2TraceGraph(
+  recorder: StoryNarratorTraceRecorder,
+  input: {
+    readonly debug: StoryTurnV2Debug;
+    readonly writerOutput: string;
+    readonly extractMetadata: unknown;
+    readonly subjectiveExtractMetadata: unknown;
+  },
+): void {
+  const { debug } = input;
+  const npcLabelsByEntityId = new Map(debug.npcs.map((npc) => [npc.entityId, npc.label] as const));
+  const presentNpcEntityIds = new Set(debug.npcs.map((npc) => npc.entityId));
+
+  recorder.addEdge('userInput', 'storyRetrieval');
+  recorder.recordNode({
+    id: 'storyRetrieval',
+    kind: 'storyRetrieval',
+    title: 'Добор данных (RAG)',
+    status: 'success',
+    details: {
+      candidatePoolSize: debug.candidatePoolSize,
+      activeNpcEntityIds: debug.activeNpcEntityIds,
+    },
+    payload: {
+      input: {
+        activeNpcEntityIds: debug.activeNpcEntityIds,
+        candidatePoolSize: debug.candidatePoolSize,
+      },
+      output: {
+        npcRetrieval: debug.npcs.map((npc) => ({
+          entityId: npc.entityId,
+          label: npc.label,
+          query: npc.query,
+          topK: npc.topKCount,
+        })),
+        writerRerankQuery: debug.writer.rerankQuery,
+      },
+    },
+  });
+
+  recorder.addEdge('storyRetrieval', 'storyPlanner');
+  recorder.recordNode({
+    id: 'storyPlanner',
+    kind: 'storyPlanner',
+    title: 'Планировщик',
+    status: debug.planner.trace === null ? 'skipped' : 'success',
+    details: {
+      beatHint: debug.planner.beatHint,
+      dagNodeCount: debug.planner.dag.length,
+    },
+    payload: {
+      input:
+        debug.planner.trace === null
+          ? null
+          : {
+              systemPrompt: debug.planner.trace.systemPrompt,
+              userPrompt: debug.planner.trace.userPrompt,
+            },
+      output: {
+        beatHint: debug.planner.beatHint,
+        dag: debug.planner.dag,
+        rawResponse: debug.planner.trace?.rawResponse ?? null,
+      },
+    },
+  });
+
+  // NPCs are already in topological (DAG) order in debug.npcs.
+  for (const npc of debug.npcs) {
+    const nodeId = npcAgentNodeId(npc.entityId);
+    recorder.addEdge('storyPlanner', nodeId);
+    recorder.recordNode({
+      id: nodeId,
+      kind: 'storyNpcAgent',
+      title: `НПС-агент: ${npc.label}`,
+      status: npc.status === 'degraded' ? 'skipped' : 'success',
+      details: {
+        agentStatus: npc.status,
+        entityId: npc.entityId,
+        label: npc.label,
+        topK: npc.topKCount,
+        ...(npc.error === undefined ? {} : { error: npc.error }),
+      },
+      payload: {
+        input: {
+          query: npc.query,
+          systemPrompt: npc.trace?.systemPrompt ?? null,
+          topK: npc.topKCount,
+          userPrompt: npc.trace?.userPrompt ?? null,
+        },
+        output: {
+          private: npc.proposal,
+          public: npc.public,
+          rawResponse: npc.trace?.rawResponse ?? null,
+        },
+      },
+    });
+  }
+
+  // Real dependency edges, only between NPCs that actually ran this turn.
+  for (const dagNode of debug.planner.dag) {
+    if (!presentNpcEntityIds.has(dagNode.npcEntityId)) {
+      continue;
+    }
+
+    for (const dependency of dagNode.dependsOn) {
+      if (presentNpcEntityIds.has(dependency)) {
+        recorder.addEdge(npcAgentNodeId(dependency), npcAgentNodeId(dagNode.npcEntityId));
+      }
+    }
+  }
+
+  if (debug.npcs.length === 0) {
+    recorder.addEdge('storyPlanner', 'storyWriter');
+  } else {
+    for (const npc of debug.npcs) {
+      recorder.addEdge(npcAgentNodeId(npc.entityId), 'storyWriter');
+    }
+  }
+
+  recorder.recordNode({
+    id: 'storyWriter',
+    kind: 'storyWriter',
+    title: 'Писатель',
+    status: 'success',
+    details: {
+      contentLength: input.writerOutput.length,
+      rerankQuery: debug.writer.rerankQuery,
+    },
+    payload: {
+      input: { turnInstruction: debug.writer.turnInstruction },
+      output: { prose: input.writerOutput },
+    },
+  });
+
+  const sceneExtract = readStoryV2ExtractBlock(input.extractMetadata);
+
+  if (sceneExtract !== null) {
+    recorder.addEdge('storyWriter', 'sceneExtraction');
+    recorder.recordNode({
+      id: 'sceneExtraction',
+      kind: 'storySceneExtraction',
+      title: 'Экстракция сцены',
+      status:
+        sceneExtract.status === 'ok'
+          ? 'success'
+          : sceneExtract.status === 'error'
+            ? 'error'
+            : 'skipped',
+      details: {
+        status: sceneExtract.status,
+        ...(sceneExtract.applied === undefined ? {} : { applied: sceneExtract.applied }),
+        ...(sceneExtract.error === undefined ? {} : { error: sceneExtract.error }),
+      },
+      payload: {
+        input:
+          sceneExtract.trace === null
+            ? null
+            : { systemPrompt: sceneExtract.trace.systemPrompt, userPrompt: sceneExtract.trace.userPrompt },
+        output: {
+          applied: sceneExtract.applied ?? null,
+          rawResponse: sceneExtract.trace?.rawResponse ?? null,
+        },
+      },
+    });
+  }
+
+  const psycheParentNodeId = sceneExtract === null ? 'storyWriter' : 'sceneExtraction';
+
+  for (const trace of readStoryV2PsycheTraces(input.subjectiveExtractMetadata)) {
+    const nodeId = psycheExtractNodeId(trace.holderEntityId);
+    recorder.addEdge(psycheParentNodeId, nodeId);
+    recorder.recordNode({
+      id: nodeId,
+      kind: 'storyPsycheExtraction',
+      title: `Экстракция психики: ${npcLabelsByEntityId.get(trace.holderEntityId) ?? trace.holderEntityId}`,
+      status: 'success',
+      details: { holderEntityId: trace.holderEntityId },
+      payload: {
+        input: { systemPrompt: trace.systemPrompt, userPrompt: trace.userPrompt },
+        output: { rawResponse: trace.rawResponse },
+      },
+    });
+  }
 }
 
 export function recordStoryTraceContextAssembly(
@@ -277,4 +472,86 @@ function formatErrorMessage(error: unknown): string {
   }
 
   return String(error);
+}
+
+type StoryV2StageTrace = {
+  readonly systemPrompt: string;
+  readonly userPrompt: string;
+  readonly rawResponse: string;
+};
+
+type StoryV2ExtractBlock = {
+  readonly status: string;
+  readonly applied?: unknown;
+  readonly error?: string;
+  readonly trace: StoryV2StageTrace | null;
+};
+
+type StoryV2PsycheTrace = StoryV2StageTrace & { readonly holderEntityId: string };
+
+function npcAgentNodeId(entityId: string): string {
+  return `npcAgent:${entityId}`;
+}
+
+function psycheExtractNodeId(holderEntityId: string): string {
+  return `psycheExtract:${holderEntityId}`;
+}
+
+function readStoryV2ExtractBlock(value: unknown): StoryV2ExtractBlock | null {
+  if (!isTraceRecord(value) || typeof value.status !== 'string') {
+    return null;
+  }
+
+  const applied = isTraceRecord(value.applied) ? value.applied : undefined;
+  const error = typeof value.error === 'string' ? value.error : undefined;
+
+  return {
+    status: value.status,
+    ...(applied === undefined ? {} : { applied }),
+    ...(error === undefined ? {} : { error }),
+    trace: readStoryV2StageTrace(value.trace),
+  };
+}
+
+function readStoryV2PsycheTraces(value: unknown): readonly StoryV2PsycheTrace[] {
+  if (!isTraceRecord(value) || !Array.isArray(value.traces)) {
+    return [];
+  }
+
+  const traces: StoryV2PsycheTrace[] = [];
+
+  for (const entry of value.traces) {
+    if (!isTraceRecord(entry) || typeof entry.holderEntityId !== 'string') {
+      continue;
+    }
+
+    const trace = readStoryV2StageTrace(entry);
+
+    if (trace !== null) {
+      traces.push({ ...trace, holderEntityId: entry.holderEntityId });
+    }
+  }
+
+  return traces;
+}
+
+function readStoryV2StageTrace(value: unknown): StoryV2StageTrace | null {
+  if (
+    !isTraceRecord(value) ||
+    typeof value.systemPrompt !== 'string' ||
+    typeof value.userPrompt !== 'string' ||
+    typeof value.rawResponse !== 'string'
+  ) {
+    return null;
+  }
+
+  return {
+    rawResponse: value.rawResponse,
+    systemPrompt: value.systemPrompt,
+    userPrompt: value.userPrompt,
+  };
+}
+
+function isTraceRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

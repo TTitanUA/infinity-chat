@@ -54,6 +54,7 @@ import {
   recordStoryTraceProviderError,
   recordStoryTraceProviderRequest,
   recordStoryTraceProviderResponse,
+  recordStoryV2TraceGraph,
 } from './story-runtime-narrator-trace';
 import {
   recordStoryContextAssemblyJournal,
@@ -71,6 +72,7 @@ import {
   extractStorySceneState,
 } from './story-scene-extract';
 import type { StoryReranker } from './story-reranker';
+import type { StoryTurnV2Debug } from './story-turn-v2-pipeline';
 import { prepareStoryV2Turn } from './story-turn-v2-prepare';
 import {
   buildStoryV2PerceptionDeltas,
@@ -189,6 +191,7 @@ export async function createStoryNarratorResponse(input: {
     assistantMessageId: assistantStreamingMessage.id,
     userMessage: input.userMessage,
     modelSelection: responsePlan.modelSelection,
+    variant: useV2 ? 'v2' : 'legacy',
   });
 
   input.emit({
@@ -209,6 +212,11 @@ export async function createStoryNarratorResponse(input: {
   let storyEntityRefs: readonly StoryRuntimeEntityRef[];
   let storyProfileContext: string | null;
   let v2PostTurnContext: StoryV2PostTurnContext | null = null;
+  // Hoisted out of the try so the end-of-turn v2 trace build (which also needs the post-prose 9a/9b
+  // extracts) can read the typed planner/NPC/writer debug. writerErrored gates that build: on a
+  // writer stream failure the legacy providerError node already records the failure instead.
+  let v2TraceDebug: StoryTurnV2Debug | null = null;
+  let writerErrored = false;
 
   try {
     adapter = input.adapterRegistry.get(provider.kind);
@@ -273,6 +281,7 @@ export async function createStoryNarratorResponse(input: {
       // Carry the v2 turn context out of the try so the background extracts (steps 9a/9b) can
       // write the scene state back to the snapshot and the NPC psyche into the review queue once
       // the prose is finalized.
+      v2TraceDebug = v2Result.debug;
       v2PostTurnContext = {
         shared: v2Result.debug.sceneState,
         stimulus: toStoryPublicPlayerStimulus(inputSplit),
@@ -362,16 +371,20 @@ export async function createStoryNarratorResponse(input: {
       report: context.report,
       storyCanonContext,
     });
-    recordStoryTraceContextAssembly(traceRecorder, {
-      modelSelection: responsePlan.modelSelection,
-      report: context.report,
-    });
-    recordStoryTraceProviderRequest(traceRecorder, {
-      messages: providerMessages,
-      modelSelection: responsePlan.modelSelection,
-      providerSettings,
-      runId,
-    });
+    if (!useV2) {
+      // v2 builds its own pipeline graph (RAG → planner → NPC → writer → extraction) at the end
+      // of the turn; the legacy context/provider nodes only describe the writer call.
+      recordStoryTraceContextAssembly(traceRecorder, {
+        modelSelection: responsePlan.modelSelection,
+        report: context.report,
+      });
+      recordStoryTraceProviderRequest(traceRecorder, {
+        messages: providerMessages,
+        modelSelection: responsePlan.modelSelection,
+        providerSettings,
+        runId,
+      });
+    }
   } catch (error) {
     const streamError = conversationErrorToStreamError(error);
     const currentAssistantMessage =
@@ -427,6 +440,11 @@ export async function createStoryNarratorResponse(input: {
     emit: input.emit,
     emitStarted: false,
     onProviderResponse: async ({ content }) => {
+      if (useV2) {
+        // The v2 writer node (with prose output) is recorded by the end-of-turn graph build.
+        return;
+      }
+
       recordStoryTraceProviderResponse(traceRecorder, {
         content,
         modelSelection: responsePlan.modelSelection,
@@ -435,6 +453,7 @@ export async function createStoryNarratorResponse(input: {
       await persistStoryTraceSafely(input.repositories, traceRecorder);
     },
     onProviderError: async ({ partialContent, streamError }) => {
+      writerErrored = true;
       recordStoryTraceProviderError(traceRecorder, {
         error: streamError,
         partialContent,
@@ -534,6 +553,22 @@ export async function createStoryNarratorResponse(input: {
       playerAction: inputSplit.playerAction,
       narratorProse: assistantMessage.content,
     });
+  }
+  if (useV2 && v2TraceDebug !== null && !writerErrored) {
+    // Build + persist the full v2 pipeline graph once both extracts (9a/9b) have written their
+    // traces into the message metadata. upsertTrace keys on assistantMessageId, so this overwrites
+    // any streaming-time persist with the complete graph.
+    const finalMetadata = readMessageMetadata(assistantMessage);
+    const finalStory = isRecord(finalMetadata.story) ? finalMetadata.story : {};
+    const finalV2 = isRecord(finalStory.v2) ? finalStory.v2 : {};
+
+    recordStoryV2TraceGraph(traceRecorder, {
+      debug: v2TraceDebug,
+      writerOutput: assistantMessage.content,
+      extractMetadata: finalV2.extract,
+      subjectiveExtractMetadata: finalV2.subjectiveExtract,
+    });
+    await persistStoryTraceSafely(input.repositories, traceRecorder);
   }
   const memorySettings = parseMemorySettings(
     await input.repositories.appSettings.get('memorySettings'),

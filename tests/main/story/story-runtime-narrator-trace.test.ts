@@ -11,7 +11,9 @@ import {
   recordStoryTraceProviderError,
   recordStoryTraceProviderRequest,
   recordStoryTraceProviderResponse,
+  recordStoryV2TraceGraph,
 } from '@main/story/story-runtime-narrator-trace';
+import type { StoryTurnV2Debug } from '@main/story/story-turn-v2-pipeline';
 
 describe('story runtime narrator trace diagnostics', () => {
   it('records narrator trace nodes while redacting Story canon and provider secrets', async () => {
@@ -100,7 +102,176 @@ describe('story runtime narrator trace diagnostics', () => {
       }),
     );
   });
+
+  it('builds the v2 agentic pipeline graph (RAG → planner → NPC×N → writer → extraction)', () => {
+    const recorder = createStoryNarratorTraceRecorder({
+      traceMode: 'development',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      runId: 'run-1',
+      assistantMessageId: 'assistant-1',
+      userMessage: { id: 'user-1', content: 'Я захожу на кухню.', order_index: 3 },
+      modelSelection: modelSelectionFixture(),
+      variant: 'v2',
+    });
+
+    recordStoryV2TraceGraph(recorder, {
+      debug: storyTurnV2DebugFixture(),
+      writerOutput: 'Финальная проза хода.',
+      extractMetadata: {
+        status: 'ok',
+        perceptionLogged: 2,
+        applied: { beatsAdded: 1 },
+        trace: {
+          systemPrompt: 'EXTRACT_SYSTEM',
+          userPrompt: 'EXTRACT_USER',
+          rawResponse: 'EXTRACT_RAW',
+        },
+      },
+      subjectiveExtractMetadata: {
+        status: 'ok',
+        pipeline: {},
+        traces: [
+          {
+            holderEntityId: 'anna',
+            systemPrompt: 'PSY_ANNA_SYS',
+            userPrompt: 'PSY_ANNA_USER',
+            rawResponse: 'PSY_ANNA_RAW',
+          },
+          {
+            holderEntityId: 'max',
+            systemPrompt: 'PSY_MAX_SYS',
+            userPrompt: 'PSY_MAX_USER',
+            rawResponse: 'PSY_MAX_RAW',
+          },
+        ],
+      },
+    });
+
+    const graph = recorder.graph();
+    const nodeById = new Map((graph?.nodes ?? []).map((node) => [node.id, node] as const));
+
+    expect([...nodeById.keys()]).toEqual(
+      expect.arrayContaining([
+        'userInput',
+        'storyRetrieval',
+        'storyPlanner',
+        'npcAgent:anna',
+        'npcAgent:max',
+        'storyWriter',
+        'sceneExtraction',
+        'psycheExtract:anna',
+        'psycheExtract:max',
+      ]),
+    );
+    // The v2 graph replaces the legacy writer/provider chain: those nodes must not appear.
+    expect(nodeById.has('modelSelection')).toBe(false);
+    expect(nodeById.has('providerRequest')).toBe(false);
+    expect(nodeById.has('providerResponse')).toBe(false);
+
+    expect(nodeById.get('npcAgent:anna')?.kind).toBe('storyNpcAgent');
+    expect(nodeById.get('npcAgent:anna')?.status).toBe('success');
+    // A degraded NPC agent maps to a 'skipped' node.
+    expect(nodeById.get('npcAgent:max')?.status).toBe('skipped');
+    expect(nodeById.get('sceneExtraction')?.kind).toBe('storySceneExtraction');
+    expect(nodeById.get('psycheExtract:max')?.kind).toBe('storyPsycheExtraction');
+
+    expect(graph?.edges).toEqual(
+      expect.arrayContaining([
+        { from: 'userInput', to: 'storyRetrieval' },
+        { from: 'storyRetrieval', to: 'storyPlanner' },
+        { from: 'storyPlanner', to: 'npcAgent:anna' },
+        { from: 'storyPlanner', to: 'npcAgent:max' },
+        // Real DAG dependency: max dependsOn anna.
+        { from: 'npcAgent:anna', to: 'npcAgent:max' },
+        { from: 'npcAgent:anna', to: 'storyWriter' },
+        { from: 'npcAgent:max', to: 'storyWriter' },
+        { from: 'storyWriter', to: 'sceneExtraction' },
+        { from: 'sceneExtraction', to: 'psycheExtract:anna' },
+        { from: 'sceneExtraction', to: 'psycheExtract:max' },
+      ]),
+    );
+
+    const plannerPayload = nodeById.get('storyPlanner')?.payload as {
+      input: { systemPrompt: string };
+      output: { rawResponse: string };
+    };
+    expect(plannerPayload.input.systemPrompt).toBe('PLANNER_SYSTEM');
+    expect(plannerPayload.output.rawResponse).toBe('{"dag":[]}');
+
+    const writerPayload = nodeById.get('storyWriter')?.payload as {
+      input: { turnInstruction: string };
+      output: { prose: string };
+    };
+    expect(writerPayload.input.turnInstruction).toBe('WRITER_INSTRUCTION');
+    expect(writerPayload.output.prose).toBe('Финальная проза хода.');
+
+    // Author-owned agent prompts are shown in full (consistent with the v2 turn debug intent).
+    const annaPayload = nodeById.get('npcAgent:anna')?.payload as {
+      input: { systemPrompt: string };
+      output: { rawResponse: string };
+    };
+    expect(annaPayload.input.systemPrompt).toBe('ANNA_SYSTEM');
+    expect(annaPayload.output.rawResponse).toBe('ANNA_RAW');
+  });
 });
+
+function storyTurnV2DebugFixture(): StoryTurnV2Debug {
+  return {
+    activeNpcEntityIds: ['anna', 'max'],
+    candidatePoolSize: 12,
+    sceneState: {
+      location: 'Кухня',
+      present: ['anna', 'max'],
+      timeBlock: null,
+      currentThread: null,
+      beats: [],
+      openQuestions: [],
+      positions: [],
+      objectStates: [],
+    },
+    planner: {
+      beatHint: 'к ссоре',
+      dag: [
+        { npcEntityId: 'anna', dependsOn: [] },
+        { npcEntityId: 'max', dependsOn: ['anna'] },
+      ],
+      trace: {
+        systemPrompt: 'PLANNER_SYSTEM',
+        userPrompt: 'PLANNER_USER',
+        rawResponse: '{"dag":[]}',
+      },
+    },
+    npcs: [
+      {
+        entityId: 'anna',
+        label: 'Анна',
+        status: 'ok',
+        topKCount: 5,
+        query: 'agenda anna',
+        public: { entityId: 'anna', action: null, line: 'Доброе утро.', visibleEmotion: null },
+        proposal: { entityId: 'anna', psycheSignals: [], perceptionDeltas: [] },
+        trace: {
+          systemPrompt: 'ANNA_SYSTEM',
+          userPrompt: 'ANNA_USER',
+          rawResponse: 'ANNA_RAW',
+        },
+      },
+      {
+        entityId: 'max',
+        label: 'Макс',
+        status: 'degraded',
+        topKCount: 0,
+        query: 'agenda max',
+        public: { entityId: 'max', action: null, line: null, visibleEmotion: null },
+        proposal: { entityId: 'max', psycheSignals: [], perceptionDeltas: [] },
+        trace: null,
+        error: 'JSON parse failed',
+      },
+    ],
+    writer: { rerankQuery: 'writer-q', turnInstruction: 'WRITER_INSTRUCTION' },
+  } as StoryTurnV2Debug;
+}
 
 function modelSelectionFixture() {
   return {

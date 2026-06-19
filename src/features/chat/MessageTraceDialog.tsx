@@ -152,12 +152,98 @@ function TraceContent({
         </ol>
         <section aria-label={t('chat.traceDetailsRegion')} className={styles.messageTraceDetails}>
           <h3 id="message-trace-node-details-title">{t('chat.traceNodeDetailsTitle')}</h3>
-          <pre aria-label={t('chat.traceNodeDetails')} className={styles.messageTraceJson}>
-            {selectedNode === null ? t('chat.traceNoData') : JSON.stringify(selectedNode, null, 2)}
-          </pre>
+          {selectedNode === null ? (
+            <pre aria-label={t('chat.traceNodeDetails')} className={styles.messageTraceJson}>
+              {t('chat.traceNoData')}
+            </pre>
+          ) : hasInputOutputPayload(selectedNode) ? (
+            <TraceNodeInputOutput node={selectedNode} />
+          ) : (
+            <pre aria-label={t('chat.traceNodeDetails')} className={styles.messageTraceJson}>
+              {JSON.stringify(selectedNode, null, 2)}
+            </pre>
+          )}
         </section>
       </div>
     </>
+  );
+}
+
+type InputOutputPayload = { readonly input?: unknown; readonly output?: unknown };
+
+function hasInputOutputPayload(
+  node: MessageTraceNode,
+): node is MessageTraceNode & { readonly payload: InputOutputPayload } {
+  const { payload } = node;
+
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return false;
+  }
+
+  return 'input' in payload || 'output' in payload;
+}
+
+function TraceNodeInputOutput({
+  node,
+}: {
+  readonly node: MessageTraceNode & { readonly payload: InputOutputPayload };
+}): JSX.Element {
+  const { t } = useTranslation();
+  const meta = {
+    details: node.details,
+    id: node.id,
+    kind: node.kind,
+    status: node.status,
+    title: node.title,
+  };
+
+  return (
+    <div className={styles.messageTraceNodeSections}>
+      <h4>{t('chat.traceNodeInput')}</h4>
+      <TraceValueBlock value={node.payload.input ?? null} />
+      <h4>{t('chat.traceNodeOutput')}</h4>
+      <TraceValueBlock value={node.payload.output ?? null} />
+      <h4>{t('chat.traceNodeDetails')}</h4>
+      <pre aria-label={t('chat.traceNodeDetails')} className={styles.messageTraceJson}>
+        {JSON.stringify(meta, null, 2)}
+      </pre>
+    </div>
+  );
+}
+
+// Renders a node's input/output: plain objects become a labelled field list, string fields render
+// as readable multi-line text (real newlines, not JSON-escaped \n), and everything else falls back
+// to pretty-printed JSON.
+function TraceValueBlock({ value }: { readonly value: unknown }): JSX.Element {
+  if (typeof value === 'string') {
+    return <pre className={styles.messageTraceText}>{value}</pre>;
+  }
+
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return <pre className={styles.messageTraceJson}>{JSON.stringify(value ?? null, null, 2)}</pre>;
+  }
+
+  const entries = Object.entries(value as Record<string, unknown>);
+
+  if (entries.length === 0) {
+    return <pre className={styles.messageTraceText}>—</pre>;
+  }
+
+  return (
+    <dl className={styles.messageTraceFields}>
+      {entries.map(([key, entryValue]) => (
+        <div className={styles.messageTraceField} key={key}>
+          <dt className={styles.messageTraceFieldKey}>{key}</dt>
+          <dd className={styles.messageTraceFieldValue}>
+            {typeof entryValue === 'string' ? (
+              <pre className={styles.messageTraceText}>{entryValue}</pre>
+            ) : (
+              <pre className={styles.messageTraceJson}>{JSON.stringify(entryValue, null, 2)}</pre>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

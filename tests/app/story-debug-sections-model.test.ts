@@ -12,7 +12,6 @@ import type {
   StoryNarrativeQualityDebug,
   StoryNarrativeQualitySummary,
   StorySubjectiveProposalsDebug,
-  StoryTurnV2Debug,
 } from '@features/story/story-session-model';
 
 type BuildStoryDebugSectionsInput = Parameters<typeof buildStoryDebugSections>[0];
@@ -28,7 +27,6 @@ function debugInput(
     narrativeQualitySummary: null,
     sceneState: null,
     subjectiveProposals: null,
-    turnV2: null,
     ...overrides,
   };
 }
@@ -87,102 +85,10 @@ describe('story debug sections model', () => {
     expect(section).not.toHaveProperty('rawValue');
   });
 
-  it('builds a v2 turn section with scene state, active NPCs and per-NPC lines', () => {
-    const turnV2: StoryTurnV2Debug = {
-      activeNpcEntityIds: ['anna', 'max'],
-      candidatePoolSize: 7,
-      sceneState: {
-        location: 'Кухня',
-        present: ['anna', 'max'],
-        beats: [],
-        openQuestions: [{ id: 'note', text: 'кто оставил записку?', status: 'open' }],
-      },
-      planner: { beatHint: 'к ссоре', dag: [], trace: null },
-      npcs: [
-        {
-          entityId: 'anna',
-          label: 'Анна',
-          status: 'ok',
-          topKCount: 5,
-          public: { entityId: 'anna', action: null, line: 'Доброе утро.', visibleEmotion: null },
-        },
-        {
-          entityId: 'max',
-          label: 'Макс',
-          status: 'degraded',
-          topKCount: 0,
-          public: { entityId: 'max', action: null, line: null, visibleEmotion: null },
-        },
-      ],
-      writer: { rerankQuery: 'q', turnInstruction: 'inst' },
-    };
+  it('no longer builds a v2 turn section (the response trace graph now owns it)', () => {
+    const sections = buildStoryDebugSections(debugInput());
 
-    const section = findSection(buildStoryDebugSections(debugInput({ turnV2 })), 'turn-v2');
-
-    expect(section).toMatchObject({ id: 'turn-v2', rawLabel: 'turnV2' });
-    expect(section.summaryRows).toEqual(
-      expect.arrayContaining([
-        'Активные НПС: anna, max',
-        'Пул кандидатов: 7',
-        'Beat: к ссоре',
-        'Стейт: локация Кухня; present anna, max; beats 0; openQuestions 1',
-        'Анна: ok / top-k 5 — Доброе утро.',
-        'Макс: degraded / top-k 0 — — (молчит)',
-      ]),
-    );
-    expect(section.rawValue).toBe(turnV2);
-  });
-
-  it('summarizes the v2 scene extract write-back', () => {
-    const turnV2: StoryTurnV2Debug = {
-      activeNpcEntityIds: [],
-      candidatePoolSize: 3,
-      sceneState: { location: 'Сад', present: [], beats: [], openQuestions: [] },
-      planner: { beatHint: null, dag: [], trace: null },
-      npcs: [],
-      writer: { rerankQuery: 'q', turnInstruction: 'inst' },
-      extract: {
-        status: 'ok',
-        perceptionLogged: 3,
-        applied: {
-          changed: true,
-          location: 'Сад',
-          beatsAdded: 2,
-          questionsOpened: 1,
-          questionsResolved: 1,
-          positions: 2,
-          objectStates: 0,
-        },
-      },
-    };
-
-    const section = findSection(buildStoryDebugSections(debugInput({ turnV2 })), 'turn-v2');
-
-    expect(section.summaryRows).toEqual(
-      expect.arrayContaining([
-        'Экстракт сцены: ok — +2 beats, +1 вопросов, ✓1 закрыто, 2 позиций, 0 предметов, 3 наблюдений, локация → Сад',
-      ]),
-    );
-  });
-
-  it('surfaces a v2 scene extract error in the summary', () => {
-    const turnV2: StoryTurnV2Debug = {
-      activeNpcEntityIds: [],
-      candidatePoolSize: 0,
-      sceneState: { location: 'Сад', present: [], beats: [], openQuestions: [] },
-      planner: { beatHint: null, dag: [], trace: null },
-      npcs: [],
-      writer: { rerankQuery: 'q', turnInstruction: 'inst' },
-      extract: { status: 'error', error: 'Сценовый экстракт не вернул валидный JSON за 3 попытки.' },
-    };
-
-    const section = findSection(buildStoryDebugSections(debugInput({ turnV2 })), 'turn-v2');
-
-    expect(section.summaryRows).toEqual(
-      expect.arrayContaining([
-        'Экстракт сцены: error — Сценовый экстракт не вернул валидный JSON за 3 попытки.',
-      ]),
-    );
+    expect(sections.some((section) => (section.id as string) === 'turn-v2')).toBe(false);
   });
 
   it('builds a choices section with parsed count and snapshot summary', () => {

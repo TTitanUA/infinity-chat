@@ -418,8 +418,19 @@ export function messageTrace(): MessageTrace {
             segments: [{ id: 'storyCanon', label: 'Story canon' }],
           },
         },
+        {
+          id: 'storyWriter',
+          kind: 'storyWriter',
+          title: 'Писатель',
+          status: 'success',
+          details: { contentLength: 24 },
+          payload: {
+            input: { turnInstruction: 'WRITER_INSTRUCTION' },
+            output: { prose: 'Финальная проза хода.' },
+          },
+        },
       ],
-      edges: [],
+      edges: [{ from: 'contextAssembly', to: 'storyWriter' }],
     },
   };
 }

@@ -927,8 +927,8 @@
 }
 
 .messageTraceDialog {
-  width: min(1120px, calc(100vw - 96px));
-  height: min(780px, calc(100vh - var(--modal-top-offset) - 32px));
+  width: min(1500px, calc(100vw - 48px));
+  height: min(920px, calc(100vh - var(--modal-top-offset) - 24px));
 }
 
 .messageTraceBody {
@@ -1088,6 +1088,72 @@
   font: 12px/1.55 var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 36%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+.messageTraceNodeSections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.messageTraceNodeSections h4 {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 640;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.messageTraceNodeSections .messageTraceJson {
+  flex: 0 0 auto;
+  max-height: 320px;
+}
+
+.messageTraceFields {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.messageTraceField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.messageTraceFieldKey {
+  color: var(--color-text-muted);
+  font: 11px/1.4 var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  letter-spacing: 0.02em;
+}
+
+.messageTraceFieldValue {
+  margin: 0;
+  min-width: 0;
+}
+
+.messageTraceText {
+  min-height: 0;
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--color-app-bg) 82%, transparent);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   scrollbar-gutter: stable;
   scrollbar-color: color-mix(in srgb, var(--color-text-muted) 36%, transparent) transparent;
   scrollbar-width: thin;

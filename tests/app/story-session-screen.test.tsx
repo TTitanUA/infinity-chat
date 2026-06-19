@@ -597,6 +597,26 @@ describe('StorySessionScreen', () => {
     });
   });
 
+  it('renders input/output sections for v2 pipeline trace nodes', async () => {
+    renderStory();
+
+    const assistantRow = (await screen.findAllByRole('article'))[1] as HTMLElement;
+    fireEvent.click(within(assistantRow).getByRole('button', { name: 'Открыть трейс ответа' }));
+
+    const traceDialog = await screen.findByRole('dialog', { name: 'Трейс ответа' });
+
+    // The default-selected legacy node has no input/output payload and keeps the raw JSON dump.
+    await within(traceDialog).findByText('Story context assembly');
+    expect(within(traceDialog).queryByRole('heading', { name: 'Вход' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(traceDialog).getByRole('button', { name: /Писатель/u }));
+
+    expect(await within(traceDialog).findByRole('heading', { name: 'Вход' })).toBeInTheDocument();
+    expect(within(traceDialog).getByRole('heading', { name: 'Выход' })).toBeInTheDocument();
+    expect(within(traceDialog).getByText(/WRITER_INSTRUCTION/u)).toBeInTheDocument();
+    expect(within(traceDialog).getByText(/Финальная проза хода\./u)).toBeInTheDocument();
+  });
+
   it('keeps the story context action disabled while context state is loading', async () => {
     vi.mocked(window.infinity.storyRuntime.getContextState).mockReturnValueOnce(
       new Promise<StoryContextState>(() => undefined),

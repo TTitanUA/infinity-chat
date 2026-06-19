@@ -18,7 +18,13 @@ export type ChatMessageTraceNodeKind =
   | 'providerRequest'
   | 'providerResponse'
   | 'providerError'
-  | 'memoryExtraction';
+  | 'memoryExtraction'
+  | 'storyRetrieval'
+  | 'storyPlanner'
+  | 'storyNpcAgent'
+  | 'storyWriter'
+  | 'storySceneExtraction'
+  | 'storyPsycheExtraction';
 
 export type ChatMessageTraceNodeStatus = 'pending' | 'success' | 'skipped' | 'error';
 

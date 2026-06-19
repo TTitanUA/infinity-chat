@@ -25,8 +25,49 @@ const graph = {
       status: 'success',
       details: {},
     },
+    // Story v2 pipeline kinds + composite node ids must pass schema validation.
+    {
+      id: 'storyPlanner',
+      kind: 'storyPlanner',
+      title: 'Планировщик',
+      status: 'success',
+      details: { dagNodeCount: 2 },
+      payload: { input: { systemPrompt: 'sys' }, output: { rawResponse: 'raw' } },
+    },
+    {
+      id: 'npcAgent:anna',
+      kind: 'storyNpcAgent',
+      title: 'НПС-агент: Анна',
+      status: 'success',
+      details: { entityId: 'anna' },
+      payload: { input: {}, output: {} },
+    },
+    {
+      id: 'storyWriter',
+      kind: 'storyWriter',
+      title: 'Писатель',
+      status: 'success',
+      details: {},
+    },
+    {
+      id: 'sceneExtraction',
+      kind: 'storySceneExtraction',
+      title: 'Экстракция сцены',
+      status: 'success',
+      details: {},
+    },
+    {
+      id: 'psycheExtract:anna',
+      kind: 'storyPsycheExtraction',
+      title: 'Экстракция психики: Анна',
+      status: 'success',
+      details: { holderEntityId: 'anna' },
+    },
   ],
-  edges: [],
+  edges: [
+    { from: 'storyPlanner', to: 'npcAgent:anna' },
+    { from: 'npcAgent:anna', to: 'storyWriter' },
+  ],
 } satisfies TraceDto['graph'];
 
 function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {

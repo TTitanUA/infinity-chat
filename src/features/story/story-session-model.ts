@@ -29,7 +29,6 @@ export type StoryMechanicsDebug = Record<string, unknown>;
 export type StoryChoiceGenerationDebug = Record<string, unknown>;
 export type StoryCharacterAgentsDebug = z.output<typeof storyCharacterAgentsDebugSchema>;
 export type StoryAgenticDebug = Record<string, unknown>;
-export type StoryTurnV2Debug = Record<string, unknown>;
 export type StoryNarrativeQualityDebug = z.output<typeof storyNarrativeQualityDebugSchema>;
 export type StoryNarrativeQualitySignalId = StoryNarrativeQualityDebug['signals'][number]['id'];
 export type StoryNarrativeQualitySummary = {
@@ -228,17 +227,6 @@ export function getStoryAgenticDebug(message: StoryMessage): StoryAgenticDebug |
   }
 
   return agentic;
-}
-
-// v2 turn debug deliberately carries the concrete per-agent prompts (which include the
-// author's own private notes) so the author can inspect exactly what each agent was sent
-// and replied. It is author-owned content, so the forbidden-private-fields guard that hides
-// the legacy debug blobs is intentionally not applied here.
-export function getStoryTurnV2Debug(message: StoryMessage): StoryTurnV2Debug | null {
-  const story = readRecord(readRecord(message.metadata).story);
-  const v2 = story.v2;
-
-  return isRecord(v2) ? v2 : null;
 }
 
 export function getStorySubjectiveProposalsDebug(
