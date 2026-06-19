@@ -42,12 +42,12 @@ export type StoryHubRelationProfileExpansionFlowInput<
   TSession extends StoryHubRelationProfileSession,
 > = Pick<
   StoryHubRelationProfileExpansionInput<TSession>,
-  | 'createCreativeRuntimeSettings'
   | 'createLowPrecisionRuntimeSettings'
   | 'draftMarkdown'
   | 'ensureAssistantSession'
   | 'project'
   | 'projectId'
+  | 'runConfig'
   | 'selectedCandidates'
   | 'sendToolMessage'
   | 'updateSessionPrompt'
@@ -67,7 +67,6 @@ export type StoryHubRelationProfileExpansionFlowInput<
 export async function runStoryHubRelationProfileExpansionFlow<
   TSession extends StoryHubRelationProfileSession,
 >({
-  createCreativeRuntimeSettings,
   createLowPrecisionRuntimeSettings,
   draftMarkdown,
   ensureAssistantSession,
@@ -77,6 +76,7 @@ export async function runStoryHubRelationProfileExpansionFlow<
   pipelineState,
   project,
   projectId,
+  runConfig,
   runProfileExpansion = runStoryHubRelationProfileExpansion,
   selectedCandidates,
   sendToolMessage,
@@ -92,7 +92,6 @@ export async function runStoryHubRelationProfileExpansionFlow<
 
     const result = await runProfileExpansion({
       assistantSettings,
-      createCreativeRuntimeSettings,
       createLowPrecisionRuntimeSettings,
       draftMarkdown,
       ensureAssistantSession,
@@ -100,6 +99,7 @@ export async function runStoryHubRelationProfileExpansionFlow<
       onProgress: createStoryHubExtractionProgressHandler(pipelineState, setPipeline),
       project,
       projectId,
+      ...(runConfig === undefined ? {} : { runConfig }),
       selectedCandidates,
       sendToolMessage,
       sessions: assistantSessions,

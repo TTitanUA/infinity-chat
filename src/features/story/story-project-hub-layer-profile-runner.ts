@@ -1,5 +1,11 @@
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
+import {
+  buildCreativeRuntimeSettings,
+  createDefaultStoryExtractionRunConfig,
+  withStoryExtractionDirectives,
+  type StoryExtractionRunConfig,
+} from './story-extraction-run-config';
 import type { StoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import type {
   StoryLayerExtractionCandidate,
@@ -51,9 +57,6 @@ export type StoryHubLayerProfileProgress = {
 export type StoryHubLayerProfileExpansionInput<TSession extends StoryHubLayerProfileSession> = {
   readonly assistantSettings: StoryAssistantSettings;
   readonly config: StoryHubLayerExtractionConfig;
-  readonly createCreativeRuntimeSettings: (
-    settings: StoryAssistantRuntimeSettings,
-  ) => StoryAssistantRuntimeSettings;
   readonly createLowPrecisionRuntimeSettings: (
     settings: StoryAssistantRuntimeSettings,
   ) => StoryAssistantRuntimeSettings;
@@ -65,6 +68,7 @@ export type StoryHubLayerProfileExpansionInput<TSession extends StoryHubLayerPro
   readonly profileFields: readonly (StoryProfileFieldForPrompt & StoryProfileFieldForParsing)[];
   readonly project: StoryProject;
   readonly projectId: string;
+  readonly runConfig?: StoryExtractionRunConfig;
   readonly selectedCandidates: readonly StoryLayerExtractionCandidate[];
   readonly sendToolMessage: (input: {
     readonly content: string;
@@ -84,7 +88,6 @@ export async function runStoryHubLayerProfileExpansion<
 >({
   assistantSettings,
   config,
-  createCreativeRuntimeSettings,
   createLowPrecisionRuntimeSettings,
   draftMarkdown,
   ensureAssistantSession,
@@ -92,6 +95,7 @@ export async function runStoryHubLayerProfileExpansion<
   profileFields,
   project,
   projectId,
+  runConfig = createDefaultStoryExtractionRunConfig(),
   selectedCandidates,
   sendToolMessage,
   sessions,
@@ -104,12 +108,16 @@ export async function runStoryHubLayerProfileExpansion<
     sessions,
     sessionKind: config.sessionKind,
     sessionTitle: config.sessionTitle,
-    systemPrompt: config.createProfileProseSystemPrompt({
-      candidate: selectedCandidates[0] ?? null,
-      draftMarkdown,
-      profileFields,
-      project,
-    }),
+    systemPrompt: withStoryExtractionDirectives(
+      config.createProfileProseSystemPrompt({
+        candidate: selectedCandidates[0] ?? null,
+        draftMarkdown,
+        profileFields,
+        project,
+      }),
+      runConfig,
+      { creative: true },
+    ),
   });
   const profiles: StoryHubLayerProfile[] = [];
 
@@ -122,12 +130,16 @@ export async function runStoryHubLayerProfileExpansion<
       total: selectedCandidates.length,
     });
 
-    const prosePrompt = config.createProfileProseSystemPrompt({
-      candidate,
-      draftMarkdown,
-      profileFields,
-      project,
-    });
+    const prosePrompt = withStoryExtractionDirectives(
+      config.createProfileProseSystemPrompt({
+        candidate,
+        draftMarkdown,
+        profileFields,
+        project,
+      }),
+      runConfig,
+      { creative: true },
+    );
 
     await updateSessionPrompt({
       sessionId: assistantSession.id,
@@ -137,15 +149,19 @@ export async function runStoryHubLayerProfileExpansion<
     const proseResult = await sendToolMessage({
       content: config.profileProseMessage(candidate.name),
       projectId,
-      runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
+      runtimeSettings: buildCreativeRuntimeSettings(baseRuntimeSettings, runConfig),
       sessionId: assistantSession.id,
     });
     const profileProse = proseResult.assistantMessage.content.trim();
-    const normalizePrompt = config.createProfileNormalizationSystemPrompt({
-      candidate,
-      profileFields,
-      profileProse,
-    });
+    const normalizePrompt = withStoryExtractionDirectives(
+      config.createProfileNormalizationSystemPrompt({
+        candidate,
+        profileFields,
+        profileProse,
+      }),
+      runConfig,
+      { creative: false },
+    );
 
     await updateSessionPrompt({
       sessionId: assistantSession.id,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
+import { createDefaultStoryExtractionRunConfig } from '@features/story/story-extraction-run-config';
 import { createStoryHubRelationExtractionHandlers } from '@features/story/story-project-hub-relation-extraction-handlers';
 import type {
   StoryCodexEntity,
@@ -75,18 +76,31 @@ const storyRelation = (overrides: Partial<StoryCodexRelation> = {}): StoryCodexR
 });
 
 describe('story-project-hub-relation-extraction-handlers', () => {
-  it('runs relation candidate extraction flow with injected hub dependencies', async () => {
+  it('opens the configuring stage for the chosen relation tool when preconditions hold', () => {
+    const shared = createSharedInput();
+
+    createStoryHubRelationExtractionHandlers({
+      ...shared,
+      isBusy: false,
+      pipeline: null,
+    }).openConfig('characters');
+
+    expect(shared.setActionStatus).toHaveBeenCalledWith(null);
+    expect(shared.setPipeline).toHaveBeenCalledWith({ stage: 'configuring', toolId: 'characters' });
+  });
+
+  it('runs relation candidate extraction flow from the configuring stage', async () => {
     const runCandidateExtractionFlow = vi.fn(async () => undefined);
     const shared = createSharedInput();
 
     const handlers = createStoryHubRelationExtractionHandlers({
       ...shared,
       isBusy: false,
-      pipeline: null,
+      pipeline: { stage: 'configuring', toolId: 'characters' },
       runCandidateExtractionFlow,
     });
 
-    await handlers.createFromDraft('characters');
+    await handlers.startExtraction();
 
     expect(runCandidateExtractionFlow).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -96,6 +110,7 @@ describe('story-project-hub-relation-extraction-handlers', () => {
         project: { title: 'Летнее эхо' },
         projectId: 'project-1',
         relations: shared.relations,
+        runConfig: shared.runConfig,
         setActionStatus: shared.setActionStatus,
         setIsBusy: shared.setIsBusy,
         setPipeline: shared.setPipeline,
@@ -214,7 +229,6 @@ describe('story-project-hub-relation-extraction-handlers', () => {
 
 function createSharedInput() {
   return {
-    createCreativeRuntimeSettings: vi.fn((settings) => settings),
     createLowPrecisionRuntimeSettings: vi.fn((settings) => settings),
     createRelation: vi.fn(),
     draftMarkdown: 'Максим и Алина спорят, но прикрывают друг друга.',
@@ -228,6 +242,7 @@ function createSharedInput() {
     project: { title: 'Летнее эхо' },
     projectId: 'project-1',
     relations: [storyRelation()],
+    runConfig: createDefaultStoryExtractionRunConfig(),
     sendToolMessage: vi.fn(),
     setActionStatus: vi.fn(),
     setIsBusy: vi.fn(),

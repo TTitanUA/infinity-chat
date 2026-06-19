@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
+import {
+  STORY_EXTRACTION_LANGUAGE_RULE,
+  applyStoryExtractionRunConfigPatch,
+  createDefaultStoryExtractionRunConfig,
+} from '@features/story/story-extraction-run-config';
 import { getStoryHubLayerExtractionConfig } from '@features/story/story-project-hub-layer-extraction-config';
 import { runStoryHubLayerProfileExpansion } from '@features/story/story-project-hub-layer-profile-runner';
 import type {
@@ -79,11 +84,13 @@ describe('story-project-hub-layer-profile-runner', () => {
         },
       });
 
+    const runConfig = applyStoryExtractionRunConfigPatch(createDefaultStoryExtractionRunConfig(), {
+      customInstruction: 'Все реплики строго на русском.',
+      temperature: 0.55,
+    });
     const result = await runStoryHubLayerProfileExpansion({
       assistantSettings: assistantSettings(),
       config,
-      createCreativeRuntimeSettings: (settings) =>
-        settings === undefined ? undefined : { ...settings, temperature: 0.9 },
       createLowPrecisionRuntimeSettings: (settings) =>
         settings === undefined ? undefined : { ...settings, temperature: 0.2 },
       draftMarkdown: 'Семья Максима держится вместе, но спорит из-за старой тайны.',
@@ -92,6 +99,7 @@ describe('story-project-hub-layer-profile-runner', () => {
       profileFields: [profileField()],
       project: { title: 'Тихий город' },
       projectId: 'project-1',
+      runConfig,
       selectedCandidates: [selectedCandidate],
       sendToolMessage,
       sessions: [{ id: 'session-existing' }],
@@ -133,7 +141,7 @@ describe('story-project-hub-layer-profile-runner', () => {
       1,
       expect.objectContaining({
         content: 'Составь подробный профиль группы: Семья Максима',
-        runtimeSettings: expect.objectContaining({ temperature: 0.9 }),
+        runtimeSettings: expect.objectContaining({ temperature: 0.55 }),
         sessionId: 'session-1',
       }),
     );
@@ -145,6 +153,14 @@ describe('story-project-hub-layer-profile-runner', () => {
         sessionId: 'session-1',
       }),
     );
+
+    const proseSystemPrompt = updateSessionPrompt.mock.calls[0]?.[0]?.systemPrompt ?? '';
+    const normalizeSystemPrompt = updateSessionPrompt.mock.calls[1]?.[0]?.systemPrompt ?? '';
+
+    expect(proseSystemPrompt).toContain(STORY_EXTRACTION_LANGUAGE_RULE);
+    expect(proseSystemPrompt).toContain('Все реплики строго на русском.');
+    expect(normalizeSystemPrompt).toContain(STORY_EXTRACTION_LANGUAGE_RULE);
+    expect(normalizeSystemPrompt).not.toContain('Все реплики строго на русском.');
   });
 
   it('returns the layer empty-profile message when normalization yields no profiles', async () => {
@@ -152,7 +168,6 @@ describe('story-project-hub-layer-profile-runner', () => {
     const result = await runStoryHubLayerProfileExpansion({
       assistantSettings: null,
       config,
-      createCreativeRuntimeSettings: (settings) => settings,
       createLowPrecisionRuntimeSettings: (settings) => settings,
       draftMarkdown: 'Максим хочет вернуть доверие сестры.',
       ensureAssistantSession: vi.fn(async () => ({ id: 'session-1' })),

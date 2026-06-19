@@ -1,5 +1,10 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
+import {
+  createDefaultStoryExtractionRunConfig,
+  withStoryExtractionDirectives,
+  type StoryExtractionRunConfig,
+} from './story-extraction-run-config';
 import type { StoryCodexEntity } from './story-project-hub-map-model';
 import type {
   StoryHubExtractableLayerId,
@@ -49,6 +54,7 @@ export type StoryHubLayerCandidateExtractionInput<TSession extends StoryHubLayer
     readonly onValidationFindingMessage?: (message: string) => void;
     readonly project: StoryProject;
     readonly projectId: string;
+    readonly runConfig?: StoryExtractionRunConfig;
     readonly sendToolMessage: (input: {
       readonly content: string;
       readonly projectId: string;
@@ -74,15 +80,20 @@ export async function runStoryHubLayerCandidateExtraction<
   onValidationFindingMessage,
   project,
   projectId,
+  runConfig = createDefaultStoryExtractionRunConfig(),
   sendToolMessage,
   sessions,
   updateSessionPrompt,
 }: StoryHubLayerCandidateExtractionInput<TSession>): Promise<StoryHubLayerCandidateExtractionResult> {
-  const systemPrompt = config.createCandidateSearchSystemPrompt({
-    draftMarkdown,
-    entities,
-    project,
-  });
+  const systemPrompt = withStoryExtractionDirectives(
+    config.createCandidateSearchSystemPrompt({
+      draftMarkdown,
+      entities,
+      project,
+    }),
+    runConfig,
+    { creative: true },
+  );
   const assistantSession = await ensureAssistantSession({
     layerId: config.layerId,
     projectId,
@@ -109,12 +120,16 @@ export async function runStoryHubLayerCandidateExtraction<
 
   onValidationFindingMessage?.(config.validationFindingMessage);
 
-  const validationPrompt = config.createCandidateValidationSystemPrompt({
-    draftMarkdown,
-    entities,
-    project,
-    scoutText,
-  });
+  const validationPrompt = withStoryExtractionDirectives(
+    config.createCandidateValidationSystemPrompt({
+      draftMarkdown,
+      entities,
+      project,
+      scoutText,
+    }),
+    runConfig,
+    { creative: false },
+  );
 
   await updateSessionPrompt({
     sessionId: assistantSession.id,

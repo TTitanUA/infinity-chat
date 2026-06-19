@@ -111,7 +111,6 @@ describe('story-project-hub-relation-profile-expansion-actions', () => {
     );
 
     await runStoryHubRelationProfileExpansionFlow({
-      createCreativeRuntimeSettings: (settings) => settings,
       createLowPrecisionRuntimeSettings: (settings) => settings,
       draftMarkdown: 'Максим злится на Алину.',
       ensureAssistantSession: vi.fn(async () => ({ id: 'session-1' })),
@@ -166,7 +165,6 @@ describe('story-project-hub-relation-profile-expansion-actions', () => {
     const setIsBusy = vi.fn();
 
     await runStoryHubRelationProfileExpansionFlow({
-      createCreativeRuntimeSettings: (settings) => settings,
       createLowPrecisionRuntimeSettings: (settings) => settings,
       draftMarkdown: 'Максим злится на Алину.',
       ensureAssistantSession: vi.fn(async () => ({ id: 'session-1' })),

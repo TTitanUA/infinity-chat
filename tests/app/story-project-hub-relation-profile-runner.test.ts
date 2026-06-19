@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
+import {
+  STORY_EXTRACTION_LANGUAGE_RULE,
+  applyStoryExtractionRunConfigPatch,
+  createDefaultStoryExtractionRunConfig,
+} from '@features/story/story-extraction-run-config';
 import type { StoryCodexEntity } from '@features/story/story-project-hub-map-model';
 import type { RelationExtractionCandidate } from '@features/story/story-relation-ai-tools';
 import { runStoryHubRelationProfileExpansion } from '@features/story/story-project-hub-relation-profile-runner';
@@ -85,10 +90,12 @@ describe('story-project-hub-relation-profile-runner', () => {
         },
       });
 
+    const runConfig = applyStoryExtractionRunConfigPatch(createDefaultStoryExtractionRunConfig(), {
+      customInstruction: 'Пиши связь только по-русски.',
+      temperature: 0.6,
+    });
     const result = await runStoryHubRelationProfileExpansion({
       assistantSettings: assistantSettings(),
-      createCreativeRuntimeSettings: (settings) =>
-        settings === undefined ? undefined : { ...settings, temperature: 0.9 },
       createLowPrecisionRuntimeSettings: (settings) =>
         settings === undefined ? undefined : { ...settings, temperature: 0.2 },
       draftMarkdown: 'Максим злится на Алину, потому что родители уделяют ей больше внимания.',
@@ -104,6 +111,7 @@ describe('story-project-hub-relation-profile-runner', () => {
       onProgress,
       project: { title: 'Летнее эхо' },
       projectId: 'project-1',
+      runConfig,
       selectedCandidates: [selectedCandidate],
       sendToolMessage,
       sessions: [{ id: 'session-existing' }],
@@ -151,7 +159,7 @@ describe('story-project-hub-relation-profile-runner', () => {
       1,
       expect.objectContaining({
         content: 'Составь профиль связи: Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): брат/сестра',
-        runtimeSettings: expect.objectContaining({ temperature: 0.9 }),
+        runtimeSettings: expect.objectContaining({ temperature: 0.6 }),
         sessionId: 'session-1',
       }),
     );
@@ -164,12 +172,19 @@ describe('story-project-hub-relation-profile-runner', () => {
         sessionId: 'session-1',
       }),
     );
+
+    const proseSystemPrompt = updateSessionPrompt.mock.calls[0]?.[0]?.systemPrompt ?? '';
+    const normalizeSystemPrompt = updateSessionPrompt.mock.calls[1]?.[0]?.systemPrompt ?? '';
+
+    expect(proseSystemPrompt).toContain(STORY_EXTRACTION_LANGUAGE_RULE);
+    expect(proseSystemPrompt).toContain('Пиши связь только по-русски.');
+    expect(normalizeSystemPrompt).toContain(STORY_EXTRACTION_LANGUAGE_RULE);
+    expect(normalizeSystemPrompt).not.toContain('Пиши связь только по-русски.');
   });
 
   it('returns the relation empty-profile message when normalization yields no profiles', async () => {
     const result = await runStoryHubRelationProfileExpansion({
       assistantSettings: null,
-      createCreativeRuntimeSettings: (settings) => settings,
       createLowPrecisionRuntimeSettings: (settings) => settings,
       draftMarkdown: 'Максим злится на Алину.',
       ensureAssistantSession: vi.fn(async () => ({ id: 'session-1' })),

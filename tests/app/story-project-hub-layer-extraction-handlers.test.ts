@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createDefaultStoryExtractionRunConfig } from '@features/story/story-extraction-run-config';
 import { createStoryHubLayerExtractionHandlers } from '@features/story/story-project-hub-layer-extraction-handlers';
 import { getStoryHubLayerExtractionConfig } from '@features/story/story-project-hub-layer-extraction-config';
 import type { StoryHubLayerProfile } from '@features/story/story-project-hub-layer-profile-runner';
@@ -24,7 +25,55 @@ const profile = (overrides: Partial<StoryHubLayerProfile> = {}): StoryHubLayerPr
 });
 
 describe('story-project-hub-layer-extraction-handlers', () => {
-  it('starts candidate discovery and runs the layer candidate flow with injected dependencies', async () => {
+  it('opens the configuring stage from openConfig when the draft is ready', () => {
+    const config = getStoryHubLayerExtractionConfig('characters');
+    const shared = createSharedInput();
+
+    createStoryHubLayerExtractionHandlers({
+      ...shared,
+      config,
+      isBusy: false,
+      messages: {
+        actionFailure: 'Не удалось создать персонажей из черновика.',
+        candidateSelectionEmpty: 'Выберите хотя бы одного кандидата.',
+        draftEmpty: 'Сначала заполните черновик истории.',
+        pipelineFailure: 'Не удалось найти персонажей в черновике.',
+        profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+      },
+      pipeline: null,
+    }).openConfig();
+
+    expect(shared.setActionStatus).toHaveBeenCalledWith(null);
+    expect(shared.setPipeline).toHaveBeenCalledWith({ stage: 'configuring' });
+  });
+
+  it('warns instead of opening the configuring stage when the draft is empty', () => {
+    const config = getStoryHubLayerExtractionConfig('characters');
+    const shared = createSharedInput();
+
+    createStoryHubLayerExtractionHandlers({
+      ...shared,
+      config,
+      draftMarkdown: '   ',
+      isBusy: false,
+      messages: {
+        actionFailure: 'Не удалось создать персонажей из черновика.',
+        candidateSelectionEmpty: 'Выберите хотя бы одного кандидата.',
+        draftEmpty: 'Сначала заполните черновик истории.',
+        pipelineFailure: 'Не удалось найти персонажей в черновике.',
+        profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+      },
+      pipeline: null,
+    }).openConfig();
+
+    expect(shared.setActionStatus).toHaveBeenCalledWith({
+      message: 'Сначала заполните черновик истории.',
+      tone: 'warning',
+    });
+    expect(shared.setPipeline).not.toHaveBeenCalled();
+  });
+
+  it('starts candidate discovery and runs the layer candidate flow from the configuring stage', async () => {
     const config = getStoryHubLayerExtractionConfig('characters');
     const startCandidateDiscovery = vi.fn(() => true);
     const runCandidateExtractionFlow = vi.fn(async () => undefined);
@@ -41,12 +90,12 @@ describe('story-project-hub-layer-extraction-handlers', () => {
         pipelineFailure: 'Не удалось найти персонажей в черновике.',
         profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
       },
-      pipeline: null,
+      pipeline: { stage: 'configuring' },
       runCandidateExtractionFlow,
       startCandidateDiscovery,
     });
 
-    await handlers.createFromDraft();
+    await handlers.startExtraction();
 
     expect(startCandidateDiscovery).toHaveBeenCalledWith({
       draftMarkdown: 'Алиса спорит с Марком.',
@@ -65,6 +114,7 @@ describe('story-project-hub-layer-extraction-handlers', () => {
         pipelineFailureMessage: 'Не удалось найти персонажей в черновике.',
         project: { title: 'Тихий город' },
         projectId: 'project-1',
+        runConfig: shared.runConfig,
         setActionStatus: shared.setActionStatus,
         setIsBusy: shared.setIsBusy,
         setPipeline: shared.setPipeline,
@@ -189,11 +239,11 @@ describe('story-project-hub-layer-extraction-handlers', () => {
     await createStoryHubLayerExtractionHandlers({
       ...shared,
       config,
-      isBusy: true,
+      isBusy: false,
       messages,
       pipeline: null,
       runCandidateExtractionFlow,
-    }).createFromDraft();
+    }).startExtraction();
     await createStoryHubLayerExtractionHandlers({
       ...shared,
       config,
@@ -223,7 +273,6 @@ describe('story-project-hub-layer-extraction-handlers', () => {
 
 function createSharedInput() {
   return {
-    createCreativeRuntimeSettings: vi.fn((settings) => settings),
     createEntity: vi.fn(),
     createLowPrecisionRuntimeSettings: vi.fn((settings) => settings),
     draftMarkdown: 'Алиса спорит с Марком.',
@@ -234,6 +283,7 @@ function createSharedInput() {
     listSessions: vi.fn(),
     project: { title: 'Тихий город' },
     projectId: 'project-1',
+    runConfig: createDefaultStoryExtractionRunConfig(),
     sendToolMessage: vi.fn(),
     setActionStatus: vi.fn(),
     setIsBusy: vi.fn(),

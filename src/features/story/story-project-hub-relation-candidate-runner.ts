@@ -5,6 +5,11 @@ import {
   type RelationExtractionCandidate,
 } from './story-relation-ai-tools';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
+import {
+  createDefaultStoryExtractionRunConfig,
+  withStoryExtractionDirectives,
+  type StoryExtractionRunConfig,
+} from './story-extraction-run-config';
 import type { StoryCodexEntity, StoryCodexRelation } from './story-project-hub-map-model';
 import {
   createRelationCandidateSearchSystemPrompt,
@@ -65,6 +70,7 @@ export type StoryHubRelationCandidateExtractionInput<
   readonly projectId: string;
   readonly relationTool: RelationToolConfig;
   readonly relations: readonly StoryCodexRelation[];
+  readonly runConfig?: StoryExtractionRunConfig;
   readonly sendToolMessage: (input: {
     readonly content: string;
     readonly projectId: string;
@@ -91,6 +97,7 @@ export async function runStoryHubRelationCandidateExtraction<
   projectId,
   relationTool,
   relations,
+  runConfig = createDefaultStoryExtractionRunConfig(),
   sendToolMessage,
   sessions,
   updateSessionPrompt,
@@ -118,14 +125,18 @@ export async function runStoryHubRelationCandidateExtraction<
   for (const scoutPass of scoutPasses) {
     onFindingMessage?.(scoutPass.message);
 
-    const scoutPrompt = createRelationCandidateSearchSystemPrompt({
-      categoryId: scoutPass.id,
-      draftMarkdown,
-      entities,
-      project,
-      relationTool,
-      relations,
-    });
+    const scoutPrompt = withStoryExtractionDirectives(
+      createRelationCandidateSearchSystemPrompt({
+        categoryId: scoutPass.id,
+        draftMarkdown,
+        entities,
+        project,
+        relationTool,
+        relations,
+      }),
+      runConfig,
+      { creative: true },
+    );
 
     await updateSessionPrompt({
       sessionId: assistantSession.id,
@@ -150,14 +161,18 @@ export async function runStoryHubRelationCandidateExtraction<
 
   onFindingMessage?.('Проверяю связи и привязываю их к refSlug отдельным AI-проходом.');
 
-  const validationPrompt = createRelationCandidateValidationSystemPrompt({
-    draftMarkdown,
-    entities,
-    project,
-    relationTool,
-    relations,
-    scoutResults,
-  });
+  const validationPrompt = withStoryExtractionDirectives(
+    createRelationCandidateValidationSystemPrompt({
+      draftMarkdown,
+      entities,
+      project,
+      relationTool,
+      relations,
+      scoutResults,
+    }),
+    runConfig,
+    { creative: false },
+  );
 
   await updateSessionPrompt({
     sessionId: assistantSession.id,

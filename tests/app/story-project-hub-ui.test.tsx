@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { createDefaultStoryExtractionRunConfig } from '@features/story/story-extraction-run-config';
 import {
   CharacterExtractionDialog,
   StoryProjectHubExtractionDialogs,
@@ -9,6 +10,12 @@ import {
   getStoryHubExtractionDialogCopy,
   type CharacterExtractionPipelineState,
 } from '@features/story/story-project-hub-ui';
+
+const noopRunConfigProps = {
+  onRunConfigChange: () => undefined,
+  onStart: () => undefined,
+  runConfig: createDefaultStoryExtractionRunConfig(),
+};
 import type {
   StoryCodexEntity,
   StoryCodexRelation,
@@ -140,6 +147,7 @@ describe('story-project-hub-ui', () => {
         onCreateSelected={() => undefined}
         onProfileSelectionChange={() => undefined}
         state={state}
+        {...noopRunConfigProps}
       />,
     );
 
@@ -150,6 +158,40 @@ describe('story-project-hub-ui', () => {
     fireEvent.click(checkbox);
 
     expect(onCandidateSelectionChange).toHaveBeenCalledWith('candidate-nika', false);
+  });
+
+  it('renders the configuring stage with sampling sliders, a custom instruction and a start button', () => {
+    const onRunConfigChange = vi.fn();
+    const onStart = vi.fn();
+
+    render(
+      <CharacterExtractionDialog
+        isBusy={false}
+        onCandidateSelectionChange={() => undefined}
+        onClose={() => undefined}
+        onContinue={() => undefined}
+        onCreateSelected={() => undefined}
+        onProfileSelectionChange={() => undefined}
+        onRunConfigChange={onRunConfigChange}
+        onStart={onStart}
+        runConfig={createDefaultStoryExtractionRunConfig()}
+        state={{ stage: 'configuring' }}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Создание персонажей из черновика' });
+
+    expect(within(dialog).getByText('Настройки извлечения')).toBeInTheDocument();
+    expect(within(dialog).getByText('Температура')).toBeInTheDocument();
+
+    const instruction = within(dialog).getByRole('textbox');
+    fireEvent.change(instruction, { target: { value: 'Все персонажи — подростки.' } });
+    expect(onRunConfigChange).toHaveBeenCalledWith({
+      customInstruction: 'Все персонажи — подростки.',
+    });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 
   it('keeps extraction dialog copy stable for every hub scope', () => {
@@ -208,6 +250,7 @@ describe('story-project-hub-ui', () => {
           onCreateSelected: () => undefined,
           onProfileSelectionChange: () => undefined,
           state: null,
+          ...noopRunConfigProps,
         }}
         character={{
           isBusy: false,
@@ -217,6 +260,7 @@ describe('story-project-hub-ui', () => {
           onCreateSelected: () => undefined,
           onProfileSelectionChange: () => undefined,
           state: null,
+          ...noopRunConfigProps,
         }}
         group={{
           isBusy: false,
@@ -226,6 +270,7 @@ describe('story-project-hub-ui', () => {
           onCreateSelected: () => undefined,
           onProfileSelectionChange: () => undefined,
           state: null,
+          ...noopRunConfigProps,
         }}
         location={{
           isBusy: false,
@@ -246,6 +291,7 @@ describe('story-project-hub-ui', () => {
             selectedIds: ['candidate-house'],
             stage: 'selecting',
           },
+          ...noopRunConfigProps,
         }}
         relation={{
           isBusy: false,
@@ -255,6 +301,7 @@ describe('story-project-hub-ui', () => {
           onCreateSelected: () => undefined,
           onProfileSelectionChange: () => undefined,
           state: null,
+          ...noopRunConfigProps,
         }}
         storyline={{
           isBusy: false,
@@ -264,6 +311,7 @@ describe('story-project-hub-ui', () => {
           onCreateSelected: () => undefined,
           onProfileSelectionChange: () => undefined,
           state: null,
+          ...noopRunConfigProps,
         }}
       />,
     );

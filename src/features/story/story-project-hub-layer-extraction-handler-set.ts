@@ -12,7 +12,7 @@ import type { StoryCodexEntity } from './story-project-hub-map-model';
 type StoryHubLayerExtractionSession = StoryHubLayerCandidateSession & StoryHubLayerProfileSession;
 type StoryHubLayerExtractionHandlerState<TSession extends StoryHubLayerExtractionSession> = Pick<
   StoryHubLayerExtractionHandlersInput<TSession>,
-  'isBusy' | 'pipeline' | 'setIsBusy' | 'setPipeline'
+  'isBusy' | 'pipeline' | 'runConfig' | 'setIsBusy' | 'setPipeline'
 >;
 type StoryHubLayerExtractionHandlerFactory<TSession extends StoryHubLayerExtractionSession> = (
   input: StoryHubLayerExtractionHandlersInput<TSession>,
@@ -20,7 +20,6 @@ type StoryHubLayerExtractionHandlerFactory<TSession extends StoryHubLayerExtract
 type StoryHubLayerExtractionHandlerSetSharedInput<TSession extends StoryHubLayerExtractionSession> =
   Pick<
     StoryHubLayerExtractionHandlersInput<TSession>,
-    | 'createCreativeRuntimeSettings'
     | 'createEntity'
     | 'createLowPrecisionRuntimeSettings'
     | 'draftMarkdown'

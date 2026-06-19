@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
+import { createDefaultStoryExtractionRunConfig } from '@features/story/story-extraction-run-config';
 import { getStoryHubLayerExtractionConfig } from '@features/story/story-project-hub-layer-extraction-config';
 import {
   createStoryHubLayerExtractionHandlerSet,
@@ -44,18 +45,21 @@ describe('story-project-hub-layer-extraction-handler-set', () => {
         handlers[input.config.layerId],
     );
     const shared = createSharedInput();
+    const runConfig = createDefaultStoryExtractionRunConfig();
 
     const handlerSet = createStoryHubLayerExtractionHandlerSet<StoryHubSession>({
       ...shared,
       canon: {
         isBusy: false,
         pipeline: null,
+        runConfig,
         setIsBusy: vi.fn(),
         setPipeline: vi.fn(),
       },
       character: {
         isBusy: true,
         pipeline: null,
+        runConfig,
         setIsBusy: vi.fn(),
         setPipeline: vi.fn(),
       },
@@ -64,6 +68,7 @@ describe('story-project-hub-layer-extraction-handler-set', () => {
       group: {
         isBusy: false,
         pipeline: null,
+        runConfig,
         setIsBusy: vi.fn(),
         setPipeline: vi.fn(),
       },
@@ -71,12 +76,14 @@ describe('story-project-hub-layer-extraction-handler-set', () => {
       location: {
         isBusy: false,
         pipeline: null,
+        runConfig,
         setIsBusy: vi.fn(),
         setPipeline: vi.fn(),
       },
       storyline: {
         isBusy: false,
         pipeline: null,
+        runConfig,
         setIsBusy: vi.fn(),
         setPipeline: vi.fn(),
       },
@@ -151,7 +158,6 @@ describe('story-project-hub-layer-extraction-handler-set', () => {
 
     expect(callsByLayer.get('characters')).toEqual(
       expect.objectContaining({
-        createCreativeRuntimeSettings: shared.createCreativeRuntimeSettings,
         createEntity: shared.createEntity,
         createLowPrecisionRuntimeSettings: shared.createLowPrecisionRuntimeSettings,
         draftMarkdown: 'Алиса спорит с Марком.',
@@ -161,6 +167,7 @@ describe('story-project-hub-layer-extraction-handler-set', () => {
         listSessions: shared.listSessions,
         project: { title: 'Тихий город' },
         projectId: 'project-1',
+        runConfig,
         sendToolMessage: shared.sendToolMessage,
         setActionStatus: shared.setActionStatus,
         setMapLoadState: shared.setMapLoadState,
@@ -173,15 +180,15 @@ describe('story-project-hub-layer-extraction-handler-set', () => {
 function createHandlers(label: string): StoryHubLayerExtractionHandlers {
   return {
     continueExtraction: vi.fn(async () => undefined),
-    createFromDraft: vi.fn(async () => undefined),
     createSelectedProfiles: vi.fn(async () => undefined),
     label,
+    openConfig: vi.fn(),
+    startExtraction: vi.fn(async () => undefined),
   } as StoryHubLayerExtractionHandlers & { readonly label: string };
 }
 
 function createSharedInput() {
   return {
-    createCreativeRuntimeSettings: vi.fn((settings) => settings),
     createEntity: vi.fn(),
     createLowPrecisionRuntimeSettings: vi.fn((settings) => settings),
     draftMarkdown: 'Алиса спорит с Марком.',

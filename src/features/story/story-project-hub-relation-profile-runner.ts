@@ -1,6 +1,12 @@
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import type { RelationExtractionCandidate } from './story-relation-ai-tools';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
+import {
+  buildCreativeRuntimeSettings,
+  createDefaultStoryExtractionRunConfig,
+  withStoryExtractionDirectives,
+  type StoryExtractionRunConfig,
+} from './story-extraction-run-config';
 import type { StoryCodexEntity } from './story-project-hub-map-model';
 import {
   parseRelationProfileNormalizationToolCall,
@@ -66,9 +72,6 @@ export type StoryHubRelationProfileProgress = {
 export type StoryHubRelationProfileExpansionInput<TSession extends StoryHubRelationProfileSession> =
   {
     readonly assistantSettings: StoryAssistantSettings;
-    readonly createCreativeRuntimeSettings: (
-      settings: StoryAssistantRuntimeSettings,
-    ) => StoryAssistantRuntimeSettings;
     readonly createLowPrecisionRuntimeSettings: (
       settings: StoryAssistantRuntimeSettings,
     ) => StoryAssistantRuntimeSettings;
@@ -80,6 +83,7 @@ export type StoryHubRelationProfileExpansionInput<TSession extends StoryHubRelat
     readonly onProgress?: (progress: StoryHubRelationProfileProgress) => void;
     readonly project: StoryProject;
     readonly projectId: string;
+    readonly runConfig?: StoryExtractionRunConfig;
     readonly selectedCandidates: readonly RelationExtractionCandidate[];
     readonly sendToolMessage: (input: {
       readonly content: string;
@@ -98,7 +102,6 @@ export async function runStoryHubRelationProfileExpansion<
   TSession extends StoryHubRelationProfileSession,
 >({
   assistantSettings,
-  createCreativeRuntimeSettings,
   createLowPrecisionRuntimeSettings,
   draftMarkdown,
   ensureAssistantSession,
@@ -106,6 +109,7 @@ export async function runStoryHubRelationProfileExpansion<
   onProgress,
   project,
   projectId,
+  runConfig = createDefaultStoryExtractionRunConfig(),
   selectedCandidates,
   sendToolMessage,
   sessions,
@@ -118,12 +122,16 @@ export async function runStoryHubRelationProfileExpansion<
     sessions,
     sessionKind: STORY_RELATIONS_SESSION_KIND,
     sessionTitle: STORY_RELATIONS_SESSION_TITLE,
-    systemPrompt: createRelationProfileProseSystemPrompt({
-      candidate: selectedCandidates[0] ?? null,
-      draftMarkdown,
-      entities,
-      project,
-    }),
+    systemPrompt: withStoryExtractionDirectives(
+      createRelationProfileProseSystemPrompt({
+        candidate: selectedCandidates[0] ?? null,
+        draftMarkdown,
+        entities,
+        project,
+      }),
+      runConfig,
+      { creative: true },
+    ),
   });
   const profiles: StoryHubRelationProfile[] = [];
 
@@ -136,12 +144,16 @@ export async function runStoryHubRelationProfileExpansion<
       total: selectedCandidates.length,
     });
 
-    const prosePrompt = createRelationProfileProseSystemPrompt({
-      candidate,
-      draftMarkdown,
-      entities,
-      project,
-    });
+    const prosePrompt = withStoryExtractionDirectives(
+      createRelationProfileProseSystemPrompt({
+        candidate,
+        draftMarkdown,
+        entities,
+        project,
+      }),
+      runConfig,
+      { creative: true },
+    );
 
     await updateSessionPrompt({
       sessionId: assistantSession.id,
@@ -151,14 +163,18 @@ export async function runStoryHubRelationProfileExpansion<
     const proseResult = await sendToolMessage({
       content: `Составь профиль связи: ${candidate.label}`,
       projectId,
-      runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
+      runtimeSettings: buildCreativeRuntimeSettings(baseRuntimeSettings, runConfig),
       sessionId: assistantSession.id,
     });
     const profileProse = proseResult.assistantMessage.content.trim();
-    const normalizePrompt = createRelationProfileNormalizationSystemPrompt({
-      candidate,
-      profileProse,
-    });
+    const normalizePrompt = withStoryExtractionDirectives(
+      createRelationProfileNormalizationSystemPrompt({
+        candidate,
+        profileProse,
+      }),
+      runConfig,
+      { creative: false },
+    );
 
     await updateSessionPrompt({
       sessionId: assistantSession.id,

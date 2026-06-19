@@ -97,7 +97,6 @@ describe('story-project-hub-layer-profile-expansion-actions', () => {
 
     await runStoryHubLayerProfileExpansionFlow({
       config,
-      createCreativeRuntimeSettings: (settings) => settings,
       createLowPrecisionRuntimeSettings: (settings) => settings,
       draftMarkdown: 'Алиса спорит с Марком.',
       ensureAssistantSession: vi.fn(async () => ({ id: 'session-1' })),
@@ -154,7 +153,6 @@ describe('story-project-hub-layer-profile-expansion-actions', () => {
 
     await runStoryHubLayerProfileExpansionFlow({
       config,
-      createCreativeRuntimeSettings: (settings) => settings,
       createLowPrecisionRuntimeSettings: (settings) => settings,
       draftMarkdown: 'Семья Максима спорит из-за тайны.',
       ensureAssistantSession: vi.fn(async () => ({ id: 'session-1' })),

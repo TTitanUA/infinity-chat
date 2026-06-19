@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import {
-  createCreativeStoryHubRuntimeSettings,
   createLowPrecisionStoryHubRuntimeSettings,
   createStoryHubAssistantActions,
   ensureStoryHubLayerAssistantSession,
@@ -139,38 +138,20 @@ describe('story-project-hub-assistant-actions', () => {
     });
   });
 
-  it('creates low precision and creative runtime presets without mutating base settings', () => {
+  it('creates the low precision runtime preset without mutating base settings', () => {
     const baseSettings = {
       chatModelId: 'model-chat',
       providerId: 'provider-local',
       topP: 0.95,
     };
-    const creativeBaseSettings = {
-      chatModelId: 'model-chat',
-      maxTokens: 2048,
-      providerId: 'provider-local',
-      topP: 0.5,
-    };
 
     expect(createLowPrecisionStoryHubRuntimeSettings(undefined)).toBeUndefined();
-    expect(createCreativeStoryHubRuntimeSettings(undefined)).toBeUndefined();
     expect(createLowPrecisionStoryHubRuntimeSettings(baseSettings)).toEqual({
       chatModelId: 'model-chat',
       maxTokens: 3072,
       providerId: 'provider-local',
       temperature: 0.2,
       topP: 0.9,
-    });
-    expect(createCreativeStoryHubRuntimeSettings(creativeBaseSettings)).toEqual({
-      chatModelId: 'model-chat',
-      frequencyPenalty: 0.25,
-      maxTokens: 2048,
-      presencePenalty: 0.45,
-      providerId: 'provider-local',
-      repeatPenalty: 1.08,
-      temperature: 0.9,
-      topK: 90,
-      topP: 0.97,
     });
     expect(baseSettings).toEqual({
       chatModelId: 'model-chat',

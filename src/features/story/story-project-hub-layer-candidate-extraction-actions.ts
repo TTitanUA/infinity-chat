@@ -55,6 +55,7 @@ export type StoryHubLayerCandidateExtractionFlowInput<
   | 'ensureAssistantSession'
   | 'project'
   | 'projectId'
+  | 'runConfig'
   | 'sendToolMessage'
   | 'updateSessionPrompt'
 > & {
@@ -88,6 +89,7 @@ export async function runStoryHubLayerCandidateExtractionFlow<
   project,
   projectId,
   runCandidateExtraction = runStoryHubLayerCandidateExtraction,
+  runConfig,
   sendToolMessage,
   setActionStatus,
   setIsBusy,
@@ -111,6 +113,7 @@ export async function runStoryHubLayerCandidateExtractionFlow<
       onValidationFindingMessage: createStoryHubExtractionFindingHandler(setPipeline),
       project,
       projectId,
+      ...(runConfig === undefined ? {} : { runConfig }),
       sendToolMessage,
       sessions: assistantSessions,
       updateSessionPrompt,

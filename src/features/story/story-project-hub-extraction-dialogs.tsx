@@ -9,12 +9,17 @@ import {
   ModalHeader,
 } from '@shared/ui';
 import type { RelationExtractionCandidate } from './story-relation-ai-tools';
+import {
+  STORY_EXTRACTION_RUN_CONFIG_FIELDS,
+  type StoryExtractionRunConfig,
+} from './story-extraction-run-config';
 import type { ExtractedRelationPerspective } from './story-project-hub-relation-profile-parser';
 import type { CharacterExtractionCandidate } from './story-project-hub-layer-parsers';
 import {
   getStoryHubExtractionDialogCopy,
   type StoryHubExtractionDialogScope,
 } from './story-project-hub-extraction-dialog-model';
+import type { RelationToolId } from './story-project-hub-relation-tools';
 import styles from './story-project-hub-extraction-dialogs.module.css';
 
 export type CharacterExtractionProfile = {
@@ -41,6 +46,9 @@ export type RelationExtractionProfile = {
 };
 
 export type CharacterExtractionPipelineState =
+  | {
+      readonly stage: 'configuring';
+    }
   | {
       readonly stage: 'error';
       readonly message: string;
@@ -69,6 +77,10 @@ export type CharacterExtractionPipelineState =
     };
 
 export type RelationExtractionPipelineState =
+  | {
+      readonly stage: 'configuring';
+      readonly toolId: RelationToolId;
+    }
   | {
       readonly stage: 'error';
       readonly message: string;
@@ -105,6 +117,9 @@ type ExtractionDialogBinding<TState> = {
   readonly onContinue: () => void;
   readonly onCreateSelected: () => void;
   readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly onRunConfigChange: (patch: Partial<StoryExtractionRunConfig>) => void;
+  readonly onStart: () => void;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly state: TState | null;
 };
 
@@ -149,6 +164,9 @@ export function CharacterExtractionDialog({
   onContinue,
   onCreateSelected,
   onProfileSelectionChange,
+  onRunConfigChange,
+  onStart,
+  runConfig,
   state,
 }: {
   readonly isBusy: boolean;
@@ -157,6 +175,9 @@ export function CharacterExtractionDialog({
   readonly onContinue: () => void;
   readonly onCreateSelected: () => void;
   readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly onRunConfigChange: (patch: Partial<StoryExtractionRunConfig>) => void;
+  readonly onStart: () => void;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly state: CharacterExtractionPipelineState;
 }): JSX.Element {
   const copy = getStoryHubExtractionDialogCopy('characters');
@@ -171,6 +192,9 @@ export function CharacterExtractionDialog({
       onContinue={onContinue}
       onCreateSelected={onCreateSelected}
       onProfileSelectionChange={onProfileSelectionChange}
+      onRunConfigChange={onRunConfigChange}
+      onStart={onStart}
+      runConfig={runConfig}
       state={state}
       title={copy.title}
       titleId={copy.titleId}
@@ -185,6 +209,9 @@ function GenericExtractionDialog<TState extends ExtractionPipelineState>({
   onContinue,
   onCreateSelected,
   onProfileSelectionChange,
+  onRunConfigChange,
+  onStart,
+  runConfig,
   scope,
   state,
 }: GenericExtractionDialogBinding<TState>): JSX.Element | null {
@@ -204,6 +231,9 @@ function GenericExtractionDialog<TState extends ExtractionPipelineState>({
       onContinue={onContinue}
       onCreateSelected={onCreateSelected}
       onProfileSelectionChange={onProfileSelectionChange}
+      onRunConfigChange={onRunConfigChange}
+      onStart={onStart}
+      runConfig={runConfig}
       state={state}
       title={copy.title}
       titleId={copy.titleId}
@@ -220,6 +250,9 @@ export function ExtractionDialog({
   onContinue,
   onCreateSelected,
   onProfileSelectionChange,
+  onRunConfigChange,
+  onStart,
+  runConfig,
   state,
   title,
   titleId,
@@ -232,6 +265,9 @@ export function ExtractionDialog({
   readonly onContinue: () => void;
   readonly onCreateSelected: () => void;
   readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly onRunConfigChange: (patch: Partial<StoryExtractionRunConfig>) => void;
+  readonly onStart: () => void;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly state: ExtractionPipelineState;
   readonly title: string;
   readonly titleId: string;
@@ -252,6 +288,11 @@ export function ExtractionDialog({
           <Button disabled={closeDisabled || isBusy} onClick={onClose} variant="ghost">
             Закрыть
           </Button>
+          {state.stage === 'configuring' ? (
+            <Button disabled={isBusy} onClick={onStart} variant="primary">
+              Начать извлечение
+            </Button>
+          ) : null}
           {state.stage === 'selecting' ? (
             <Button
               disabled={state.selectedIds.length === 0 || isBusy}
@@ -277,6 +318,14 @@ export function ExtractionDialog({
 
   function renderExtractionBody(): JSX.Element {
     switch (state.stage) {
+      case 'configuring':
+        return (
+          <ExtractionRunConfigForm
+            isBusy={isBusy}
+            onRunConfigChange={onRunConfigChange}
+            runConfig={runConfig}
+          />
+        );
       case 'finding':
         return (
           <div className={styles.extractionProgress} role="status">
@@ -359,4 +408,62 @@ export function ExtractionDialog({
         );
     }
   }
+}
+
+function ExtractionRunConfigForm({
+  isBusy,
+  onRunConfigChange,
+  runConfig,
+}: {
+  readonly isBusy: boolean;
+  readonly onRunConfigChange: (patch: Partial<StoryExtractionRunConfig>) => void;
+  readonly runConfig: StoryExtractionRunConfig;
+}): JSX.Element {
+  return (
+    <>
+      <div className={styles.extractionProgress}>
+        <h3>Настройки извлечения</h3>
+        <p>
+          Сэмплинг творческого прохода (создание профилей) и необязательная авторская инструкция.
+          Настройки действуют только на этот запуск и сбрасываются к стандартным при следующем
+          открытии.
+        </p>
+      </div>
+      <div className={styles.configSliders}>
+        {STORY_EXTRACTION_RUN_CONFIG_FIELDS.map((field) => (
+          <label className={styles.configSlider} key={field.key}>
+            <span className={styles.configSliderHead}>
+              <strong>{field.label}</strong>
+              <span className={styles.configSliderValue}>{runConfig[field.key]}</span>
+            </span>
+            <input
+              disabled={isBusy}
+              max={field.max}
+              min={field.min}
+              onChange={(event) =>
+                onRunConfigChange({
+                  [field.key]: event.currentTarget.valueAsNumber,
+                } as Partial<StoryExtractionRunConfig>)
+              }
+              step={field.step}
+              type="range"
+              value={runConfig[field.key]}
+            />
+            <small>{field.hint}</small>
+          </label>
+        ))}
+      </div>
+      <label className={styles.configInstruction}>
+        <strong>Авторская инструкция (необязательно)</strong>
+        <textarea
+          disabled={isBusy}
+          onChange={(event) => onRunConfigChange({ customInstruction: event.currentTarget.value })}
+          placeholder="Например: все персонажи — подростки; держи мрачный тон; имена в славянском стиле."
+          rows={3}
+          value={runConfig.customInstruction}
+        />
+        <small>Дописывается к творческим проходам (поиск кандидатов и проза профиля).</small>
+      </label>
+    </>
+  );
 }

@@ -1,3 +1,4 @@
+import type { StoryExtractionRunConfig } from './story-extraction-run-config';
 import { createStoryHubExtractionCloseHandler } from './story-project-hub-extraction-actions';
 import type { StoryHubLayerExtractionHandlerSet } from './story-project-hub-layer-extraction-handler-set';
 import type { StoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
@@ -22,6 +23,9 @@ type StoryProjectHubExtractionDialogBindingInput<TState extends ExtractionPipeli
   readonly isBusy: boolean;
   readonly onContinue: () => void;
   readonly onCreateSelected: () => void;
+  readonly onRunConfigChange: (patch: Partial<StoryExtractionRunConfig>) => void;
+  readonly onStart: () => void;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly setIsBusy: ExtractionBusyResetter;
   readonly setPipeline: ExtractionPipelineSetter<TState>;
   readonly state: TState | null;
@@ -34,6 +38,9 @@ type StoryProjectHubExtractionDialogBinding<TState> = {
   readonly onContinue: () => void;
   readonly onCreateSelected: () => void;
   readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly onRunConfigChange: (patch: Partial<StoryExtractionRunConfig>) => void;
+  readonly onStart: () => void;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly state: TState | null;
 };
 
@@ -43,9 +50,12 @@ type RelationDialogBindingInput =
   StoryProjectHubExtractionDialogBindingInput<RelationExtractionPipelineState>;
 type CharacterDialogStateInput = Omit<
   CharacterDialogBindingInput,
-  'onContinue' | 'onCreateSelected'
+  'onContinue' | 'onCreateSelected' | 'onStart'
 >;
-type RelationDialogStateInput = Omit<RelationDialogBindingInput, 'onContinue' | 'onCreateSelected'>;
+type RelationDialogStateInput = Omit<
+  RelationDialogBindingInput,
+  'onContinue' | 'onCreateSelected' | 'onStart'
+>;
 
 export type StoryProjectHubExtractionDialogBindings = {
   readonly canon: StoryProjectHubExtractionDialogBinding<CharacterExtractionPipelineState>;
@@ -105,31 +115,37 @@ export function createStoryProjectHubExtractionDialogBindingsFromHandlerSets({
       ...canon,
       onContinue: () => void layerHandlers.canon.continueExtraction(),
       onCreateSelected: () => void layerHandlers.canon.createSelectedProfiles(),
+      onStart: () => void layerHandlers.canon.startExtraction(),
     },
     character: {
       ...character,
       onContinue: () => void layerHandlers.characters.continueExtraction(),
       onCreateSelected: () => void layerHandlers.characters.createSelectedProfiles(),
+      onStart: () => void layerHandlers.characters.startExtraction(),
     },
     group: {
       ...group,
       onContinue: () => void layerHandlers.groups.continueExtraction(),
       onCreateSelected: () => void layerHandlers.groups.createSelectedProfiles(),
+      onStart: () => void layerHandlers.groups.startExtraction(),
     },
     location: {
       ...location,
       onContinue: () => void layerHandlers.locations.continueExtraction(),
       onCreateSelected: () => void layerHandlers.locations.createSelectedProfiles(),
+      onStart: () => void layerHandlers.locations.startExtraction(),
     },
     relation: {
       ...relation,
       onContinue: () => void relationHandlers.continueExtraction(),
       onCreateSelected: () => void relationHandlers.createSelectedProfiles(),
+      onStart: () => void relationHandlers.startExtraction(),
     },
     storyline: {
       ...storyline,
       onContinue: () => void layerHandlers.storylines.continueExtraction(),
       onCreateSelected: () => void layerHandlers.storylines.createSelectedProfiles(),
+      onStart: () => void layerHandlers.storylines.startExtraction(),
     },
   });
 }
@@ -138,6 +154,9 @@ function createExtractionDialogBinding<TState extends ExtractionPipelineState>({
   isBusy,
   onContinue,
   onCreateSelected,
+  onRunConfigChange,
+  onStart,
+  runConfig,
   setIsBusy,
   setPipeline,
   state,
@@ -151,6 +170,9 @@ function createExtractionDialogBinding<TState extends ExtractionPipelineState>({
     onContinue,
     onCreateSelected,
     onProfileSelectionChange: selectionHandlers.onProfileSelectionChange,
+    onRunConfigChange,
+    onStart,
+    runConfig,
     state,
   };
 }

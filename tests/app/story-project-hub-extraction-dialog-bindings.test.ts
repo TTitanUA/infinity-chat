@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createDefaultStoryExtractionRunConfig } from '@features/story/story-extraction-run-config';
 import {
   createStoryProjectHubExtractionDialogBindings,
   createStoryProjectHubExtractionDialogBindingsFromHandlerSets,
@@ -26,6 +27,9 @@ function createCharacterInput(state: CharacterExtractionPipelineState | null = n
     isBusy: true,
     onContinue: vi.fn(),
     onCreateSelected: vi.fn(),
+    onRunConfigChange: vi.fn(),
+    onStart: vi.fn(),
+    runConfig: createDefaultStoryExtractionRunConfig(),
     setIsBusy: vi.fn(),
     setPipeline: vi.fn(),
     state,
@@ -37,6 +41,9 @@ function createRelationInput(state: RelationExtractionPipelineState | null = nul
     isBusy: false,
     onContinue: vi.fn(),
     onCreateSelected: vi.fn(),
+    onRunConfigChange: vi.fn(),
+    onStart: vi.fn(),
+    runConfig: createDefaultStoryExtractionRunConfig(),
     setIsBusy: vi.fn(),
     setPipeline: vi.fn(),
     state,
@@ -151,6 +158,10 @@ describe('createStoryProjectHubExtractionDialogBindingsFromHandlerSets', () => {
       vi.clearAllMocks();
       binding.onCreateSelected();
       expect(handlers.createSelectedProfiles).toHaveBeenCalledTimes(1);
+
+      vi.clearAllMocks();
+      binding.onStart();
+      expect(handlers.startExtraction).toHaveBeenCalledTimes(1);
     }
 
     vi.clearAllMocks();
@@ -160,6 +171,10 @@ describe('createStoryProjectHubExtractionDialogBindingsFromHandlerSets', () => {
     vi.clearAllMocks();
     bindings.relation.onCreateSelected();
     expect(relationHandlers.createSelectedProfiles).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    bindings.relation.onStart();
+    expect(relationHandlers.startExtraction).toHaveBeenCalledTimes(1);
 
     bindings.character.onClose();
     bindings.relation.onCandidateSelectionChange('relation-candidate-1', false);
@@ -175,6 +190,8 @@ function createDialogStateInput<
 >(state: TState | null = null) {
   return {
     isBusy: state !== null,
+    onRunConfigChange: vi.fn(),
+    runConfig: createDefaultStoryExtractionRunConfig(),
     setIsBusy: vi.fn(),
     setPipeline: vi.fn(),
     state,
@@ -194,15 +211,17 @@ function createLayerHandlerSet(): StoryHubLayerExtractionHandlerSet {
 function createLayerHandlers() {
   return {
     continueExtraction: vi.fn(async () => undefined),
-    createFromDraft: vi.fn(async () => undefined),
     createSelectedProfiles: vi.fn(async () => undefined),
+    openConfig: vi.fn(),
+    startExtraction: vi.fn(async () => undefined),
   };
 }
 
 function createRelationHandlers(): StoryHubRelationExtractionHandlers {
   return {
     continueExtraction: vi.fn(async () => undefined),
-    createFromDraft: vi.fn(async () => undefined),
     createSelectedProfiles: vi.fn(async () => undefined),
+    openConfig: vi.fn(),
+    startExtraction: vi.fn(async () => undefined),
   };
 }

@@ -18,9 +18,6 @@ type StoryHubAssistantActions<
   TSession extends StoryHubAssistantSession,
   TSendResult extends StoryHubToolMessageResult,
 > = {
-  readonly createCreativeRuntimeSettings: (
-    settings: StoryAssistantRuntimeSettings,
-  ) => StoryAssistantRuntimeSettings;
   readonly createLowPrecisionRuntimeSettings: (
     settings: StoryAssistantRuntimeSettings,
   ) => StoryAssistantRuntimeSettings;
@@ -67,7 +64,6 @@ export function createStoryHubAssistantActions<
   TSendResult
 > {
   return {
-    createCreativeRuntimeSettings: createCreativeStoryHubRuntimeSettings,
     createLowPrecisionRuntimeSettings: createLowPrecisionStoryHubRuntimeSettings,
     ensureAssistantSession: (input) =>
       ensureStoryHubLayerAssistantSession({
@@ -99,25 +95,6 @@ export function createLowPrecisionStoryHubRuntimeSettings(
     maxTokens: baseSettings.maxTokens ?? 3072,
     temperature: 0.2,
     topP: Math.min(baseSettings.topP ?? 0.9, 0.9),
-  };
-}
-
-export function createCreativeStoryHubRuntimeSettings(
-  baseSettings: StoryAssistantRuntimeSettings,
-): StoryAssistantRuntimeSettings {
-  if (baseSettings === undefined) {
-    return undefined;
-  }
-
-  return {
-    ...baseSettings,
-    frequencyPenalty: baseSettings.frequencyPenalty ?? 0.25,
-    maxTokens: baseSettings.maxTokens ?? 4096,
-    presencePenalty: baseSettings.presencePenalty ?? 0.45,
-    repeatPenalty: baseSettings.repeatPenalty ?? 1.08,
-    temperature: 0.9,
-    topK: baseSettings.topK ?? 90,
-    topP: 0.97,
   };
 }
 

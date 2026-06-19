@@ -2994,6 +2994,8 @@ describe('ProjectScreen', () => {
       name: 'Создание персонажей из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Добавить Алиса')).toBeChecked();
     expect(within(dialog).getByLabelText('Добавить Марк')).toBeChecked();
@@ -3320,6 +3322,8 @@ describe('ProjectScreen', () => {
       name: 'Создание локаций из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Добавить Дом бабушки и дедушки')).toBeChecked();
     expect(within(dialog).getByLabelText('Добавить Река')).toBeChecked();
@@ -3618,6 +3622,8 @@ describe('ProjectScreen', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Создание групп из черновика',
     });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Добавить Семья Максимовых')).toBeChecked();
@@ -3965,6 +3971,8 @@ describe('ProjectScreen', () => {
       name: 'Создание фактов канона из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Добавить Родители не едут в деревню')).toBeChecked();
     expect(within(dialog).getByLabelText('Добавить Старый секрет деревни')).toBeChecked();
@@ -4302,6 +4310,8 @@ describe('ProjectScreen', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Создание линий истории из черновика',
     });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Добавить Примирение Максима и Алины')).toBeChecked();
@@ -5092,6 +5102,8 @@ describe('ProjectScreen', () => {
       name: 'Создание связей из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
       within(dialog).getByLabelText(
@@ -5590,6 +5602,8 @@ describe('ProjectScreen', () => {
       name: 'Создание связей из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
       within(dialog).getByLabelText(
@@ -5971,6 +5985,8 @@ describe('ProjectScreen', () => {
       name: 'Создание связей из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
       within(dialog).getByLabelText(
@@ -6274,6 +6290,8 @@ describe('ProjectScreen', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Создание связей из черновика',
     });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
@@ -6591,6 +6609,8 @@ describe('ProjectScreen', () => {
       name: 'Создание связей из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
       within(dialog).getByLabelText(
@@ -6777,6 +6797,8 @@ describe('ProjectScreen', () => {
       name: 'Создание связей из черновика',
     });
 
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
+
     expect(await within(dialog).findByText('AI не подтвердил новых связей.')).toBeInTheDocument();
 
     const sessionPromptLengths = sessionsUpdate.mock.calls
@@ -6888,6 +6910,8 @@ describe('ProjectScreen', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Создание связей из черновика',
     });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Начать извлечение' }));
 
     expect(await within(dialog).findByText('AI не подтвердил новых связей.')).toBeInTheDocument();
 

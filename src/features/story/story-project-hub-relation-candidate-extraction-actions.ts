@@ -28,6 +28,42 @@ const STORY_HUB_RELATION_MIN_ENTITY_MESSAGE = 'Для связей нужно х
 const STORY_HUB_RELATION_ACTION_FAILURE_MESSAGE = 'Не удалось создать связи из черновика.';
 const STORY_HUB_RELATION_PIPELINE_FAILURE_MESSAGE = 'Не удалось найти связи в черновике.';
 
+/**
+ * Pre-flight gate for relation extraction: returns a warning message when the chosen tool cannot
+ * run (too few entities, missing endpoint kinds, empty draft), or null when extraction may start.
+ * Used to decide whether to open the config modal at all.
+ */
+export function getStoryHubRelationExtractionWarning({
+  draftMarkdown,
+  entities,
+  toolId,
+}: {
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly toolId: RelationToolId;
+}): string | null {
+  const activeEntities = entities.filter((entity) => entity.status === 'active');
+
+  if (activeEntities.length < 2) {
+    return STORY_HUB_RELATION_MIN_ENTITY_MESSAGE;
+  }
+
+  const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(
+    activeEntities,
+    getRelationToolConfig(toolId),
+  );
+
+  if (missingEntitiesMessage !== null) {
+    return missingEntitiesMessage;
+  }
+
+  if (draftMarkdown.trim().length === 0) {
+    return STORY_HUB_RELATION_EMPTY_DRAFT_MESSAGE;
+  }
+
+  return null;
+}
+
 type StoryHubRelationCandidateExtractionErrorState = Extract<
   StoryHubSelectionGate<RelationExtractionCandidate>,
   { readonly status: 'empty' }
@@ -64,6 +100,7 @@ export type StoryHubRelationCandidateExtractionFlowInput<
   | 'ensureAssistantSession'
   | 'project'
   | 'projectId'
+  | 'runConfig'
   | 'sendToolMessage'
   | 'updateSessionPrompt'
 > & {
@@ -96,6 +133,7 @@ export async function runStoryHubRelationCandidateExtractionFlow<
   projectId,
   relations,
   runCandidateExtraction = runStoryHubRelationCandidateExtraction,
+  runConfig,
   sendToolMessage,
   setActionStatus,
   setIsBusy,
@@ -154,6 +192,7 @@ export async function runStoryHubRelationCandidateExtractionFlow<
       projectId,
       relationTool,
       relations,
+      ...(runConfig === undefined ? {} : { runConfig }),
       sendToolMessage,
       sessions: assistantSessions,
       updateSessionPrompt,

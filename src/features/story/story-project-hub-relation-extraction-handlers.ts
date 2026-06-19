@@ -5,9 +5,11 @@ import {
 import type { StoryCodexEntity, StoryCodexRelation } from './story-project-hub-map-model';
 import type { StoryMapLoadState } from './story-project-hub-map-state';
 import {
+  getStoryHubRelationExtractionWarning,
   runStoryHubRelationCandidateExtractionFlow,
   type StoryHubRelationCandidateExtractionFlowInput,
 } from './story-project-hub-relation-candidate-extraction-actions';
+import type { StoryExtractionRunConfig } from './story-extraction-run-config';
 import type { StoryHubRelationCandidateSession } from './story-project-hub-relation-candidate-runner';
 import {
   runStoryHubRelationProfileExpansionFlow,
@@ -38,8 +40,13 @@ type StoryHubRelationExtractionFindingState = {
   readonly message: string;
   readonly stage: 'finding';
 };
+type StoryHubRelationExtractionConfiguringState = {
+  readonly stage: 'configuring';
+  readonly toolId: RelationToolId;
+};
 type StoryHubRelationExtractionPipelineState =
   | StoryHubExpandingPipelineState<RelationExtractionCandidate>
+  | StoryHubRelationExtractionConfiguringState
   | StoryHubRelationExtractionErrorState<RelationExtractionCandidate>
   | StoryHubRelationExtractionErrorState<StoryHubRelationProfile>
   | StoryHubRelationExtractionFindingState
@@ -91,15 +98,15 @@ type StoryHubRelationProfilePersistenceFlowRunner = (
 
 export type StoryHubRelationExtractionHandlers = {
   readonly continueExtraction: () => Promise<void>;
-  readonly createFromDraft: (toolId: RelationToolId) => Promise<void>;
   readonly createSelectedProfiles: () => Promise<void>;
+  readonly openConfig: (toolId: RelationToolId) => void;
+  readonly startExtraction: () => Promise<void>;
 };
 
 export type StoryHubRelationExtractionHandlersInput<
   TSession extends StoryHubRelationCandidateSession & StoryHubRelationProfileSession,
 > = {
   readonly authorPerspective?: StoryHubRelationProfilePersistenceFlowInput['authorPerspective'];
-  readonly createCreativeRuntimeSettings: StoryHubRelationProfileExpansionFlowInput<TSession>['createCreativeRuntimeSettings'];
   readonly createLowPrecisionRuntimeSettings: StoryHubRelationCandidateExtractionFlowInput<TSession>['createLowPrecisionRuntimeSettings'];
   readonly createRelation: StoryHubRelationProfilePersistenceFlowInput['createRelation'];
   readonly draftMarkdown: string;
@@ -113,6 +120,7 @@ export type StoryHubRelationExtractionHandlersInput<
   readonly projectId: string;
   readonly relations: readonly StoryCodexRelation[];
   readonly runCandidateExtractionFlow?: StoryHubRelationCandidateFlowRunner<TSession>;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly runProfileExpansionFlow?: StoryHubRelationProfileExpansionFlowRunner<TSession>;
   readonly runProfilePersistenceFlow?: StoryHubRelationProfilePersistenceFlowRunner;
   readonly sendToolMessage: StoryHubRelationCandidateExtractionFlowInput<TSession>['sendToolMessage'];
@@ -128,7 +136,6 @@ export type StoryHubRelationExtractionHandlersInput<
 export function createStoryHubRelationExtractionHandlers<
   TSession extends StoryHubRelationCandidateSession & StoryHubRelationProfileSession,
 >({
-  createCreativeRuntimeSettings,
   createLowPrecisionRuntimeSettings,
   createRelation,
   draftMarkdown,
@@ -142,6 +149,7 @@ export function createStoryHubRelationExtractionHandlers<
   projectId,
   relations,
   runCandidateExtractionFlow = runStoryHubRelationCandidateExtractionFlow<TSession>,
+  runConfig,
   runProfileExpansionFlow = runStoryHubRelationProfileExpansionFlow<TSession>,
   runProfilePersistenceFlow = runStoryHubRelationProfilePersistenceFlow,
   sendToolMessage,
@@ -172,7 +180,6 @@ export function createStoryHubRelationExtractionHandlers<
       }
 
       await runProfileExpansionFlow({
-        createCreativeRuntimeSettings,
         createLowPrecisionRuntimeSettings,
         draftMarkdown,
         ensureAssistantSession,
@@ -182,6 +189,7 @@ export function createStoryHubRelationExtractionHandlers<
         pipelineState: pipeline,
         project,
         projectId,
+        runConfig,
         selectedCandidates,
         sendToolMessage,
         setIsBusy,
@@ -189,7 +197,26 @@ export function createStoryHubRelationExtractionHandlers<
         updateSessionPrompt,
       });
     },
-    createFromDraft: async (toolId): Promise<void> => {
+    openConfig: (toolId): void => {
+      if (isBusy) {
+        return;
+      }
+
+      const warning = getStoryHubRelationExtractionWarning({ draftMarkdown, entities, toolId });
+
+      if (warning !== null) {
+        setActionStatus({ message: warning, tone: 'warning' });
+        return;
+      }
+
+      setActionStatus(null);
+      setPipeline({ stage: 'configuring', toolId });
+    },
+    startExtraction: async (): Promise<void> => {
+      if (pipeline?.stage !== 'configuring') {
+        return;
+      }
+
       await runCandidateExtractionFlow({
         createLowPrecisionRuntimeSettings,
         draftMarkdown,
@@ -201,11 +228,12 @@ export function createStoryHubRelationExtractionHandlers<
         project,
         projectId,
         relations,
+        runConfig,
         sendToolMessage,
         setActionStatus,
         setIsBusy,
         setPipeline,
-        toolId,
+        toolId: pipeline.toolId,
         updateSessionPrompt,
       });
     },

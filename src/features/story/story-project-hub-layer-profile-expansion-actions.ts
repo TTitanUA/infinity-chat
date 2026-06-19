@@ -40,12 +40,12 @@ type StoryHubLayerProfileExpansionRunner<TSession extends StoryHubLayerProfileSe
 export type StoryHubLayerProfileExpansionFlowInput<TSession extends StoryHubLayerProfileSession> =
   Pick<
     StoryHubLayerProfileExpansionInput<TSession>,
-    | 'createCreativeRuntimeSettings'
     | 'createLowPrecisionRuntimeSettings'
     | 'draftMarkdown'
     | 'ensureAssistantSession'
     | 'project'
     | 'projectId'
+    | 'runConfig'
     | 'selectedCandidates'
     | 'sendToolMessage'
     | 'updateSessionPrompt'
@@ -70,7 +70,6 @@ export async function runStoryHubLayerProfileExpansionFlow<
   TSession extends StoryHubLayerProfileSession,
 >({
   config,
-  createCreativeRuntimeSettings,
   createLowPrecisionRuntimeSettings,
   draftMarkdown,
   ensureAssistantSession,
@@ -80,6 +79,7 @@ export async function runStoryHubLayerProfileExpansionFlow<
   pipelineState,
   project,
   projectId,
+  runConfig,
   runProfileExpansion = runStoryHubLayerProfileExpansion,
   selectedCandidates,
   sendToolMessage,
@@ -97,7 +97,6 @@ export async function runStoryHubLayerProfileExpansionFlow<
     const result = await runProfileExpansion({
       assistantSettings,
       config,
-      createCreativeRuntimeSettings,
       createLowPrecisionRuntimeSettings,
       draftMarkdown,
       ensureAssistantSession,
@@ -105,6 +104,7 @@ export async function runStoryHubLayerProfileExpansionFlow<
       profileFields,
       project,
       projectId,
+      ...(runConfig === undefined ? {} : { runConfig }),
       selectedCandidates,
       sendToolMessage,
       sessions: assistantSessions,

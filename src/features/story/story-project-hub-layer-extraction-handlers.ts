@@ -3,6 +3,7 @@ import {
   startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
+import type { StoryExtractionRunConfig } from './story-extraction-run-config';
 import {
   runStoryHubLayerCandidateExtractionFlow,
   type StoryHubLayerCandidateExtractionFlowInput,
@@ -43,8 +44,12 @@ type StoryHubLayerExtractionFindingState = {
   readonly message: string;
   readonly stage: 'finding';
 };
+type StoryHubLayerExtractionConfiguringState = {
+  readonly stage: 'configuring';
+};
 type StoryHubLayerExtractionPipelineState =
   | StoryHubExpandingPipelineState<StoryLayerExtractionCandidate>
+  | StoryHubLayerExtractionConfiguringState
   | StoryHubLayerExtractionErrorState<StoryHubLayerProfile>
   | StoryHubLayerExtractionFindingState
   | StoryHubReviewPipelineState<StoryHubLayerProfile>
@@ -107,15 +112,15 @@ export type StoryHubLayerExtractionHandlerMessages = {
 
 export type StoryHubLayerExtractionHandlers = {
   readonly continueExtraction: () => Promise<void>;
-  readonly createFromDraft: () => Promise<void>;
   readonly createSelectedProfiles: () => Promise<void>;
+  readonly openConfig: () => void;
+  readonly startExtraction: () => Promise<void>;
 };
 
 export type StoryHubLayerExtractionHandlersInput<
   TSession extends StoryHubLayerCandidateSession & StoryHubLayerProfileSession,
 > = {
   readonly config: StoryHubLayerExtractionConfig;
-  readonly createCreativeRuntimeSettings: StoryHubLayerProfileExpansionFlowInput<TSession>['createCreativeRuntimeSettings'];
   readonly createEntity: StoryHubLayerProfilePersistenceFlowInput['createEntity'];
   readonly createLowPrecisionRuntimeSettings: StoryHubLayerCandidateExtractionFlowInput<TSession>['createLowPrecisionRuntimeSettings'];
   readonly draftMarkdown: string;
@@ -130,6 +135,7 @@ export type StoryHubLayerExtractionHandlersInput<
   readonly project: StoryProject;
   readonly projectId: string;
   readonly runCandidateExtractionFlow?: StoryHubLayerCandidateFlowRunner<TSession>;
+  readonly runConfig: StoryExtractionRunConfig;
   readonly runProfileExpansionFlow?: StoryHubLayerProfileExpansionFlowRunner<TSession>;
   readonly runProfilePersistenceFlow?: StoryHubLayerProfilePersistenceFlowRunner;
   readonly sendToolMessage: StoryHubLayerCandidateExtractionInput<TSession>['sendToolMessage'];
@@ -147,7 +153,6 @@ export function createStoryHubLayerExtractionHandlers<
   TSession extends StoryHubLayerCandidateSession & StoryHubLayerProfileSession,
 >({
   config,
-  createCreativeRuntimeSettings,
   createEntity,
   createLowPrecisionRuntimeSettings,
   draftMarkdown,
@@ -162,6 +167,7 @@ export function createStoryHubLayerExtractionHandlers<
   project,
   projectId,
   runCandidateExtractionFlow = runStoryHubLayerCandidateExtractionFlow<TSession>,
+  runConfig,
   runProfileExpansionFlow = runStoryHubLayerProfileExpansionFlow<TSession>,
   runProfilePersistenceFlow = runStoryHubLayerProfilePersistenceFlow,
   sendToolMessage,
@@ -193,7 +199,6 @@ export function createStoryHubLayerExtractionHandlers<
 
       await runProfileExpansionFlow({
         config,
-        createCreativeRuntimeSettings,
         createLowPrecisionRuntimeSettings,
         draftMarkdown,
         ensureAssistantSession,
@@ -203,45 +208,9 @@ export function createStoryHubLayerExtractionHandlers<
         pipelineState: pipeline,
         project,
         projectId,
+        runConfig,
         selectedCandidates,
         sendToolMessage,
-        setIsBusy,
-        setPipeline,
-        updateSessionPrompt,
-      });
-    },
-    createFromDraft: async (): Promise<void> => {
-      if (isBusy) {
-        return;
-      }
-
-      const shouldStart = startCandidateDiscovery({
-        draftMarkdown,
-        emptyDraftMessage: messages.draftEmpty,
-        findingMessage: config.findingMessage,
-        setActionStatus,
-        setIsBusy,
-        setPipeline,
-      });
-
-      if (!shouldStart) {
-        return;
-      }
-
-      await runCandidateExtractionFlow({
-        actionFailureMessage: messages.actionFailure,
-        config,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown,
-        ensureAssistantSession,
-        entities,
-        getAssistantSettings,
-        listSessions,
-        pipelineFailureMessage: messages.pipelineFailure,
-        project,
-        projectId,
-        sendToolMessage,
-        setActionStatus,
         setIsBusy,
         setPipeline,
         updateSessionPrompt,
@@ -272,6 +241,57 @@ export function createStoryHubLayerExtractionHandlers<
         setIsBusy,
         setMapLoadState,
         setPipeline,
+      });
+    },
+    openConfig: (): void => {
+      if (isBusy) {
+        return;
+      }
+
+      if (draftMarkdown.trim().length === 0) {
+        setActionStatus({ message: messages.draftEmpty, tone: 'warning' });
+        return;
+      }
+
+      setActionStatus(null);
+      setPipeline({ stage: 'configuring' });
+    },
+    startExtraction: async (): Promise<void> => {
+      if (pipeline?.stage !== 'configuring') {
+        return;
+      }
+
+      const shouldStart = startCandidateDiscovery({
+        draftMarkdown,
+        emptyDraftMessage: messages.draftEmpty,
+        findingMessage: config.findingMessage,
+        setActionStatus,
+        setIsBusy,
+        setPipeline,
+      });
+
+      if (!shouldStart) {
+        return;
+      }
+
+      await runCandidateExtractionFlow({
+        actionFailureMessage: messages.actionFailure,
+        config,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown,
+        ensureAssistantSession,
+        entities,
+        getAssistantSettings,
+        listSessions,
+        pipelineFailureMessage: messages.pipelineFailure,
+        project,
+        projectId,
+        runConfig,
+        sendToolMessage,
+        setActionStatus,
+        setIsBusy,
+        setPipeline,
+        updateSessionPrompt,
       });
     },
   };

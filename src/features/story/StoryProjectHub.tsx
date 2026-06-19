@@ -8,6 +8,11 @@ import {
   createStoryProjectHubNodeSelectHandler,
   createStoryProjectHubNodesChangeHandler,
 } from './story-project-hub-canvas-interactions';
+import {
+  applyStoryExtractionRunConfigPatch,
+  createDefaultStoryExtractionRunConfig,
+  type StoryExtractionRunConfig,
+} from './story-extraction-run-config';
 import { createStoryProjectHubExtractionDialogBindingsFromHandlerSets } from './story-project-hub-extraction-dialog-bindings';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import {
@@ -65,6 +70,28 @@ type GroupExtractionPipelineState = CharacterExtractionPipelineState;
 type CanonExtractionPipelineState = CharacterExtractionPipelineState;
 type StorylineExtractionPipelineState = CharacterExtractionPipelineState;
 
+type StoryHubExtractionScope =
+  | 'canon'
+  | 'characters'
+  | 'groups'
+  | 'locations'
+  | 'relations'
+  | 'storylines';
+
+function createDefaultStoryHubRunConfigs(): Record<
+  StoryHubExtractionScope,
+  StoryExtractionRunConfig
+> {
+  return {
+    canon: createDefaultStoryExtractionRunConfig(),
+    characters: createDefaultStoryExtractionRunConfig(),
+    groups: createDefaultStoryExtractionRunConfig(),
+    locations: createDefaultStoryExtractionRunConfig(),
+    relations: createDefaultStoryExtractionRunConfig(),
+    storylines: createDefaultStoryExtractionRunConfig(),
+  };
+}
+
 export function StoryProjectHub({
   onProjectChanged,
   onProjectSettingsOpen,
@@ -93,6 +120,9 @@ export function StoryProjectHub({
     useState<StorylineExtractionPipelineState | null>(null);
   const [relationExtractionPipeline, setRelationExtractionPipeline] =
     useState<RelationExtractionPipelineState | null>(null);
+  const [extractionRunConfigs, setExtractionRunConfigs] = useState<
+    Record<StoryHubExtractionScope, StoryExtractionRunConfig>
+  >(createDefaultStoryHubRunConfigs);
   const [readinessAuditState, setReadinessAuditState] = useState<ReadinessAuditState | null>(null);
   const [isCreatingEntity, setIsCreatingEntity] = useState(false);
   const [isExtractingCharacters, setIsExtractingCharacters] = useState(false);
@@ -118,7 +148,6 @@ export function StoryProjectHub({
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const {
-    createCreativeRuntimeSettings,
     createLowPrecisionRuntimeSettings,
     ensureAssistantSession: ensureStoryLayerAssistantSession,
     sendToolMessage: sendStoryHubToolMessage,
@@ -166,6 +195,15 @@ export function StoryProjectHub({
   }));
   const layoutNodes =
     layoutState.signature === storyMapSignature ? layoutState.nodes : initialLayoutNodes;
+  const handleExtractionRunConfigChange = useCallback(
+    (scope: StoryHubExtractionScope, patch: Partial<StoryExtractionRunConfig>): void => {
+      setExtractionRunConfigs((current) => ({
+        ...current,
+        [scope]: applyStoryExtractionRunConfigPatch(current[scope], patch),
+      }));
+    },
+    [],
+  );
   const focusStoryLayerGroup = useCallback(
     (layerId: StoryHubLayerId): void => {
       createStoryProjectHubLayerFocusHandler({
@@ -410,16 +448,17 @@ export function StoryProjectHub({
       canon: {
         isBusy: isExtractingCanon,
         pipeline: canonExtractionPipeline,
+        runConfig: extractionRunConfigs.canon,
         setIsBusy: setIsExtractingCanon,
         setPipeline: setCanonExtractionPipeline,
       },
       character: {
         isBusy: isExtractingCharacters,
         pipeline: characterExtractionPipeline,
+        runConfig: extractionRunConfigs.characters,
         setIsBusy: setIsExtractingCharacters,
         setPipeline: setCharacterExtractionPipeline,
       },
-      createCreativeRuntimeSettings,
       createEntity: (input) => window.infinity.storyCodex.createEntity(input),
       createLowPrecisionRuntimeSettings,
       draftMarkdown: storySetup.draftMarkdown,
@@ -429,6 +468,7 @@ export function StoryProjectHub({
       group: {
         isBusy: isExtractingGroups,
         pipeline: groupExtractionPipeline,
+        runConfig: extractionRunConfigs.groups,
         setIsBusy: setIsExtractingGroups,
         setPipeline: setGroupExtractionPipeline,
       },
@@ -438,6 +478,7 @@ export function StoryProjectHub({
       location: {
         isBusy: isExtractingLocations,
         pipeline: locationExtractionPipeline,
+        runConfig: extractionRunConfigs.locations,
         setIsBusy: setIsExtractingLocations,
         setPipeline: setLocationExtractionPipeline,
       },
@@ -449,6 +490,7 @@ export function StoryProjectHub({
       storyline: {
         isBusy: isExtractingStorylines,
         pipeline: storylineExtractionPipeline,
+        runConfig: extractionRunConfigs.storylines,
         setIsBusy: setIsExtractingStorylines,
         setPipeline: setStorylineExtractionPipeline,
       },
@@ -458,7 +500,6 @@ export function StoryProjectHub({
   const relationExtractionHandlers =
     createStoryHubRelationExtractionHandlers<StoryLayerAssistantSession>({
       authorPerspective: (input) => window.infinity.storyCodex.authorRelationPerspective(input),
-      createCreativeRuntimeSettings,
       createLowPrecisionRuntimeSettings,
       createRelation: (input) => window.infinity.storyCodex.createRelation(input),
       draftMarkdown: storySetup.draftMarkdown,
@@ -471,6 +512,7 @@ export function StoryProjectHub({
       project,
       projectId: project.id,
       relations: mapLoadState.relations,
+      runConfig: extractionRunConfigs.relations,
       sendToolMessage: sendStoryHubToolMessage,
       setActionStatus: setRelationActionStatus,
       setIsBusy: setIsExtractingRelations,
@@ -494,18 +536,24 @@ export function StoryProjectHub({
   const extractionDialogs = createStoryProjectHubExtractionDialogBindingsFromHandlerSets({
     canon: {
       isBusy: isExtractingCanon,
+      onRunConfigChange: (patch) => handleExtractionRunConfigChange('canon', patch),
+      runConfig: extractionRunConfigs.canon,
       setIsBusy: setIsExtractingCanon,
       setPipeline: setCanonExtractionPipeline,
       state: canonExtractionPipeline,
     },
     character: {
       isBusy: isExtractingCharacters,
+      onRunConfigChange: (patch) => handleExtractionRunConfigChange('characters', patch),
+      runConfig: extractionRunConfigs.characters,
       setIsBusy: setIsExtractingCharacters,
       setPipeline: setCharacterExtractionPipeline,
       state: characterExtractionPipeline,
     },
     group: {
       isBusy: isExtractingGroups,
+      onRunConfigChange: (patch) => handleExtractionRunConfigChange('groups', patch),
+      runConfig: extractionRunConfigs.groups,
       setIsBusy: setIsExtractingGroups,
       setPipeline: setGroupExtractionPipeline,
       state: groupExtractionPipeline,
@@ -513,12 +561,16 @@ export function StoryProjectHub({
     layerHandlers: layerExtractionHandlers,
     location: {
       isBusy: isExtractingLocations,
+      onRunConfigChange: (patch) => handleExtractionRunConfigChange('locations', patch),
+      runConfig: extractionRunConfigs.locations,
       setIsBusy: setIsExtractingLocations,
       setPipeline: setLocationExtractionPipeline,
       state: locationExtractionPipeline,
     },
     relation: {
       isBusy: isExtractingRelations,
+      onRunConfigChange: (patch) => handleExtractionRunConfigChange('relations', patch),
+      runConfig: extractionRunConfigs.relations,
       setIsBusy: setIsExtractingRelations,
       setPipeline: setRelationExtractionPipeline,
       state: relationExtractionPipeline,
@@ -526,6 +578,8 @@ export function StoryProjectHub({
     relationHandlers: relationExtractionHandlers,
     storyline: {
       isBusy: isExtractingStorylines,
+      onRunConfigChange: (patch) => handleExtractionRunConfigChange('storylines', patch),
+      runConfig: extractionRunConfigs.storylines,
       setIsBusy: setIsExtractingStorylines,
       setPipeline: setStorylineExtractionPipeline,
       state: storylineExtractionPipeline,
@@ -600,19 +654,13 @@ export function StoryProjectHub({
         onCharacterOpen={routeActions.openCharacter}
         onCloseLayerSidebar={() => setLayerSidebarMode(null)}
         onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}
-        onCreateCanonFromDraft={() => void layerExtractionHandlers.canon.createFromDraft()}
-        onCreateCharactersFromDraft={() =>
-          void layerExtractionHandlers.characters.createFromDraft()
-        }
+        onCreateCanonFromDraft={() => layerExtractionHandlers.canon.openConfig()}
+        onCreateCharactersFromDraft={() => layerExtractionHandlers.characters.openConfig()}
         onCreateEntity={() => void screenActionHandlers.handleCreateEntity(activeLayer.id)}
-        onCreateGroupsFromDraft={() => void layerExtractionHandlers.groups.createFromDraft()}
-        onCreateLocationsFromDraft={() => void layerExtractionHandlers.locations.createFromDraft()}
-        onCreateRelationsFromDraft={(toolId) =>
-          void relationExtractionHandlers.createFromDraft(toolId)
-        }
-        onCreateStorylinesFromDraft={() =>
-          void layerExtractionHandlers.storylines.createFromDraft()
-        }
+        onCreateGroupsFromDraft={() => layerExtractionHandlers.groups.openConfig()}
+        onCreateLocationsFromDraft={() => layerExtractionHandlers.locations.openConfig()}
+        onCreateRelationsFromDraft={(toolId) => relationExtractionHandlers.openConfig(toolId)}
+        onCreateStorylinesFromDraft={() => layerExtractionHandlers.storylines.openConfig()}
         onDraftOpen={routeActions.openDraft}
         onGroupOpen={routeActions.openGroup}
         onLayerSidebarModeChange={setLayerSidebarMode}
