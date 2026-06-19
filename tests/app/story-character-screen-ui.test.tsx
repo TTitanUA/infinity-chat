@@ -85,13 +85,15 @@ describe('story character screen UI', () => {
     expect(screen.getByRole('region', { name: 'Предложенные правки агента персонажа' }))
       .toBeInTheDocument();
     expect(screen.getByText('2 полей агента ожидают решения')).toBeInTheDocument();
-    expect(screen.getByText('Публичная персона')).toBeInTheDocument();
+    expect(screen.getByText('Ограничения агента')).toBeInTheDocument();
     expect(screen.getByText('Сдержанный, отвечает коротко.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Принять поле агента Публичная персона' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Принять поле агента Ограничения агента' }),
+    );
     fireEvent.click(screen.getAllByRole('button', { name: 'Отклонить все' })[0]);
 
-    expect(onChangeStatus).toHaveBeenCalledWith('publicPersona', true);
+    expect(onChangeStatus).toHaveBeenCalledWith('boundariesText', true);
     expect(onAllChangesStatus).toHaveBeenCalledWith(false);
   });
 
@@ -132,7 +134,6 @@ describe('story character screen UI', () => {
           agent: {
             ...form.agent,
             enabled: true,
-            publicPersona: 'Вежливая, но осторожная.',
           },
         }}
         isCodexEntity
@@ -222,7 +223,9 @@ describe('story character screen UI', () => {
       target: { value: 'Agent Anna' },
     });
     fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле Имя' })[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Принять поле агента Публичная персона' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Принять поле агента Ограничения агента' }),
+    );
     fireEvent.click(screen.getAllByRole('button', { name: 'Отклонить все' })[0]);
     fireEvent.submit(screen.getByLabelText('Метка').closest('form') as HTMLFormElement);
 
@@ -231,7 +234,7 @@ describe('story character screen UI', () => {
     expect(onAgentChange).toHaveBeenCalledWith({ enabled: true });
     expect(onAgentChange).toHaveBeenCalledWith({ displayName: 'Agent Anna' });
     expect(onProposalChangeStatus).toHaveBeenCalledWith('name-0', true);
-    expect(onAgentProposalChangeStatus).toHaveBeenCalledWith('publicPersona', true);
+    expect(onAgentProposalChangeStatus).toHaveBeenCalledWith('boundariesText', true);
     expect(onAllProposalChanges).toHaveBeenCalledWith(false);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
@@ -394,9 +397,9 @@ function agentProposal(): CharacterAgentProposal {
 
 function agentProposalChange(): CharacterAgentProposalChange {
   return {
-    field: 'publicPersona',
-    id: 'publicPersona',
-    label: 'Публичная персона',
+    field: 'boundariesText',
+    id: 'boundariesText',
+    label: 'Ограничения агента',
     nextValue: 'Сдержанный, отвечает коротко.',
     previousValue: '',
   };

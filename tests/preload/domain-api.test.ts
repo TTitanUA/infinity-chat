@@ -722,8 +722,6 @@ describe('preload domain API bridge', () => {
       config: {
         enabled: true,
         displayName: 'Анна',
-        publicPersona: 'Внимательная соседка.',
-        privateNotes: 'SECRET_PRELOAD_NOTE',
         goals: ['понять игрока'],
         boundaries: ['не раскрывать секрет'],
       },
@@ -738,8 +736,6 @@ describe('preload domain API bridge', () => {
       config: {
         enabled: true,
         displayName: 'Анна',
-        publicPersona: 'Внимательная соседка.',
-        privateNotes: 'SECRET_PRELOAD_NOTE',
         goals: ['понять игрока'],
         boundaries: ['не раскрывать секрет'],
       },

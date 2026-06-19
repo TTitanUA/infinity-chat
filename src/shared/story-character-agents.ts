@@ -24,8 +24,6 @@ export const storyCharacterAgentConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
     displayName: trimmedStringSchema.max(120).default(''),
-    publicPersona: trimmedStringSchema.max(5000).default(''),
-    privateNotes: trimmedStringSchema.max(10000).default(''),
     // Orchestration knob (Ф6.2): how readily this NPC takes the floor when not directly addressed.
     // Soft prior on focus/planner order, never a hard override. Stored in settings_json.
     initiative: storyInitiativeScaleSchema.default('med'),
@@ -38,9 +36,10 @@ export const storyCharacterAgentConfigSchema = z
   })
   .strict();
 
-export const storyCharacterAgentPublicConfigSchema = storyCharacterAgentConfigSchema.omit({
-  privateNotes: true,
-});
+// Legacy `publicPersona`/`privateNotes` were dropped (migration 0030): the agent's character is
+// driven entirely by entity attributes (public L1 + private L1 via the firewall), so the config
+// holds only orchestration knobs. Public vs full config are now identical (nothing to redact).
+export const storyCharacterAgentPublicConfigSchema = storyCharacterAgentConfigSchema;
 
 export const storyCharacterAgentListItemSchema = storyCharacterAgentPublicConfigSchema
   .extend({

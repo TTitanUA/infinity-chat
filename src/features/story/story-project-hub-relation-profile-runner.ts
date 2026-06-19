@@ -2,7 +2,10 @@ import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import type { RelationExtractionCandidate } from './story-relation-ai-tools';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
 import type { StoryCodexEntity } from './story-project-hub-map-model';
-import { parseRelationProfileNormalizationToolCall } from './story-project-hub-relation-profile-parser';
+import {
+  parseRelationProfileNormalizationToolCall,
+  type ExtractedRelationPerspective,
+} from './story-project-hub-relation-profile-parser';
 import {
   createRelationProfileNormalizationSystemPrompt,
   createRelationProfileProseSystemPrompt,
@@ -27,9 +30,12 @@ export type StoryHubRelationProfile = {
   readonly profileProse: string;
   readonly relationType: string;
   readonly sourceEntityId: string;
+  readonly sourcePerspective: ExtractedRelationPerspective | null;
   readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
+  readonly targetPerspective: ExtractedRelationPerspective | null;
+  readonly visibility: 'assistant-visible' | 'user-visible' | 'private';
 };
 
 export type StoryHubRelationProfileExpansionResult =

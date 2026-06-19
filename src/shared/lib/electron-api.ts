@@ -260,6 +260,9 @@ export type StoryAttributeLibraryBridge = {
   readonly deleteTemplate: (
     input: IpcRequest<'storyLibrary:deleteTemplate'>,
   ) => Promise<IpcResponse<'storyLibrary:deleteTemplate'>>;
+  readonly assist: (
+    input: IpcRequest<'storyLibrary:assist'>,
+  ) => Promise<IpcResponse<'storyLibrary:assist'>>;
 };
 
 export type MessagesBridge = {

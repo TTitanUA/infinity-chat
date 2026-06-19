@@ -16,22 +16,37 @@ import {
   type RelationExtractionCandidate,
 } from './story-relation-ai-tools';
 
+/** One side's authored starting attitude (L2 sentiment holder→target) proposed by the extractor. */
+export type ExtractedRelationPerspective = {
+  readonly band: number | null;
+  readonly summary: string;
+};
+
+const RELATION_VISIBILITY_VALUES = ['assistant-visible', 'user-visible', 'private'] as const;
+type RelationVisibility = (typeof RELATION_VISIBILITY_VALUES)[number];
+
 export type NormalizedRelationProfile = {
   readonly attributes: Record<string, JsonValue>;
   readonly label: string;
   readonly relationType: string;
   readonly sourceEntityId: string;
+  readonly sourcePerspective: ExtractedRelationPerspective | null;
   readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
+  readonly targetPerspective: ExtractedRelationPerspective | null;
+  readonly visibility: RelationVisibility;
 };
 
 type ExtractedRelationProfile = {
   readonly relationType: string;
   readonly sourceEntityId: string;
+  readonly sourcePerspective: ExtractedRelationPerspective | null;
   readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
+  readonly targetPerspective: ExtractedRelationPerspective | null;
+  readonly visibility: RelationVisibility;
 };
 
 export function parseRelationProfileNormalizationToolCall(
@@ -81,12 +96,15 @@ function readRelationProfileNormalizationToolCall(
     }`,
     relationType: relation.relationType,
     sourceEntityId: relation.sourceEntityId,
+    sourcePerspective: relation.sourcePerspective,
     strength: relation.strength,
     summary:
       normalizeInlineText(relation.summary) ||
       fallbackCandidate.evidence ||
       'Связь из черновика.',
     targetEntityId: relation.targetEntityId,
+    targetPerspective: relation.targetPerspective,
+    visibility: relation.visibility,
   };
 }
 
@@ -112,6 +130,7 @@ function readExtractedRelationProfile(
   return {
     relationType,
     sourceEntityId: fallbackCandidate.sourceEntityId,
+    sourcePerspective: readExtractedRelationPerspective(value.sourcePerspective),
     strength: clampRelationStrengthValue(value.strength ?? fallbackCandidate.strength),
     // Summary is the only stored/used text; salvage a model's stray dynamics/description into it.
     // Use falsy fallthrough (||) so an empty-string summary still drops to the next source.
@@ -121,7 +140,46 @@ function readExtractedRelationProfile(
       readScalarString(value.dynamics) ||
       '',
     targetEntityId: fallbackCandidate.targetEntityId,
+    targetPerspective: readExtractedRelationPerspective(value.targetPerspective),
+    visibility: readExtractedRelationVisibility(value.visibility),
   };
+}
+
+function readExtractedRelationVisibility(value: unknown): RelationVisibility {
+  const normalized = normalizeInlineText(readScalarString(value) ?? '').toLocaleLowerCase('ru-RU');
+
+  return RELATION_VISIBILITY_VALUES.find((candidate) => candidate === normalized) ?? 'assistant-visible';
+}
+
+function readExtractedRelationPerspective(value: unknown): ExtractedRelationPerspective | null {
+  // Accept either a {summary, band} object or a bare string (lenient like the other extracts).
+  const summary = isUnknownRecord(value)
+    ? normalizeInlineText(readScalarString(value.summary) ?? '')
+    : normalizeInlineText(readScalarString(value) ?? '');
+
+  if (summary.length === 0) {
+    return null;
+  }
+
+  return {
+    band: isUnknownRecord(value) ? readPerspectiveBand(value.band) : null,
+    summary,
+  };
+}
+
+function readPerspectiveBand(value: unknown): number | null {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim().length > 0
+        ? Number.parseInt(value, 10)
+        : null;
+
+  if (parsed === null || !Number.isFinite(parsed)) {
+    return null;
+  }
+
+  return Math.max(-3, Math.min(3, Math.round(parsed)));
 }
 
 function normalizeExtractedRelationType(

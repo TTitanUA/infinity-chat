@@ -430,6 +430,12 @@ function createHandlers(
           ipcContracts['storyLibrary:deleteTemplate'].input.parse(payload),
         ),
       ),
+    'storyLibrary:assist': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.assist(
+          ipcContracts['storyLibrary:assist'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listEvents': async (payload) =>
       ok(
         await services.storyCodex.listEvents(

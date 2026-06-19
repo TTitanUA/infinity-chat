@@ -103,4 +103,46 @@ describe('story attribute library service', () => {
       await fixture.cleanup();
     }
   });
+
+  it('forwards the assembled transcript to the configured assistant', async () => {
+    const fixture = await createBackendFixture();
+    const seen: { messages: readonly { role: string; content: string }[] }[] = [];
+    const service = createStoryAttributeLibraryService(fixture.backend.repositories, {
+      assistant: {
+        complete: async (request) => {
+          seen.push(request);
+
+          return { content: `turns:${request.messages.length}` };
+        },
+      },
+    });
+
+    try {
+      const result = await service.assist({
+        messages: [
+          { role: 'system', content: 'system prompt' },
+          { role: 'user', content: 'нужен атрибут «боевой стиль»' },
+        ],
+      });
+
+      expect(result).toEqual({ content: 'turns:2' });
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.messages.map((message) => message.role)).toEqual(['system', 'user']);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects assist when no assistant is wired', async () => {
+    const fixture = await createBackendFixture();
+    const service = createStoryAttributeLibraryService(fixture.backend.repositories);
+
+    try {
+      await expect(
+        service.assist({ messages: [{ role: 'user', content: 'hi' }] }),
+      ).rejects.toThrow(/не подключен/u);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

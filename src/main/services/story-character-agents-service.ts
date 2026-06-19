@@ -81,7 +81,6 @@ function mapAgentListRow(
     characterSummary: row.character_summary,
     enabled: row.enabled,
     displayName: row.display_name || row.character_name,
-    publicPersona: row.public_persona,
     initiative: row.initiative,
     voice: row.voice,
     goals,
@@ -91,13 +90,11 @@ function mapAgentListRow(
   };
 }
 
+// Public list item and full config DTO are now identical — no private channel left to redact.
 function mapAgentConfigRow(
   row: StoryCharacterAgentListRow,
 ): IpcResponse<'storyCharacterAgents:update'> {
-  return {
-    ...mapAgentListRow(row),
-    privateNotes: row.private_notes,
-  };
+  return mapAgentListRow(row);
 }
 
 function parseStringList(value: JsonValue): string[] {

@@ -282,7 +282,7 @@ describe('story character assistant drawer UI', () => {
         messages={[
           message({
             content: JSON.stringify({
-              publicPersona: 'Говорит коротко и держит сцену.',
+              displayName: 'Говорит коротко и держит сцену.',
               summary: 'Заполнить агента персонажа.',
               tool: 'character.propose_agent_patch',
             }),
@@ -312,7 +312,7 @@ describe('story character assistant drawer UI', () => {
         messages={[
           message({
             content: JSON.stringify({
-              publicPersona: 'Говорит коротко и держит сцену.',
+              displayName: 'Говорит коротко и держит сцену.',
               summary: 'Заполнить агента персонажа.',
               tool: 'character.propose_agent_patch',
             }),

@@ -222,8 +222,6 @@ export async function prepareStoryV2Turn(input: {
 type StoryCharacterAgentConfigRow = {
   readonly entity_id: string;
   readonly display_name: string;
-  readonly public_persona: string;
-  readonly private_notes: string;
   readonly goals_json: unknown;
   readonly boundaries_json: unknown;
   readonly settings_json: unknown;

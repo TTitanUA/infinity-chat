@@ -509,8 +509,6 @@ export interface StoryCharacterAgentsTable {
   entity_id: string;
   enabled: BooleanColumn;
   display_name: string;
-  public_persona: string;
-  private_notes: string;
   goals_json: JsonColumn;
   boundaries_json: JsonColumn;
   settings_json: JsonColumn;

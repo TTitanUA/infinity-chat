@@ -256,18 +256,6 @@ export function StoryCharacterScreenContent({
               Только длина реплик. Манера речи, акцент и привычки задаются атрибутом «manners».
             </small>
           </label>
-          <label className={styles.field}>
-            <span>Публичная персона агента (legacy)</span>
-            <textarea
-              aria-label="Публичная персона агента (legacy)"
-              onChange={(event) => onAgentChange({ publicPersona: event.currentTarget.value })}
-              value={form.agent.publicPersona}
-            />
-            <small className={styles.fieldHint}>
-              Устарело: характер агента теперь берётся из атрибутов персонажа. Перенесите содержимое в
-              атрибуты — это поле больше не передаётся агенту.
-            </small>
-          </label>
           <div className={styles.twoColumns}>
             <label className={styles.field}>
               <span>Цели агента</span>
@@ -286,18 +274,6 @@ export function StoryCharacterScreenContent({
               />
             </label>
           </div>
-          <label className={styles.field}>
-            <span>Приватные заметки агента (legacy)</span>
-            <textarea
-              aria-label="Приватные заметки агента (legacy)"
-              onChange={(event) => onAgentChange({ privateNotes: event.currentTarget.value })}
-              value={form.agent.privateNotes}
-            />
-            <small className={styles.fieldHint}>
-              Устарело: скрытые черты и секреты задавайте приватными атрибутами персонажа — они же
-              питают защиту от утечки. Это поле больше не передаётся агенту.
-            </small>
-          </label>
         </section>
 
         <StoryCharacterPerspectivesSection perspectives={perspectives} />
@@ -570,7 +546,7 @@ export function CharacterSummarySidebar({
           Agent
         </span>
         <h2>{form.agent.enabled ? 'Агент включен' : 'Агент выключен'}</h2>
-        <p>{form.agent.publicPersona || form.summary || 'Публичная персона не задана.'}</p>
+        <p>{form.summary || 'Описание персонажа не задано.'}</p>
       </section>
 
       <section className={styles.sideBlock}>

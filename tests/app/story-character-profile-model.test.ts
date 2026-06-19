@@ -268,8 +268,6 @@ describe('story character profile model', () => {
           displayName: 'Артем',
           enabled: true,
           goals: 'Защищать сестру\nДержать внутренний конфликт активным',
-          privateNotes: 'Не подсказывать игроку скрытый финал.',
-          publicPersona: 'Сдержанный мальчик, который старается казаться взрослым.',
         },
         summary: 'Заполнить агента Артема.',
       },
@@ -278,10 +276,8 @@ describe('story character profile model', () => {
 
     expect(proposal?.changes).toEqual([
       expect.objectContaining({ field: 'enabled', nextValue: 'Включен' }),
-      expect.objectContaining({ field: 'publicPersona' }),
       expect.objectContaining({ field: 'goalsText' }),
       expect.objectContaining({ field: 'boundariesText' }),
-      expect.objectContaining({ field: 'privateNotes' }),
     ]);
 
     const nextForm = proposal!.changes.reduce(applyCharacterAgentProposalChange, form);
@@ -291,8 +287,6 @@ describe('story character profile model', () => {
       displayName: 'Артем',
       enabled: true,
       goalsText: 'Защищать сестру\nДержать внутренний конфликт активным',
-      privateNotes: 'Не подсказывать игроку скрытый финал.',
-      publicPersona: 'Сдержанный мальчик, который старается казаться взрослым.',
     });
   });
 });
@@ -320,8 +314,6 @@ function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent
     entityId: 'character-anna',
     enabled: false,
     displayName: 'Анна',
-    publicPersona: '',
-    privateNotes: '',
     goals: [],
     boundaries: [],
     createdAt: timestamp,

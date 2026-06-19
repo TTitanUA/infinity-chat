@@ -26,8 +26,6 @@ export async function enableMissingSelectedCharacterAgents(input: {
           displayName: agent.displayName || agent.characterName,
           enabled: true,
           goals: agent.goals,
-          privateNotes: '',
-          publicPersona: agent.publicPersona || agent.characterSummary,
         },
       }),
     ),

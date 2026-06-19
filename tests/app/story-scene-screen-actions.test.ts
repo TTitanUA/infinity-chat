@@ -17,7 +17,6 @@ describe('story scene screen actions', () => {
           entityId: 'hero',
           id: null,
           displayName: '',
-          publicPersona: '',
         }),
         characterAgent({
           characterName: 'Мила',
@@ -26,7 +25,6 @@ describe('story scene screen actions', () => {
           enabled: false,
           entityId: 'mila',
           id: null,
-          publicPersona: 'Отвечает мягко.',
         }),
         characterAgent({
           enabled: false,
@@ -58,8 +56,6 @@ describe('story scene screen actions', () => {
         displayName: 'Герой',
         enabled: true,
         goals: ['держать фокус'],
-        privateNotes: '',
-        publicPersona: 'Главный участник сцены.',
       },
     });
     expect(updateAgent).toHaveBeenNthCalledWith(2, {
@@ -70,8 +66,6 @@ describe('story scene screen actions', () => {
         displayName: 'Мила как агент',
         enabled: true,
         goals: ['держать фокус'],
-        privateNotes: '',
-        publicPersona: 'Отвечает мягко.',
       },
     });
   });
@@ -87,7 +81,6 @@ function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent
     characterSummary: 'Главный участник сцены.',
     enabled: true,
     displayName: 'Герой',
-    publicPersona: 'Собранный и внимательный.',
     goals: ['держать фокус'],
     boundaries: ['не ломать сцену'],
     createdAt: timestamp,

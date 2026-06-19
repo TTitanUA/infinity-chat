@@ -7,6 +7,7 @@ import {
   buildEntityAssistantSessionCreateInput,
   clamp,
   createAssistantSessionMarker,
+  formatCharacterContextResponse,
   formatProfileFieldHints,
   getAssistantCopy,
   getAssistantCreatedBy,
@@ -16,6 +17,7 @@ import {
   getMessageRoleLabel,
   isCharacterAssistantSession,
   parseEntityAgentPatchToolCall,
+  parseEntityContextRequestToolCall,
   parseEntityProfilePatchToolCall,
   replaceRegeneratedAssistantMessage,
   type CharacterAssistantMessage,
@@ -25,7 +27,9 @@ import {
 } from '@features/story/story-character-assistant-drawer-model';
 import {
   CHARACTER_AGENT_PATCH_TOOL_NAME,
+  CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
   parseCharacterAgentPatchToolCall,
+  parseCharacterContextRequestToolCall,
 } from '@features/story/story-character-assistant-tools';
 
 const timestamp = '2026-05-29T10:00:00.000Z';
@@ -175,15 +179,12 @@ describe('story character assistant drawer model', () => {
           displayName: 'Анна-агент',
           enabled: false,
           goalsText: 'Держать сцену живой.',
-          privateNotes: 'Скрытая заметка',
-          publicPersona: 'Осторожная соседка.',
         },
       }),
     );
     expect(characterPrompt).toContain(CHARACTER_AGENT_PATCH_TOOL_NAME);
     expect(characterPrompt).toContain('Текущая конфигурация агента персонажа');
-    expect(characterPrompt).toContain('"publicPersona": "Осторожная соседка."');
-    expect(characterPrompt).not.toContain('Скрытая заметка');
+    expect(characterPrompt).toContain('"displayName": "Анна-агент"');
     expect(buildEntityAssistantPrompt('group', project, profile())).toContain(
       'Группа не является одним человеком',
     );
@@ -266,10 +267,8 @@ describe('story character assistant drawer model', () => {
           summary: 'Заполнить агента',
           enabled: true,
           displayName: 'Артем',
-          publicPersona: 'Говорит сдержанно и держит фокус сцены.',
           goals: ['защищать сестру', 'не раскрывать ритуал слишком рано'],
           boundaries: ['не знать чужие секреты без сцены'],
-          privateNotes: 'Следит за темой взросления.',
         }),
       )?.patch,
     ).toEqual({
@@ -277,8 +276,6 @@ describe('story character assistant drawer model', () => {
       displayName: 'Артем',
       enabled: true,
       goals: 'защищать сестру\nне раскрывать ритуал слишком рано',
-      privateNotes: 'Следит за темой взросления.',
-      publicPersona: 'Говорит сдержанно и держит фокус сцены.',
     });
     expect(
       parseEntityAgentPatchToolCall(
@@ -286,7 +283,7 @@ describe('story character assistant drawer model', () => {
         JSON.stringify({
           tool: CHARACTER_AGENT_PATCH_TOOL_NAME,
           summary: 'Настроить агента',
-          publicPersona: 'Держит реплики короткими.',
+          displayName: 'Держит реплики короткими.',
         }),
       )?.summary,
     ).toBe('Настроить агента');
@@ -296,7 +293,7 @@ describe('story character assistant drawer model', () => {
         JSON.stringify({
           tool: CHARACTER_AGENT_PATCH_TOOL_NAME,
           summary: 'Настроить агента',
-          publicPersona: 'Держит реплики короткими.',
+          displayName: 'Держит реплики короткими.',
         }),
       ),
     ).toBeNull();
@@ -304,6 +301,92 @@ describe('story character assistant drawer model', () => {
     expect(getAssistantProfileLabel('character')).toBe('персонажа');
     expect(getAssistantProfileLabel('group')).toBe('группы');
     expect(getAssistantProfileLabel('location')).toBe('локации');
+  });
+
+  it('parses on-request context tool calls and ignores non-character kinds', () => {
+    expect(
+      parseCharacterContextRequestToolCall(
+        JSON.stringify({
+          tool: CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
+          summary: 'нужны соседи и черновик',
+          draft: true,
+          entities: ['CH_BORIS_1', 'Двор'],
+        }),
+      ),
+    ).toEqual({
+      allEntities: false,
+      draft: true,
+      entities: ['CH_BORIS_1', 'Двор'],
+      summary: 'нужны соседи и черновик',
+    });
+    expect(
+      parseCharacterContextRequestToolCall(
+        JSON.stringify({ tool: CHARACTER_CONTEXT_REQUEST_TOOL_NAME, entities: ['*'] }),
+      ),
+    ).toMatchObject({ allEntities: true, draft: false, entities: [] });
+    // No requested payload (no draft, no entities) → not a usable request.
+    expect(
+      parseCharacterContextRequestToolCall(
+        JSON.stringify({ tool: CHARACTER_CONTEXT_REQUEST_TOOL_NAME, summary: 'пусто' }),
+      ),
+    ).toBeNull();
+    expect(parseCharacterContextRequestToolCall(JSON.stringify({ tool: 'other.tool' }))).toBeNull();
+    // Dispatcher only wires the context tool for character assistants.
+    const requestJson = JSON.stringify({
+      tool: CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
+      draft: true,
+    });
+    expect(parseEntityContextRequestToolCall('character', requestJson)?.draft).toBe(true);
+    expect(parseEntityContextRequestToolCall('group', requestJson)).toBeNull();
+    expect(parseEntityContextRequestToolCall('location', requestJson)).toBeNull();
+  });
+
+  it('exposes the roster and request_context tool only when extra context is provided', () => {
+    const project = storyProject({ title: 'Тихий город' });
+    const withoutContext = buildEntityAssistantPrompt('character', project, profile());
+
+    expect(withoutContext).not.toContain(CHARACTER_CONTEXT_REQUEST_TOOL_NAME);
+    expect(withoutContext).not.toContain('Другие сущности проекта');
+
+    const withContext = buildEntityAssistantPrompt('character', project, profile(), {
+      draftAvailable: true,
+      roster: [
+        { kindId: 'character', label: 'Борис', refSlug: 'CH_BORIS_1', summary: 'Сосед сверху.' },
+        { kindId: 'location', label: 'Двор', refSlug: 'LOC_YARD_1', summary: '' },
+      ],
+    });
+
+    expect(withContext).toContain(CHARACTER_CONTEXT_REQUEST_TOOL_NAME);
+    expect(withContext).toContain('Другие сущности проекта');
+    expect(withContext).toContain('- Борис (CH_BORIS_1, character) — Сосед сверху.');
+    expect(withContext).toContain('- Двор (LOC_YARD_1, location)');
+  });
+
+  it('formats fetched context with draft, entity attributes and missing refs', () => {
+    const response = formatCharacterContextResponse({
+      draftMarkdown: 'Городок у моря.',
+      entities: [
+        {
+          attributes: { appearance: 'седые волосы', goals: '' },
+          kindId: 'character',
+          label: 'Борис',
+          refSlug: 'CH_BORIS_1',
+          summary: 'Сосед сверху.',
+          visibility: 'assistant-visible',
+        },
+      ],
+      missing: ['CH_GHOST_9'],
+    });
+
+    expect(response).toContain('[Контекст по запросу ассистента]');
+    expect(response).toContain('## Черновик/сеттинг истории\nГородок у моря.');
+    expect(response).toContain('## Борис (CH_BORIS_1, character)');
+    expect(response).toContain('- appearance: седые волосы');
+    expect(response).not.toContain('- goals:');
+    expect(response).toContain('Не найдены сущности: CH_GHOST_9.');
+    expect(formatCharacterContextResponse({ draftMarkdown: null, entities: [], missing: [] })).toContain(
+      'Запрошенный контекст недоступен.',
+    );
   });
 
   it('derives message labels, latest assistant message and regeneration windows', () => {

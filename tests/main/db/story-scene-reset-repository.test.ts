@@ -196,8 +196,6 @@ describe('story scene reset repository', () => {
         config: {
           enabled: true,
           displayName: 'Алина',
-          publicPersona: '',
-          privateNotes: '',
           goals: [],
           boundaries: [],
         },

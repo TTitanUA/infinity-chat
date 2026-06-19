@@ -57,8 +57,6 @@ export type StoryCharacterAgentListRow = {
   readonly character_summary: string;
   readonly enabled: boolean;
   readonly display_name: string;
-  readonly public_persona: string;
-  readonly private_notes: string;
   readonly goals_json: JsonValue;
   readonly boundaries_json: JsonValue;
   readonly initiative: StoryInitiativeScale;
@@ -86,8 +84,6 @@ const AGENT_COLUMNS = [
   'entity_id',
   'enabled',
   'display_name',
-  'public_persona',
-  'private_notes',
   'goals_json',
   'boundaries_json',
   'settings_json',
@@ -128,8 +124,6 @@ export function createStoryCharacterAgentsRepository(
           entity_id: input.entityId,
           enabled: config.enabled,
           display_name: config.displayName,
-          public_persona: config.publicPersona,
-          private_notes: config.privateNotes,
           goals_json: jsonb(config.goals),
           boundaries_json: jsonb(config.boundaries),
           settings_json: jsonb({ initiative: config.initiative, voice: config.voice }),
@@ -140,8 +134,6 @@ export function createStoryCharacterAgentsRepository(
           oc.column('entity_id').doUpdateSet({
             enabled: config.enabled,
             display_name: config.displayName,
-            public_persona: config.publicPersona,
-            private_notes: config.privateNotes,
             goals_json: jsonb(config.goals),
             boundaries_json: jsonb(config.boundaries),
             settings_json: jsonb({ initiative: config.initiative, voice: config.voice }),
@@ -173,8 +165,6 @@ export function createStoryCharacterAgentsRepository(
           sql<string>`COALESCE(story_character_agents.display_name, story_entities.label)`.as(
             'display_name',
           ),
-          sql<string>`COALESCE(story_character_agents.public_persona, '')`.as('public_persona'),
-          sql<string>`COALESCE(story_character_agents.private_notes, '')`.as('private_notes'),
           sql<JsonValue>`COALESCE(story_character_agents.goals_json, '[]'::jsonb)`.as('goals_json'),
           sql<JsonValue>`COALESCE(story_character_agents.boundaries_json, '[]'::jsonb)`.as(
             'boundaries_json',
@@ -201,8 +191,6 @@ export function createStoryCharacterAgentsRepository(
         character_summary: row.character_summary,
         enabled: row.enabled,
         display_name: row.display_name,
-        public_persona: row.public_persona,
-        private_notes: row.private_notes,
         goals_json: decodeJson<JsonValue>(row.goals_json),
         boundaries_json: decodeJson<JsonValue>(row.boundaries_json),
         initiative: readStoryInitiativeFromSettings(row.settings_json),

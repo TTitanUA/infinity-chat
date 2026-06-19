@@ -46,9 +46,7 @@ export type CharacterAgentProposalField =
   | 'boundariesText'
   | 'displayName'
   | 'enabled'
-  | 'goalsText'
-  | 'privateNotes'
-  | 'publicPersona';
+  | 'goalsText';
 
 export type CharacterProposalField =
   | 'importance'
@@ -216,12 +214,6 @@ export function createCharacterAgentProposal(
     previousValue: form.agent.displayName,
   });
   addAgentProposalChange(changes, {
-    field: 'publicPersona',
-    label: 'Публичная персона',
-    nextValue: patch.publicPersona,
-    previousValue: form.agent.publicPersona,
-  });
-  addAgentProposalChange(changes, {
     field: 'goalsText',
     label: 'Цели агента',
     nextValue: patch.goals,
@@ -232,12 +224,6 @@ export function createCharacterAgentProposal(
     label: 'Ограничения агента',
     nextValue: patch.boundaries,
     previousValue: form.agent.boundariesText,
-  });
-  addAgentProposalChange(changes, {
-    field: 'privateNotes',
-    label: 'Приватные заметки',
-    nextValue: patch.privateNotes,
-    previousValue: form.agent.privateNotes,
   });
 
   if (changes.length === 0) {

@@ -1,5 +1,6 @@
 export const CHARACTER_PROFILE_PATCH_TOOL_NAME = 'character.propose_profile_patch';
 export const CHARACTER_AGENT_PATCH_TOOL_NAME = 'character.propose_agent_patch';
+export const CHARACTER_CONTEXT_REQUEST_TOOL_NAME = 'character.request_context';
 
 const CHARACTER_PROFILE_PATCH_FIELD_KEYS = [
   'appearance',
@@ -34,14 +35,98 @@ export type CharacterAgentPatch = {
   readonly displayName?: string;
   readonly enabled?: boolean;
   readonly goals?: string;
-  readonly privateNotes?: string;
-  readonly publicPersona?: string;
 };
 
 export type CharacterAgentPatchToolCall = {
   readonly patch: CharacterAgentPatch;
   readonly summary: string;
 };
+
+/**
+ * On-demand context request. The base character prompt stays small (good for the local model) and
+ * carries only a compact roster of other entities; when the assistant needs the project draft or
+ * the full details of specific entities, it emits this tool call and the drawer fetches + feeds the
+ * data back as a follow-up message. `allEntities` is the "give me everything" shortcut (`*`/`all`).
+ */
+export type CharacterContextRequestToolCall = {
+  readonly allEntities: boolean;
+  readonly draft: boolean;
+  readonly entities: readonly string[];
+  readonly summary: string;
+};
+
+export function parseCharacterContextRequestToolCall(
+  content: string,
+): CharacterContextRequestToolCall | null {
+  for (const candidate of getJsonCandidates(content)) {
+    const toolCall = readCharacterContextRequestToolCall(parseJson(candidate));
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readCharacterContextRequestToolCall(
+  value: unknown,
+): CharacterContextRequestToolCall | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const toolName = readString(value.tool) ?? readString(value.name);
+
+  if (toolName !== CHARACTER_CONTEXT_REQUEST_TOOL_NAME) {
+    return null;
+  }
+
+  const argumentsValue = isRecord(value.arguments)
+    ? value.arguments
+    : isRecord(value.input)
+      ? value.input
+      : value;
+  const draft = readBoolean(argumentsValue.draft) === true;
+  const rawEntities = readEntityRefList(argumentsValue.entities);
+  const allEntities = rawEntities.some((entity) => isAllEntitiesToken(entity));
+  const entities = rawEntities.filter((entity) => !isAllEntitiesToken(entity));
+
+  if (!draft && !allEntities && entities.length === 0) {
+    return null;
+  }
+
+  return {
+    allEntities,
+    draft,
+    entities,
+    summary: readString(argumentsValue.summary) ?? readString(value.summary) ?? 'Запрос контекста.',
+  };
+}
+
+function readEntityRefList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  if (typeof value === 'string') {
+    return value
+      .split(/[,;\n]/u)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+}
+
+function isAllEntitiesToken(value: string): boolean {
+  const normalized = value.trim().toLocaleLowerCase('ru-RU');
+
+  return normalized === '*' || normalized === 'all' || normalized === 'все';
+}
 
 export function parseCharacterProfilePatchToolCall(
   content: string,
@@ -206,26 +291,18 @@ function readCharacterAgentPatchToolCall(value: unknown): CharacterAgentPatchToo
     readScalarString(patchValue.displayName) ?? readScalarString(patchValue.display_name);
   const enabled = readBoolean(patchValue.enabled);
   const goals = readListText(patchValue.goals) ?? readListText(patchValue.goalsText);
-  const privateNotes =
-    readScalarString(patchValue.privateNotes) ?? readScalarString(patchValue.private_notes);
-  const publicPersona =
-    readScalarString(patchValue.publicPersona) ?? readScalarString(patchValue.public_persona);
   const patch: CharacterAgentPatch = {
     ...(boundaries === null ? {} : { boundaries }),
     ...(displayName === null ? {} : { displayName }),
     ...(enabled === null ? {} : { enabled }),
     ...(goals === null ? {} : { goals }),
-    ...(privateNotes === null ? {} : { privateNotes }),
-    ...(publicPersona === null ? {} : { publicPersona }),
   };
 
   if (
     patch.boundaries === undefined &&
     patch.displayName === undefined &&
     patch.enabled === undefined &&
-    patch.goals === undefined &&
-    patch.privateNotes === undefined &&
-    patch.publicPersona === undefined
+    patch.goals === undefined
   ) {
     return null;
   }

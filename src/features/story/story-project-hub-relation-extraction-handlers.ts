@@ -98,6 +98,7 @@ export type StoryHubRelationExtractionHandlers = {
 export type StoryHubRelationExtractionHandlersInput<
   TSession extends StoryHubRelationCandidateSession & StoryHubRelationProfileSession,
 > = {
+  readonly authorPerspective?: StoryHubRelationProfilePersistenceFlowInput['authorPerspective'];
   readonly createCreativeRuntimeSettings: StoryHubRelationProfileExpansionFlowInput<TSession>['createCreativeRuntimeSettings'];
   readonly createLowPrecisionRuntimeSettings: StoryHubRelationCandidateExtractionFlowInput<TSession>['createLowPrecisionRuntimeSettings'];
   readonly createRelation: StoryHubRelationProfilePersistenceFlowInput['createRelation'];
@@ -151,6 +152,7 @@ export function createStoryHubRelationExtractionHandlers<
   startCandidateExpansion = startStoryHubExtractionCandidateExpansion,
   startProfilePersistence = startStoryHubExtractionProfilePersistence,
   updateSessionPrompt,
+  authorPerspective,
 }: StoryHubRelationExtractionHandlersInput<TSession>): StoryHubRelationExtractionHandlers {
   return {
     continueExtraction: async (): Promise<void> => {
@@ -224,6 +226,7 @@ export function createStoryHubRelationExtractionHandlers<
       }
 
       await runProfilePersistenceFlow({
+        ...(authorPerspective === undefined ? {} : { authorPerspective }),
         createRelation,
         profiles: selectedProfiles,
         projectId,

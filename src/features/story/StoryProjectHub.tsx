@@ -457,6 +457,7 @@ export function StoryProjectHub({
 
   const relationExtractionHandlers =
     createStoryHubRelationExtractionHandlers<StoryLayerAssistantSession>({
+      authorPerspective: (input) => window.infinity.storyCodex.authorRelationPerspective(input),
       createCreativeRuntimeSettings,
       createLowPrecisionRuntimeSettings,
       createRelation: (input) => window.infinity.storyCodex.createRelation(input),

@@ -118,6 +118,7 @@ const bridge: ElectronBridge = {
     createTemplate: (input) => invokeDomain('storyLibrary:createTemplate', input),
     updateTemplate: (input) => invokeDomain('storyLibrary:updateTemplate', input),
     deleteTemplate: (input) => invokeDomain('storyLibrary:deleteTemplate', input),
+    assist: (input) => invokeDomain('storyLibrary:assist', input),
   },
   messages: {
     listRecent: (input) => invokeDomain('messages:listRecent', input),

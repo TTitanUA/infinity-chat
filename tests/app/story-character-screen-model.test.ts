@@ -36,7 +36,6 @@ describe('story character screen model', () => {
       characterAgent({
         displayName: 'Анна-агент',
         enabled: true,
-        publicPersona: 'Вежливая, но осторожная.',
         goals: ['Проверить героя', 'Сохранить тайну'],
         boundaries: ['Не раскрывать письмо'],
       }),
@@ -61,8 +60,6 @@ describe('story character screen model', () => {
         displayName: 'Анна-агент',
         enabled: true,
         goalsText: 'Проверить героя\nСохранить тайну',
-        privateNotes: '',
-        publicPersona: 'Вежливая, но осторожная.',
       },
     });
   });
@@ -195,8 +192,6 @@ function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent
     entityId: 'character-anna',
     enabled: false,
     displayName: 'Анна',
-    publicPersona: '',
-    privateNotes: '',
     goals: [],
     boundaries: [],
     createdAt: timestamp,

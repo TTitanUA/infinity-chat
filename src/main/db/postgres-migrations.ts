@@ -28,6 +28,7 @@ import storySubjectiveScopeSql from '../../../migrations/postgres/0026_story_sub
 import storyEntityRevisionsSql from '../../../migrations/postgres/0027_story_entity_revisions.sql?raw';
 import storyAttributeLibrarySql from '../../../migrations/postgres/0028_story_attribute_library.sql?raw';
 import dropProfileFieldAiEditableSql from '../../../migrations/postgres/0029_drop_profile_field_ai_editable.sql?raw';
+import dropCharacterAgentLegacyPersonaSql from '../../../migrations/postgres/0030_drop_character_agent_legacy_persona.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -174,5 +175,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0029_drop_profile_field_ai_editable',
     name: 'drop profile field ai_editable flag',
     sql: dropProfileFieldAiEditableSql,
+  },
+  {
+    id: '0030_drop_character_agent_legacy_persona',
+    name: 'drop character agent legacy persona/notes columns',
+    sql: dropCharacterAgentLegacyPersonaSql,
   },
 ];

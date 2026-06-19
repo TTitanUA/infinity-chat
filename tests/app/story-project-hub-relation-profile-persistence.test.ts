@@ -14,9 +14,12 @@ const profile = (overrides: Partial<StoryHubRelationProfile> = {}): StoryHubRela
   profileProse: 'Их связь держится на быте, привычке и старой недосказанности.',
   relationType: 'супруги',
   sourceEntityId: 'character-grandma',
+  sourcePerspective: null,
   strength: 75,
   summary: 'Бабушка и дедушка давно вместе, но спорят о прошлом.',
   targetEntityId: 'character-grandpa',
+  targetPerspective: null,
+  visibility: 'assistant-visible',
   ...overrides,
 });
 
@@ -110,6 +113,62 @@ describe('story-project-hub-relation-profile-persistence', () => {
     expect(JSON.stringify(createRelation.mock.calls.map(([input]) => input))).not.toMatch(
       /candidateId|label|profileProse|summary/u,
     );
+  });
+
+  it('passes proposed visibility and seeds both per-side perspectives into L2', async () => {
+    const createRelation = vi.fn(async () => storyRelation({ visibility: 'private' }));
+    const authorPerspective = vi.fn(async (input: IpcRequest<'storyCodex:authorRelationPerspective'>) => ({
+      ...input,
+      band: input.band ?? null,
+    }));
+
+    await persistStoryHubRelationProfiles({
+      authorPerspective,
+      createRelation,
+      profiles: [
+        profile({
+          visibility: 'private',
+          sourcePerspective: { band: 2, summary: 'Бабушка опекает деда.' },
+          targetPerspective: { band: -1, summary: 'Дед ворчит на опеку.' },
+        }),
+      ],
+      projectId: 'project-1',
+    });
+
+    expect(createRelation).toHaveBeenCalledWith(
+      expect.objectContaining({ visibility: 'private' }),
+    );
+    expect(authorPerspective).toHaveBeenCalledTimes(2);
+    expect(authorPerspective).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      holderEntityId: 'character-grandma',
+      targetEntityId: 'character-grandpa',
+      summary: 'Бабушка опекает деда.',
+      band: 2,
+    });
+    expect(authorPerspective).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      holderEntityId: 'character-grandpa',
+      targetEntityId: 'character-grandma',
+      summary: 'Дед ворчит на опеку.',
+      band: -1,
+    });
+  });
+
+  it('skips perspective writes when no perspective summary was proposed', async () => {
+    const authorPerspective = vi.fn(async (input: IpcRequest<'storyCodex:authorRelationPerspective'>) => ({
+      ...input,
+      band: input.band ?? null,
+    }));
+
+    await persistStoryHubRelationProfiles({
+      authorPerspective,
+      createRelation: vi.fn(async () => storyRelation()),
+      profiles: [profile()],
+      projectId: 'project-1',
+    });
+
+    expect(authorPerspective).not.toHaveBeenCalled();
   });
 
   it('propagates createRelation failures for Hub relation-specific error handling', async () => {

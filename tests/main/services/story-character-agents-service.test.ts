@@ -56,16 +56,10 @@ describe('story character agents service', () => {
           characterName: 'Анна',
           enabled: false,
           displayName: 'Анна',
-          publicPersona: '',
           goals: [],
           boundaries: [],
         }),
       ]);
-      expect(
-        await fixture.backend.services.storyCharacterAgents.listCharacterAgents({
-          projectId: project.id,
-        }),
-      ).toEqual([expect.not.objectContaining({ privateNotes: expect.any(String) })]);
 
       const updated = await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
         projectId: project.id,
@@ -73,8 +67,6 @@ describe('story character agents service', () => {
         config: {
           enabled: true,
           displayName: 'Анна',
-          publicPersona: 'Мягкая, но внимательная.',
-          privateNotes: 'SECRET_SERVICE_NOTE хранит старое письмо.',
           goals: ['не выдать тревогу'],
           boundaries: ['не раскрывать письмо'],
         },
@@ -87,8 +79,6 @@ describe('story character agents service', () => {
         characterName: 'Анна',
         enabled: true,
         displayName: 'Анна',
-        publicPersona: 'Мягкая, но внимательная.',
-        privateNotes: 'SECRET_SERVICE_NOTE хранит старое письмо.',
         goals: ['не выдать тревогу'],
         boundaries: ['не раскрывать письмо'],
       });
@@ -101,14 +91,8 @@ describe('story character agents service', () => {
           id: updated.id,
           refSlug: 'CH_ANNA_1',
           enabled: true,
-          publicPersona: 'Мягкая, но внимательная.',
         }),
       ]);
-      await expect(
-        fixture.backend.services.storyCharacterAgents.listCharacterAgents({
-          projectId: project.id,
-        }),
-      ).resolves.toEqual([expect.not.objectContaining({ privateNotes: expect.any(String) })]);
     } finally {
       await fixture.cleanup();
     }

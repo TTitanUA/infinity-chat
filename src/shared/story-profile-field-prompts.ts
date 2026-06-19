@@ -7,6 +7,7 @@ export type StoryProfilePromptJsonValue =
   | { readonly [key: string]: StoryProfilePromptJsonValue };
 
 export type StoryProfilePromptField = {
+  readonly defaultVisibility?: string | null;
   readonly description?: string | null;
   readonly fieldType?: string | null;
   readonly genderScope?: string | null;
@@ -46,6 +47,7 @@ export function formatStoryProfileFieldPromptLine(
     field.genderScope && field.genderScope !== 'all'
       ? `genderScope=${normalizeInlineText(field.genderScope)}`
       : '',
+    field.defaultVisibility === 'private' ? 'visibility=private' : '',
     `settings=${formatStoryProfileFieldSettings(field.settings)}`,
     field.description ? `description=${normalizeInlineText(field.description)}` : '',
     field.promptHint ? `aiHint=${normalizeInlineText(field.promptHint)}` : '',

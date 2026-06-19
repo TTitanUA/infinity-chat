@@ -61,6 +61,7 @@ import { createStorySceneCompletionSummaryRegenerator } from '@main/story/story-
 import { createStorySceneMemoryReflectionRegenerator } from '@main/story/story-scene-memory-reflection-regenerator';
 import { createStorySceneCanonExtractor } from '@main/story/story-scene-canon-extractor';
 import { createStorySceneGoalDraftGenerator } from '@main/story/story-scene-goal-draft';
+import { createStoryAttributeLibraryAssistant } from '@main/story/story-attribute-library-assistant';
 import { createStorySceneStorylineExtractor } from '@main/story/story-scene-storyline-extractor';
 import { createStorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
 import { createStorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
@@ -405,6 +406,10 @@ export function createBackendServices(
     repositories,
     adapterRegistry: providerAdapters,
   });
+  const storyAttributeLibraryAssistant = createStoryAttributeLibraryAssistant({
+    repositories,
+    adapterRegistry: providerAdapters,
+  });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -448,7 +453,9 @@ export function createBackendServices(
         ? { fileVaultToken: options.localServicesConfig.fileVault.token }
         : {}),
     }),
-    storyAttributeLibrary: createStoryAttributeLibraryService(repositories),
+    storyAttributeLibrary: createStoryAttributeLibraryService(repositories, {
+      assistant: storyAttributeLibraryAssistant,
+    }),
     storyCharacterAgents: createStoryCharacterAgentsService(repositories),
     storyCodex: createStoryCodexService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),

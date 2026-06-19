@@ -230,6 +230,32 @@ describe('story-project-hub-layer-prompts', () => {
     );
   });
 
+  it('marks private fields with visibility=private and appends the privacy legend', () => {
+    const output = formatStoryProfileFieldsForPrompt([
+      profileField({ key: 'role', label: 'Роль', sortOrder: 1 }),
+      profileField({
+        defaultVisibility: 'private',
+        key: 'fears',
+        label: 'Страхи',
+        sortOrder: 2,
+      }),
+    ]);
+
+    expect(output).toContain('- fears (Страхи): type=text; format=plain; required=false; visibility=private; settings=none');
+    // Public field carries no visibility token.
+    expect(output).toContain('- role (Роль): type=text; format=plain; required=false; settings=none');
+    expect(output).toContain('Пометка visibility=private — приватное поле');
+  });
+
+  it('omits the privacy legend when no active field is private', () => {
+    const output = formatStoryProfileFieldsForPrompt([
+      profileField({ defaultVisibility: 'public', key: 'role', label: 'Роль', sortOrder: 1 }),
+    ]);
+
+    expect(output).not.toContain('visibility=private');
+    expect(output).not.toContain('Пометка visibility=private');
+  });
+
   it('builds storyline scout prompts with storyline and non-storyline directories separated', () => {
     const prompt = createStorylineCandidateSearchSystemPrompt({
       draftMarkdown: 'Максим должен решить, доверять ли местным детям.',

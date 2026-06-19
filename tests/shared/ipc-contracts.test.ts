@@ -2345,8 +2345,6 @@ describe('shared IPC contracts', () => {
       characterSummary: 'Соседка из квартиры напротив.',
       enabled: true,
       displayName: 'Анна',
-      publicPersona: 'Внимательная и мягкая.',
-      privateNotes: 'SECRET_CONTRACT_NOTE хранит письмо.',
       initiative: 'med',
       voice: 'natural',
       goals: ['понять настроение игрока'],
@@ -2363,7 +2361,6 @@ describe('shared IPC contracts', () => {
       characterSummary: 'Соседка из квартиры напротив.',
       enabled: true,
       displayName: 'Анна',
-      publicPersona: 'Внимательная и мягкая.',
       initiative: 'med',
       voice: 'natural',
       goals: ['понять настроение игрока'],
@@ -2382,9 +2379,6 @@ describe('shared IPC contracts', () => {
     expect(ipcContracts['storyCharacterAgents:list'].output.parse([agentListItem])).toEqual([
       agentListItem,
     ]);
-    expect(ipcContracts['storyCharacterAgents:list'].output.safeParse([agentDto]).success).toBe(
-      false,
-    );
     expect(
       ipcContracts['storyCharacterAgents:update'].input.parse({
         projectId: 'project-1',
@@ -2392,8 +2386,6 @@ describe('shared IPC contracts', () => {
         config: {
           enabled: true,
           displayName: '  Анна  ',
-          publicPersona: '  Внимательная.  ',
-          privateNotes: '  SECRET_CONTRACT_NOTE  ',
           goals: ['  понять игрока  ', 'понять игрока'],
           boundaries: ['  не раскрывать письмо  '],
         },
@@ -2404,8 +2396,6 @@ describe('shared IPC contracts', () => {
       config: {
         enabled: true,
         displayName: 'Анна',
-        publicPersona: 'Внимательная.',
-        privateNotes: 'SECRET_CONTRACT_NOTE',
         initiative: 'med',
         voice: 'natural',
         goals: ['понять игрока'],

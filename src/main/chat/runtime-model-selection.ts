@@ -59,7 +59,18 @@ export async function resolveRuntimeChatModel(input: {
     });
   }
 
-  const stored = await input.repositories.appSettings.get<unknown>(DEFAULT_MODELS_KEY);
+  return resolveDefaultChatModel(input.repositories);
+}
+
+/**
+ * Resolve the app-wide default chat model (set in Settings), independent of any project. Used by
+ * project-less assistants such as the global attribute library. Returns null when no default is
+ * configured or the configured model is no longer available.
+ */
+export async function resolveDefaultChatModel(
+  repositories: Repositories,
+): Promise<RuntimeChatModelSelection | null> {
+  const stored = await repositories.appSettings.get<unknown>(DEFAULT_MODELS_KEY);
 
   if (stored === null) {
     return null;
@@ -71,7 +82,7 @@ export async function resolveRuntimeChatModel(input: {
     return null;
   }
 
-  return getAvailableChatModel(input.repositories, {
+  return getAvailableChatModel(repositories, {
     providerId: parsed.providerId,
     chatModelId: parsed.chatModelId,
     source: 'app',

@@ -3,11 +3,16 @@ export const routePaths = {
   healthStartup: '/health/startup',
   home: '/',
   library: '/library',
+  libraryTemplateCreate: '/library/create',
   newProject: '/projects/new',
   projects: '/projects',
   settings: '/settings',
   setup: '/setup',
 } as const;
+
+export function libraryTemplateEditPath(templateId: string): string {
+  return `/library/${templateId}/edit`;
+}
 
 export function projectPath(projectId: string): string {
   return `/projects/${projectId}`;

@@ -60,8 +60,6 @@ export type CharacterAgentDraft = {
   readonly goalsText: string;
   readonly initiative: StoryInitiativeScale;
   readonly voice: StoryVoiceScale;
-  readonly privateNotes: string;
-  readonly publicPersona: string;
 };
 
 export type CharacterForm = {
@@ -175,8 +173,6 @@ export function createCharacterForm(
       goalsText: (agent?.goals ?? []).join('\n'),
       initiative: agent?.initiative ?? 'med',
       voice: agent?.voice ?? 'natural',
-      privateNotes: '',
-      publicPersona: agent?.publicPersona ?? summary,
     },
     label,
     name,
@@ -245,7 +241,6 @@ export function createAssistantProfile(
       displayName: form.agent.displayName,
       enabled: form.agent.enabled,
       goalsText: form.agent.goalsText,
-      publicPersona: form.agent.publicPersona,
     },
     description: form.summary,
     displayName,
@@ -329,8 +324,6 @@ export function createAgentConfig(agentDraft: CharacterAgentDraft) {
     goals: textToList(agentDraft.goalsText),
     initiative: agentDraft.initiative,
     voice: agentDraft.voice,
-    privateNotes: agentDraft.privateNotes.trim(),
-    publicPersona: agentDraft.publicPersona.trim(),
   };
 }
 

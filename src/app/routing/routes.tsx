@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { StartupGate } from '@app/bootstrap/StartupGate';
 import {
+  libraryTemplateEditPath,
   projectPath,
   projectSessionCompletionReviewPath,
   projectSessionPath,
@@ -20,6 +21,7 @@ import {
 import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
 import { StoryAttributeLibraryScreen } from '@features/library/StoryAttributeLibraryScreen';
+import { StoryAttributeLibraryTemplateScreen } from '@features/library/StoryAttributeLibraryTemplateScreen';
 import { NewProjectScreen } from '@features/projects/NewProjectScreen';
 import { ProjectScreen } from '@features/projects/ProjectScreen';
 import { ProjectSessionScreen } from '@features/projects/ProjectSessionScreen';
@@ -186,6 +188,18 @@ const libraryRoute = createRoute({
   component: LibraryRouteScreen,
 });
 
+const libraryTemplateCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library/create',
+  component: LibraryTemplateCreateRouteScreen,
+});
+
+const libraryTemplateEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library/$templateId/edit',
+  component: LibraryTemplateEditRouteScreen,
+});
+
 function RootLayout(): JSX.Element {
   return (
     <StartupGate>
@@ -251,7 +265,49 @@ function LibraryRouteScreen(): JSX.Element {
     void navigate({ to: routePaths.projects });
   }
 
-  return <StoryAttributeLibraryScreen onBack={handleBack} />;
+  function handleCreate(): void {
+    void navigate({ to: routePaths.libraryTemplateCreate });
+  }
+
+  function handleEdit(templateId: string): void {
+    void navigate({ to: libraryTemplateEditPath(templateId) });
+  }
+
+  return (
+    <StoryAttributeLibraryScreen onBack={handleBack} onCreate={handleCreate} onEdit={handleEdit} />
+  );
+}
+
+function LibraryTemplateCreateRouteScreen(): JSX.Element {
+  const navigate = useNavigate();
+
+  async function handleBackToLibrary(): Promise<void> {
+    await navigate({ to: routePaths.library });
+  }
+
+  return (
+    <StoryAttributeLibraryTemplateScreen
+      onBack={handleBackToLibrary}
+      onSaved={handleBackToLibrary}
+    />
+  );
+}
+
+function LibraryTemplateEditRouteScreen(): JSX.Element {
+  const { templateId } = libraryTemplateEditRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToLibrary(): Promise<void> {
+    await navigate({ to: routePaths.library });
+  }
+
+  return (
+    <StoryAttributeLibraryTemplateScreen
+      templateId={templateId}
+      onBack={handleBackToLibrary}
+      onSaved={handleBackToLibrary}
+    />
+  );
 }
 
 function ProjectRouteScreen(): JSX.Element {
@@ -582,4 +638,6 @@ export const routeTree = rootRoute.addChildren([
   projectSessionCompletionReviewRoute,
   settingsRoute,
   libraryRoute,
+  libraryTemplateCreateRoute,
+  libraryTemplateEditRoute,
 ]);

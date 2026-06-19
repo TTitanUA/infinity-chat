@@ -58,10 +58,59 @@ describe('story-project-hub-relation-profile-parser', () => {
       label: 'Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): летняя база',
       relationType: 'летняя база',
       sourceEntityId: 'character-nika',
+      sourcePerspective: null,
       strength: 100,
       summary: 'Дом задает летнюю базу Ники.',
       targetEntityId: 'location-house',
+      targetPerspective: null,
+      visibility: 'assistant-visible',
     } satisfies NormalizedRelationProfile);
+  });
+
+  it('reads relation visibility and both per-side perspectives', () => {
+    const normalized = parseRelationProfileNormalizationToolCall(
+      JSON.stringify({
+        tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
+        relation: {
+          relationType: 'тайный союз',
+          strength: 70,
+          summary: 'Ника и дом связаны тайным укрытием.',
+          visibility: 'private',
+          sourcePerspective: { summary: 'Ника считает дом единственным убежищем.', band: 3 },
+          targetPerspective: 'Дом — нейтральная декорация.',
+        },
+      }),
+      candidate(),
+    );
+
+    expect(normalized).toMatchObject({
+      visibility: 'private',
+      sourcePerspective: { band: 3, summary: 'Ника считает дом единственным убежищем.' },
+      // A bare string perspective is accepted (lenient), band defaults to null.
+      targetPerspective: { band: null, summary: 'Дом — нейтральная декорация.' },
+    });
+  });
+
+  it('defaults to assistant-visible and null perspectives for unknown/missing values', () => {
+    const normalized = parseRelationProfileNormalizationToolCall(
+      JSON.stringify({
+        tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
+        relation: {
+          relationType: 'сосед',
+          strength: 10,
+          summary: 'Соседи по двору.',
+          visibility: 'totally-bogus',
+          sourcePerspective: { summary: '' },
+        },
+      }),
+      candidate(),
+    );
+
+    expect(normalized).toMatchObject({
+      visibility: 'assistant-visible',
+      sourcePerspective: null,
+      targetPerspective: null,
+    });
   });
 
   it('falls back to candidate relation type, evidence and strength when profile is sparse', () => {

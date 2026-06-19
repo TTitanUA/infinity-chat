@@ -396,7 +396,6 @@ function storyCharacterAgent(overrides: Partial<StoryCharacterAgent> = {}): Stor
     goals: [],
     id: null,
     projectId: 'project-1',
-    publicPersona: '',
     updatedAt: null,
     ...overrides,
   };
@@ -408,7 +407,6 @@ function storyCharacterAgentDto(
   return {
     ...storyCharacterAgent(),
     id: 'agent-maxim',
-    privateNotes: '',
     ...overrides,
   };
 }
@@ -1219,9 +1217,7 @@ function renderProjectRoute({
           entityId: input.entityId,
           goals: input.config.goals ?? [],
           id: 'agent-updated',
-          privateNotes: input.config.privateNotes ?? '',
           projectId: input.projectId,
-          publicPersona: input.config.publicPersona ?? '',
           updatedAt: '2026-05-18T08:00:00.000Z',
         });
 
@@ -1230,7 +1226,6 @@ function renderProjectRoute({
               item.entityId === input.entityId
                 ? storyCharacterAgent({
                     ...updated,
-                    privateNotes: undefined,
                   } as Partial<StoryCharacterAgent>)
                 : item,
             )
@@ -1246,7 +1241,6 @@ function renderProjectRoute({
                 goals: updated.goals,
                 id: updated.id,
                 projectId: updated.projectId,
-                publicPersona: updated.publicPersona,
                 updatedAt: updated.updatedAt,
               }),
               ...currentStoryAgents,

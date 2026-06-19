@@ -16,6 +16,7 @@ export type StoryLayerExtractionCandidate = {
 };
 
 export type StoryProfileFieldForPrompt = {
+  readonly defaultVisibility?: string | null;
   readonly description?: string | null;
   readonly fieldType: string;
   readonly genderScope?: string | null;
@@ -200,9 +201,17 @@ export function formatStoryProfileFieldsForPrompt(
     ].join('\n');
   }
 
-  return activeFields
-    .map((field) => formatStoryProfileFieldPromptLine(field, { includeRequired: true }))
-    .join('\n');
+  const fieldLines = activeFields.map((field) =>
+    formatStoryProfileFieldPromptLine(field, { includeRequired: true }),
+  );
+
+  if (activeFields.some((field) => field.defaultVisibility === 'private')) {
+    fieldLines.push(
+      'Пометка visibility=private — приватное поле: скрытая истина (тайна, секрет, скрытый мотив). Заполняй его честно по смыслу черновика, но НЕ дублируй его содержимое в публичные поля; другие персонажи его не видят, пока оно не раскроется по сюжету.',
+    );
+  }
+
+  return fieldLines.join('\n');
 }
 
 function toRecord(value: JsonValue | undefined): Record<string, JsonValue> {

@@ -551,8 +551,8 @@ function CharacterAgentSelector({
                   type="checkbox"
                 />
                 <span className={styles.agentName}>{formattedLabel}</span>
-                {agent.publicPersona ? (
-                  <span className={styles.agentPersona}>{agent.publicPersona}</span>
+                {agent.characterSummary ? (
+                  <span className={styles.agentPersona}>{agent.characterSummary}</span>
                 ) : null}
                 {!agent.enabled ? (
                   <StatusChip dotLabel={canSelect ? 'Будет включен' : 'Отключен'} tone="info">
@@ -761,8 +761,6 @@ async function ensureSelectedCharacterAgentsEnabled(input: {
         config: {
           enabled: true,
           displayName: agent.displayName || agent.characterName,
-          publicPersona: agent.publicPersona || agent.characterSummary,
-          privateNotes: '',
           goals: agent.goals,
           boundaries: agent.boundaries,
         },

@@ -9,6 +9,7 @@ import {
   ModalHeader,
 } from '@shared/ui';
 import type { RelationExtractionCandidate } from './story-relation-ai-tools';
+import type { ExtractedRelationPerspective } from './story-project-hub-relation-profile-parser';
 import type { CharacterExtractionCandidate } from './story-project-hub-layer-parsers';
 import {
   getStoryHubExtractionDialogCopy,
@@ -31,9 +32,12 @@ export type RelationExtractionProfile = {
   readonly profileProse: string;
   readonly relationType: string;
   readonly sourceEntityId: string;
+  readonly sourcePerspective: ExtractedRelationPerspective | null;
   readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
+  readonly targetPerspective: ExtractedRelationPerspective | null;
+  readonly visibility: 'assistant-visible' | 'user-visible' | 'private';
 };
 
 export type CharacterExtractionPipelineState =

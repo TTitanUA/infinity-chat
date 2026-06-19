@@ -4,6 +4,7 @@ import {
   mapStoryAttributeLibraryTemplate,
   toStoryCodexDatabaseJsonValue,
 } from '@main/story/story-codex-dtos';
+import type { StoryAttributeLibraryAssistant } from '@main/story/story-attribute-library-assistant';
 
 export type StoryAttributeLibraryService = {
   listTemplates(
@@ -18,10 +19,16 @@ export type StoryAttributeLibraryService = {
   deleteTemplate(
     input: IpcRequest<'storyLibrary:deleteTemplate'>,
   ): Promise<IpcResponse<'storyLibrary:deleteTemplate'>>;
+  assist(input: IpcRequest<'storyLibrary:assist'>): Promise<IpcResponse<'storyLibrary:assist'>>;
+};
+
+export type StoryAttributeLibraryServiceDependencies = {
+  readonly assistant?: StoryAttributeLibraryAssistant;
 };
 
 export function createStoryAttributeLibraryService(
   repositories: Repositories,
+  dependencies: StoryAttributeLibraryServiceDependencies = {},
 ): StoryAttributeLibraryService {
   return {
     async listTemplates(input) {
@@ -113,6 +120,16 @@ export function createStoryAttributeLibraryService(
       await repositories.storyAttributeLibrary.deleteTemplate({ id: parsed.id });
 
       return { id: parsed.id };
+    },
+
+    async assist(input) {
+      const parsed = ipcContracts['storyLibrary:assist'].input.parse(input);
+
+      if (dependencies.assistant === undefined) {
+        throw new Error('Ассистент библиотеки атрибутов не подключен.');
+      }
+
+      return dependencies.assistant.complete({ messages: parsed.messages });
     },
   };
 }

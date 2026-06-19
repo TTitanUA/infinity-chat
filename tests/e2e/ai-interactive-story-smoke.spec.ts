@@ -78,7 +78,6 @@ test('interactive story preparation, runtime, codex, choices and completion flow
   await expect(debugDialog.getByText('mechanicsUsed').first()).toBeVisible();
   await expect(debugDialog.getByText('choiceGeneration')).toBeVisible();
   await expect(debugDialog.getByText('characterAgents')).toBeVisible();
-  await expect(debugDialog.getByText('E2E_PRIVATE_AGENT_NOTE')).not.toBeVisible();
   await debugDialog.getByRole('button', { name: 'Закрыть' }).last().click();
   await expect(debugDialog).not.toBeVisible();
 
@@ -304,8 +303,6 @@ async function seedCharacterAgent(page: Page, projectId: string): Promise<void> 
           displayName: 'Анна',
           enabled: true,
           goals: ['удержать разговор спокойным'],
-          privateNotes: 'E2E_PRIVATE_AGENT_NOTE',
-          publicPersona: 'Тихая, внимательная соседка.',
         },
       });
     },

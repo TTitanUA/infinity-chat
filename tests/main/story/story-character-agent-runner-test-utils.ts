@@ -114,8 +114,6 @@ export const agent = {
   entity_id: 'actor-max',
   enabled: true,
   display_name: 'Max',
-  public_persona: 'Looks relaxed under pressure.',
-  private_notes: 'The bag contains the spare key.',
   goals_json: ['keep the spare key hidden'],
   boundaries_json: ['do not reveal private notes'],
   settings_json: {},
@@ -127,21 +125,18 @@ export const ariAgent = makeAgent({
   id: 'agent-ari',
   entityId: 'actor-ari',
   displayName: 'Ari',
-  privateNotes: 'Ari private salt phrase.',
 });
 
 export const beaAgent = makeAgent({
   id: 'agent-bea',
   entityId: 'actor-bea',
   displayName: 'Bea',
-  privateNotes: 'Bea private sugar phrase.',
 });
 
 export function makeAgent(input: {
   readonly id: string;
   readonly entityId: string;
   readonly displayName: string;
-  readonly privateNotes: string;
 }): StoryCharacterAgentRow {
   return {
     id: input.id,
@@ -149,8 +144,6 @@ export function makeAgent(input: {
     entity_id: input.entityId,
     enabled: true,
     display_name: input.displayName,
-    public_persona: `${input.displayName} watches carefully.`,
-    private_notes: input.privateNotes,
     goals_json: [`keep ${input.displayName} consistent`],
     boundaries_json: ['do not reveal private notes'],
     settings_json: {},

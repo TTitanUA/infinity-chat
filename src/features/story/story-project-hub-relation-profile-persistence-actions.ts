@@ -8,6 +8,7 @@ import {
 } from './story-project-hub-extraction-actions';
 import { prependStoryHubMapRelations, type StoryMapLoadState } from './story-project-hub-map-state';
 import {
+  type StoryHubRelationPerspectiveAuthor,
   type StoryHubRelationProfileCreator,
   type StoryHubRelationProfilePersistenceInput,
   type StoryHubRelationProfilePersistenceResult,
@@ -41,6 +42,7 @@ type StoryHubRelationProfileMapPrepend = (
 ) => StoryMapLoadState;
 
 export type StoryHubRelationProfilePersistenceFlowInput = {
+  readonly authorPerspective?: StoryHubRelationPerspectiveAuthor;
   readonly createRelation: StoryHubRelationProfileCreator;
   readonly persistProfiles?: (
     input: StoryHubRelationProfilePersistenceInput,
@@ -55,6 +57,7 @@ export type StoryHubRelationProfilePersistenceFlowInput = {
 };
 
 export async function runStoryHubRelationProfilePersistenceFlow({
+  authorPerspective,
   createRelation,
   persistProfiles = persistStoryHubRelationProfiles,
   prependRelations = prependStoryHubMapRelations,
@@ -67,6 +70,7 @@ export async function runStoryHubRelationProfilePersistenceFlow({
 }: StoryHubRelationProfilePersistenceFlowInput): Promise<void> {
   try {
     const result = await persistProfiles({
+      ...(authorPerspective === undefined ? {} : { authorPerspective }),
       createRelation,
       profiles,
       projectId,

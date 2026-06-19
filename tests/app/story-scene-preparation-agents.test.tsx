@@ -67,8 +67,6 @@ describe('StoryScenePreparationScreen agents', () => {
       config: {
         enabled: true,
         displayName: 'Гость',
-        publicPersona: 'Теплая и немного неловкая.',
-        privateNotes: '',
         goals: ['поддержать разговор'],
         boundaries: ['не давить на игрока'],
       },

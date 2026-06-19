@@ -90,7 +90,6 @@ export function characterAgent(overrides: Partial<CharacterAgent> = {}): Charact
     characterSummary: 'Соседка с утренним кофе.',
     enabled: true,
     displayName: 'Мила',
-    publicPersona: 'Теплая и немного неловкая.',
     goals: ['поддержать разговор'],
     boundaries: ['не давить на игрока'],
     createdAt: '2026-05-18T07:00:00.000Z',

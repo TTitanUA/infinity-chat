@@ -171,8 +171,6 @@ describe('story codex drawer model', () => {
       config: {
         displayName: 'Анна',
         enabled: true,
-        privateNotes: '',
-        publicPersona: 'Соседка из квартиры напротив.',
       },
       entityId: 'character-anna',
       projectId: 'story-project-1',

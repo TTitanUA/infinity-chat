@@ -1042,6 +1042,31 @@ export const deleteStoryAttributeLibraryTemplateInputSchema = z
   })
   .strict();
 
+/**
+ * Stateless one-shot assistant for the global attribute library. The library has no project, so it
+ * cannot reuse the project-scoped chat runtime (sessions/messages belong to a project). Instead the
+ * renderer builds the full transcript (system prompt + turns) and main runs a single completion
+ * against the app-wide default chat model. Nothing is persisted.
+ */
+export const storyAttributeLibraryAssistMessageSchema = z
+  .object({
+    role: z.enum(['system', 'user', 'assistant']),
+    content: z.string().max(20000),
+  })
+  .strict();
+
+export const storyAttributeLibraryAssistInputSchema = z
+  .object({
+    messages: z.array(storyAttributeLibraryAssistMessageSchema).min(1).max(60),
+  })
+  .strict();
+
+export const storyAttributeLibraryAssistResultSchema = z
+  .object({
+    content: z.string(),
+  })
+  .strict();
+
 export const archiveStoryCodexRecordInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -2502,6 +2527,10 @@ export const ipcContracts = {
   'storyLibrary:deleteTemplate': {
     input: deleteStoryAttributeLibraryTemplateInputSchema,
     output: z.object({ id: entityIdSchema }).strict(),
+  },
+  'storyLibrary:assist': {
+    input: storyAttributeLibraryAssistInputSchema,
+    output: storyAttributeLibraryAssistResultSchema,
   },
   'storyCodex:listEvents': {
     input: listStoryCodexEventsInputSchema,

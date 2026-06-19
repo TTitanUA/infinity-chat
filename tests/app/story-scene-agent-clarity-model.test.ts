@@ -177,7 +177,6 @@ function agent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
     characterSummary: 'Удерживает человеческий тон.',
     enabled: true,
     displayName: 'Мила',
-    publicPersona: 'Отвечает мягко.',
     goals: ['держать фокус'],
     boundaries: ['не ломать сцену'],
     createdAt: timestamp,

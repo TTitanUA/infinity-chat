@@ -6,10 +6,13 @@ import {
 } from '@shared/story-profile-field-prompts';
 import {
   CHARACTER_AGENT_PATCH_TOOL_NAME,
+  CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
   CHARACTER_PROFILE_PATCH_TOOL_NAME,
   parseCharacterAgentPatchToolCall,
+  parseCharacterContextRequestToolCall,
   parseCharacterProfilePatchToolCall,
   type CharacterAgentPatchToolCall,
+  type CharacterContextRequestToolCall,
   type CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
 import {
@@ -36,14 +39,41 @@ export type EntityProfilePatchToolCall =
   | GroupProfilePatchToolCall
   | LocationProfilePatchToolCall;
 export type EntityAgentPatchToolCall = CharacterAgentPatchToolCall;
+export type EntityContextRequestToolCall = CharacterContextRequestToolCall;
+
+/** A lightweight roster line for another project entity — name/ref/kind only, no attributes. */
+export type CharacterAssistantRosterEntry = {
+  readonly kindId: string;
+  readonly label: string;
+  readonly refSlug: string;
+  readonly summary: string;
+};
+
+/** Full detail of one requested entity (resolved by the drawer when the assistant pulls it). */
+export type CharacterAssistantEntityDetail = {
+  readonly attributes: Readonly<Record<string, string>>;
+  readonly kindId: string;
+  readonly label: string;
+  readonly refSlug: string;
+  readonly summary: string;
+  readonly visibility: string;
+};
+
+/**
+ * Optional context threaded into the character prompt. `roster` lists the OTHER entities (compact)
+ * so the assistant knows what exists; `draftAvailable` tells it the project draft can be pulled.
+ * Both detail levels are fetched on demand via the request_context tool.
+ */
+export type CharacterAssistantExtraContext = {
+  readonly draftAvailable: boolean;
+  readonly roster: readonly CharacterAssistantRosterEntry[];
+};
 
 export type StoryCharacterAssistantAgentProfile = {
   readonly boundariesText: string;
   readonly displayName: string;
   readonly enabled: boolean;
   readonly goalsText: string;
-  readonly privateNotes?: string;
-  readonly publicPersona: string;
 };
 
 export type StoryCharacterAssistantProfile = {
@@ -79,6 +109,9 @@ export const LOCATION_ASSISTANT_TITLE = 'Ассистент локации';
 export const LOCATION_ASSISTANT_KIND = 'location-assistant';
 
 const CHARACTER_PROFILE_PROMPT_LIMIT = 18000;
+const CHARACTER_ROSTER_LIMIT = 40;
+const CHARACTER_ROSTER_SUMMARY_LIMIT = 160;
+const CHARACTER_CONTEXT_DRAFT_LIMIT = 8000;
 
 export function getAssistantSessionEntityLabel(profile: StoryCharacterAssistantProfile): string {
   const displayName = profile.displayName.trim();
@@ -209,6 +242,7 @@ export function buildEntityAssistantPrompt(
   assistantKind: EntityAssistantKind,
   project: StoryProject,
   profile: StoryCharacterAssistantProfile,
+  context?: CharacterAssistantExtraContext,
 ): string {
   if (assistantKind === 'group') {
     return buildGroupAssistantPrompt(project, profile);
@@ -218,7 +252,18 @@ export function buildEntityAssistantPrompt(
     return buildLocationAssistantPrompt(project, profile);
   }
 
-  return buildCharacterAssistantPrompt(project, profile);
+  return buildCharacterAssistantPrompt(project, profile, context);
+}
+
+export function parseEntityContextRequestToolCall(
+  assistantKind: EntityAssistantKind,
+  content: string,
+): EntityContextRequestToolCall | null {
+  if (assistantKind !== 'character') {
+    return null;
+  }
+
+  return parseCharacterContextRequestToolCall(content);
 }
 
 export function parseEntityProfilePatchToolCall(
@@ -359,6 +404,7 @@ function getAssistantMarkerEntityId(
 function buildCharacterAssistantPrompt(
   project: StoryProject,
   profile: StoryCharacterAssistantProfile,
+  context?: CharacterAssistantExtraContext,
 ): string {
   const editableFields = profile.fields;
 
@@ -368,13 +414,14 @@ function buildCharacterAssistantPrompt(
     `Если пользователь просит совет, анализ, вопросы, варианты, проверку логики или данных недостаточно для изменения карточки - отвечай обычным текстом и не вызывай ${CHARACTER_PROFILE_PATCH_TOOL_NAME}.`,
     `Если пользователь явно просит заполнить, настроить, изменить или дополнить агента персонажа - предлагай правку только через tool ${CHARACTER_AGENT_PATCH_TOOL_NAME}.`,
     `Tool ${CHARACTER_AGENT_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterAgentToolExample()}.`,
-    'Для агента publicPersona - публичная инструкция поведения агента, goals - цели агента построчно, boundaries - ограничения построчно, privateNotes - скрытые заметки; privateNotes заполняй только если пользователь явно просит внутренние/приватные заметки.',
+    'Конфигурация агента содержит только оркестрационные ручки: enabled - включён ли агент, displayName - отображаемое имя, goals - цели агента построчно, boundaries - ограничения построчно. Характер, внешность, секреты и манера речи задаются ПОЛЯМИ карточки (атрибутами), а не конфигом агента.',
     `Если пользователь явно просит изменить, заполнить, обновить, переписать или дополнить поля карточки персонажа - предлагай правку только через tool ${CHARACTER_PROFILE_PATCH_TOOL_NAME}.`,
     `Не вызывай ${CHARACTER_PROFILE_PATCH_TOOL_NAME} по умолчанию. Tool нужен только для конкретного изменения полей карточки, а не для каждого ответа.`,
     `Tool ${CHARACTER_PROFILE_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterToolExample(editableFields)}.`,
     'Не используй вложенные arguments, patch, profile, attributes или fields. Неизмененные поля просто не включай в JSON.',
     `Поля профиля, которые можно менять через tool: ${editableFields.map((field) => field.key).join(', ') || 'нет'}.`,
     `Не предлагай через tool поля, которых нет в этом списке. Если нужного поля нет, обсуди это текстом.`,
+    ...buildCharacterContextAccessLines(context),
     'Активные поля профиля и правила заполнения:',
     formatProfileFieldHints(profile.fields),
     'Когда предлагаешь правку через tool, возвращай только этот JSON tool-call без Markdown-заборов, без поясняющего текста и без второй обычной версии ответа.',
@@ -384,11 +431,134 @@ function buildCharacterAssistantPrompt(
     'Не пиши в appearance абстрактные оценки, психологические состояния, сюжетные выводы и косвенные формулировки возраста. Возраст всегда пиши только в поле age.',
     'clothing: конкретная одежда, обувь, аксессуары, цвет, материал, степень износа. Пример: "выцветшая синяя футболка; джинсовые шорты; старые кеды; красная заколка". Не пиши общую оценку стиля без предметов.',
     `Проект: ${JSON.stringify(project.title)}.`,
+    ...buildCharacterRosterLines(context),
     'Текущая карточка персонажа:',
     truncateProfileForPrompt(JSON.stringify(flattenProfileForPrompt(profile), null, 2)),
     'Текущая конфигурация агента персонажа:',
     JSON.stringify(flattenAgentForPrompt(profile.agent), null, 2),
   ].join('\n\n');
+}
+
+function buildCharacterContextAccessLines(
+  context: CharacterAssistantExtraContext | undefined,
+): string[] {
+  if (context === undefined) {
+    return [];
+  }
+
+  const sources: string[] = [];
+
+  if (context.draftAvailable) {
+    sources.push('черновик/сеттинг истории');
+  }
+
+  if (context.roster.length > 0) {
+    sources.push('полные карточки других сущностей (персонажи, локации, группы и т.п.)');
+  }
+
+  if (sources.length === 0) {
+    return [];
+  }
+
+  return [
+    `Если для ответа не хватает данных, ты можешь запросить дополнительный контекст через tool ${CHARACTER_CONTEXT_REQUEST_TOOL_NAME}. Доступно: ${sources.join('; ')}.`,
+    `Tool ${CHARACTER_CONTEXT_REQUEST_TOOL_NAME} принимает плоский JSON: ${createCharacterContextRequestToolExample()}. draft:true — прислать черновик истории; entities — массив refSlug или имён нужных сущностей; ["*"] — прислать все. Запрошенные данные придут отдельным сообщением, после чего продолжай ответ.`,
+    'Запрашивай контекст только когда он действительно нужен для текущего запроса, и бери минимум необходимого — у модели ограниченный контекст. Не запрашивай то, что уже есть в этом промпте.',
+  ];
+}
+
+function buildCharacterRosterLines(context: CharacterAssistantExtraContext | undefined): string[] {
+  if (context === undefined || context.roster.length === 0) {
+    return [];
+  }
+
+  return [
+    'Другие сущности проекта (только обзор; детали — через request_context):',
+    context.roster
+      .slice(0, CHARACTER_ROSTER_LIMIT)
+      .map((entry) => {
+        const summary = entry.summary.trim();
+        const summaryText = summary.length > 0 ? ` — ${truncateRosterSummary(summary)}` : '';
+
+        return `- ${entry.label} (${entry.refSlug}, ${entry.kindId})${summaryText}`;
+      })
+      .join('\n'),
+  ];
+}
+
+/**
+ * Pure formatter for the follow-up message that carries fetched context back to the assistant. The
+ * drawer resolves the requested draft/entities against live project data and calls this to build the
+ * message body.
+ */
+export function formatCharacterContextResponse(input: {
+  readonly draftMarkdown: string | null;
+  readonly entities: readonly CharacterAssistantEntityDetail[];
+  readonly missing: readonly string[];
+}): string {
+  const sections: string[] = ['[Контекст по запросу ассистента]'];
+
+  if (input.draftMarkdown !== null) {
+    const draft = input.draftMarkdown.trim();
+
+    sections.push(
+      draft.length > 0
+        ? `## Черновик/сеттинг истории\n${truncateContextDraft(draft)}`
+        : '## Черновик/сеттинг истории\nЧерновик пуст.',
+    );
+  }
+
+  for (const entity of input.entities) {
+    const lines = [`## ${entity.label} (${entity.refSlug}, ${entity.kindId})`];
+    const summary = entity.summary.trim();
+
+    if (summary.length > 0) {
+      lines.push(`Описание: ${summary}`);
+    }
+
+    const attributeLines = Object.entries(entity.attributes)
+      .map(([key, value]) => [key, value.trim()] as const)
+      .filter(([, value]) => value.length > 0)
+      .map(([key, value]) => `- ${key}: ${value}`);
+
+    if (attributeLines.length > 0) {
+      lines.push(attributeLines.join('\n'));
+    }
+
+    lines.push(`Видимость: ${entity.visibility}`);
+    sections.push(lines.join('\n'));
+  }
+
+  if (input.missing.length > 0) {
+    sections.push(`Не найдены сущности: ${input.missing.join(', ')}.`);
+  }
+
+  if (input.draftMarkdown === null && input.entities.length === 0 && input.missing.length === 0) {
+    sections.push('Запрошенный контекст недоступен.');
+  }
+
+  return sections.join('\n\n');
+}
+
+function createCharacterContextRequestToolExample(): string {
+  return JSON.stringify({
+    tool: CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
+    summary: 'зачем нужен контекст',
+    draft: true,
+    entities: ['CH_ANNA_1'],
+  });
+}
+
+function truncateRosterSummary(summary: string): string {
+  return summary.length <= CHARACTER_ROSTER_SUMMARY_LIMIT
+    ? summary
+    : `${summary.slice(0, CHARACTER_ROSTER_SUMMARY_LIMIT)}…`;
+}
+
+function truncateContextDraft(draft: string): string {
+  return draft.length <= CHARACTER_CONTEXT_DRAFT_LIMIT
+    ? draft
+    : `${draft.slice(0, CHARACTER_CONTEXT_DRAFT_LIMIT)}\n\n[черновик обрезан]`;
 }
 
 function buildGroupAssistantPrompt(
@@ -469,7 +639,6 @@ function flattenAgentForPrompt(
     displayName: agent?.displayName ?? '',
     enabled: agent?.enabled ?? false,
     goals: agent?.goalsText ?? '',
-    publicPersona: agent?.publicPersona ?? '',
   };
 }
 
@@ -498,10 +667,8 @@ function createCharacterAgentToolExample(): string {
     summary: 'короткое описание',
     enabled: true,
     displayName: '...',
-    publicPersona: '...',
     goals: ['...'],
     boundaries: ['...'],
-    privateNotes: '...',
   });
 }
 

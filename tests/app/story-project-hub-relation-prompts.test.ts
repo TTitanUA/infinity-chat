@@ -141,8 +141,9 @@ describe('story-project-hub-relation-prompts', () => {
 
     expect(prosePrompt).toContain('Это третий, творческий проход');
     expect(prosePrompt).toContain('Связь: Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): место каникул');
-    // The prose pass steers the model to an objective, shared fact (no one-sided feelings).
-    expect(prosePrompt).toContain('личное отношение героя хранится отдельно');
+    // The prose pass now covers BOTH the objective layer and each side's personal attitude.
+    expect(prosePrompt).toContain('Опиши связь на ДВУХ уровнях');
+    expect(prosePrompt).toContain('Личное отношение каждой стороны');
     expect(normalizationPrompt).toContain(`Имя tool: ${STORY_RELATIONS_NORMALIZE_TOOL_NAME}`);
     expect(normalizationPrompt).toContain('"sourceRefSlug": "CH_NIKA_1"');
     expect(normalizationPrompt).toContain('"targetRefSlug": "LOC_HOUSE_1"');
@@ -150,10 +151,15 @@ describe('story-project-hub-relation-prompts', () => {
     expect(normalizationPrompt).toContain(
       'Не превращай relationType в имена или роли участников',
     );
-    // summary is explained as the single field that reaches scenes; dead output fields are gone.
-    expect(normalizationPrompt).toContain('ЕДИНСТВЕННОЕ текстовое поле связи');
+    // summary is explained as the single objective field that reaches scenes; dead fields stay gone.
+    expect(normalizationPrompt).toContain('ЕДИНСТВЕННОЕ объективное текстовое поле связи');
     expect(normalizationPrompt).not.toContain('"dynamics"');
     expect(normalizationPrompt).not.toContain('"tension"');
+    // New extractable fields: relation visibility + per-side perspectives.
+    expect(normalizationPrompt).toContain('"visibility": "assistant-visible"');
+    expect(normalizationPrompt).toContain('"sourcePerspective"');
+    expect(normalizationPrompt).toContain('"targetPerspective"');
+    expect(normalizationPrompt).toContain('"private" — ТАЙНАЯ/скрытая связь');
   });
 
   it('formats only active existing relations with known endpoints', () => {

@@ -274,8 +274,6 @@ export function buildStoryCodexEnableAgentInput(
       displayName: entity.label,
       enabled: true,
       goals: [],
-      privateNotes: '',
-      publicPersona: entity.summary,
     },
   };
 }

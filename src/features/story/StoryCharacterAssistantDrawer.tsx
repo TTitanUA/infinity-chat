@@ -23,20 +23,26 @@ import {
   createStoryAssistantPresetPatch,
   mergeStoryAssistantExtraSettings,
 } from './story-assistant-model-settings';
+import type { IpcResponse } from '@shared/ipc';
 import {
   buildEntityAssistantPrompt,
   buildEntityAssistantSessionCreateInput,
   clamp,
+  formatCharacterContextResponse,
   getAssistantCopy,
   getLatestCompleteAssistantMessage,
   isCharacterAssistantSession,
   parseEntityAgentPatchToolCall,
+  parseEntityContextRequestToolCall,
   parseEntityProfilePatchToolCall,
   replaceRegeneratedAssistantMessage,
+  type CharacterAssistantEntityDetail,
+  type CharacterAssistantExtraContext,
   type CharacterAssistantMessage,
   type CharacterAssistantSession,
   type EntityAgentPatchToolCall,
   type EntityAssistantKind,
+  type EntityContextRequestToolCall,
   type EntityProfilePatchToolCall,
   type LoadStatus,
   type ProjectAiChatSettings,
@@ -45,6 +51,11 @@ import {
   type StoryCharacterAssistantProfile,
   type StoryProject,
 } from './story-character-assistant-drawer-model';
+
+type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
+
+const MAX_CONTEXT_REQUEST_ROUNDS = 3;
+const MAX_CONTEXT_REQUEST_ENTITIES = 12;
 import {
   StoryCharacterAssistantDrawerView,
   type ProfileProposalMessageStatus,
@@ -75,6 +86,7 @@ export function StoryCharacterAssistantDrawer({
 }: StoryCharacterAssistantDrawerProps): JSX.Element {
   const assistantCopy = getAssistantCopy(assistantKind);
   const profileRef = useRef(profile);
+  const entitiesRef = useRef<readonly StoryCodexEntity[]>([]);
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<CharacterAssistantSession | null>(null);
   const [clearRequested, setClearRequested] = useState(false);
@@ -123,14 +135,21 @@ export function StoryCharacterAssistantDrawer({
       setRuntimeError(null);
 
       try {
-        const [sessions, loadedSettings, loadedProviders] = await Promise.all([
+        const [sessions, loadedSettings, loadedProviders, loadedEntities] = await Promise.all([
           window.infinity.sessions.list({ projectId }),
           window.infinity.projectAiChats.getSettings({
             projectId,
             chatKey,
           }),
           window.infinity.providers.list(),
+          assistantKind === 'character'
+            ? window.infinity.storyCodex
+                .listEntities({ projectId })
+                .catch((): readonly StoryCodexEntity[] => [])
+            : Promise.resolve<readonly StoryCodexEntity[]>([]),
         ]);
+
+        entitiesRef.current = loadedEntities;
         const characterAssistant = await ensureCharacterAssistantSession({
           assistantKind,
           characterId,
@@ -347,13 +366,18 @@ export function StoryCharacterAssistantDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildEntityAssistantPrompt(assistantKind, project, profileRef.current),
+            systemPrompt: buildEntityAssistantPrompt(
+              assistantKind,
+              project,
+              profileRef.current,
+              buildExtraContext(),
+            ),
           },
         },
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
-      const result = await window.infinity.chatRuntime.sendMessage({
+      let result = await window.infinity.chatRuntime.sendMessage({
         projectId,
         sessionId: assistantSession.id,
         content,
@@ -363,27 +387,32 @@ export function StoryCharacterAssistantDrawer({
       setMessages((current) =>
         mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
       );
-      const toolCall = parseEntityProfilePatchToolCall(
-        assistantKind,
-        result.assistantMessage.content,
-      );
 
-      if (toolCall !== null) {
-        recordProposalStatus(result.assistantMessage.id, onProfileProposal(toolCall));
-      } else {
-        const agentToolCall = parseEntityAgentPatchToolCall(
+      // On-request context: if the assistant asked for the draft or other entities, feed the data
+      // back as a follow-up message and let it continue. Bounded so a confused model can't loop.
+      for (let round = 0; round < MAX_CONTEXT_REQUEST_ROUNDS; round += 1) {
+        const contextRequest = parseEntityContextRequestToolCall(
           assistantKind,
           result.assistantMessage.content,
         );
 
-        if (agentToolCall !== null) {
-          recordProposalStatus(
-            result.assistantMessage.id,
-            onAgentProposal?.(agentToolCall) ?? false,
-          );
+        if (contextRequest === null) {
+          break;
         }
+
+        result = await window.infinity.chatRuntime.sendMessage({
+          projectId,
+          sessionId: assistantSession.id,
+          content: buildContextFollowUpContent(contextRequest),
+          ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+        });
+
+        setMessages((current) =>
+          mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
+        );
       }
 
+      applyResponseToolCalls(result.assistantMessage);
       setAssistantInput('');
     } catch {
       setRuntimeError('Не удалось отправить сообщение ассистенту.');
@@ -407,7 +436,12 @@ export function StoryCharacterAssistantDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildEntityAssistantPrompt(assistantKind, project, profileRef.current),
+            systemPrompt: buildEntityAssistantPrompt(
+              assistantKind,
+              project,
+              profileRef.current,
+              buildExtraContext(),
+            ),
           },
         },
       });
@@ -425,26 +459,7 @@ export function StoryCharacterAssistantDrawer({
         replaceRegeneratedAssistantMessage(current, result.userMessage, result.assistantMessage),
       );
 
-      const toolCall = parseEntityProfilePatchToolCall(
-        assistantKind,
-        result.assistantMessage.content,
-      );
-
-      if (toolCall !== null) {
-        recordProposalStatus(result.assistantMessage.id, onProfileProposal(toolCall));
-      } else {
-        const agentToolCall = parseEntityAgentPatchToolCall(
-          assistantKind,
-          result.assistantMessage.content,
-        );
-
-        if (agentToolCall !== null) {
-          recordProposalStatus(
-            result.assistantMessage.id,
-            onAgentProposal?.(agentToolCall) ?? false,
-          );
-        }
-      }
+      applyResponseToolCalls(result.assistantMessage);
     } catch {
       setRuntimeError('Не удалось перегенерировать ответ ассистента.');
     } finally {
@@ -535,6 +550,116 @@ export function StoryCharacterAssistantDrawer({
       [messageId]: hasApplicableChanges ? 'available' : 'empty',
     }));
   }
+
+  function applyResponseToolCalls(assistantMessage: CharacterAssistantMessage): void {
+    const toolCall = parseEntityProfilePatchToolCall(assistantKind, assistantMessage.content);
+
+    if (toolCall !== null) {
+      recordProposalStatus(assistantMessage.id, onProfileProposal(toolCall));
+      return;
+    }
+
+    const agentToolCall = parseEntityAgentPatchToolCall(assistantKind, assistantMessage.content);
+
+    if (agentToolCall !== null) {
+      recordProposalStatus(assistantMessage.id, onAgentProposal?.(agentToolCall) ?? false);
+    }
+  }
+
+  function buildExtraContext(): CharacterAssistantExtraContext | undefined {
+    if (assistantKind !== 'character') {
+      return undefined;
+    }
+
+    return {
+      draftAvailable: (project.storySetup?.draftMarkdown ?? '').trim().length > 0,
+      roster: entitiesRef.current
+        .filter((entity) => entity.id !== characterId)
+        .map((entity) => ({
+          kindId: entity.kindId,
+          label: entity.label,
+          refSlug: entity.refSlug,
+          summary: entity.summary,
+        })),
+    };
+  }
+
+  function buildContextFollowUpContent(request: EntityContextRequestToolCall): string {
+    const draftMarkdown = request.draft ? (project.storySetup?.draftMarkdown ?? '') : null;
+    const others = entitiesRef.current.filter((entity) => entity.id !== characterId);
+    const missing: string[] = [];
+    const resolved: StoryCodexEntity[] = [];
+
+    if (request.allEntities) {
+      resolved.push(...others);
+    } else {
+      for (const ref of request.entities) {
+        const match = others.find((entity) => matchesEntityRef(entity, ref));
+
+        if (match === undefined) {
+          missing.push(ref);
+        } else if (!resolved.some((entity) => entity.id === match.id)) {
+          resolved.push(match);
+        }
+      }
+    }
+
+    const entities: CharacterAssistantEntityDetail[] = resolved
+      .slice(0, MAX_CONTEXT_REQUEST_ENTITIES)
+      .map((entity) => ({
+        attributes: flattenEntityAttributes(entity.attributes),
+        kindId: entity.kindId,
+        label: entity.label,
+        refSlug: entity.refSlug,
+        summary: entity.summary,
+        visibility: entity.visibility,
+      }));
+
+    return formatCharacterContextResponse({ draftMarkdown, entities, missing });
+  }
+}
+
+function matchesEntityRef(entity: StoryCodexEntity, ref: string): boolean {
+  const normalized = ref.trim().toLocaleLowerCase('ru-RU');
+
+  if (normalized.length === 0) {
+    return false;
+  }
+
+  return (
+    entity.refSlug.toLocaleLowerCase('ru-RU') === normalized ||
+    entity.label.toLocaleLowerCase('ru-RU') === normalized ||
+    (entity.name ?? '').toLocaleLowerCase('ru-RU') === normalized
+  );
+}
+
+function flattenEntityAttributes(attributes: unknown): Record<string, string> {
+  if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) {
+    return {};
+  }
+
+  const result: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(attributes)) {
+    if (typeof value === 'string') {
+      result[key] = value;
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      result[key] = String(value);
+    } else if (Array.isArray(value)) {
+      const joined = value
+        .filter(
+          (item): item is string | number | boolean =>
+            typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean',
+        )
+        .join('; ');
+
+      if (joined.length > 0) {
+        result[key] = joined;
+      }
+    }
+  }
+
+  return result;
 }
 
 async function ensureCharacterAssistantSession({

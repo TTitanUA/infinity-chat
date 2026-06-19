@@ -75,7 +75,6 @@ function agent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
     characterSummary: 'Соседка из квартиры напротив.',
     enabled: true,
     displayName: 'Анна',
-    publicPersona: 'Внимательная соседка.',
     goals: [],
     boundaries: [],
     createdAt: timestamp,
