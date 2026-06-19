@@ -174,7 +174,6 @@ export function readySceneSettings(
       location: 'DISTINCTIVE_LOCATION коммунальный двор у фонтана',
       participants: [currentDefaultParticipantId],
       actors: [],
-      npcAgents: [],
       openingSituation: 'DISTINCTIVE_OPENING игрок замечает свет в пустой квартире.',
       possibleDevelopments: [
         'DISTINCTIVE_DEVELOPMENT соседка признается, что слышала шаги.',

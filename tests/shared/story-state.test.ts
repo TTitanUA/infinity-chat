@@ -1051,7 +1051,6 @@ function confirmedSceneSetup(): StoryScenePreparation {
     confirmedAt: '2026-05-25T08:00:00.000Z',
     location: 'Kitchen',
     participants: ['hero', 'roommate'],
-    npcAgents: [],
     openingSituation: 'Make breakfast before work.',
     possibleDevelopments: [],
     softLengthTarget: {

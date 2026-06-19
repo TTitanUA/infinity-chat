@@ -18,7 +18,6 @@ export type StorySceneAssistantProfile = {
   }[];
   readonly entityReferenceDirectory: string;
   readonly location: string;
-  readonly npcAgentsText: string;
   readonly openingSituation: string;
   readonly participantsText: string;
   readonly playerRoleRefSlug: string | null;
@@ -52,7 +51,7 @@ export function buildSceneAssistantPrompt(
     'Для ссылок на персонажей и локации используй только refSlug из справочника сущностей, например CH_MAKSIM_1 или LC_DOM_1. Не используй UUID или внутренние id.',
     'Место сцены передавай через locationRefSlug. Не записывай LC_* код в поле location.',
     'Предпочтительно назначай контроллеров через actorControllers: [{refSlug, controller}], где controller только player или ai-personal. Можно использовать краткие алиасы playerActorRefSlug и aiActorRefSlugs.',
-    'Участников сцены можно передавать через совместимый participantRefSlugs, AI-агентов NPC - через совместимый npcAgentRefSlugs, роль игрока - через совместимый playerRoleRefSlug.',
+    'Все AI-персонажи сцены - это участники с контроллером ai-personal; отдельного списка NPC-агентов нет. Участников можно передавать через совместимый participantRefSlugs, роль игрока - через совместимый playerRoleRefSlug.',
     'playerRoleMode: character - игрок управляет персонажем; observer - наблюдатель/влияние без тела; director - режиссерская роль; custom - особое правило.',
     `Проект: ${JSON.stringify(project.title)}.`,
     'Справочник сущностей:',
@@ -75,7 +74,6 @@ function createSceneToolExample(): string {
     playerActorRefSlug: 'CH_MAKSIM_1',
     aiActorRefSlugs: ['CH_ALINA_1'],
     participantRefSlugs: ['CH_MAKSIM_1', 'CH_ALINA_1'],
-    npcAgentRefSlugs: ['CH_ALINA_1'],
     openingSituation: '...',
     possibleDevelopmentsText: 'вариант 1\\nвариант 2',
     softLengthValue: '8',

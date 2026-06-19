@@ -38,7 +38,6 @@ export function collectStoryProfileContextSceneEntityIds(
     ...new Set([
       ...sceneSetup.participants,
       ...sceneSetup.actors.map((actor) => actor.entityId),
-      ...sceneSetup.npcAgents.map((agent) => agent.entityId),
       ...(sceneSetup.playerRoleEntityId === null ? [] : [sceneSetup.playerRoleEntityId]),
       ...sceneSetup.references.storyEntityIds,
     ]),

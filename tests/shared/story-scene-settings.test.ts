@@ -26,10 +26,6 @@ describe('story scene settings contracts', () => {
         },
       ],
       location: ' Stairwell ',
-      npcAgents: [
-        { agentMode: 'manual', enabled: true, entityId: 'max' },
-        { agentMode: 'manual', enabled: false, entityId: 'max' },
-      ],
       openingSituation: ' Max waits near the stairs. ',
       participants: [' hero ', 'max', 'hero', ''],
       possibleDevelopments: ['Max deflects.', 'Max deflects.', ''],
@@ -58,7 +54,6 @@ describe('story scene settings contracts', () => {
       confirmed: false,
       confirmedAt: null,
       location: 'Stairwell',
-      npcAgents: [{ agentMode: 'manual', enabled: true, entityId: 'max' }],
       openingSituation: 'Max waits near the stairs.',
       participants: ['hero', 'max'],
       playerRoleMode: defaultStoryScenePlayerRole.playerRoleMode,
@@ -75,6 +70,26 @@ describe('story scene settings contracts', () => {
         value: 4,
       },
     });
+  });
+
+  it('folds legacy npcAgents into ai-personal actors when reading a persisted scene', () => {
+    const preparation = storyScenePreparationSchema.parse({
+      actors: [{ controller: 'player', entityId: 'hero' }],
+      location: 'Stairwell',
+      npcAgents: [
+        { agentMode: 'manual', enabled: true, entityId: 'max' },
+        { agentMode: 'manual', enabled: false, entityId: 'max' },
+        { agentMode: 'manual', enabled: true, entityId: 'hero' },
+      ],
+      openingSituation: 'Max waits.',
+      participants: ['hero', 'max'],
+    });
+
+    expect(preparation.actors).toEqual([
+      { controller: 'player', entityId: 'hero', goals: [], instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'max', goals: [], instructions: '', roleLabel: '' },
+    ]);
+    expect(preparation).not.toHaveProperty('npcAgents');
   });
 
   it('keeps per-actor initial scene goals (trimmed + deduped), default empty', () => {

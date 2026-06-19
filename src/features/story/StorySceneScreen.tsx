@@ -367,9 +367,6 @@ export function StorySceneScreen({
 
     const removedCharacter = characters.find((character) => character.refSlug === refSlug);
     const nextPatch: Partial<StorySceneForm> = {
-      npcAgentsText: selected
-        ? form.npcAgentsText
-        : updateSceneReferenceText(form.npcAgentsText, refSlug, false),
       participantsText: updateSceneReferenceText(form.participantsText, refSlug, selected),
     };
 
@@ -389,28 +386,6 @@ export function StorySceneScreen({
 
     updateForm(nextPatch);
     clearValidationError('participantsText');
-
-    if (!selected) {
-      clearValidationError('npcAgentsText');
-    }
-  }
-
-  function updateNpcAgentReference(refSlug: string, selected: boolean): void {
-    if (form === null) {
-      return;
-    }
-
-    updateForm({
-      npcAgentsText: updateSceneReferenceText(form.npcAgentsText, refSlug, selected),
-      participantsText: selected
-        ? updateSceneReferenceText(form.participantsText, refSlug, true)
-        : form.participantsText,
-    });
-    clearValidationError('npcAgentsText');
-
-    if (selected) {
-      clearValidationError('participantsText');
-    }
   }
 
   async function handleStartScene(): Promise<void> {
@@ -434,10 +409,6 @@ export function StorySceneScreen({
         if (actor.controller === 'ai-personal') {
           selectedEntityIds.add(actor.entityId);
         }
-      }
-
-      for (const agent of preparation.npcAgents ?? []) {
-        selectedEntityIds.add(agent.entityId);
       }
 
       await enableMissingSelectedCharacterAgents({
@@ -614,7 +585,6 @@ export function StorySceneScreen({
         onAllProposalChangesStatus={handleAllProposalChanges}
         onClearValidationError={clearValidationError}
         onFormSubmit={() => void saveScene({ requireValid: false })}
-        onNpcAgentReferenceChange={updateNpcAgentReference}
         onOpenScene={onOpenScene}
         onParticipantReferenceChange={updateParticipantReference}
         onProposalChangeStatus={handleProposalChangeStatus}

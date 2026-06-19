@@ -69,7 +69,6 @@ export function buildStoryNarratorSystemPrompt(input: {
     `location: ${sceneSetup.location} (стартовая локация — начало сцены)`,
     `participants: ${formatStoryEntityIdList(sceneSetup.participants, entityRefIndex, ', ')}`,
     `actors: ${formatStorySceneActors(sceneSetup, entityRefIndex)}`,
-    `npcAgents: ${formatNpcAgents(sceneSetup, entityRefIndex)}`,
     `openingSituation: ${sceneSetup.openingSituation} (стартовая ситуация — начало сцены)`,
     `possibleDevelopments: ${formatList(sceneSetup.possibleDevelopments)}`,
     `playerRole.mode: ${sceneSetup.playerRoleMode}`,
@@ -120,24 +119,6 @@ function formatStorySceneActors(
         `${formatStoryEntityId(actor.entityId, entityRefIndex)}: controller=${actor.controller}${
           actor.roleLabel ? `, roleLabel=${actor.roleLabel}` : ''
         }${actor.instructions ? `, instructions=${actor.instructions}` : ''}`,
-    )
-    .join('; ');
-}
-
-function formatNpcAgents(
-  sceneSetup: StoryScenePreparation,
-  entityRefIndex: ReadonlyMap<string, StoryRuntimeEntityRef>,
-): string {
-  if (sceneSetup.npcAgents.length === 0) {
-    return 'none';
-  }
-
-  return sceneSetup.npcAgents
-    .map(
-      (agent) =>
-        `${formatStoryEntityId(agent.entityId, entityRefIndex)}: enabled=${agent.enabled}, agentMode=${
-          agent.agentMode
-        }`,
     )
     .join('; ');
 }

@@ -80,14 +80,6 @@ export const storySceneReferencesSchema = z
     storyEventIds: [],
   });
 
-export const storySceneNpcAgentSchema = z
-  .object({
-    entityId: storyIdSchema,
-    enabled: z.boolean().default(false),
-    agentMode: z.literal('manual').default('manual'),
-  })
-  .strict();
-
 export const storySceneActorControllerSchema = z.enum(['player', 'ai-personal']);
 
 export const storySceneActorSchema = z
@@ -117,11 +109,6 @@ const storyScenePreparationBaseSchema = z
       .max(50)
       .default([])
       .transform((actors) => uniqueStorySceneActors(actors)),
-    npcAgents: z
-      .array(storySceneNpcAgentSchema)
-      .max(50)
-      .default([])
-      .transform((agents) => uniqueNpcAgents(agents)),
     openingSituation: trimmedStringSchema.max(5000).default(''),
     possibleDevelopments: z
       .array(trimmedStringSchema.max(1000))
@@ -146,21 +133,21 @@ const storyScenePreparationBaseSchema = z
   })
   .strict();
 
-export const confirmedStoryScenePreparationSchema = storyScenePreparationBaseSchema.superRefine(
-  (input, ctx) => {
+export const confirmedStoryScenePreparationSchema = z
+  .preprocess(migrateLegacyScenePreparation, storyScenePreparationBaseSchema)
+  .superRefine((input, ctx) => {
     addConfirmedPreparationIssues(input, ctx);
-  },
-);
+  });
 
-export const storyScenePreparationSchema = storyScenePreparationBaseSchema.superRefine(
-  (input, ctx) => {
+export const storyScenePreparationSchema = z
+  .preprocess(migrateLegacyScenePreparation, storyScenePreparationBaseSchema)
+  .superRefine((input, ctx) => {
     if (!input.confirmed) {
       return;
     }
 
     addConfirmedPreparationIssues(input, ctx);
-  },
-);
+  });
 
 const storySceneDraftPreparationPayloadSchema = storyScenePreparationBaseSchema
   .omit({
@@ -220,22 +207,46 @@ function uniqueNonEmpty(values: readonly string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
-function uniqueNpcAgents(
-  agents: readonly z.output<typeof storySceneNpcAgentSchema>[],
-): z.output<typeof storySceneNpcAgentSchema>[] {
-  const seen = new Set<string>();
-  const uniqueAgents: z.output<typeof storySceneNpcAgentSchema>[] = [];
+/**
+ * Backward-compat: старые сцены хранили отдельный список `npcAgents` (дополнительные AI-персонажи).
+ * Поле снято — каждый AI-персонаж теперь обычный актёр с controller `ai-personal`. При чтении
+ * persisted-сцены сворачиваем legacy `npcAgents` в `actors` (по entityId, без дублей) и отбрасываем
+ * само поле, чтобы strict-parse не падал на снятом ключе. Подтверждённые сцены уже держат этих
+ * актёров, поэтому для них слияние — no-op.
+ */
+function migrateLegacyScenePreparation(input: unknown): unknown {
+  if (!isRecord(input) || !Array.isArray(input.npcAgents)) {
+    return input;
+  }
 
-  for (const agent of agents) {
-    if (seen.has(agent.entityId)) {
+  const { npcAgents, ...rest } = input;
+  const actors: unknown[] = Array.isArray(rest.actors) ? [...rest.actors] : [];
+  const knownEntityIds = new Set(
+    actors.flatMap((actor) =>
+      isRecord(actor) && typeof actor.entityId === 'string' ? [actor.entityId] : [],
+    ),
+  );
+
+  for (const agent of npcAgents) {
+    if (!isRecord(agent) || typeof agent.entityId !== 'string') {
       continue;
     }
 
-    seen.add(agent.entityId);
-    uniqueAgents.push(agent);
+    const entityId = agent.entityId.trim();
+
+    if (entityId.length === 0 || knownEntityIds.has(entityId)) {
+      continue;
+    }
+
+    knownEntityIds.add(entityId);
+    actors.push({ controller: 'ai-personal', entityId });
   }
 
-  return uniqueAgents;
+  return { ...rest, actors };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function uniqueStorySceneActors(

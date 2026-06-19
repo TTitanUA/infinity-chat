@@ -26,7 +26,6 @@ describe('story scene agent clarity model', () => {
         agent({ entityId: 'guest', refSlug: 'CH_GUEST_1', enabled: true, id: 'agent-guest' }),
         agent({ entityId: 'unused', refSlug: 'CH_UNUSED_1', enabled: false, id: null }),
       ],
-      npcAgentsText: 'guest',
       participantsText: 'CH_PLAYER_1\nМила\ndraft\nCH_SAVED_1',
       playerRoleEntityId: 'CH_PLAYER_1',
       playerRoleMode: 'character',
@@ -99,16 +98,16 @@ describe('story scene agent clarity model', () => {
     });
     expect(rowById(rows, 'guest')).toMatchObject({
       isParticipant: false,
-      selectedForScene: true,
+      selectedForScene: false,
       controller: {
-        label: 'Дополнительный AI-персонаж',
-        description: 'Персонаж не участник сцены, но добавлен отдельным AI-персонажем.',
-        tone: 'success',
+        label: 'Не выбран',
+        description: 'Персонаж доступен, но не участвует в этой сцене.',
+        tone: 'muted',
       },
       agentStatus: {
-        label: 'Агент включен',
-        description: 'Агент уже включен и будет участвовать при старте сцены.',
-        tone: 'success',
+        label: 'Доступен',
+        description: 'Персонаж не выбран для AI хода в этой сцене.',
+        tone: 'muted',
       },
     });
     expect(rowById(rows, 'unused')).toMatchObject({

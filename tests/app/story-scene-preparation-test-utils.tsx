@@ -1,9 +1,6 @@
-import type { ComponentProps, ReactElement } from 'react';
-import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import type { ComponentProps } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { expect, vi } from 'vitest';
-import { createInfinityQueryClient } from '@app/query';
-import { StoryScenePreparationScreen } from '@features/projects/StoryScenePreparationScreen';
 import { StorySceneScreen } from '@features/story/StorySceneScreen';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -113,26 +110,6 @@ export function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCod
     updatedAt: '2026-05-18T07:00:00.000Z',
     ...overrides,
   };
-}
-
-export function renderPreparation(
-  props: Partial<ComponentProps<typeof StoryScenePreparationScreen>> = {},
-): ReturnType<typeof render> & { readonly queryClient: QueryClient } {
-  const queryClient = createInfinityQueryClient();
-  const view = render(createPreparationRenderTree(queryClient, props));
-
-  return { ...view, queryClient };
-}
-
-export function createPreparationRenderTree(
-  queryClient: QueryClient,
-  props: Partial<ComponentProps<typeof StoryScenePreparationScreen>> = {},
-): ReactElement {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <StoryScenePreparationScreen projectId="project-1" sessionId="session-1" {...props} />
-    </QueryClientProvider>
-  );
 }
 
 export function renderStoryScene(

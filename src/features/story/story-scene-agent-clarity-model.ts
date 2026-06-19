@@ -22,7 +22,6 @@ export type StorySceneAgentClarityRow = {
 export type BuildStorySceneAgentClarityRowsInput = {
   readonly characters: readonly CharacterEntity[];
   readonly characterAgents: readonly CharacterAgent[];
-  readonly npcAgentsText: string;
   readonly participantsText: string;
   readonly playerRoleEntityId: string | null;
   readonly playerRoleMode: SceneRoleMode;
@@ -38,11 +37,6 @@ export function buildStorySceneAgentClarityRows(
     charactersById,
     referenceIndex,
   );
-  const npcAgentIds = resolveCharacterReferenceSet(
-    input.npcAgentsText,
-    charactersById,
-    referenceIndex,
-  );
   const playerRoleEntityId = resolveCharacterReference(
     input.playerRoleEntityId,
     charactersById,
@@ -54,8 +48,7 @@ export function buildStorySceneAgentClarityRows(
     const isParticipant = participantIds.has(character.id);
     const isPlayerControlled =
       isParticipant && input.playerRoleMode === 'character' && playerRoleEntityId === character.id;
-    const selectedForScene =
-      (isParticipant && !isPlayerControlled) || (!isParticipant && npcAgentIds.has(character.id));
+    const selectedForScene = isParticipant && !isPlayerControlled;
 
     return {
       character,
@@ -64,7 +57,6 @@ export function buildStorySceneAgentClarityRows(
       controller: describeController({
         isParticipant,
         isPlayerControlled,
-        selectedForScene,
       }),
       agentStatus: describeAgentStatus({
         agent: agentsByEntityId.get(character.id) ?? null,
@@ -78,7 +70,6 @@ export function buildStorySceneAgentClarityRows(
 function describeController(input: {
   readonly isParticipant: boolean;
   readonly isPlayerControlled: boolean;
-  readonly selectedForScene: boolean;
 }): StorySceneAgentClarityDescriptor {
   if (input.isPlayerControlled) {
     return {
@@ -92,14 +83,6 @@ function describeController(input: {
     return {
       label: 'AI-персонаж сцены',
       description: 'Персонаж участвует в сцене и выбран для личного AI хода.',
-      tone: 'success',
-    };
-  }
-
-  if (input.selectedForScene) {
-    return {
-      label: 'Дополнительный AI-персонаж',
-      description: 'Персонаж не участник сцены, но добавлен отдельным AI-персонажем.',
       tone: 'success',
     };
   }

@@ -7,8 +7,6 @@ export type SceneProfilePatchToolCall = {
     readonly aiActorRefSlugs?: readonly string[];
     readonly location?: string;
     readonly locationRefSlug?: string;
-    readonly npcAgentRefSlugs?: readonly string[];
-    readonly npcAgentsText?: string;
     readonly openingSituation?: string;
     readonly participantRefSlugs?: readonly string[];
     readonly participantsText?: string;
@@ -46,8 +44,6 @@ export function parseSceneProfilePatchToolCall(content: string): SceneProfilePat
 
     assignStringPatch(patch, 'location', parsed.location);
     assignStringPatch(patch, 'locationRefSlug', parsed.locationRefSlug);
-    assignStringArrayPatch(patch, 'npcAgentRefSlugs', parsed.npcAgentRefSlugs);
-    assignStringPatch(patch, 'npcAgentsText', parsed.npcAgentsText);
     assignStringPatch(patch, 'openingSituation', parsed.openingSituation);
     assignStringArrayPatch(patch, 'participantRefSlugs', parsed.participantRefSlugs);
     assignStringPatch(patch, 'participantsText', parsed.participantsText);

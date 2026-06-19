@@ -46,7 +46,6 @@ export function session(overrides: Partial<Session> = {}): Session {
           confirmedAt: timestamp,
           location: 'Кухня',
           participants: ['hero', 'anna'],
-          npcAgents: [],
           openingSituation: 'Чайник свистит.',
           possibleDevelopments: [],
           softLengthTarget: {

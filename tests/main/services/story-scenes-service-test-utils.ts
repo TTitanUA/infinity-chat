@@ -431,7 +431,6 @@ export function preparedSceneSetup() {
     confirmedAt: timestamp,
     location: 'Кухня',
     participants: ['hero'],
-    npcAgents: [],
     openingSituation: 'Чайник свистит.',
     possibleDevelopments: [],
     softLengthTarget: {
@@ -540,7 +539,6 @@ export function sceneWithPreparedSetup(
           confirmedAt: null,
           location: 'Кухня',
           participants: ['hero'],
-          npcAgents: [],
           openingSituation: 'Чайник свистит.',
           possibleDevelopments: [],
           softLengthTarget: {

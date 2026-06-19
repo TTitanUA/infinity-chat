@@ -915,7 +915,6 @@ function storySceneSettings(phase: 'completed' | 'ready') {
       confirmedAt: '2026-05-25T10:00:00.000Z',
       location: 'Кухня',
       participants: ['hero'],
-      npcAgents: [],
       openingSituation: 'Анна ставит чашку на стол.',
       possibleDevelopments: [],
       softLengthTarget: {

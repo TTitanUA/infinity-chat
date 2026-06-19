@@ -49,7 +49,6 @@ type StorySceneScreenContentProps = {
   readonly onAllProposalChangesStatus: (accepted: boolean) => void;
   readonly onClearValidationError: (field: keyof StoryScenePreparationValidationErrors) => void;
   readonly onFormSubmit: () => void;
-  readonly onNpcAgentReferenceChange: (refSlug: string, selected: boolean) => void;
   readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
   readonly onParticipantReferenceChange: (refSlug: string, selected: boolean) => void;
   readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
@@ -73,7 +72,6 @@ export function StorySceneScreenContent({
   onAllProposalChangesStatus,
   onClearValidationError,
   onFormSubmit,
-  onNpcAgentReferenceChange,
   onOpenScene,
   onParticipantReferenceChange,
   onProposalChangeStatus,
@@ -114,7 +112,6 @@ export function StorySceneScreenContent({
   const agentRows = buildStorySceneAgentClarityRows({
     characterAgents: agents,
     characters,
-    npcAgentsText: form.npcAgentsText,
     participantsText: form.participantsText,
     playerRoleEntityId: form.playerRoleEntityId,
     playerRoleMode: form.playerRoleMode,
@@ -249,24 +246,6 @@ export function StorySceneScreenContent({
             playerRoleEntityId={form.playerRoleEntityId}
             playerRoleMode={form.playerRoleMode}
           />
-          <div className={styles.field}>
-            <span>Дополнительные AI-персонажи</span>
-            <p>
-              Участники с контроллером AI уже действуют как AI-персонажи сцены. Этот список
-              добавляет персонажей в AI-состав сцены; отдельные модели для персонажей здесь не
-              выбираются.
-            </p>
-            <SceneReferenceChecklist
-              aria-label="Дополнительные AI-персонажи"
-              emptyLabel="Сначала добавьте персонажей в проект."
-              items={characters}
-              labelPrefix="AI-персонаж"
-              onToggle={onNpcAgentReferenceChange}
-              selectedText={form.npcAgentsText}
-            />
-            <SceneValidationError code={validationErrors.npcAgentsText} />
-            {renderInlineProposal('npcAgentsText')}
-          </div>
           <label className={styles.field}>
             <span>Стартовая ситуация</span>
             <textarea

@@ -33,7 +33,6 @@ function session(overrides: Partial<Session> = {}): Session {
           confirmedAt: timestamp,
           location: 'Кухня',
           participants: ['hero'],
-          npcAgents: [],
           openingSituation: 'Чайник свистит.',
           possibleDevelopments: [],
           softLengthTarget: {

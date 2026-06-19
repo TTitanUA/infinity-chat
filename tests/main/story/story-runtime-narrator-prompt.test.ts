@@ -166,7 +166,6 @@ function promptFixture(): Parameters<typeof buildStoryNarratorSystemPrompt>[0] {
         instructions: '',
       },
     ],
-    npcAgents: [{ entityId: 'npc-1', enabled: true, agentMode: 'manual' }],
     openingSituation: 'SCENE_OPENING_MARKER',
     possibleDevelopments: ['SCENE_DEVELOPMENT_MARKER'],
     playerRoleMode: 'character',

@@ -55,10 +55,6 @@ describe('story runtime service context and canon', () => {
           sceneSetup: {
             ...sceneSetup,
             participants: [anna.id],
-            npcAgents: [
-              { entityId: anna.id, enabled: true, agentMode: 'manual' },
-              { entityId: guard.id, enabled: false, agentMode: 'manual' },
-            ],
             references: {
               ...sceneSetup.references,
               storyEntityIds: [reference.id],
@@ -89,7 +85,6 @@ describe('story runtime service context and canon', () => {
       expect(systemText).toContain('DISTINCTIVE_STAT Curious');
       expect(systemText).toContain('DISTINCTIVE_LOCATION');
       expect(systemText).toContain(`participants: Анна (${anna.ref_slug})`);
-      expect(systemText).toContain(`Анна (${anna.ref_slug}): enabled=true`);
       expect(systemText).toContain('DISTINCTIVE_OPENING');
       expect(systemText).toContain('DISTINCTIVE_DEVELOPMENT');
       expect(systemText).toContain('DISTINCTIVE_LENGTH');
@@ -167,7 +162,6 @@ describe('story runtime service context and canon', () => {
           sceneSetup: {
             ...sceneSetup,
             participants: [anna.id, boris.id],
-            npcAgents: [{ entityId: anna.id, enabled: true, agentMode: 'manual' }],
             playerRoleMode: 'character',
             playerRoleEntityId: anna.id,
             playerRoleLabel: 'Анна',
@@ -479,7 +473,6 @@ describe('story runtime service context and canon', () => {
         readySceneSettings({
           sceneSetup: {
             ...baseSceneSetup,
-            npcAgents: [],
           },
         }),
       );

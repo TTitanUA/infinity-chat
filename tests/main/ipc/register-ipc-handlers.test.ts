@@ -1418,7 +1418,6 @@ describe('registerIpcHandlers', () => {
         location: 'Кухня',
         participants: ['hero'],
         actors: [],
-        npcAgents: [],
         openingSituation: 'Чайник свистит.',
         possibleDevelopments: [],
         sceneDirection: {
@@ -3817,7 +3816,6 @@ function createServicesMock(): ServicesMock {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['hero'],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               softLengthTarget: {

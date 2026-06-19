@@ -36,7 +36,6 @@ export type SceneProfileProposalChange = {
 
 export type SceneProposalField =
   | 'location'
-  | 'npcAgentsText'
   | 'openingSituation'
   | 'participantsText'
   | 'playerRoleEntityId'
@@ -86,10 +85,6 @@ export function createSceneProfileProposal(
     createParticipantsProposalInput(patch, form.participantsText, actorAliasParticipantRefSlugs),
     characterIndex,
   );
-  const npcAgentsProposal = createReferenceTextProposalValue(
-    patch.npcAgentRefSlugs ?? patch.npcAgentsText,
-    characterIndex,
-  );
   const actorAliasPlayerCharacter =
     actorAliasPlayerRefSlug === undefined || actorAliasPlayerRefSlug === null
       ? null
@@ -125,15 +120,6 @@ export function createSceneProfileProposal(
     nextValue: participantsProposal?.nextValue,
     previousValue: form.participantsText,
     validationError: participantsProposal?.validationError,
-  });
-  addProposalChange(changes, {
-    field: 'npcAgentsText',
-    label: 'Дополнительные AI-персонажи',
-    displayNextValue: npcAgentsProposal?.displayNextValue,
-    displayPreviousValue: createReferenceTextDisplayValue(form.npcAgentsText, characterIndex),
-    nextValue: npcAgentsProposal?.nextValue,
-    previousValue: form.npcAgentsText,
-    validationError: npcAgentsProposal?.validationError,
   });
   addProposalChange(changes, {
     field: 'openingSituation',

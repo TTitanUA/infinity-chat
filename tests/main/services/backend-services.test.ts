@@ -1803,7 +1803,6 @@ describe('backend services', () => {
               confirmedAt: '2026-05-25T10:00:00.000Z',
               location: 'Коммунальный двор',
               participants: [playerNeighbor.id],
-              npcAgents: [],
               openingSituation: 'Игрок замечает свет в пустой квартире.',
               possibleDevelopments: [],
               softLengthTarget: {

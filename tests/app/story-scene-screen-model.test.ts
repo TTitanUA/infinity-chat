@@ -35,7 +35,6 @@ describe('story scene screen model', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['hero', 'mila'],
-              npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
               openingSituation: 'Чайник уже свистит.',
               possibleDevelopments: ['звонок', 'письмо'],
               playerRoleEntityId: 'hero',
@@ -63,7 +62,6 @@ describe('story scene screen model', () => {
       title: 'Утро на кухне',
       location: 'Кухня',
       participantsText: 'CH_HERO_1\nCH_MILA_1',
-      npcAgentsText: 'CH_MILA_1',
       openingSituation: 'Чайник уже свистит.',
       possibleDevelopmentsText: 'звонок\nписьмо',
       playerRoleEntityId: 'hero',
@@ -170,7 +168,7 @@ describe('story scene screen model', () => {
       participantsText: 'participantsRequired',
     });
     expect(clearedErrors).not.toBe(errors);
-    expect(clearStorySceneValidationError(errors, 'npcAgentsText')).toBe(errors);
+    expect(clearStorySceneValidationError(errors, 'openingSituation')).toBe(errors);
   });
 });
 

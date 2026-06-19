@@ -63,7 +63,6 @@ describe('story scene preparation model', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['player', 'mila'],
-              npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
               openingSituation: 'Утренний чай уже остыл.',
               possibleDevelopments: ['звонок', 'гость'],
               softLengthTarget: { unit: 'turns', value: 6, note: 'спокойный темп' },
@@ -86,7 +85,6 @@ describe('story scene preparation model', () => {
     expect(draft).toMatchObject({
       location: 'Кухня',
       participantsText: 'CH_PLAYER_1\nCH_MILA_1',
-      npcAgentsText: 'CH_MILA_1',
       openingSituation: 'Утренний чай уже остыл.',
       possibleDevelopmentsText: 'звонок\nгость',
       softLengthValue: '6',
@@ -108,7 +106,6 @@ describe('story scene preparation model', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['player', 'stale-internal-participant'],
-              npcAgents: [{ entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' }],
               openingSituation: 'Утренний чай уже остыл.',
               possibleDevelopments: [],
               softLengthTarget: { unit: 'turns', value: null, note: '' },
@@ -126,9 +123,7 @@ describe('story scene preparation model', () => {
     );
 
     expect(draft.participantsText).toBe('CH_PLAYER_1\nНеизвестная сущность');
-    expect(draft.npcAgentsText).toBe('Неизвестная сущность');
     expect(draft.participantsText).not.toContain('stale-internal-participant');
-    expect(draft.npcAgentsText).not.toContain('stale-internal-agent');
   });
 
   it('parses comma and newline separated lists and builds an update payload', () => {
@@ -143,7 +138,6 @@ describe('story scene preparation model', () => {
         ...deriveStoryScenePreparationDraft(null),
         location: ' Кухня ',
         participantsText: 'CH_PLAYER_1, CH_MILA_1',
-        npcAgentsText: 'CH_MILA_1\nCH_COOK_1',
         openingSituation: ' Чайник свистит. ',
         possibleDevelopmentsText: 'разговор, звонок',
         softLengthValue: '8',
@@ -153,21 +147,15 @@ describe('story scene preparation model', () => {
       [
         storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
         storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
-        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
       ],
     );
 
     expect(payload).toEqual({
       location: 'Кухня',
       participants: ['player', 'mila'],
-      npcAgents: [
-        { entityId: 'mila', enabled: true, agentMode: 'manual' },
-        { entityId: 'npc-cook', enabled: true, agentMode: 'manual' },
-      ],
       actors: [
         { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
         { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
-        { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', roleLabel: '' },
       ],
       openingSituation: 'Чайник свистит.',
       possibleDevelopments: ['разговор', 'звонок'],
@@ -184,13 +172,12 @@ describe('story scene preparation model', () => {
     expect(payload).not.toHaveProperty('confirmedAt');
   });
 
-  it('builds agentic actors while preserving legacy participants and npc agents', () => {
+  it('builds agentic actors from participants with the player controller assigned', () => {
     const payload = buildStoryScenePreparationPayload(
       {
         ...deriveStoryScenePreparationDraft(null),
         location: 'Кухня',
         participantsText: 'CH_PLAYER_1, CH_MILA_1, CH_COOK_1',
-        npcAgentsText: 'CH_MILA_1, CH_PLAYER_1',
         openingSituation: 'Чайник свистит.',
         playerRoleEntityId: 'CH_PLAYER_1',
         playerRoleInstructions: '  Игрок действует через персонажа.  ',
@@ -205,10 +192,6 @@ describe('story scene preparation model', () => {
     );
 
     expect(payload.participants).toEqual(['player', 'mila', 'npc-cook']);
-    expect(payload.npcAgents).toEqual([
-      { entityId: 'mila', enabled: true, agentMode: 'manual' },
-      { entityId: 'player', enabled: true, agentMode: 'manual' },
-    ]);
     expect(payload.actors).toEqual([
       {
         controller: 'player',
@@ -222,35 +205,7 @@ describe('story scene preparation model', () => {
     ]);
   });
 
-  it('appends npc-only agentic actors without duplicating participant actors', () => {
-    const payload = buildStoryScenePreparationPayload(
-      {
-        ...deriveStoryScenePreparationDraft(null),
-        location: 'Кухня',
-        participantsText: 'CH_PLAYER_1, CH_MILA_1',
-        npcAgentsText: 'CH_MILA_1\nCH_COOK_1\nCH_COOK_1',
-        openingSituation: 'Чайник свистит.',
-      },
-      [
-        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
-        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
-        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
-      ],
-    );
-
-    expect(payload.participants).toEqual(['player', 'mila']);
-    expect(payload.npcAgents).toEqual([
-      { entityId: 'mila', enabled: true, agentMode: 'manual' },
-      { entityId: 'npc-cook', enabled: true, agentMode: 'manual' },
-    ]);
-    expect(payload.actors).toEqual([
-      { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', roleLabel: '' },
-    ]);
-  });
-
-  it('derives legacy draft lists from persisted actors when old fields are absent', () => {
+  it('derives participants draft from persisted actors when the participants list is absent', () => {
     const draft = deriveStoryScenePreparationDraft(
       session({
         settings: {
@@ -277,7 +232,6 @@ describe('story scene preparation model', () => {
                   roleLabel: '',
                 },
               ],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               playerRoleEntityId: 'player',
@@ -297,7 +251,6 @@ describe('story scene preparation model', () => {
     );
 
     expect(draft.participantsText).toBe('CH_PLAYER_1\nCH_MILA_1');
-    expect(draft.npcAgentsText).toBe('CH_MILA_1');
   });
 
   it('only accepts whole-number soft length targets', () => {
@@ -306,7 +259,6 @@ describe('story scene preparation model', () => {
         buildStoryScenePreparationPayload({
           location: 'Кухня',
           participantsText: 'player',
-          npcAgentsText: '',
           openingSituation: 'Чайник свистит.',
           possibleDevelopmentsText: '',
           softLengthValue,
@@ -320,7 +272,6 @@ describe('story scene preparation model', () => {
       buildStoryScenePreparationPayload({
         location: 'Кухня',
         participantsText: 'player',
-        npcAgentsText: '',
         openingSituation: 'Чайник свистит.',
         possibleDevelopmentsText: '',
         softLengthValue: '12',
@@ -335,7 +286,6 @@ describe('story scene preparation model', () => {
       validateStoryScenePreparationDraft({
         location: '',
         participantsText: '',
-        npcAgentsText: '',
         openingSituation: '',
         possibleDevelopmentsText: '',
         softLengthValue: '',
@@ -355,7 +305,6 @@ describe('story scene preparation model', () => {
         {
           location: 'Кухня',
           participantsText: 'CH_UNKNOWN_1',
-          npcAgentsText: 'CH_MILA_1',
           openingSituation: 'Чайник свистит.',
           possibleDevelopmentsText: '',
           softLengthValue: '',
@@ -374,7 +323,6 @@ describe('story scene preparation model', () => {
       validateStoryScenePreparationDraft({
         location: 'Кухня',
         participantsText: 'CH_MILA_1',
-        npcAgentsText: 'CH_UNKNOWN_1',
         openingSituation: 'Чайник свистит.',
         possibleDevelopmentsText: '',
         softLengthValue: '',
@@ -383,14 +331,12 @@ describe('story scene preparation model', () => {
       }),
     ).toEqual({
       participantsText: 'storyEntityReferencesUnavailable',
-      npcAgentsText: 'storyEntityReferencesUnavailable',
     });
 
     expect(() =>
       buildStoryScenePreparationPayload({
         location: 'Кухня',
         participantsText: 'CH_MILA_1',
-        npcAgentsText: '',
         openingSituation: 'Чайник свистит.',
         possibleDevelopmentsText: '',
         softLengthValue: '',
@@ -405,7 +351,6 @@ describe('story scene preparation model', () => {
       ...deriveStoryScenePreparationDraft(null),
       location: 'Кухня',
       participantsText: 'CH_MILA_1',
-      npcAgentsText: '',
       openingSituation: 'Чайник свистит.',
       playerRoleEntityId: 'CH_MILA_1',
     };
@@ -451,7 +396,6 @@ describe('story scene preparation model', () => {
                   goals: ['разговорить героя', 'скрыть пропажу денег'],
                 },
               ],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               softLengthTarget: { unit: 'turns', value: null, note: '' },
@@ -472,7 +416,6 @@ describe('story scene preparation model', () => {
         ...deriveStoryScenePreparationDraft(null),
         location: 'Кухня',
         participantsText: 'CH_PLAYER_1, CH_MILA_1',
-        npcAgentsText: '',
         openingSituation: 'Чайник свистит.',
         sceneGoalsByEntityId: { mila: 'разговорить героя\n\nразговорить героя\n  скрыть деньги ' },
       },
@@ -489,25 +432,22 @@ describe('story scene preparation model', () => {
     expect(player?.goals).toEqual([]);
   });
 
-  it('resolveStoryScenePresentEntities returns resolved participants + agents with labels', () => {
+  it('resolveStoryScenePresentEntities returns resolved participants with labels', () => {
     const present = resolveStoryScenePresentEntities(
       {
         ...deriveStoryScenePreparationDraft(null),
-        participantsText: 'CH_PLAYER_1\nCH_MILA_1',
-        npcAgentsText: 'CH_MILA_1\nCH_COOK_1',
+        participantsText: 'CH_PLAYER_1\nCH_MILA_1\nCH_MILA_1',
       },
       [
         storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
         storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
-        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
       ],
     );
 
-    // Deduped across participants + agents, label resolved from references.
+    // Deduped, label resolved from references.
     expect(present).toEqual([
       { entityId: 'player', label: 'Игрок' },
       { entityId: 'mila', label: 'Мила' },
-      { entityId: 'npc-cook', label: 'Повар' },
     ]);
   });
 
@@ -525,7 +465,6 @@ describe('story scene preparation model', () => {
       ...deriveStoryScenePreparationDraft(null),
       location: 'Кухня',
       participantsText: 'CH_MILA_1',
-      npcAgentsText: '',
       openingSituation: 'Чайник свистит.',
       playerRoleMode: 'character' as const,
     };

@@ -353,7 +353,6 @@ function sceneForm(overrides: Partial<StorySceneForm> = {}): StorySceneForm {
     title: 'Кухня утром',
     location: 'Кухня',
     participantsText: 'CH_HERO_1',
-    npcAgentsText: '',
     openingSituation: 'Чайник свистит.',
     possibleDevelopmentsText: '',
     playerRoleMode: 'observer',

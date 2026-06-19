@@ -41,14 +41,12 @@ describe('story scene assistant tools', () => {
         summary: 'Меняем сцену.',
         locationRefSlug: 'LC_TRAIN_1',
         participantRefSlugs: ['CH_PLAYER_1', 'CH_MILA_1'],
-        npcAgentRefSlugs: ['CH_MILA_1'],
         playerRoleRefSlug: 'CH_MILA_1',
       }),
     );
 
     expect(parsed?.patch).toMatchObject({
       locationRefSlug: 'LC_TRAIN_1',
-      npcAgentRefSlugs: ['CH_MILA_1'],
       participantRefSlugs: ['CH_PLAYER_1', 'CH_MILA_1'],
       playerRoleRefSlug: 'CH_MILA_1',
     });
@@ -127,7 +125,6 @@ describe('story scene assistant tools', () => {
             summary: 'Вагон по пути в деревню.',
           },
         ],
-        npcAgentsText: 'CH_MILA_1',
         openingSituation: 'Чайник свистит.',
         participantsText: 'CH_PLAYER_1\nCH_MILA_1',
         playerRoleInstructions: 'Игрок действует через Милу.',
@@ -146,7 +143,6 @@ describe('story scene assistant tools', () => {
     expect(prompt).toContain('Мила (CH_MILA_1) - character');
     expect(prompt).toContain('"locationRefSlug":"LC_POEZD_1"');
     expect(prompt).toContain('"participantRefSlugs":["CH_MAKSIM_1","CH_ALINA_1"]');
-    expect(prompt).toContain('"npcAgentRefSlugs":["CH_ALINA_1"]');
     expect(prompt).toContain('"playerActorRefSlug":"CH_MAKSIM_1"');
     expect(prompt).toContain('"aiActorRefSlugs":["CH_ALINA_1"]');
     expect(prompt).toContain('"actorControllers"');
@@ -260,7 +256,6 @@ describe('story scene assistant tools', () => {
       playerRoleLabel: 'Максим',
       playerRoleInstructions: 'Игрок действует через выбранного персонажа сцены.',
     });
-    expect(nextForm.npcAgentsText).toBe('');
   });
 
   it('applies playerActorRefSlug and aiActorRefSlugs through scene form fields', () => {
@@ -293,7 +288,6 @@ describe('story scene assistant tools', () => {
       playerRoleEntityId: 'maksim',
       playerRoleLabel: 'Максим',
     });
-    expect(nextForm.npcAgentsText).toBe('');
   });
 
   it('unions actorControllers refs with current participants unless participants are explicit', () => {
@@ -386,7 +380,6 @@ describe('story scene assistant tools', () => {
         summary: 'Создаем сцену.',
         locationRefSlug: 'LC_TRAIN_1',
         participantRefSlugs: ['CH_PLAYER_1', 'CH_MILA_1'],
-        npcAgentRefSlugs: ['CH_MILA_1'],
       }),
     );
 
@@ -427,11 +420,6 @@ describe('story scene assistant tools', () => {
           displayNextValue: 'Игрок (CH_PLAYER_1)\nМила (CH_MILA_1)',
           field: 'participantsText',
           nextValue: 'CH_PLAYER_1\nCH_MILA_1',
-        }),
-        expect.objectContaining({
-          displayNextValue: 'Мила (CH_MILA_1)',
-          field: 'npcAgentsText',
-          nextValue: 'CH_MILA_1',
         }),
       ]),
     );
@@ -510,13 +498,12 @@ describe('story scene assistant tools', () => {
     });
   });
 
-  it('keeps unknown participant and NPC ref slug proposals visible and invalid', () => {
+  it('keeps unknown participant ref slug proposals visible and invalid', () => {
     const toolCall = parseSceneProfilePatchToolCall(
       JSON.stringify({
         tool: SCENE_PROFILE_PATCH_TOOL_NAME,
         summary: 'Меняем участников.',
         participantsText: 'CH_MILA_1\nCH_UNKNOWN_1',
-        npcAgentsText: 'CH_GHOST_1',
       }),
     );
 
@@ -527,31 +514,20 @@ describe('story scene assistant tools', () => {
       location: 'Кухня',
       openingSituation: 'Чайник свистит.',
       participantsText: 'CH_MILA_1',
-      npcAgentsText: '',
       title: 'Сцена 1',
     };
     const proposal = createSceneProfileProposal(toolCall!, form, [storyEntity()]);
     const participantsChange = proposal?.changes.find(
       (change) => change.field === 'participantsText',
     );
-    const npcAgentsChange = proposal?.changes.find((change) => change.field === 'npcAgentsText');
 
     expect(participantsChange).toMatchObject({
       displayNextValue: 'Мила (CH_MILA_1)\nНеизвестная сущность',
       nextValue: 'CH_MILA_1\nCH_UNKNOWN_1',
       validationError: 'Неизвестная ссылка на сущность истории.',
     });
-    expect(npcAgentsChange).toMatchObject({
-      displayNextValue: 'Неизвестная сущность',
-      label: 'Дополнительные AI-персонажи',
-      nextValue: 'CH_GHOST_1',
-      validationError: 'Неизвестная ссылка на сущность истории.',
-    });
     expect(applySceneProposalChange(form, participantsChange!)).toMatchObject({
       participantsText: 'CH_MILA_1',
-    });
-    expect(applySceneProposalChange(form, npcAgentsChange!)).toMatchObject({
-      npcAgentsText: '',
     });
   });
 
@@ -561,7 +537,6 @@ describe('story scene assistant tools', () => {
         tool: SCENE_PROFILE_PATCH_TOOL_NAME,
         summary: 'Меняем участников.',
         participantsText: 'CH_MILA_1\nlegacy-internal-participant',
-        npcAgentsText: 'legacy-internal-agent',
         playerRoleEntityId: 'legacy-character-id',
       }),
     );
@@ -573,7 +548,6 @@ describe('story scene assistant tools', () => {
       location: 'Кухня',
       openingSituation: 'Чайник свистит.',
       participantsText: 'CH_MILA_1',
-      npcAgentsText: '',
       playerRoleEntityId: 'stale-player-role-id',
       title: 'Сцена 1',
     };
@@ -587,7 +561,6 @@ describe('story scene assistant tools', () => {
       expect.arrayContaining(['Мила (CH_MILA_1)\nНеизвестная сущность', 'Неизвестная сущность']),
     );
     expect(visibleValues?.join('\n')).not.toContain('legacy-internal-participant');
-    expect(visibleValues?.join('\n')).not.toContain('legacy-internal-agent');
     expect(visibleValues?.join('\n')).not.toContain('legacy-character-id');
     expect(visibleValues?.join('\n')).not.toContain('stale-player-role-id');
   });

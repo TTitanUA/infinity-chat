@@ -47,7 +47,6 @@ describe('StorySceneScreen actor controllers', () => {
     expect(screen.queryByRole('textbox', { name: 'Участники сцены' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
     fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
-    fireEvent.click(screen.getByLabelText('AI-персонаж Мила (CH_MILA_1)'));
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -64,7 +63,6 @@ describe('StorySceneScreen actor controllers', () => {
         sessionId: 'session-1',
         preparation: expect.objectContaining({
           location: 'Кухня',
-          npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
           participants: ['player', 'mila'],
           actors: [
             { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
@@ -219,7 +217,6 @@ describe('StorySceneScreen actor controllers', () => {
               roleLabel: 'Мила',
             },
           ],
-          npcAgents: [],
           playerRoleEntityId: 'mila',
           playerRoleMode: 'character',
         }),
@@ -357,7 +354,6 @@ describe('StorySceneScreen actor controllers', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['player', 'mila'],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               playerRoleEntityId: 'mila',
@@ -407,7 +403,6 @@ describe('StorySceneScreen actor controllers', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['mila', 'legacy-internal-participant'],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               softLengthTarget: { unit: 'turns', value: null, note: '' },

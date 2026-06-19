@@ -532,7 +532,6 @@ function confirmedSceneSetup(
     confirmedAt: '2026-05-25T08:00:00.000Z',
     location: 'Kitchen',
     participants: ['hero'],
-    npcAgents: [],
     openingSituation: 'Make breakfast before work.',
     possibleDevelopments: [],
     softLengthTarget: {

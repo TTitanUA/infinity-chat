@@ -131,11 +131,6 @@ export function validatePreparedStorySceneEntityRefs(input: {
     input.sceneSetup.actors.map((actor) => actor.entityId),
     entityRefIndex,
   );
-  assertKnownStoryEntityIds(
-    'npcAgents[].entityId',
-    input.sceneSetup.npcAgents.map((agent) => agent.entityId),
-    entityRefIndex,
-  );
 
   if (
     input.sceneSetup.playerRoleMode === 'character' &&

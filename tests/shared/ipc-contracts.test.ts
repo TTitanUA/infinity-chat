@@ -944,13 +944,6 @@ describe('shared IPC contracts', () => {
               controller: 'ai-personal',
             },
           ],
-          npcAgents: [
-            {
-              entityId: ' npc-1 ',
-              enabled: true,
-              agentMode: 'manual',
-            },
-          ],
           openingSituation: '  Завтрак идет не по плану.  ',
           possibleDevelopments: ['  спор  ', '', 'новость'],
           softLengthTarget: {
@@ -987,13 +980,6 @@ describe('shared IPC contracts', () => {
             roleLabel: '',
             instructions: '',
             goals: [],
-          },
-        ],
-        npcAgents: [
-          {
-            entityId: 'npc-1',
-            enabled: true,
-            agentMode: 'manual',
           },
         ],
         openingSituation: 'Завтрак идет не по плану.',

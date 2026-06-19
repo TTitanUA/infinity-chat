@@ -249,7 +249,6 @@ describe('story scenes service', () => {
             location: 'Кухня',
             participants: ['hero', 'npc-1'],
             actors: [],
-            npcAgents: [],
             openingSituation: 'Чайник свистит.',
             possibleDevelopments: [],
             sceneDirection: {
@@ -417,7 +416,6 @@ describe('story scenes service', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['hero'],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               softLengthTarget: {
@@ -577,7 +575,6 @@ describe('story scenes service', () => {
               confirmedAt: null,
               location: '',
               participants: [],
-              npcAgents: [],
               openingSituation: '',
               possibleDevelopments: [],
               softLengthTarget: {
@@ -615,7 +612,6 @@ describe('story scenes service', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['hero'],
-              npcAgents: [],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               softLengthTarget: {

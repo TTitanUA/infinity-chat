@@ -41,7 +41,6 @@ export const sceneSetup: StoryScenePreparation = {
   location: 'Old clubhouse',
   participants: ['actor-player', 'actor-max'],
   actors: [],
-  npcAgents: [{ entityId: 'actor-max', enabled: true, agentMode: 'manual' }],
   openingSituation: 'A locked bag sits between Hero and Max.',
   possibleDevelopments: [],
   playerRoleMode: 'character',
@@ -98,7 +97,6 @@ export const actorSceneSetup: StoryScenePreparation = {
       instructions: '',
     },
   ],
-  npcAgents: [],
 };
 
 export const actorStoryEntityRefs: StoryRuntimeEntityRef[] = [

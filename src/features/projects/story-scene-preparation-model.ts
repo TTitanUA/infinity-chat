@@ -11,7 +11,6 @@ type PreparationPayload = IpcRequest<'storyScenes:updatePreparation'>['preparati
 export type StoryScenePreparationDraft = {
   readonly location: string;
   readonly participantsText: string;
-  readonly npcAgentsText: string;
   readonly openingSituation: string;
   readonly possibleDevelopmentsText: string;
   readonly playerRoleEntityId: string | null;
@@ -31,12 +30,11 @@ export type StoryScenePreparationValidationCode =
   | 'participantsRequired'
   | 'openingSituationRequired'
   | 'participantsUnknownReference'
-  | 'npcAgentsUnknownReference'
   | 'storyEntityReferencesUnavailable';
 
 export type StoryScenePreparationValidationErrors = Partial<
   Record<
-    'location' | 'participantsText' | 'npcAgentsText' | 'openingSituation',
+    'location' | 'participantsText' | 'openingSituation',
     StoryScenePreparationValidationCode
   >
 >;
@@ -53,7 +51,6 @@ export type StoryScenePreparationPayloadOptions = {
 export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   location: '',
   participantsText: '',
-  npcAgentsText: '',
   openingSituation: '',
   possibleDevelopmentsText: '',
   playerRoleEntityId: null,
@@ -82,15 +79,10 @@ export function deriveStoryScenePreparationDraft(
   const referenceById = createStoryEntityReferenceIdMap(entityReferences);
   const participants = getStringArray(setup.participants);
   const actorIds = getActorIds(setup.actors);
-  const npcAgentIds = getNpcAgentIds(setup.npcAgents);
-  const aiPersonalActorIds = getAiPersonalActorIds(setup.actors);
 
   return {
     location: getString(setup.location),
     participantsText: (participants.length > 0 ? participants : actorIds)
-      .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
-      .join('\n'),
-    npcAgentsText: (npcAgentIds.length > 0 ? npcAgentIds : aiPersonalActorIds)
       .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
       .join('\n'),
     openingSituation: getString(setup.openingSituation),
@@ -156,17 +148,9 @@ export function validateStoryScenePreparationDraft(
     if (hasStoryEntityRefSlug(draft.participantsText)) {
       errors.participantsText = 'storyEntityReferencesUnavailable';
     }
-
-    if (hasStoryEntityRefSlug(draft.npcAgentsText)) {
-      errors.npcAgentsText = 'storyEntityReferencesUnavailable';
-    }
   } else {
     if (hasUnknownStoryEntityReference(draft.participantsText, referenceIndex)) {
       errors.participantsText = 'participantsUnknownReference';
-    }
-
-    if (hasUnknownStoryEntityReference(draft.npcAgentsText, referenceIndex)) {
-      errors.npcAgentsText = 'npcAgentsUnknownReference';
     }
   }
 
@@ -190,7 +174,6 @@ export function buildStoryScenePreparationPayload(
     emptyStoryScenePreparationDraft.playerRoleLabel;
   const playerRoleMode = draft.playerRoleMode ?? emptyStoryScenePreparationDraft.playerRoleMode;
   const participants = resolveStorySceneReferenceList(draft.participantsText, referenceIndex);
-  const npcAgentIds = resolveStorySceneReferenceList(draft.npcAgentsText, referenceIndex);
   const playerRoleEntityId = resolveStoryScenePlayerRoleValue(
     draft.playerRoleEntityId,
     entityReferences,
@@ -202,18 +185,12 @@ export function buildStoryScenePreparationPayload(
     participants,
     actors: buildStorySceneActors({
       goalsByEntityId: parseStorySceneGoalsByEntityId(draft.sceneGoalsByEntityId),
-      npcAgentIds,
       participants,
       playerRoleEntityId,
       playerRoleInstructions,
       playerRoleLabel,
       playerRoleMode,
     }),
-    npcAgents: npcAgentIds.map((entityId) => ({
-      agentMode: 'manual',
-      enabled: true,
-      entityId,
-    })),
     openingSituation: draft.openingSituation.trim(),
     possibleDevelopments: parseStorySceneTextList(draft.possibleDevelopmentsText),
     playerRoleEntityId,
@@ -236,14 +213,12 @@ export function buildStoryScenePreparationPayload(
 
 function buildStorySceneActors(input: {
   readonly goalsByEntityId: Readonly<Record<string, readonly string[]>>;
-  readonly npcAgentIds: readonly string[];
   readonly participants: readonly string[];
   readonly playerRoleEntityId: string | null;
   readonly playerRoleInstructions: string;
   readonly playerRoleLabel: string;
   readonly playerRoleMode: StoryScenePreparationDraft['playerRoleMode'];
 }): NonNullable<PreparationPayload['actors']> {
-  const remainingNpcAgentIds = new Set(input.npcAgentIds);
   const actors: NonNullable<PreparationPayload['actors']> = [];
   const goalsOf = (entityId: string): string[] => [...(input.goalsByEntityId[entityId] ?? [])];
 
@@ -256,17 +231,6 @@ function buildStorySceneActors(input: {
       goals: goalsOf(entityId),
       instructions: isPlayer ? input.playerRoleInstructions : '',
       roleLabel: isPlayer ? input.playerRoleLabel : '',
-    });
-    remainingNpcAgentIds.delete(entityId);
-  }
-
-  for (const entityId of remainingNpcAgentIds) {
-    actors.push({
-      controller: 'ai-personal',
-      entityId,
-      goals: goalsOf(entityId),
-      instructions: '',
-      roleLabel: '',
     });
   }
 
@@ -369,9 +333,9 @@ export type StoryScenePresentEntity = {
 };
 
 /**
- * Список присутствующих персонажей (участники + подключённые агенты), для которых редактируется
- * блок начальных целей. Резолвит refSlug'и черновика в entityId+label через references; если
- * references ещё не загружены — пусто (редактор целей просто не показывается).
+ * Список присутствующих персонажей (участники сцены), для которых редактируется блок начальных
+ * целей. Резолвит refSlug'и черновика в entityId+label через references; если references ещё не
+ * загружены — пусто (редактор целей просто не показывается).
  */
 export function resolveStoryScenePresentEntities(
   draft: StoryScenePreparationDraft,
@@ -386,10 +350,7 @@ export function resolveStoryScenePresentEntities(
   const seen = new Set<string>();
   const present: StoryScenePresentEntity[] = [];
 
-  for (const reference of [
-    ...parseStorySceneTextList(draft.participantsText),
-    ...parseStorySceneTextList(draft.npcAgentsText),
-  ]) {
+  for (const reference of parseStorySceneTextList(draft.participantsText)) {
     const entity = resolveStoryEntityReference(reference, referenceIndex);
 
     if (entity === null || seen.has(entity.id)) {
@@ -506,16 +467,6 @@ function getStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
-function getNpcAgentIds(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .map((item) => (isRecord(item) ? item.entityId : null))
-    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-}
-
 function getActorIds(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
@@ -523,17 +474,6 @@ function getActorIds(value: unknown): string[] {
 
   return value
     .map((item) => (isRecord(item) ? item.entityId : null))
-    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-}
-
-function getAiPersonalActorIds(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .filter((item) => isRecord(item) && item.controller === 'ai-personal')
-    .map((item) => item.entityId)
     .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 

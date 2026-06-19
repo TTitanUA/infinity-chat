@@ -146,7 +146,6 @@ function sceneProfile(
   return {
     entityReferenceDirectory: 'Мила (CH_MILA_1) - character',
     location: 'Кухня',
-    npcAgentsText: 'CH_MILA_1',
     openingSituation: 'Чайник свистит.',
     participantsText: 'CH_PLAYER_1\nCH_MILA_1',
     playerRoleInstructions: 'Игрок действует через Милу.',

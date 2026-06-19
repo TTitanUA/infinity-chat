@@ -81,7 +81,6 @@ export function createAssistantProfile({
   return {
     entityReferenceDirectory: formatStoryEntityReferenceDirectory([...characters, ...locations]),
     location: form.location,
-    npcAgentsText: form.npcAgentsText,
     openingSituation: form.openingSituation,
     participantsText: form.participantsText,
     playerRoleRefSlug: playerRoleCharacter?.refSlug ?? null,

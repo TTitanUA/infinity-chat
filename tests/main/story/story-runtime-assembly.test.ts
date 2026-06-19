@@ -177,7 +177,6 @@ function sceneSetup(): StoryScenePreparation {
         instructions: 'SCENE_ROLE_INSTRUCTIONS',
       },
     ],
-    npcAgents: [],
     openingSituation: 'SCENE_OPENING',
     possibleDevelopments: ['SCENE_DEVELOPMENT'],
     playerRoleMode: 'character',
