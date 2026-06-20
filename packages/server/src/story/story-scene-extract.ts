@@ -82,6 +82,9 @@ export type ExtractStorySceneStateInput = {
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly narratorProse: string;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  // entityId → собственное имя персонажа (attributes.name). Нужно, чтобы экстракт говорил с моделью
+  // именами из прозы («Артём»), а резолвер who→id умел сопоставлять имя, а не только роль-label.
+  readonly entityNames?: ReadonlyMap<string, string>;
   // Текущие активные цели на сцену на холдера (scene.goals → тексты). Показываем экстракту, чтобы он
   // мог закрывать достигнутые/брошенные цели дословной копией текста (Ф4.3). Только для промпта.
   readonly goalsByEntityId?: ReadonlyMap<string, readonly string[]>;
@@ -179,10 +182,16 @@ export function buildStorySceneStateDelta(input: {
   readonly draft: StorySceneExtractionDraft;
   readonly turnIndex: number;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  readonly entityNames?: ReadonlyMap<string, string>;
 }): StoryMechanicsStateDelta | null {
   const { shared, draft } = input;
   const turnIndex = Number.isFinite(input.turnIndex) && input.turnIndex >= 0 ? input.turnIndex : 0;
   const scene: NonNullable<StoryMechanicsStateDelta['scene']> = {};
+
+  // Индекс who→entityId строим ОДИН раз и скоупим на присутствующих: абстрактные сущности кодекса
+  // (Rule/Quest и т.п.) не «present», поэтому имя персонажа («Артём») больше не может разрешиться в
+  // правило вроде «Артем проходит путь трансформации…». См. buildStoryNameToIdIndex.
+  const idByName = buildStoryNameToIdIndex(shared.present, input.entityLabels, input.entityNames);
 
   const location = draft.location?.trim() ?? '';
   if (location.length > 0 && location !== shared.location.trim()) {
@@ -209,7 +218,7 @@ export function buildStorySceneStateDelta(input: {
     scene.openQuestions = openQuestions;
   }
 
-  const positions = buildStoryScenePositionsDelta(draft, input.entityLabels);
+  const positions = buildStoryScenePositionsDelta(draft, idByName);
   if (positions.length > 0) {
     scene.positions = positions;
   }
@@ -219,12 +228,12 @@ export function buildStorySceneStateDelta(input: {
     scene.objectStates = objectStates;
   }
 
-  const conditionDeltas = buildStorySceneConditionsDelta(draft, input.entityLabels, turnIndex);
+  const conditionDeltas = buildStorySceneConditionsDelta(draft, idByName, turnIndex);
   if (conditionDeltas.length > 0) {
     scene.conditionDeltas = conditionDeltas;
   }
 
-  const goalDeltas = buildStorySceneGoalsDelta(draft, input.entityLabels, turnIndex);
+  const goalDeltas = buildStorySceneGoalsDelta(draft, idByName, turnIndex);
   if (goalDeltas.length > 0) {
     scene.goalDeltas = goalDeltas;
   }
@@ -313,9 +322,8 @@ function buildStorySceneOpenQuestionsDelta(
 
 function buildStoryScenePositionsDelta(
   draft: StorySceneExtractionDraft,
-  entityLabels: ReadonlyMap<string, string> | undefined,
+  idByName: ReadonlyMap<string, string>,
 ): StoryScenePosition[] {
-  const idByName = buildStoryNameToIdIndex(entityLabels);
   const positions: StoryScenePosition[] = [];
   const seen = new Set<string>();
 
@@ -366,10 +374,9 @@ function buildStorySceneObjectStatesDelta(
 
 function buildStorySceneConditionsDelta(
   draft: StorySceneExtractionDraft,
-  entityLabels: ReadonlyMap<string, string> | undefined,
+  idByName: ReadonlyMap<string, string>,
   turnIndex: number,
 ): StorySceneConditionDelta[] {
-  const idByName = buildStoryNameToIdIndex(entityLabels);
   const deltas: StorySceneConditionDelta[] = [];
   const seen = new Set<string>();
 
@@ -415,10 +422,9 @@ function buildStorySceneConditionsDelta(
 // (entityId, op, id) — повтор одной цели за ход не плодит дельт.
 function buildStorySceneGoalsDelta(
   draft: StorySceneExtractionDraft,
-  entityLabels: ReadonlyMap<string, string> | undefined,
+  idByName: ReadonlyMap<string, string>,
   turnIndex: number,
 ): StorySceneGoalDelta[] {
-  const idByName = buildStoryNameToIdIndex(entityLabels);
   const deltas: StorySceneGoalDelta[] = [];
   const seen = new Set<string>();
 
@@ -454,7 +460,10 @@ function buildStorySceneGoalsDelta(
 }
 
 function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): ProviderChatMessage[] {
-  const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
+  // Говорим с моделью собственным именем персонажа (как в прозе), роль-label — фолбэк. Так модель
+  // реже выдаёт одного персонажа сразу и ролью, и именем, а резолвер who→id всё равно знает оба.
+  const labelOf = (entityId: string): string =>
+    input.entityNames?.get(entityId) || input.entityLabels?.get(entityId) || entityId;
   const present = input.shared.present.map(labelOf);
   const openQuestions = input.shared.openQuestions.filter((question) => question.status === 'open');
   const recentBeats = input.shared.beats.slice(-8);
@@ -767,27 +776,59 @@ function coerceGoalOp(value: unknown): 'add' | 'close' {
 
 // --- Маппинг имён и стабильные id --------------------------------------------
 
+/**
+ * Индекс «как модель назвала персонажа» → entityId для positions/conditions/goals.
+ *
+ * Раньше индекс строился по ВСЕМ сущностям проекта и только по `label` (роли), да ещё клал первый
+ * токен label. Из-за этого имя из прозы («Артём») разрешалось не в персонажа `Протагонист`
+ * (имя=Артём), а в абстрактное правило «Артем проходит путь трансформации…», чей label тоже
+ * начинается с «Артем» — и физическая поза/состояние вешались на тему-правило (баг «бред»).
+ *
+ * Теперь:
+ *  - кандидаты скоупятся на присутствующих в сцене (`present`); абстрактные Rule/Quest не present и
+ *    в индекс не попадают вовсе. Пустой `present` → фолбэк на весь переданный набор (back-compat).
+ *  - индексируем И собственное имя (`entityNames`), И роль (`entityLabels`) как точные ключи;
+ *  - первый токен — лишь фолбэк и НИКОГДА не перетирает точный ключ (см. порядок проходов).
+ */
 function buildStoryNameToIdIndex(
+  present: readonly string[],
   entityLabels: ReadonlyMap<string, string> | undefined,
+  entityNames: ReadonlyMap<string, string> | undefined,
 ): Map<string, string> {
   const index = new Map<string, string>();
 
-  if (entityLabels === undefined) {
+  if (entityLabels === undefined && entityNames === undefined) {
     return index;
   }
 
-  for (const [entityId, label] of entityLabels) {
-    const normalized = normalizeStoryText(label);
+  const scopeIds =
+    present.length > 0
+      ? present
+      : [
+          ...new Set<string>([
+            ...(entityLabels?.keys() ?? []),
+            ...(entityNames?.keys() ?? []),
+          ]),
+        ];
 
-    if (normalized.length > 0 && !index.has(normalized)) {
-      index.set(normalized, entityId);
+  const setIfAbsent = (key: string, entityId: string): void => {
+    if (key.length > 0 && !index.has(key)) {
+      index.set(key, entityId);
     }
+  };
 
-    const firstToken = normalized.split(' ')[0] ?? '';
+  // Проход 1: точные ключи (полное имя + полная роль). Имя приоритетнее — кладём его первым.
+  for (const entityId of scopeIds) {
+    setIfAbsent(normalizeStoryText(entityNames?.get(entityId) ?? ''), entityId);
+    setIfAbsent(normalizeStoryText(entityLabels?.get(entityId) ?? ''), entityId);
+  }
 
-    if (firstToken.length > 0 && !index.has(firstToken)) {
-      index.set(firstToken, entityId);
-    }
+  // Проход 2: фолбэк по первому токену имени/роли — только в свободные ключи, точные не трогаем.
+  for (const entityId of scopeIds) {
+    const nameToken = normalizeStoryText(entityNames?.get(entityId) ?? '').split(' ')[0] ?? '';
+    const labelToken = normalizeStoryText(entityLabels?.get(entityId) ?? '').split(' ')[0] ?? '';
+    setIfAbsent(nameToken, entityId);
+    setIfAbsent(labelToken, entityId);
   }
 
   return index;

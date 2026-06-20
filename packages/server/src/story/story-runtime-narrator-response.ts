@@ -114,6 +114,9 @@ type StoryV2PostTurnContext = {
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
   readonly entityLabels: ReadonlyMap<string, string>;
+  // entityId → собственное имя персонажа (attributes.name). Резолвер who→id в 9a-экстракте
+  // сопоставляет имя из прозы с персонажем, а не с одноимённым правилом/квестом кодекса.
+  readonly entityNames: ReadonlyMap<string, string>;
   readonly turnIndex: number;
   // Активные цели на сцену на холдера (из снапшота до хода). 9a-экстракт видит их, чтобы закрывать
   // достигнутые/брошенные цели (Ф4.3).
@@ -288,6 +291,13 @@ export async function createStoryNarratorResponse(input: {
         npcPublicOutputs: v2Result.npcPublicOutputs,
         npcPrivateProposals: v2Result.npcPrivateProposals,
         entityLabels: new Map(storyEntityRefs.map((ref) => [ref.id, ref.label])),
+        entityNames: new Map(
+          storyEntityRefs
+            .filter((ref): ref is StoryRuntimeEntityRef & { name: string } =>
+              typeof ref.name === 'string' && ref.name.trim().length > 0,
+            )
+            .map((ref) => [ref.id, ref.name]),
+        ),
         turnIndex: stateBefore.scene.beats?.length ?? 0,
         goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
       };
@@ -642,6 +652,7 @@ async function updateStoryV2SceneStateSafely(input: {
       npcPublicOutputs: input.context.npcPublicOutputs,
       narratorProse: input.assistantMessage.content,
       entityLabels: input.context.entityLabels,
+      entityNames: input.context.entityNames,
       goalsByEntityId: input.context.goalsByEntityId,
       captureTrace: (captured) => {
         trace = captured;
@@ -670,6 +681,7 @@ async function updateStoryV2SceneStateSafely(input: {
       draft: result.draft,
       turnIndex: input.context.turnIndex,
       entityLabels: input.context.entityLabels,
+      entityNames: input.context.entityNames,
     });
     // perceptionLog пишется детерминированно из NpcPrivateProposal.perceptionDeltas (не из LLM):
     // вкладываем его в ту же дельту сцены, чтобы за ход был один новый снапшот.

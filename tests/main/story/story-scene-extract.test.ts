@@ -222,6 +222,64 @@ describe('buildStorySceneStateDelta', () => {
     ]);
   });
 
+  it('resolves a position by proper name, not a same-prefixed off-scene rule entity', () => {
+    // Регресс на «бред»: персонаж Протагонист с ролью-label "Протагонист" и именем "Артём" стоит в
+    // present; в кодексе есть Rule "Артем проходит путь трансформации…", который НЕ present. Имя из
+    // прозы ("Артём") должно разрешиться в персонажа, а не в одноимённое правило.
+    const present = ['prot', 'rule'];
+    const labels = new Map([
+      ['prot', 'Протагонист'],
+      ['rule', 'Артем проходит путь трансформации от обиженного ребенка к взрослому через выбор'],
+    ]);
+    const names = new Map([['prot', 'Артём']]);
+
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED, present },
+      draft: {
+        ...EMPTY_DRAFT,
+        positions: [{ who: 'Артём', where: 'над Максом', pose: 'стоит' }],
+      },
+      turnIndex: 1,
+      entityLabels: labels,
+      entityNames: names,
+    });
+
+    expect(delta?.scene?.positions).toEqual([
+      { entityId: 'prot', where: 'над Максом', pose: 'стоит' },
+    ]);
+  });
+
+  it('collapses the same holder named by both role and proper name into one position', () => {
+    // Модель часто называет одного персонажа и ролью ("Протагонист"), и именем ("Артём") в одном
+    // ходе. Резолвер должен свести оба к одному entityId, а дедуп — оставить одну позицию.
+    const present = ['prot', 'max'];
+    const labels = new Map([
+      ['prot', 'Протагонист'],
+      ['max', 'Лидер компании'],
+    ]);
+    const names = new Map([
+      ['prot', 'Артём'],
+      ['max', 'Макс'],
+    ]);
+
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED, present },
+      draft: {
+        ...EMPTY_DRAFT,
+        positions: [
+          { who: 'Протагонист', where: 'речка', pose: null },
+          { who: 'Артём', where: 'над Максом', pose: 'стоит, смотрит сквозь Макса' },
+        ],
+      },
+      turnIndex: 1,
+      entityLabels: labels,
+      entityNames: names,
+    });
+
+    // Первая запись побеждает (дедуп по entityId), фантомной второй позиции на правило не возникает.
+    expect(delta?.scene?.positions).toEqual([{ entityId: 'prot', where: 'речка' }]);
+  });
+
   it('derives stable object-state ids from the label', () => {
     const first = buildStorySceneStateDelta({
       shared: SHARED,
