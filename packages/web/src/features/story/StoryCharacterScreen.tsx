@@ -12,6 +12,7 @@ import type {
 } from './story-character-assistant-tools';
 import {
   buildStoryCharacterPerspectives,
+  type PerspectiveEntity,
   type PerspectiveState,
 } from './story-character-perspectives-model';
 import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
@@ -70,6 +71,9 @@ export function StoryCharacterScreen({
   const [agent, setAgent] = useState<CharacterAgent | null>(null);
   const [agentTouched, setAgentTouched] = useState(false);
   const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
+  // Все сущности проекта (любого типа, включая архивные) — только для резолва меток в «Перспективах»:
+  // сентименты летят и к фракциям/локациям, а не только к персонажам.
+  const [perspectiveEntities, setPerspectiveEntities] = useState<readonly PerspectiveEntity[]>([]);
   const [entity, setEntity] = useState<CharacterEntity | null>(null);
   const [form, setForm] = useState<CharacterForm | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -110,9 +114,9 @@ export function StoryCharacterScreen({
       buildStoryCharacterPerspectives({
         entityId: entity?.id ?? characterId,
         states: perspectiveStates,
-        entities: characters,
+        entities: perspectiveEntities,
       }),
-    [characters, characterId, entity?.id, perspectiveStates],
+    [perspectiveEntities, characterId, entity?.id, perspectiveStates],
   );
   const visibleProfileFieldDefinitions = useMemo(
     () =>
@@ -171,12 +175,15 @@ export function StoryCharacterScreen({
 
         const [
           loadedCharacters,
+          loadedAllEntities,
           loadedRelations,
           loadedAgents,
           loadedProfileFields,
           loadedPerspectives,
         ] = await Promise.all([
           window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
+          // Все типы + архивные: «Перспективы» резолвят метки фракций/локаций, не только персонажей.
+          window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
           window.infinity.storyCodex.listRelations({ projectId }),
           window.infinity.storyCharacterAgents.list({ projectId }),
           window.infinity.storyCodex.listProfileFields({ projectId, kindId: 'character' }),
@@ -192,6 +199,7 @@ export function StoryCharacterScreen({
         if (!loadedEntity) {
           setProject(loadedProject);
           setCharacters(loadedCharacters);
+          setPerspectiveEntities(loadedAllEntities);
           setRelations(loadedRelations);
           setLoadStatus('not-found');
           return;
@@ -204,6 +212,7 @@ export function StoryCharacterScreen({
         setAgent(loadedAgent);
         setAgentTouched(false);
         setCharacters(loadedCharacters);
+        setPerspectiveEntities(loadedAllEntities);
         setEntity(loadedEntity);
         setPerspectiveStates(loadedPerspectives);
         setForm(createCharacterForm(loadedEntity, loadedAgent));

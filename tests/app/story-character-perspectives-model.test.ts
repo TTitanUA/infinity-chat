@@ -87,14 +87,41 @@ describe('buildStoryCharacterPerspectives', () => {
     expect(result.asHolder[0]?.label).toBe('Соперник');
   });
 
-  it('falls back to the entity id when no label is known', () => {
+  it('drops perspective entries whose other entity is unknown (deleted) instead of showing a raw id', () => {
     const result = buildStoryCharacterPerspectives({
       entityId: 'me',
-      states: [state({ id: 's', holderEntityId: 'ghost', targetEntityId: 'me' })],
+      states: [
+        // holder удалён → запись «как меня видят» дропается, а не рендерит сырой UUID
+        state({ id: 's-target', holderEntityId: 'ghost', targetEntityId: 'me' }),
+        // target удалён → запись «как я вижу других» тоже дропается
+        state({ id: 's-holder', holderEntityId: 'me', targetEntityId: 'ghost' }),
+      ],
       entities: [{ id: 'me', label: 'Я', attributes: { role: 'капитан корабля' } }],
     });
 
-    expect(result.asTarget[0]?.label).toBe('ghost');
+    expect(result.asTarget).toEqual([]);
+    expect(result.asHolder).toEqual([]);
+  });
+
+  it('resolves non-character entities (factions, locations) by label, not raw id', () => {
+    const result = buildStoryCharacterPerspectives({
+      entityId: 'me',
+      states: [
+        state({
+          id: 's-faction',
+          holderEntityId: 'me',
+          targetEntityId: 'faction-1',
+          kind: 'sentiment',
+          value: { summary: 'я часть приезжих' } as PerspectiveState['value'],
+        }),
+      ],
+      entities: [
+        { id: 'me', label: 'Я', attributes: {} },
+        { id: 'faction-1', label: 'Приезжие', attributes: {} },
+      ],
+    });
+
+    expect(result.asHolder.map((group) => group.label)).toEqual(['Приезжие']);
   });
 });
 

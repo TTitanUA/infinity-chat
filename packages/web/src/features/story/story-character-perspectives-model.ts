@@ -60,6 +60,11 @@ export function buildStoryCharacterPerspectives(input: {
     const isHeldBySelf = state.holderEntityId === input.entityId;
 
     if (isAboutSelf && state.holderEntityId !== input.entityId) {
+      // Висячая ссылка на удалённую сущность (id нет в кодексе) — не показываем сырой UUID, дропаем.
+      if (!entityById.has(state.holderEntityId)) {
+        continue;
+      }
+
       // How others see me — classify the holder's belief against MY attributes.
       pushEntry(asTarget, state.holderEntityId, {
         stateId: state.id,
@@ -77,7 +82,9 @@ export function buildStoryCharacterPerspectives(input: {
     if (
       isHeldBySelf &&
       state.targetEntityId !== null &&
-      state.targetEntityId !== input.entityId
+      state.targetEntityId !== input.entityId &&
+      // Дроп висячих ссылок на удалённые сущности — иначе в панель лезет сырой UUID.
+      entityById.has(state.targetEntityId)
     ) {
       // How I see others — classify my belief against the TARGET's attributes.
       pushEntry(asHolder, state.targetEntityId, {
