@@ -1,4 +1,5 @@
 import type { StoryEntityKindId } from '@shared/story-codex';
+import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 
 const storyEntityKindRefSlugPrefixes: Record<StoryEntityKindId, string> = {
   character: 'CH',
@@ -59,6 +60,19 @@ export type CreateNextStoryEntityRefSlugInput = {
   readonly label: string;
   readonly existingSlugs: readonly (string | null | undefined)[];
 };
+
+/**
+ * Источник текста для ref_slug сущности. Имя (атрибут `name`) — каноничная идентичность: у персонажей
+ * `label` часто оказывается ролью/должностью («Лидер компании»), а имя лежит в `attributes.name`
+ * («Макс»). Реф должен строиться от имени, иначе по всему приложению (включая ассистентов) всплывают
+ * нечитаемые роль-рефы вроде `CH_LIDER_KOMPANII_1`. Когда имени нет — откатываемся к label.
+ */
+export function resolveStoryEntityRefSlugSource(input: {
+  readonly label: string;
+  readonly attributes?: unknown;
+}): string {
+  return readStoryEntityNameAttribute(input.attributes) ?? input.label;
+}
 
 export function createStoryEntityRefSlugBase(kindId: StoryEntityKindId, label: string): string {
   const prefix = storyEntityKindRefSlugPrefixes[kindId];

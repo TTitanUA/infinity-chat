@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createNextStoryEntityRefSlug,
   createStoryEntityRefSlugBase,
+  resolveStoryEntityRefSlugSource,
 } from '@main/story/story-entity-ref-slugs';
 
 const maxRefSlugLength = 160;
@@ -43,6 +44,48 @@ describe('story entity ref slugs', () => {
         existingSlugs: ['LC_ANNA_1'],
       }),
     ).toBe('CH_ANNA_1');
+  });
+
+  it('prefers the name attribute over a role-style label as the ref slug source', () => {
+    // Регресс: персонаж «Макс» с ролью-меткой «Лидер компании» получал CH_LIDER_KOMPANII_1.
+    // Реф должен строиться от имени из attributes.name.
+    expect(
+      resolveStoryEntityRefSlugSource({
+        label: 'Лидер компании',
+        attributes: { name: 'Макс' },
+      }),
+    ).toBe('Макс');
+
+    expect(
+      createNextStoryEntityRefSlug({
+        kindId: 'character',
+        label: resolveStoryEntityRefSlugSource({
+          label: 'Лидер компании',
+          attributes: { name: 'Макс' },
+        }),
+        existingSlugs: [],
+      }),
+    ).toBe('CH_MAKS_1');
+  });
+
+  it('falls back to the label when the name attribute is missing or blank', () => {
+    expect(resolveStoryEntityRefSlugSource({ label: 'Лидер компании' })).toBe('Лидер компании');
+    expect(
+      resolveStoryEntityRefSlugSource({ label: 'Лидер компании', attributes: { name: '   ' } }),
+    ).toBe('Лидер компании');
+    expect(
+      resolveStoryEntityRefSlugSource({ label: 'Старый дом', attributes: { other: 'x' } }),
+    ).toBe('Старый дом');
+  });
+
+  it('disambiguates duplicate names with the numeric suffix', () => {
+    expect(
+      createNextStoryEntityRefSlug({
+        kindId: 'character',
+        label: resolveStoryEntityRefSlugSource({ label: 'роль', attributes: { name: 'Макс' } }),
+        existingSlugs: ['CH_MAKS_1'],
+      }),
+    ).toBe('CH_MAKS_2');
   });
 
   it('caps generated ref slugs to the shared DTO max length', () => {

@@ -10,7 +10,10 @@ import type {
   StoryEventRow,
   StoryRelationRow,
 } from '@main/db/schema';
-import { createNextStoryEntityRefSlug } from '@main/story/story-entity-ref-slugs';
+import {
+  createNextStoryEntityRefSlug,
+  resolveStoryEntityRefSlugSource,
+} from '@main/story/story-entity-ref-slugs';
 
 const storyEntityRefSlugUniqueIndex = 'idx_story_entities_project_ref_slug';
 const storyEntityRefSlugInsertMaxAttempts = 20;
@@ -164,7 +167,10 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
         const refSlug = createNextStoryEntityRefSlug({
           projectId: input.projectId,
           kindId: input.kindId,
-          label: input.label,
+          label: resolveStoryEntityRefSlugSource({
+            label: input.label,
+            attributes: input.attributes,
+          }),
           existingSlugs: existingRefSlugs.map((row) => row.ref_slug),
         });
 

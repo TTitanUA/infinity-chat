@@ -301,6 +301,49 @@ describe('story codex repository', () => {
     }
   });
 
+  it('builds character ref slugs from the name attribute, not a role-style label', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Деревня',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      const maks = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Лидер компании',
+        attributes: { name: 'Макс', role: 'лидер компании' },
+      });
+      const secondMaks = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Владелец магазина',
+        attributes: { name: 'Макс' },
+      });
+      const roleOnly = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Дедушка',
+      });
+
+      // Реф строится от имени (Макс), а не от роли-метки (Лидер компании).
+      expect(maks.ref_slug).toBe('CH_MAKS_1');
+      // Одинаковые имена разводятся числовым суффиксом.
+      expect(secondMaks.ref_slug).toBe('CH_MAKS_2');
+      // Без имени откатываемся к label.
+      expect(roleOnly.ref_slug).toBe('CH_DEDUSHKA_1');
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
   it('retries ref slug allocation when concurrent entity creates collide', async () => {
     const fixture = await createPostgresTestDb();
     const db = createPostgresKysely(fixture.pool);
