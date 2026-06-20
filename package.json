@@ -40,6 +40,7 @@
     "test:e2e": "playwright test -c playwright.config.ts --pass-with-no-tests",
     "test:story:e2e": "playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts",
     "test:e2e:build": "npm run build && npm run test:e2e",
+    "test:e2e:web": "npm run build:web && npm run build:server && playwright test -c playwright.config.ts tests/e2e/web-spa-smoke.spec.ts",
     "test:e2e:packaged": "node scripts/run-packaged-e2e.mjs",
     "backup:local:v1": "node scripts/local-v1-backup.mjs",
     "audit:files": "node scripts/file-audit.mjs",

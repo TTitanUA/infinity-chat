@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Static checks + the three deployable builds (server bundle, web SPA, Electron
+  # shell). No external services needed — pure build/typecheck/lint.
+  verify:
+    name: Typecheck, lint & build artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Build @infinity/server bundle
+        run: npm run build:server
+      - name: Build @infinity/web SPA
+        run: npm run build:web
+      - name: Build Electron shell (main + preload + renderer)
+        run: npm run build
+
+  # Full vitest suite against the real local stack (postgres + qdrant + file-vault),
+  # mirroring `docker:dev:up` + `npm test`.
+  test:
+    name: Vitest suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start backing services
+        run: docker compose -f docker-compose.dev.yml up -d --wait postgres file-vault qdrant
+      - name: Wait for Qdrant
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:17002/healthz >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "Qdrant did not become ready" >&2
+          exit 1
+      - run: npm test
+      - name: Stop backing services
+        if: always()
+        run: docker compose -f docker-compose.dev.yml down
+
+  # Validates docker/server/Dockerfile (multi-stage build + --no-workspaces install).
+  docker-server-image:
+    name: Build server image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build @infinity/server image
+        run: docker build -f docker/server/Dockerfile -t infinity-server:ci .
