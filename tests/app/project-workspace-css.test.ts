@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 describe('ProjectWorkspace CSS', () => {
   it('keeps the Story workspace flush with the AppShell body row', () => {
     const css = readFileSync(
-      resolve(process.cwd(), 'src/features/projects/ProjectWorkspace.module.css'),
+      resolve(process.cwd(), 'packages/web/src/features/projects/ProjectWorkspace.module.css'),
       'utf8',
     );
     const storyWorkspaceBlocks = [...css.matchAll(/\.storyWorkspace\s*\{(?<body>[^}]*)\}/gu)].map(

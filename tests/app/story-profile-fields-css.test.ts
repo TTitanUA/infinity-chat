@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const storyProfileFieldsCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/StoryProfileFieldsScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/StoryProfileFieldsScreen.module.css'),
   'utf8',
 );
 

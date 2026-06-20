@@ -7,7 +7,7 @@ import { StorySessionComposer } from '@features/story/session/StorySessionCompos
 import type { ScenePlayerRoleDraft } from '@features/story/session/story-scene-player-role';
 
 const storySessionScreenCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/StorySessionScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/StorySessionScreen.module.css'),
   'utf8',
 );
 

@@ -14,7 +14,7 @@ import type { ChatStreamEvent, IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 const chatScreenCss = readFileSync(
-  resolve(process.cwd(), 'src/features/chat/ChatScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/chat/ChatScreen.module.css'),
   'utf8',
 );
 

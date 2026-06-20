@@ -11,7 +11,7 @@ import primitiveStyles from '@shared/ui/primitives.module.css';
 import { createAppRouter } from '@app/routing/router';
 
 const projectsScreenCss = readFileSync(
-  resolve(process.cwd(), 'src/features/projects/ProjectsScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/projects/ProjectsScreen.module.css'),
   'utf8',
 );
 const primitivesCss = readFileSync(

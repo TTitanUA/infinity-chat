@@ -3,67 +3,67 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const commandPaletteCss = readFileSync(
-  resolve(process.cwd(), 'src/features/command-palette/CommandPalette.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/command-palette/CommandPalette.module.css'),
   'utf8',
 );
 const commandPaletteTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/command-palette/CommandPalette.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/command-palette/CommandPalette.tsx'),
   'utf8',
 );
 const fileUploadCss = readFileSync(
-  resolve(process.cwd(), 'src/features/files/FileUploadOverlay.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/files/FileUploadOverlay.module.css'),
   'utf8',
 );
 const fileUploadTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/files/FileUploadOverlay.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/files/FileUploadOverlay.tsx'),
   'utf8',
 );
 const healthCss = readFileSync(
-  resolve(process.cwd(), 'src/features/health/HealthScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/health/HealthScreen.module.css'),
   'utf8',
 );
 const healthTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/health/HealthOverlay.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/health/HealthOverlay.tsx'),
   'utf8',
 );
 const journalCss = readFileSync(
-  resolve(process.cwd(), 'src/features/journal/JournalOverlay.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/journal/JournalOverlay.module.css'),
   'utf8',
 );
 const journalTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/journal/JournalOverlay.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/journal/JournalOverlay.tsx'),
   'utf8',
 );
 const jobsCss = readFileSync(
-  resolve(process.cwd(), 'src/features/jobs/BackgroundJobsOverlay.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/jobs/BackgroundJobsOverlay.module.css'),
   'utf8',
 );
 const jobsTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/jobs/BackgroundJobsOverlay.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/jobs/BackgroundJobsOverlay.tsx'),
   'utf8',
 );
 const memoryCss = readFileSync(
-  resolve(process.cwd(), 'src/features/memory/MemoryReviewOverlay.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/memory/MemoryReviewOverlay.module.css'),
   'utf8',
 );
 const memoryTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/memory/MemoryReviewDrawer.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/memory/MemoryReviewDrawer.tsx'),
   'utf8',
 );
 const settingsCss = readFileSync(
-  resolve(process.cwd(), 'src/features/settings/SettingsScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/settings/SettingsScreen.module.css'),
   'utf8',
 );
 const modelAddWizardTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/settings/ModelAddWizard.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/settings/ModelAddWizard.tsx'),
   'utf8',
 );
 const chatScreenCss = readFileSync(
-  resolve(process.cwd(), 'src/features/chat/ChatScreen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/chat/ChatScreen.module.css'),
   'utf8',
 );
 const chatSearchTsx = readFileSync(
-  resolve(process.cwd(), 'src/features/chat/ChatSearchOverlay.tsx'),
+  resolve(process.cwd(), 'packages/web/src/features/chat/ChatSearchOverlay.tsx'),
   'utf8',
 );
 const sharedPrimitivesCss = readFileSync(

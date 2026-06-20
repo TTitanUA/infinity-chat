@@ -17,7 +17,7 @@ type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 type JournalEntry = IpcResponse<'journal:list'>['entries'][number];
 
 const memoryReviewCss = readFileSync(
-  resolve(process.cwd(), 'src/features/memory/MemoryReviewOverlay.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/memory/MemoryReviewOverlay.module.css'),
   'utf8',
 );
 

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const appShellCss = readFileSync(
-  resolve(process.cwd(), 'src/app/shell/AppShell.module.css'),
+  resolve(process.cwd(), 'packages/web/src/app/shell/AppShell.module.css'),
   'utf8',
 );
 

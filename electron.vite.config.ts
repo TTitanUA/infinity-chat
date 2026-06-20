@@ -9,8 +9,8 @@ const nodeAliases = {
 };
 
 const rendererAliases = {
-  '@app': resolve(__dirname, 'src/app'),
-  '@features': resolve(__dirname, 'src/features'),
+  '@app': resolve(__dirname, 'packages/web/src/app'),
+  '@features': resolve(__dirname, 'packages/web/src/features'),
   '@shared': resolve(__dirname, 'packages/shared/src'),
 };
 
@@ -46,7 +46,7 @@ export default defineConfig({
     },
   },
   renderer: {
-    root: '.',
+    root: resolve(__dirname, 'packages/web'),
     base: './',
     resolve: {
       alias: rendererAliases,
@@ -55,7 +55,7 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'src/app/index.html'),
+          index: resolve(__dirname, 'packages/web/src/app/index.html'),
         },
       },
     },

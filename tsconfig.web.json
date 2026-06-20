@@ -20,16 +20,16 @@
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
-      "@app/*": ["src/app/*"],
-      "@features/*": ["src/features/*"],
+      "@app/*": ["packages/web/src/app/*"],
+      "@features/*": ["packages/web/src/features/*"],
       "@shared/*": ["packages/shared/src/*"]
     }
   },
   "include": [
-    "src/app/**/*.ts",
-    "src/app/**/*.tsx",
-    "src/features/**/*.ts",
-    "src/features/**/*.tsx",
+    "packages/web/src/app/**/*.ts",
+    "packages/web/src/app/**/*.tsx",
+    "packages/web/src/features/**/*.ts",
+    "packages/web/src/features/**/*.tsx",
     "packages/shared/src/**/*.ts",
     "packages/shared/src/**/*.tsx",
     "src/types/**/*.d.ts"

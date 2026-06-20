@@ -1,7 +1,7 @@
 {
   "name": "@infinity/web",
   "version": "0.1.0",
-  "description": "Infinity Chat web SPA (Vite + React). Talks to @infinity/server over HTTP/SSE via the in-app transport client; the source currently lives in src/app + src/features and is built by this package's Vite config.",
+  "description": "Infinity Chat web SPA (Vite + React). Talks to @infinity/server over HTTP/SSE via the in-app transport client; source lives in packages/web/src (app + features), built by this package's Vite config.",
   "private": true,
   "type": "module"
 }

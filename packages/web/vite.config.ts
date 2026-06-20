@@ -4,31 +4,35 @@ import { defineConfig } from 'vite';
 
 // Standalone Vite SPA build of the renderer. Mirrors the electron-vite `renderer`
 // block (same root + aliases + entry html) so the browser SPA and the Electron
-// renderer build from the same source. The SPA source currently lives in
-// src/app + src/features (relocation into packages/web/src is deferred to Э6);
-// this config consumes it in place.
-const repoRoot = resolve(__dirname, '../..');
+// renderer build from the same source. The SPA source lives in
+// packages/web/src (app + features); this package is its own Vite root.
+const root = __dirname;
+const repoRoot = resolve(root, '../..');
 
 export default defineConfig({
-  root: repoRoot,
+  root,
   base: './',
   plugins: [react()],
   resolve: {
     alias: {
-      '@app': resolve(repoRoot, 'src/app'),
-      '@features': resolve(repoRoot, 'src/features'),
+      '@app': resolve(root, 'src/app'),
+      '@features': resolve(root, 'src/features'),
       '@shared': resolve(repoRoot, 'packages/shared/src'),
     },
   },
   build: {
-    outDir: resolve(repoRoot, 'packages/web/dist'),
+    outDir: resolve(root, 'dist'),
     emptyOutDir: true,
     rollupOptions: {
-      input: resolve(repoRoot, 'src/app/index.html'),
+      input: resolve(root, 'src/app/index.html'),
     },
   },
   server: {
     port: 5173,
     strictPort: true,
+    // @shared + the index.css token import live outside this package root.
+    fs: {
+      allow: [repoRoot],
+    },
   },
 });

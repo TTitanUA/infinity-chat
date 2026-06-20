@@ -3,27 +3,27 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const storyProjectHubCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/StoryProjectHub.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/StoryProjectHub.module.css'),
   'utf8',
 );
 const storyProjectHubCanvasCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/story-project-hub-canvas.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/story-project-hub-canvas.module.css'),
   'utf8',
 );
 const storyProjectHubExtractionDialogsCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/story-project-hub-extraction-dialogs.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/story-project-hub-extraction-dialogs.module.css'),
   'utf8',
 );
 const storyProjectHubFlowRenderersCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/story-project-hub-flow-renderers.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/story-project-hub-flow-renderers.module.css'),
   'utf8',
 );
 const storyProjectHubSidebarsCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/story-project-hub-sidebars.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/story-project-hub-sidebars.module.css'),
   'utf8',
 );
 const storyProjectHubTemplateScreenCss = readFileSync(
-  resolve(process.cwd(), 'src/features/story/story-project-hub-template-screen.module.css'),
+  resolve(process.cwd(), 'packages/web/src/features/story/story-project-hub-template-screen.module.css'),
   'utf8',
 );
 

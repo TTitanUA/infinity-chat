@@ -36,8 +36,8 @@ export default tseslint.config(
   },
   {
     files: [
-      'src/app/**/*.{ts,tsx}',
-      'src/features/**/*.{ts,tsx}',
+      'packages/web/src/app/**/*.{ts,tsx}',
+      'packages/web/src/features/**/*.{ts,tsx}',
       'packages/shared/src/**/*.{ts,tsx}',
     ],
     languageOptions: {
