@@ -1,3 +1,5 @@
+import { decodeLiteralTextEscapes } from '@shared/lib/text-escapes';
+
 export const SCENE_PROFILE_PATCH_TOOL_NAME = 'scene.propose_patch';
 
 export type SceneProfilePatchToolCall = {
@@ -259,7 +261,7 @@ function readRefSlugArray(value: unknown): readonly string[] | null {
 }
 
 function readString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
+  return typeof value === 'string' ? decodeLiteralTextEscapes(value) : null;
 }
 
 function readStringArray(value: unknown): readonly string[] | null {
@@ -271,7 +273,7 @@ function readStringArray(value: unknown): readonly string[] | null {
   }
 
   if (typeof value === 'string') {
-    return value
+    return decodeLiteralTextEscapes(value)
       .split(/[\n,]+/gu)
       .map((item) => item.trim())
       .filter((item, index, items) => item.length > 0 && items.indexOf(item) === index);

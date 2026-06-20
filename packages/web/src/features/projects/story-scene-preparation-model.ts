@@ -1,4 +1,5 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import { decodeLiteralTextEscapes } from '@shared/lib/text-escapes';
 import {
   createStoryEntityReferenceIndex,
   resolveStoryEntityReference,
@@ -120,7 +121,7 @@ export function parseStorySceneTextList(value: string): string[] {
   const seen = new Set<string>();
   const items: string[] = [];
 
-  for (const item of value.split(/[\n,]+/)) {
+  for (const item of decodeLiteralTextEscapes(value).split(/[\n,]+/)) {
     const trimmed = item.trim();
 
     if (!trimmed || seen.has(trimmed)) {

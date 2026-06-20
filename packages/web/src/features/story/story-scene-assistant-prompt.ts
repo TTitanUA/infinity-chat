@@ -75,7 +75,7 @@ function createSceneToolExample(): string {
     aiActorRefSlugs: ['CH_ALINA_1'],
     participantRefSlugs: ['CH_MAKSIM_1', 'CH_ALINA_1'],
     openingSituation: '...',
-    possibleDevelopmentsText: 'вариант 1\\nвариант 2',
+    possibleDevelopmentsText: 'вариант 1\nвариант 2',
     softLengthValue: '8',
     softLengthNote: 'примерно 8 ходов',
     playerRoleMode: 'character|observer|director|custom',

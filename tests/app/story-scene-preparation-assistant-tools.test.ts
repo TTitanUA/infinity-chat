@@ -61,6 +61,27 @@ describe('story scene assistant tools', () => {
     ).toBe('legacy-character-id');
   });
 
+  it('decodes literal \\n escapes the model leaks into scene text fields', () => {
+    // Модель эмитит разделитель как литеральный "\n" (обратный слэш + n); в JSON tool-call он
+    // приезжает как \\n и после JSON.parse становится двумя реальными символами. Раньше это
+    // протекало в textarea «Возможные развития» как видимый «\n». Декодируем в реальный перевод
+    // строки, чтобы поле разбивалось на отдельные пункты.
+    const parsed = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Сборка сцены.',
+        openingSituation: 'Первый вечер.\\nПродолжение.',
+        possibleDevelopmentsText: 'Рассказать о городе\\nПодружиться с Максом',
+      }),
+    );
+
+    expect(parsed?.patch.openingSituation).toBe('Первый вечер.\nПродолжение.');
+    expect(parsed?.patch.possibleDevelopmentsText).toBe(
+      'Рассказать о городе\nПодружиться с Максом',
+    );
+
+  });
+
   it('parses playerActorRefSlug and aiActorRefSlugs compatibility aliases', () => {
     const parsed = parseSceneProfilePatchToolCall(
       JSON.stringify({

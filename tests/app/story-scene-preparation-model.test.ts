@@ -133,6 +133,13 @@ describe('story scene preparation model', () => {
       'guest',
     ]);
 
+    // Модель иногда отдаёт разделитель буквальным "\n" (обратный слэш + n), а не реальным
+    // переводом строки — раньше такой элемент не разбивался и протекал в список как один пункт.
+    expect(parseStorySceneTextList('Рассказать о городе\\nПодружиться с Максом')).toEqual([
+      'Рассказать о городе',
+      'Подружиться с Максом',
+    ]);
+
     const payload = buildStoryScenePreparationPayload(
       {
         ...deriveStoryScenePreparationDraft(null),
