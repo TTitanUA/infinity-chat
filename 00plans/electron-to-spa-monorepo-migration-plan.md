@@ -146,14 +146,24 @@ infinity-chat/
 > и обработка нативного диалога. На сервере `files:selectAndRegister` пока кидает «Native file dialog
 > is unavailable» (нет `nativeFiles`-адаптера) — закрывается upload-маршрутом на Э3.
 
-### Э2 — `@infinity/web` + HTTP-клиент
-- [ ] Создать пакет; перенести `src/app`, `src/features`, `src/shared/{ui,theme,i18n}`, `src/workers`.
-- [ ] `infinity-http-client.ts` реализует `InfinityApi` через `fetch`/SSE (переиспользует
-      `InfinityApiError`, `IpcEnvelope`).
-- [ ] Бутстрап подключает HTTP-клиент как `window.infinity` (или прямой импорт).
-- [ ] SPA открывается **в браузере** против хост-сервера; ручной прогон через chrome-devtools MCP
-      (чат, стрим, story-сцена).
-- [ ] Зелёный.
+### Э2 — `@infinity/web` + HTTP-клиент ✅ (2026-06-20, `e62c3b18`)
+- [x] **Решение (отклонение от «перенести app/features»):** `packages/web` = пакет сборки SPA
+      (`vite.config` зеркалит electron-renderer: root/aliases/entry html), **потребляет `src/app` +
+      `src/features` на месте**. Физический перенос отложен на Э6 — он тащит ~25 литеральных путей в
+      CSS-контракт-тестах + dev-renderer URL; сервер эти файлы и так не тянет. Чистка границ shared
+      (`ui`/`theme`/`i18n` → web) — тоже Э6.
+- [x] `transport/http-client.ts`: `invokeDomain` (POST /rpc) + `invokeStreaming` (fetch + ручной
+      SSE-парсер). Payload-less каналы → пустое тело.
+- [x] `transport/infinity-http-client.ts`: полный мост `ElectronBridge` через HTTP (зеркало preload),
+      стримы fan-out в `onStreamEvent`; Electron-нативные ping/окно заглушены.
+- [x] `transport/bootstrap-infinity.ts`: ставит `window.infinity`, если его нет (браузер); в Electron
+      preload уже выставил IPC. `main.tsx` импортит первым. `baseUrl` по умолчанию
+      `http://localhost:17010` (под CSP `connect-src http://localhost:*`).
+- [x] **Живой браузерный smoke (Chrome против Docker-стека):** 12 `POST /rpc/*` → 200
+      (settings/setup/health/jobs/projects), реальный проект из dev-БД отрендерился, ноль ошибок.
+- [x] Зелёный: typecheck, electron-vite build, build:web, lint. eslint ignores → glob для `packages/*/dist`.
+- [ ] **Не проверено:** стрим-путь (chat/story `sendMessage`→SSE) end-to-end с живой LLM — структурно
+      готов (server-адаптер + client SSE-парсер), но не прогнан с реальными токенами (нужен LM Studio).
 
 ### Э3 — миграция загрузки файлов
 - [ ] `POST /files/upload` (multipart) на сервере + `registerFileContent`.
