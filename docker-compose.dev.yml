@@ -71,8 +71,37 @@ services:
     volumes:
       - infinity_pgadmin_dev:/var/lib/pgadmin
 
+  server:
+    build:
+      context: .
+      dockerfile: docker/server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      file-vault:
+        condition: service_healthy
+    environment:
+      INFINITY_SERVER_HOST: 0.0.0.0
+      INFINITY_SERVER_PORT: 17010
+      INFINITY_USER_DATA_PATH: /data
+      INFINITY_POSTGRES_HOST: postgres
+      INFINITY_POSTGRES_PORT: 5432
+      INFINITY_POSTGRES_DB: ${INFINITY_POSTGRES_DB:-infinity_chat}
+      INFINITY_POSTGRES_USER: ${INFINITY_POSTGRES_USER:-infinity}
+      INFINITY_POSTGRES_PASSWORD: ${INFINITY_POSTGRES_PASSWORD:-infinity_dev}
+      INFINITY_QDRANT_URL: http://qdrant:6333
+      INFINITY_FILE_VAULT_URL: http://file-vault:8080
+      INFINITY_FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:-infinity-dev-file-vault-token}
+      INFINITY_CORS_ORIGINS: ${INFINITY_CORS_ORIGINS:-http://localhost:5173}
+    ports:
+      - '127.0.0.1:17010:17010'
+    volumes:
+      - infinity_server_data_dev:/data
+
 volumes:
   infinity_postgres_dev:
   infinity_qdrant_dev:
   infinity_file_vault_dev:
   infinity_pgadmin_dev:
+  infinity_server_data_dev:

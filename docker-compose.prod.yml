@@ -54,7 +54,38 @@ services:
       timeout: 5s
       retries: 10
 
+  server:
+    build:
+      context: .
+      dockerfile: docker/server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      file-vault:
+        condition: service_healthy
+    environment:
+      INFINITY_SERVER_HOST: 0.0.0.0
+      INFINITY_SERVER_PORT: 17010
+      INFINITY_USER_DATA_PATH: /data
+      INFINITY_POSTGRES_HOST: postgres
+      INFINITY_POSTGRES_PORT: 5432
+      INFINITY_POSTGRES_DB: ${INFINITY_POSTGRES_DB:-infinity_chat}
+      INFINITY_POSTGRES_USER: ${INFINITY_POSTGRES_USER:-infinity}
+      INFINITY_POSTGRES_PASSWORD: ${INFINITY_POSTGRES_PASSWORD:?Set INFINITY_POSTGRES_PASSWORD}
+      INFINITY_QDRANT_URL: http://qdrant:6333
+      INFINITY_QDRANT_API_KEY: ${INFINITY_QDRANT_API_KEY:?Set INFINITY_QDRANT_API_KEY}
+      INFINITY_FILE_VAULT_URL: http://file-vault:8080
+      INFINITY_FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:?Set INFINITY_FILE_VAULT_TOKEN}
+      INFINITY_API_TOKEN: ${INFINITY_API_TOKEN:?Set INFINITY_API_TOKEN}
+      INFINITY_CORS_ORIGINS: ${INFINITY_CORS_ORIGINS:?Set INFINITY_CORS_ORIGINS}
+    ports:
+      - '127.0.0.1:17010:17010'
+    volumes:
+      - infinity_server_data_prod:/data
+
 volumes:
   infinity_postgres_prod:
   infinity_qdrant_prod:
   infinity_file_vault_prod:
+  infinity_server_data_prod:
