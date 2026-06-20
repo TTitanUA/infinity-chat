@@ -32,7 +32,12 @@ export type IpcEventLike = {
   };
 };
 
-type DomainHandler = (payload: unknown, event: IpcEventLike) => Promise<IpcEnvelope<unknown>>;
+export type DomainHandler = (
+  payload: unknown,
+  event: IpcEventLike,
+) => Promise<IpcEnvelope<unknown>>;
+
+export type DomainHandlerMap = Record<IpcChannel, DomainHandler>;
 
 export type NativeFileDialogAdapter = {
   readonly showOpenFileDialog: (
@@ -64,10 +69,10 @@ function getFileRegistrationService(services: BackendServices): FileRegistration
   throw new Error('File registration service is unavailable.');
 }
 
-function createHandlers(
+export function createHandlers(
   services: BackendServices,
   adapters: IpcHandlerAdapters,
-): Record<IpcChannel, DomainHandler> {
+): DomainHandlerMap {
   return {
     'setup:getStatus': async (payload) => {
       ipcContracts['setup:getStatus'].input.parse(payload);
@@ -848,6 +853,57 @@ function createHandlers(
   };
 }
 
+/**
+ * Execute a single domain channel: validate output, journal, map errors.
+ * Transport-neutral — reused by both the Electron IPC loop and the HTTP/SSE adapter.
+ */
+export async function executeChannel(
+  services: BackendServices,
+  handlers: DomainHandlerMap,
+  channel: IpcChannel,
+  payload: unknown,
+  event: IpcEventLike,
+): Promise<IpcEnvelope<unknown>> {
+  const startedAt = Date.now();
+
+  try {
+    const envelope = await handlers[channel](payload, event);
+
+    if (!envelope.ok) {
+      return envelope;
+    }
+
+    const parsed = ok(ipcContracts[channel].output.parse(envelope.data));
+    recordIpcJournal(services, channel, {
+      level: 'debug',
+      source: 'ipc',
+      area: 'ipc',
+      event: 'ipc.request.completed',
+      message: `IPC request completed: ${channel}`,
+      durationMs: Date.now() - startedAt,
+      details: { channel },
+    });
+
+    return parsed;
+  } catch (error) {
+    recordIpcJournal(services, channel, {
+      level: 'error',
+      source: 'ipc',
+      area: 'ipc',
+      event: 'ipc.request.failed',
+      message: `IPC request failed: ${channel}`,
+      durationMs: Date.now() - startedAt,
+      details: { channel },
+      error,
+    });
+
+    return {
+      ok: false,
+      error: toUserFacingError(error),
+    };
+  }
+}
+
 export function registerIpcHandlers(
   ipcMain: IpcMainLike,
   services: BackendServices,
@@ -857,46 +913,9 @@ export function registerIpcHandlers(
   const channels = Object.keys(handlers) as IpcChannel[];
 
   for (const channel of channels) {
-    ipcMain.handle(channel, async (event, payload) => {
-      const startedAt = Date.now();
-
-      try {
-        const envelope = await handlers[channel](payload, event as IpcEventLike);
-
-        if (!envelope.ok) {
-          return envelope;
-        }
-
-        const parsed = ok(ipcContracts[channel].output.parse(envelope.data));
-        recordIpcJournal(services, channel, {
-          level: 'debug',
-          source: 'ipc',
-          area: 'ipc',
-          event: 'ipc.request.completed',
-          message: `IPC request completed: ${channel}`,
-          durationMs: Date.now() - startedAt,
-          details: { channel },
-        });
-
-        return parsed;
-      } catch (error) {
-        recordIpcJournal(services, channel, {
-          level: 'error',
-          source: 'ipc',
-          area: 'ipc',
-          event: 'ipc.request.failed',
-          message: `IPC request failed: ${channel}`,
-          durationMs: Date.now() - startedAt,
-          details: { channel },
-          error,
-        });
-
-        return {
-          ok: false,
-          error: toUserFacingError(error),
-        };
-      }
-    });
+    ipcMain.handle(channel, (event, payload) =>
+      executeChannel(services, handlers, channel, payload, event as IpcEventLike),
+    );
   }
 
   return () => {
