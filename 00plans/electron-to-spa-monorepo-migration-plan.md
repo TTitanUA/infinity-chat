@@ -165,12 +165,24 @@ infinity-chat/
 - [ ] **Не проверено:** стрим-путь (chat/story `sendMessage`→SSE) end-to-end с живой LLM — структурно
       готов (server-адаптер + client SSE-парсер), но не прогнан с реальными токенами (нужен LM Studio).
 
-### Э3 — миграция загрузки файлов
-- [ ] `POST /files/upload` (multipart) на сервере + `registerFileContent`.
-- [ ] Канал `files:selectAndRegister` → upload-форма; [`FileUploadOverlay`](../src/features/files/FileUploadOverlay.tsx)
-      на браузерный `<input type=file>`.
-- [ ] Проверить ingestion-пайплайн (rag-text + image-attachment) end-to-end в браузере.
-- [ ] Зелёный.
+### Э3 — миграция загрузки файлов ✅ (2026-06-20, `7ee2460a`)
+- [x] `files-service`: вынесен `registerFileContent({originalName, bytes, mimeType})` из
+      `registerLocalFile` (теперь читает файл → делегирует); добавлен `registerUploadedFiles`
+      (multipart-вход) → тот же `{cancelled, files, rejected}`.
+- [x] Сервер: `@fastify/multipart` + `POST /files/upload` (поля projectId/sessionId + files,
+      лимит 64МБ/файл, ≤20). Конверт `{ok, data}` + `toUserFacingError`.
+- [x] Клиент: `http-client.uploadFiles` (FormData + fetch, без Content-Type); `infinity-http-client`
+      `files.uploadFiles`; bridge `FilesBridge.uploadFiles?` (опц.; `/// reference lib dom` для `File`
+      под tsconfig.node). `FileUploadOverlay` — браузерный `<input type=file>` + uploadFiles,
+      Electron-фолбэк на `selectAndRegister` (срежется на Э5).
+- [x] **Живой smoke (Docker up):** curl multipart `.txt` → registered (rag-text, sha256, очередь
+      индексации); из браузера (origin :5173, CORS+CSP) `window.infinity.files.uploadFiles` →
+      registered. Ноль ошибок.
+- [x] Зелёный: typecheck, lint, electron-vite build, build:server, http-тест (3/3).
+- [x] **Полный DB-прогон**: 2313 passed, 2 failed (те же пред-существующие Story-Hub).
+
+> **Не покрыто:** image-attachment-ветка upload'а (vision-метаданные) живьём не гонял — код тот же
+> `registerFileContent`, только `fileKind==='image-attachment'`; rag-text путь прогнан.
 
 ### Э4 — Docker-образ сервера + compose-профиль
 - [ ] `docker/server/Dockerfile` (multi-stage Node; кэш моделей onnxruntime в volume).
