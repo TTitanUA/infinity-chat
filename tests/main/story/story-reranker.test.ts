@@ -82,6 +82,32 @@ describe('http story reranker', () => {
     );
   });
 
+  it('rewrites a loopback reranker endpoint to the docker host gateway', async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ results: [] }), {
+          headers: { 'Content-Type': 'application/json' },
+          status: 200,
+        }),
+    );
+    const reranker = createHttpStoryReranker({
+      fetch: fetchImpl,
+      loopbackHost: 'host.docker.internal',
+    });
+
+    await reranker.rerank({
+      query: 'q',
+      candidates: CANDIDATES,
+      selection: { ...SELECTION, endpoint: 'http://127.0.0.1:1234/v1/rerank' },
+      topK: 2,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://host.docker.internal:1234/v1/rerank',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
   it('does not call the reranker for an empty candidate pool', async () => {
     const fetchImpl = vi.fn();
     const reranker = createHttpStoryReranker({ fetch: fetchImpl });

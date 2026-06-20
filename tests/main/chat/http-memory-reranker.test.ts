@@ -149,6 +149,38 @@ describe('HTTP memory reranker', () => {
     );
   });
 
+  it('rewrites a loopback reranker endpoint to the docker host gateway', async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ results: [] }), {
+          headers: { 'Content-Type': 'application/json' },
+          status: 200,
+        }),
+    );
+    const reranker = createHttpMemoryReranker({
+      fetch: fetchImpl,
+      loopbackHost: 'host.docker.internal',
+    });
+
+    await reranker.rerankMemory({
+      query: 'query',
+      reranker: {
+        modelId: 'reranker-row-1',
+        providerModelId: 'provider-model-id',
+        contextWindow: 4096,
+        endpoint: 'http://localhost:1234/v1/rerank',
+        apiKey: '',
+        model: 'bge-reranker-v2-m3',
+      },
+      candidates: [],
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'http://host.docker.internal:1234/v1/rerank',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
   it('reports provider auth errors from non-successful reranker responses', async () => {
     const fetchImpl = vi.fn(
       async () =>

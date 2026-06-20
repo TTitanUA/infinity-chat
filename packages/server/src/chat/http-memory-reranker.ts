@@ -1,5 +1,6 @@
 import { ProviderError } from '@main/providers/provider-errors';
 import { rerankDocumentsOverHttp, type HttpRerankerConfig } from '@main/providers/http-reranker';
+import { resolveProviderLoopbackHost } from '@main/providers/provider-loopback';
 import type { MemoryReranker, MemoryRerankerSelection } from './memory-context-retriever';
 
 type FetchLike = typeof fetch;
@@ -7,11 +8,13 @@ type FetchLike = typeof fetch;
 export type HttpMemoryRerankerOptions = {
   readonly fetch?: FetchLike;
   readonly timeoutMs?: number;
+  readonly loopbackHost?: string;
 };
 
 export function createHttpMemoryReranker(options: HttpMemoryRerankerOptions = {}): MemoryReranker {
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 30000;
+  const loopbackHost = options.loopbackHost ?? resolveProviderLoopbackHost();
 
   return {
     async rerankMemory(input) {
@@ -22,6 +25,7 @@ export function createHttpMemoryReranker(options: HttpMemoryRerankerOptions = {}
         query: input.query,
         documents: input.candidates.map((candidate) => candidate.content),
         ids: input.candidates.map((candidate) => candidate.id),
+        ...(loopbackHost === undefined ? {} : { loopbackHost }),
       });
     },
   };

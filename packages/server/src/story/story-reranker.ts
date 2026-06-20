@@ -3,6 +3,7 @@ import {
   type HttpRerankerConfig,
   type RerankIdScore,
 } from '@main/providers/http-reranker';
+import { resolveProviderLoopbackHost } from '@main/providers/provider-loopback';
 import type { StoryCandidate } from '@shared/story-scene-memory';
 
 /**
@@ -76,11 +77,13 @@ export function assertStoryRerankerSelection(
 export type HttpStoryRerankerOptions = {
   readonly fetch?: FetchLike;
   readonly timeoutMs?: number;
+  readonly loopbackHost?: string;
 };
 
 export function createHttpStoryReranker(options: HttpStoryRerankerOptions = {}): StoryReranker {
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 30_000;
+  const loopbackHost = options.loopbackHost ?? resolveProviderLoopbackHost();
 
   return {
     async rerank(input) {
@@ -112,6 +115,7 @@ export function createHttpStoryReranker(options: HttpStoryRerankerOptions = {}):
         query: input.query,
         documents: input.candidates.map((candidate) => candidate.text),
         ids: input.candidates.map(keyOf),
+        ...(loopbackHost === undefined ? {} : { loopbackHost }),
       });
 
       const byKey = new Map(input.candidates.map((candidate) => [keyOf(candidate), candidate]));

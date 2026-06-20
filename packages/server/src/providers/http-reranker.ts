@@ -1,4 +1,5 @@
 import { ProviderError } from '@main/providers/provider-errors';
+import { rewriteLoopbackHost } from '@main/providers/provider-loopback';
 
 /**
  * Generic cross-encoder rerank-over-HTTP protocol (bge / OpenAI-compatible `/rerank`).
@@ -38,9 +39,12 @@ export async function rerankDocumentsOverHttp(input: {
   readonly query: string;
   readonly documents: readonly string[];
   readonly ids: readonly string[];
+  // Когда бэкенд в Docker, а реранкер слушает на loopback хоста (127.0.0.1 / localhost) — переписываем
+  // хост на шлюз контейнера, иначе fetch не достучится. См. provider-loopback и openai-compatible-adapter.
+  readonly loopbackHost?: string;
 }): Promise<RerankIdScore[]> {
   const response = await requestRerank(input.fetchImpl, input.timeoutMs, {
-    endpoint: input.config.endpoint,
+    endpoint: rewriteLoopbackHost(input.config.endpoint, input.loopbackHost),
     apiKey: input.config.apiKey,
     model: input.config.model,
     query: input.query,
