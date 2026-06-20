@@ -12,7 +12,6 @@ import type {
 } from './story-character-assistant-tools';
 import {
   buildStoryCharacterPerspectives,
-  type PerspectiveEntity,
   type PerspectiveState,
 } from './story-character-perspectives-model';
 import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
@@ -70,10 +69,9 @@ export function StoryCharacterScreen({
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [agent, setAgent] = useState<CharacterAgent | null>(null);
   const [agentTouched, setAgentTouched] = useState(false);
-  const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
-  // Все сущности проекта (любого типа, включая архивные) — только для резолва меток в «Перспективах»:
-  // сентименты летят и к фракциям/локациям, а не только к персонажам.
-  const [perspectiveEntities, setPerspectiveEntities] = useState<readonly PerspectiveEntity[]>([]);
+  // Все сущности проекта (любого типа, включая архивные) — для резолва меток в «Перспективах» и
+  // «Связях»: и сентименты, и связи летят к фракциям/локациям, а не только к персонажам.
+  const [allEntities, setAllEntities] = useState<readonly CharacterEntity[]>([]);
   const [entity, setEntity] = useState<CharacterEntity | null>(null);
   const [form, setForm] = useState<CharacterForm | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -93,10 +91,10 @@ export function StoryCharacterScreen({
     () =>
       createRelationRows({
         characterId: entity?.id ?? sourceNodeId,
-        characters,
+        characters: allEntities,
         relations,
       }),
-    [characters, entity?.id, relations, sourceNodeId],
+    [allEntities, entity?.id, relations, sourceNodeId],
   );
   const title = form?.name.trim() || form?.label.trim() || 'Персонаж';
   const screenTitle = 'Редактор персонажа';
@@ -114,9 +112,9 @@ export function StoryCharacterScreen({
       buildStoryCharacterPerspectives({
         entityId: entity?.id ?? characterId,
         states: perspectiveStates,
-        entities: perspectiveEntities,
+        entities: allEntities,
       }),
-    [perspectiveEntities, characterId, entity?.id, perspectiveStates],
+    [allEntities, characterId, entity?.id, perspectiveStates],
   );
   const visibleProfileFieldDefinitions = useMemo(
     () =>
@@ -174,15 +172,14 @@ export function StoryCharacterScreen({
         }
 
         const [
-          loadedCharacters,
           loadedAllEntities,
           loadedRelations,
           loadedAgents,
           loadedProfileFields,
           loadedPerspectives,
         ] = await Promise.all([
-          window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
-          // Все типы + архивные: «Перспективы» резолвят метки фракций/локаций, не только персонажей.
+          // Все типы + архивные: «Перспективы» и «Связи» резолвят метки фракций/локаций, не только
+          // персонажей. Текущий персонаж тоже здесь — отдельный character-only фетч не нужен.
           window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
           window.infinity.storyCodex.listRelations({ projectId }),
           window.infinity.storyCharacterAgents.list({ projectId }),
@@ -194,12 +191,11 @@ export function StoryCharacterScreen({
           return;
         }
 
-        const loadedEntity = findCharacterEntity(loadedCharacters, characterId);
+        const loadedEntity = findCharacterEntity(loadedAllEntities, characterId);
 
         if (!loadedEntity) {
           setProject(loadedProject);
-          setCharacters(loadedCharacters);
-          setPerspectiveEntities(loadedAllEntities);
+          setAllEntities(loadedAllEntities);
           setRelations(loadedRelations);
           setLoadStatus('not-found');
           return;
@@ -211,8 +207,7 @@ export function StoryCharacterScreen({
 
         setAgent(loadedAgent);
         setAgentTouched(false);
-        setCharacters(loadedCharacters);
-        setPerspectiveEntities(loadedAllEntities);
+        setAllEntities(loadedAllEntities);
         setEntity(loadedEntity);
         setPerspectiveStates(loadedPerspectives);
         setForm(createCharacterForm(loadedEntity, loadedAgent));
@@ -301,7 +296,7 @@ export function StoryCharacterScreen({
             });
 
       setEntity(savedEntity);
-      setCharacters((current) => upsertCharacter(current, savedEntity));
+      setAllEntities((current) => upsertCharacter(current, savedEntity));
 
       if (agentTouched || agent?.id !== null) {
         const savedAgent = await window.infinity.storyCharacterAgents.update({
