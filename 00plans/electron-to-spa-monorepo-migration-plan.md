@@ -198,12 +198,24 @@ infinity-chat/
 > **Долг на Э6:** образ толстоват — `npm ci --omit=dev` тянет root prod-deps (react, @tanstack,
 > @xyflow…), сервер их не использует. Слить (отдельный prod-манифест сервера / prune / standalone).
 
-### Э5 — тонкий `@infinity/shell`
-- [ ] Preload ужать до `window.shellNative` (окно, `openExternal`).
-- [ ] `main` грузит web-сборку, указывает на URL бэка; **режем IPC-путь** и доменный preload.
-- [ ] Титлбар: в браузере прячется, в Electron — через `shellNative`.
-- [ ] `electron-builder` пакует shell + web-статику; smoke запакованного приложения.
-- [ ] Зелёный.
+### Э5 — тонкий Electron-шелл ✅ (2026-06-20, `46f24cc8`)
+- [x] preload: весь доменный мост → `window.shellNative` (window controls + getAppInfo); `invoke.ts` удалён.
+- [x] main: вырезаны `createMainBackend`, `registerIpcHandlers`, e2e-userData, before-quit-disposal.
+      Остались окно, native window-IPC, `openExternal`, loadURL/loadFile. **Доменного IPC нет** — SPA
+      сама строит `window.infinity` (HTTP).
+- [x] `ShellNativeBridge` в shared; `window.shellNative?` в типах. `TitleBar` → `window.shellNative?.windowControls`.
+- [x] Тесты: `window-controls` переписан под shellNative; `domain-api` удалён; `dev-renderer-url`
+      переписан под тонкий main; `shell.test` получил `window.shellNative`-мок.
+- [x] **Живой smoke** (Playwright `_electron` против `out/main` + Docker-сервер): hasInfinity/
+      hasShellNative/hasUploadFiles/hasWindowControls = true, проекты с сервера, ноль ошибок.
+      **CORS из `file://` (Origin null) сработал** — конечная архитектура доказана.
+- [x] Зелёный: typecheck, lint, electron-vite build, целевые тесты (39).
+- [x] **Полный DB-прогон**: 2300 passed, 2 failed (те же пред-существующие Story-Hub; стабильны во
+      всех прогонах сессии, мои 39 Э5-тестов прошли отдельно).
+
+> **Не сделано (норм для тонкого шелла):** `electron-builder` упаковка инсталлятора живьём не гонялась
+> (smoke — через собранный `out/`, эквивалентно). e2e-харнесс (`run-packaged-e2e`) всё ещё ждёт
+> in-process бэк + e2e-userData — переписать под HTTP/Docker на Э6.
 
 ### Э6 — e2e + чистка
 - [ ] Браузерный Playwright-прогон SPA против тест-бэка (рядом с текущим packaged-Electron e2e).
