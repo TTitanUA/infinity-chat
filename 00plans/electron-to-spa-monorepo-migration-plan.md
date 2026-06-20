@@ -115,16 +115,36 @@ infinity-chat/
 - [x] Зелёный: `typecheck` ✅, `vitest` ✅ (2310 passed; 2 падения — пред-существующие Story-Hub в
       `tests/app/project-screen.test.tsx`, не мои), `lint` ✅, `electron-vite build` ✅ (main+preload+renderer).
 
-### Э1 — `@infinity/server` + HTTP-адаптер (Fastify)
-- [ ] Создать пакет; перенести ядро `src/main/**` (Electron-free).
-- [ ] Вынести `userDataPath` и нативный диалог за фабрику-адаптер; вынести `readFile` из
-      [`files-service`](../src/main/services/files-service.ts) (подготовка к upload).
-- [ ] `src/http/adapter.ts`: генерик-цикл по `ipcContracts` → POST-маршруты; SSE для стрим-каналов;
-      CORS + Bearer.
-- [ ] `src/http/index.ts`: `createMainBackend()` + Fastify listen; env-конфиг
-      ([`local-services.ts`](../src/main/config/local-services.ts) уже env-driven).
-- [ ] Старый Electron `index.ts` импортирует ядро из `@infinity/server` (двойной потребитель).
-- [ ] Зелёный; сервер стартует на хосте; smoke `curl /rpc/health:get`.
+### Э1 — `@infinity/server` + HTTP/SSE-адаптер (Fastify) ✅ (2026-06-20)
+Подэтапы: **Э1a** `0bf18bfe` (перенос ядра), **Э1b** (рефактор хендлеров), **Э1c** `8d2ba244` (Fastify).
+- [x] **Э1a:** перенос `src/main/**` (кроме `index.ts`) → `packages/server/src` (git-renames);
+      `@main` → `packages/server/src` в 4 конфигах + eslint; `e2e-runtime.ts` тоже в server
+      (electron-free). `index.ts` остаётся в `src/main` (Electron-вход, → шелл на Э5), тянет ядро
+      через `@main`. **Gotcha:** относительные `?raw`-импорты SQL-миграций стали на уровень глубже
+      (`../../../` → `../../../../`).
+- [x] **Э1b:** `register-ipc-handlers` — экспортированы `createHandlers`, `executeChannel`
+      (пер-канальный исполнитель), `DomainHandlerMap`. IPC-loop зовёт `executeChannel`; поведение
+      Electron-IPC дословно сохранено.
+- [x] **Э1c:** `http/adapter.ts` — один `POST /rpc/:channel` (двоеточие в значении URL не спецсимвол;
+      на префиксных маршрутах find-my-way коллидил), диспетчеризация по имени; стрим-каналы → SSE
+      (`event: stream` + финальный `event: result`) через `reply.hijack` + fake `event.sender.send`.
+      `http/server.ts` — Fastify + `@fastify/cors` + onRequest Bearer (`/health`/OPTIONS exempt).
+      `http/index.ts` — `createMainBackend` + listen + graceful shutdown + entry-guard.
+- [x] **Сборка сервера — Vite SSR** (`packages/server/vite.config.ts`): инлайнит `?raw` SQL и режет
+      алиасы → портируемый Node-бандл (vite-node/tsx не установлены; `vite` есть; ноль новых deps).
+      Скрипты `build:server`/`start:server`/`dev:server`.
+- [x] **Живой smoke (Docker up):** `GET /health`→`{ok:true}`; `POST /rpc/health:get`→полный health
+      (`database/qdrant/fileVault: ok`); `POST /rpc/providers:list`→реальные данные; 404 на неизвестный.
+- [x] Зелёный: typecheck, electron-vite build, http-adapter тест (3/3), сборка+запуск сервера.
+- [x] **Полный DB-прогон vitest** (Docker up): 2313 passed, 2 failed (те же пред-существующие
+      Story-Hub в `project-screen.test.tsx`). +3 http-adapter теста прошли.
+
+> **Заметка для Э2 (HTTP-клиент):** каналы без входа валидируют `undefined` (Zod), поэтому при
+> `payload === undefined` слать **пустое тело**, не `null` (Fastify тогда даёт `request.body === undefined`).
+>
+> **Перенесено в Э3:** вынос `readFile` из [`files-service`](../packages/server/src/services/files-service.ts)
+> и обработка нативного диалога. На сервере `files:selectAndRegister` пока кидает «Native file dialog
+> is unavailable» (нет `nativeFiles`-адаптера) — закрывается upload-маршрутом на Э3.
 
 ### Э2 — `@infinity/web` + HTTP-клиент
 - [ ] Создать пакет; перенести `src/app`, `src/features`, `src/shared/{ui,theme,i18n}`, `src/workers`.
