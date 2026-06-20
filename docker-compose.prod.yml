@@ -79,6 +79,12 @@ services:
       INFINITY_FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:?Set INFINITY_FILE_VAULT_TOKEN}
       INFINITY_API_TOKEN: ${INFINITY_API_TOKEN:?Set INFINITY_API_TOKEN}
       INFINITY_CORS_ORIGINS: ${INFINITY_CORS_ORIGINS:?Set INFINITY_CORS_ORIGINS}
+      # Loopback provider URLs are rewritten to this host when set (e.g.
+      # host.docker.internal for a host-local LLM). Empty by default — prod
+      # providers are normally remote, so no rewrite happens.
+      INFINITY_PROVIDER_LOOPBACK_HOST: ${INFINITY_PROVIDER_LOOPBACK_HOST:-}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     ports:
       - '127.0.0.1:17010:17010'
     volumes:

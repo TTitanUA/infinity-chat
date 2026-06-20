@@ -79,6 +79,11 @@ services:
       # No INFINITY_CORS_ORIGINS → the server reflects any origin (origin: true),
       # so the Electron shell renderer (any dev port / file://) and a browser
       # dev:web SPA can all reach this local manual backend without fuss.
+      # Loopback provider URLs (e.g. local LM Studio on 127.0.0.1:1234) are the
+      # host's — rewrite them to the Docker host gateway.
+      INFINITY_PROVIDER_LOOPBACK_HOST: ${INFINITY_PROVIDER_LOOPBACK_HOST:-host.docker.internal}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     ports:
       - '127.0.0.1:${INFINITY_SERVER_HOST_PORT:-17110}:17010'
     volumes:

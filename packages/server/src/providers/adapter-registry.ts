@@ -1,5 +1,6 @@
 import { createMockProviderAdapter } from './mock-provider-adapter';
 import { createOpenAiCompatibleAdapter } from './openai-compatible-adapter';
+import { resolveProviderLoopbackHost } from './provider-loopback';
 import type { ProviderAdapter, ProviderKind } from './types';
 
 export type ProviderAdapterRegistry = {
@@ -7,9 +8,13 @@ export type ProviderAdapterRegistry = {
 };
 
 export function createProviderAdapterRegistry(): ProviderAdapterRegistry {
+  const loopbackHost = resolveProviderLoopbackHost();
   const adapters = new Map<ProviderKind, ProviderAdapter>([
     ['mock', createMockProviderAdapter()],
-    ['openai-compatible', createOpenAiCompatibleAdapter()],
+    [
+      'openai-compatible',
+      createOpenAiCompatibleAdapter(loopbackHost !== undefined ? { loopbackHost } : {}),
+    ],
   ]);
 
   return {

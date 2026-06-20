@@ -3,6 +3,7 @@ import {
   inferOpenAiCompatibleModelDescriptor,
   parseOpenAiCompatibleSettings,
 } from './openai-compatible-settings';
+import { rewriteLoopbackHost } from './provider-loopback';
 import type {
   ProviderAdapter,
   ProviderChatCompletionResult,
@@ -14,6 +15,8 @@ type FetchLike = typeof fetch;
 
 type OpenAiCompatibleAdapterOptions = {
   readonly fetch?: FetchLike;
+  /** Rewrites loopback provider hosts to this host (Docker host gateway). */
+  readonly loopbackHost?: string;
 };
 
 type ChatCompletionChunk = {
@@ -228,13 +231,14 @@ export function createOpenAiCompatibleAdapter(
   options: OpenAiCompatibleAdapterOptions = {},
 ): ProviderAdapter {
   const fetchImpl = options.fetch ?? fetch;
+  const resolveUrl = (url: string): string => rewriteLoopbackHost(url, options.loopbackHost);
 
   return {
     kind: 'openai-compatible',
 
     async listModels(config): Promise<readonly ProviderModelDescriptor[]> {
       const settings = parseOpenAiCompatibleSettings(config.settings);
-      const response = await providerFetch(fetchImpl, joinBaseUrl(settings.baseUrl, '/models'), {
+      const response = await providerFetch(fetchImpl, resolveUrl(joinBaseUrl(settings.baseUrl, '/models')), {
         headers: createProviderHeaders(settings.apiKey),
         method: 'GET',
         signal: AbortSignal.timeout(settings.timeoutMs),
@@ -254,7 +258,7 @@ export function createOpenAiCompatibleAdapter(
       const settings = parseOpenAiCompatibleSettings(input.settings);
       const response = await providerFetch(
         fetchImpl,
-        joinBaseUrl(settings.baseUrl, '/chat/completions'),
+        resolveUrl(joinBaseUrl(settings.baseUrl, '/chat/completions')),
         {
           body: JSON.stringify({
             model: input.model,
@@ -285,7 +289,7 @@ export function createOpenAiCompatibleAdapter(
       const settings = parseOpenAiCompatibleSettings(input.settings);
       const response = await providerFetch(
         fetchImpl,
-        joinBaseUrl(settings.baseUrl, '/chat/completions'),
+        resolveUrl(joinBaseUrl(settings.baseUrl, '/chat/completions')),
         {
           body: JSON.stringify({
             model: input.model,

@@ -94,6 +94,11 @@ services:
       INFINITY_FILE_VAULT_URL: http://file-vault:8080
       INFINITY_FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:-infinity-dev-file-vault-token}
       INFINITY_CORS_ORIGINS: ${INFINITY_CORS_ORIGINS:-http://localhost:17000}
+      # Loopback provider URLs (e.g. a local LM Studio on 127.0.0.1:1234) are the
+      # host's, not the container's — rewrite them to the Docker host gateway.
+      INFINITY_PROVIDER_LOOPBACK_HOST: ${INFINITY_PROVIDER_LOOPBACK_HOST:-host.docker.internal}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     ports:
       - '127.0.0.1:17010:17010'
     volumes:
