@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import type { ChatStreamEvent, IpcRequest, IpcResponse, StoryStreamEvent } from '@shared/ipc';
 
 export type AppInfo = {
@@ -408,6 +409,16 @@ export type FilesBridge = {
   readonly selectAndRegister: (
     input: IpcRequest<'files:selectAndRegister'>,
   ) => Promise<IpcResponse<'files:selectAndRegister'>>;
+  /**
+   * Browser/HTTP-only: upload picked files via multipart. Absent on the Electron
+   * IPC bridge (which uses the native dialog via `selectAndRegister`); callers
+   * must feature-detect.
+   */
+  readonly uploadFiles?: (input: {
+    readonly projectId: string;
+    readonly sessionId: string | null;
+    readonly files: readonly File[];
+  }) => Promise<IpcResponse<'files:selectAndRegister'>>;
 };
 
 export type MemoryBridge = {

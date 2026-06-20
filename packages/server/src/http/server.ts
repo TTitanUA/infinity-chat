@@ -1,9 +1,11 @@
 import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { BackendServices } from '@main/services';
-import { registerRpcRoutes, type RpcRouteOptions } from './adapter';
+import { registerRpcRoutes, registerUploadRoute, type RpcRouteOptions } from './adapter';
 
 const defaultBodyLimit = 64 * 1024 * 1024;
+const defaultUploadFileLimit = 64 * 1024 * 1024;
 const healthRoute = '/health';
 
 export type CreateHttpServerOptions = {
@@ -38,6 +40,10 @@ export async function createHttpServer(
     credentials: false,
   });
 
+  await app.register(multipart, {
+    limits: { fileSize: defaultUploadFileLimit, files: 20 },
+  });
+
   const apiToken = options.apiToken;
   if (apiToken !== undefined && apiToken !== '') {
     app.addHook('onRequest', async (request, reply) => {
@@ -56,6 +62,7 @@ export async function createHttpServer(
   registerRpcRoutes(app, options.services, {
     ...(options.handlerAdapters ? { handlerAdapters: options.handlerAdapters } : {}),
   });
+  registerUploadRoute(app, options.services);
 
   return app;
 }

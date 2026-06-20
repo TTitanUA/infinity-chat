@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Paperclip, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +39,8 @@ export function FileUploadOverlay({
 }: FileUploadOverlayProps): JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const canUploadFromBrowser = typeof window.infinity.files.uploadFiles === 'function';
   const [rejectedFiles, setRejectedFiles] = useState<readonly RejectedFile[]>([]);
   const filesQuery = useQuery({
     queryKey: filesQueryKeys.projectFiles(projectId),
@@ -54,7 +56,15 @@ export function FileUploadOverlay({
     [activeJobsQuery.data, projectId],
   );
   const uploadMutation = useMutation({
-    mutationFn: () => window.infinity.files.selectAndRegister({ projectId, sessionId }),
+    mutationFn: (selected?: FileList | null) => {
+      const uploadFiles = window.infinity.files.uploadFiles;
+
+      if (uploadFiles !== undefined && selected !== null && selected !== undefined) {
+        return uploadFiles({ projectId, sessionId, files: Array.from(selected) });
+      }
+
+      return window.infinity.files.selectAndRegister({ projectId, sessionId });
+    },
     onError: (error) => {
       setRejectedFiles([
         {
@@ -98,9 +108,31 @@ export function FileUploadOverlay({
         <ModalBody className={styles.body}>
           <p className={styles.description}>{t('files.description')}</p>
           <div className={styles.toolbar}>
+            {canUploadFromBrowser ? (
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".txt,.md,.jpg,.jpeg,.png,.webp,.gif"
+                hidden
+                onChange={(event) => {
+                  const selected = event.target.files;
+                  if (selected !== null && selected.length > 0) {
+                    uploadMutation.mutate(selected);
+                  }
+                  event.target.value = '';
+                }}
+              />
+            ) : null}
             <Button
               disabled={uploadMutation.isPending}
-              onClick={() => uploadMutation.mutate()}
+              onClick={() => {
+                if (canUploadFromBrowser) {
+                  fileInputRef.current?.click();
+                } else {
+                  uploadMutation.mutate(undefined);
+                }
+              }}
               variant="primary"
             >
               <Upload size={16} aria-hidden="true" />

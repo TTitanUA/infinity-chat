@@ -7,7 +7,9 @@ import {
   type IpcEventLike,
   type IpcHandlerAdapters,
 } from '@main/ipc/register-ipc-handlers';
+import { toUserFacingError } from '@main/ipc/error-mapping';
 import type { BackendServices } from '@main/services';
+import type { UploadedFileContent } from '@main/services/files-service';
 import { isIpcChannel } from '@shared/ipc';
 import { isStreamingChannel } from './streaming-channels';
 
@@ -78,5 +80,50 @@ export function registerRpcRoutes(
     const envelope = await executeChannel(services, handlers, channel, request.body, {});
 
     return reply.send(envelope);
+  });
+}
+
+/**
+ * Multipart upload route — the browser replacement for the Electron native file
+ * dialog. Accepts `projectId`/`sessionId` fields + one or more `files`, streams
+ * each into the file service (which stores to the file-vault and enqueues
+ * ingestion), and returns the same `{ cancelled, files, rejected }` envelope as
+ * the `files:selectAndRegister` channel. Requires `@fastify/multipart`.
+ */
+export function registerUploadRoute(app: FastifyInstance, services: BackendServices): void {
+  app.post('/files/upload', async (request, reply) => {
+    let projectId: string | undefined;
+    let sessionId: string | null = null;
+    const files: UploadedFileContent[] = [];
+
+    try {
+      for await (const part of request.parts()) {
+        if (part.type === 'file') {
+          const buffer = await part.toBuffer();
+          files.push({
+            originalName: part.filename,
+            bytes: new Uint8Array(buffer),
+            ...(part.mimetype ? { mimeType: part.mimetype } : {}),
+          });
+        } else if (part.fieldname === 'projectId') {
+          projectId = String(part.value);
+        } else if (part.fieldname === 'sessionId') {
+          const value = String(part.value);
+          sessionId = value === '' ? null : value;
+        }
+      }
+
+      if (projectId === undefined) {
+        return reply
+          .code(400)
+          .send({ ok: false, error: toUserFacingError(new Error('projectId is required.')) });
+      }
+
+      const data = await services.files.registerUploadedFiles({ projectId, sessionId, files });
+
+      return reply.send({ ok: true, data });
+    } catch (error) {
+      return reply.send({ ok: false, error: toUserFacingError(error) });
+    }
   });
 }

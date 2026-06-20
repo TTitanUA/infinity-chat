@@ -13,7 +13,7 @@ const stubWindowState: WindowState = { isMaximized: false };
  * controls, app info, ping) are stubbed for the web.
  */
 export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBridge {
-  const { invokeDomain, invokeStreaming } = createHttpInvoker(config);
+  const { invokeDomain, invokeStreaming, uploadFiles } = createHttpInvoker(config);
 
   const chatListeners = new Set<(event: ChatStreamEvent) => void>();
   const storyListeners = new Set<(event: StoryStreamEvent) => void>();
@@ -232,6 +232,7 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
     files: {
       listProjectFiles: (input) => invokeDomain('files:listProjectFiles', input),
       selectAndRegister: (input) => invokeDomain('files:selectAndRegister', input),
+      uploadFiles: (input) => uploadFiles(input),
     },
     memory: {
       listActive: (input) => invokeDomain('memory:listActive', input),

@@ -24,15 +24,42 @@ export type RegisterLocalFilesInput = {
   readonly localPaths: readonly string[];
 };
 
+export type RegisterFileContentInput = {
+  readonly projectId: string;
+  readonly sessionId?: string | null;
+  readonly originalName: string;
+  readonly bytes: Uint8Array;
+  readonly mimeType?: string;
+  readonly metadata?: unknown;
+};
+
+export type UploadedFileContent = {
+  readonly originalName: string;
+  readonly bytes: Uint8Array;
+  readonly mimeType?: string;
+};
+
+export type RegisterUploadedFilesInput = {
+  readonly projectId: string;
+  readonly sessionId?: string | null;
+  readonly files: readonly UploadedFileContent[];
+};
+
 export type FilesService = {
   listProjectFiles(
     input: IpcRequest<'files:listProjectFiles'>,
   ): Promise<IpcResponse<'files:listProjectFiles'>>;
+  registerFileContent(
+    input: RegisterFileContentInput,
+  ): Promise<IpcResponse<'files:listProjectFiles'>[number]>;
   registerLocalFile(
     input: RegisterLocalFileInput,
   ): Promise<IpcResponse<'files:listProjectFiles'>[number]>;
   registerLocalFiles(
     input: RegisterLocalFilesInput,
+  ): Promise<IpcResponse<'files:selectAndRegister'>>;
+  registerUploadedFiles(
+    input: RegisterUploadedFilesInput,
   ): Promise<IpcResponse<'files:selectAndRegister'>>;
 };
 
@@ -64,14 +91,14 @@ export function createFilesService(
       return (await repositories.files.listProjectFiles(parsed.projectId)).map(mapFile);
     },
 
-    async registerLocalFile(input) {
+    async registerFileContent(input) {
       if (dependencies.fileVault === undefined || dependencies.jobQueue === undefined) {
         throw new Error('File storage service is not configured.');
       }
 
-      const originalName = basename(input.localPath);
-      const mimeType = input.mimeType ?? inferMimeType(input.localPath);
-      const fileKind = detectSupportedFileKind(input.localPath, input.mimeType);
+      const originalName = input.originalName;
+      const mimeType = input.mimeType ?? inferMimeType(originalName);
+      const fileKind = detectSupportedFileKind(originalName, input.mimeType);
 
       if (fileKind === null) {
         throw new RangeError('Unsupported file type.');
@@ -94,9 +121,11 @@ export function createFilesService(
         metadata.vision = resolveVisionAttachmentMetadata({ project, models });
       }
 
-      const bytes = await readFile(input.localPath);
-      const storageKey = createStorageKey(input.localPath);
-      const stored = await dependencies.fileVault.put(storageKey, new Blob([bytes]));
+      const bytes = input.bytes;
+      const storageKey = createStorageKey(originalName);
+      // Cast: a runtime Uint8Array is always a valid BlobPart; the @types/node
+      // generic widens to Uint8Array<ArrayBufferLike> which the lib type rejects.
+      const stored = await dependencies.fileVault.put(storageKey, new Blob([bytes as BlobPart]));
       let registeredFile: FileRow | undefined;
 
       try {
@@ -151,6 +180,19 @@ export function createFilesService(
       return mapFile(registeredFile);
     },
 
+    async registerLocalFile(input) {
+      const bytes = await readFile(input.localPath);
+
+      return this.registerFileContent({
+        projectId: input.projectId,
+        sessionId: input.sessionId ?? null,
+        originalName: basename(input.localPath),
+        bytes,
+        ...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
+        ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+      });
+    },
+
     async registerLocalFiles(input) {
       if (dependencies.fileVault === undefined || dependencies.jobQueue === undefined) {
         throw new Error('File storage service is not configured.');
@@ -172,6 +214,45 @@ export function createFilesService(
           if (error instanceof RangeError) {
             rejected.push({
               originalName: basename(localPath),
+              message: 'Этот тип файла пока не поддерживается.',
+            });
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      return {
+        cancelled: false,
+        files,
+        rejected,
+      };
+    },
+
+    async registerUploadedFiles(input) {
+      if (dependencies.fileVault === undefined || dependencies.jobQueue === undefined) {
+        throw new Error('File storage service is not configured.');
+      }
+
+      const files: IpcResponse<'files:selectAndRegister'>['files'] = [];
+      const rejected: IpcResponse<'files:selectAndRegister'>['rejected'] = [];
+
+      for (const file of input.files) {
+        try {
+          files.push(
+            await this.registerFileContent({
+              projectId: input.projectId,
+              sessionId: input.sessionId ?? null,
+              originalName: file.originalName,
+              bytes: file.bytes,
+              ...(file.mimeType === undefined ? {} : { mimeType: file.mimeType }),
+            }),
+          );
+        } catch (error) {
+          if (error instanceof RangeError) {
+            rejected.push({
+              originalName: file.originalName,
               message: 'Этот тип файла пока не поддерживается.',
             });
             continue;

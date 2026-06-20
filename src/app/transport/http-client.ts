@@ -11,6 +11,12 @@ export type HttpInvokeConfig = {
   readonly token?: string | undefined;
 };
 
+export type UploadFilesInput = {
+  readonly projectId: string;
+  readonly sessionId: string | null;
+  readonly files: readonly File[];
+};
+
 export type HttpInvoker = {
   invokeDomain<C extends IpcChannel>(channel: C, payload?: IpcRequest<C>): Promise<IpcResponse<C>>;
   invokeStreaming<C extends IpcChannel>(
@@ -18,6 +24,7 @@ export type HttpInvoker = {
     payload: IpcRequest<C>,
     onStream: (event: unknown) => void,
   ): Promise<IpcResponse<C>>;
+  uploadFiles(input: UploadFilesInput): Promise<IpcResponse<'files:selectAndRegister'>>;
 };
 
 function buildHeaders(token: string | undefined, hasBody: boolean): Record<string, string> {
@@ -170,5 +177,41 @@ export function createHttpInvoker(config: HttpInvokeConfig): HttpInvoker {
     return result.data;
   }
 
-  return { invokeDomain, invokeStreaming };
+  async function uploadFiles(input: UploadFilesInput): Promise<IpcResponse<'files:selectAndRegister'>> {
+    const form = new FormData();
+    form.append('projectId', input.projectId);
+    if (input.sessionId !== null) {
+      form.append('sessionId', input.sessionId);
+    }
+    for (const file of input.files) {
+      form.append('files', file, file.name);
+    }
+
+    const headers: Record<string, string> = {};
+    if (config.token !== undefined && config.token !== '') {
+      headers.Authorization = `Bearer ${config.token}`;
+    }
+
+    let response: Response;
+    try {
+      // No Content-Type header: the browser sets the multipart boundary itself.
+      response = await fetch(`${base}/files/upload`, { method: 'POST', headers, body: form });
+    } catch {
+      throw transportError('Не удалось связаться с сервером.');
+    }
+
+    if (response.status === 401) {
+      throw transportError('Требуется авторизация (неверный токен API).');
+    }
+
+    const envelope = (await response.json()) as IpcEnvelope<IpcResponse<'files:selectAndRegister'>>;
+
+    if (!envelope.ok) {
+      throw new InfinityApiError(envelope.error);
+    }
+
+    return envelope.data;
+  }
+
+  return { invokeDomain, invokeStreaming, uploadFiles };
 }
