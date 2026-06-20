@@ -16,6 +16,7 @@ export function buildManualDevEnv(baseEnv = process.env) {
   const postgresPort = baseEnv.INFINITY_POSTGRES_PORT ?? '17101';
   const qdrantPort = baseEnv.INFINITY_QDRANT_PORT ?? '17102';
   const fileVaultPort = baseEnv.INFINITY_FILE_VAULT_PORT ?? '17103';
+  const serverHostPort = baseEnv.INFINITY_SERVER_HOST_PORT ?? '17110';
   const userDataPath = baseEnv.INFINITY_USER_DATA_PATH ?? defaultUserDataPath();
 
   mkdirSync(userDataPath, { recursive: true });
@@ -35,6 +36,12 @@ export function buildManualDevEnv(baseEnv = process.env) {
     INFINITY_FILE_VAULT_PORT: fileVaultPort,
     INFINITY_FILE_VAULT_TOKEN:
       baseEnv.INFINITY_FILE_VAULT_TOKEN ?? 'infinity-manual-file-vault-token',
+    // Host port the dockerised @infinity/server publishes (container binds 17010).
+    INFINITY_SERVER_HOST_PORT: serverHostPort,
+    // Point the thin Electron shell's SPA (and any dev:web build run with this
+    // env) at the manual backend instead of the default :17010 (the dev stack).
+    VITE_INFINITY_SERVER_URL:
+      baseEnv.VITE_INFINITY_SERVER_URL ?? `http://localhost:${serverHostPort}`,
   };
 }
 
@@ -60,4 +67,5 @@ export function printManualDevSummary(env, stream = process.stdout) {
   );
   stream.write(`  qdrant: ${env.INFINITY_QDRANT_URL}\n`);
   stream.write(`  file-vault: ${env.INFINITY_FILE_VAULT_URL}\n`);
+  stream.write(`  server: ${env.VITE_INFINITY_SERVER_URL} (host ${env.INFINITY_SERVER_HOST_PORT} → container 17010)\n`);
 }
