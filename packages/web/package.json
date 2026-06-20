@@ -3,5 +3,18 @@
   "version": "0.1.0",
   "description": "Infinity Chat web SPA (Vite + React). Talks to @infinity/server over HTTP/SSE via the in-app transport client; source lives in packages/web/src (app + features), built by this package's Vite config.",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@radix-ui/react-slider": "1.3.6",
+    "@tanstack/react-query": "5.100.11",
+    "@tanstack/react-router": "1.170.4",
+    "@tanstack/react-virtual": "3.13.24",
+    "@xyflow/react": "12.10.2",
+    "i18next": "26.2.0",
+    "lucide-react": "1.16.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "react-i18next": "17.0.8",
+    "zustand": "5.0.13"
+  }
 }

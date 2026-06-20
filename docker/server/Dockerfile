@@ -2,8 +2,8 @@
 # Multi-stage build of @infinity/server.
 # Debian (glibc) base — onnxruntime-node (pulled by @huggingface/transformers)
 # ships no musl/Alpine prebuilds. The server is bundled by Vite SSR (?raw SQL
-# inlined, deps externalised), so the runtime stage installs prod deps + the
-# bundle only.
+# inlined, @infinity/shared inlined, npm deps externalised), so the runtime
+# stage installs only the externalised prod deps + the bundle.
 
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app
@@ -22,7 +22,14 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/package.json
 COPY packages/server/package.json packages/server/package.json
 COPY packages/web/package.json packages/web/package.json
-RUN npm ci --omit=dev && npm cache clean --force
+# --no-workspaces installs ONLY the root package.json deps, which mirror the
+# @infinity/server runtime deps (guarded by tests/main/packaging/
+# server-runtime-manifest.test.ts). This drops the web SPA's heavy UI deps
+# (router, icons, flow graph, state) from the image — ~60MB. (A couple of
+# hoisted React peers may remain; the dominant weight is onnxruntime-node, which
+# the local embedding runtime needs.) @infinity/shared is inlined into the
+# bundle by Vite SSR, so it is not required as a node_modules package here.
+RUN npm ci --omit=dev --no-workspaces && npm cache clean --force
 COPY --from=builder /app/packages/server/dist ./packages/server/dist
 
 ENV INFINITY_SERVER_HOST=0.0.0.0 \
