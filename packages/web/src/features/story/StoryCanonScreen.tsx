@@ -130,7 +130,7 @@ export function StoryCanonScreen({
     }
 
     const name = form.name.trim();
-    const label = form.label.trim() || name;
+    const label = name;
 
     if (name.length === 0) {
       setSaveErrorMessage('Название факта канона обязательно.');
@@ -359,17 +359,9 @@ export function StoryCanonScreen({
           <section className={styles.block}>
             <header>
               <h2>Карточка</h2>
-              <p>Шапка факта: UI-метка, название, статус профиля и короткое описание.</p>
+              <p>Шапка факта: название, статус профиля и короткое описание.</p>
             </header>
             <div className={styles.twoColumns}>
-              <label className={styles.field}>
-                <span>Метка</span>
-                <TextInput
-                  aria-label="Метка"
-                  onChange={(event) => updateForm({ label: event.currentTarget.value })}
-                  value={form.label}
-                />
-              </label>
               <label className={styles.field}>
                 <span>Название</span>
                 <TextInput

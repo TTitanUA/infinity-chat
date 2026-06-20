@@ -122,6 +122,7 @@ export type StoryHubLayerExtractionHandlersInput<
 > = {
   readonly config: StoryHubLayerExtractionConfig;
   readonly createEntity: StoryHubLayerProfilePersistenceFlowInput['createEntity'];
+  readonly enableCharacterAgent?: StoryHubLayerProfilePersistenceFlowInput['enableCharacterAgent'];
   readonly createLowPrecisionRuntimeSettings: StoryHubLayerCandidateExtractionFlowInput<TSession>['createLowPrecisionRuntimeSettings'];
   readonly draftMarkdown: string;
   readonly ensureAssistantSession: StoryHubLayerCandidateExtractionFlowInput<TSession>['ensureAssistantSession'];
@@ -154,6 +155,7 @@ export function createStoryHubLayerExtractionHandlers<
 >({
   config,
   createEntity,
+  enableCharacterAgent,
   createLowPrecisionRuntimeSettings,
   draftMarkdown,
   ensureAssistantSession,
@@ -235,6 +237,7 @@ export function createStoryHubLayerExtractionHandlers<
       await runProfilePersistenceFlow({
         config,
         createEntity,
+        ...(enableCharacterAgent === undefined ? {} : { enableCharacterAgent }),
         profiles: selectedProfiles,
         projectId,
         setActionStatus,

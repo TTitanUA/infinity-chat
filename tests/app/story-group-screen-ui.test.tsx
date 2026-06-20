@@ -85,7 +85,7 @@ describe('story group screen UI', () => {
     expect(within(summary).getByText('Видно пользователю')).toBeInTheDocument();
     expect(within(summary).getByText('Анна спорит с соседями.')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Метка'), {
+    fireEvent.change(screen.getByLabelText('Название'), {
       target: { value: 'Соседи Анны' },
     });
     fireEvent.change(screen.getByLabelText('role'), {
@@ -95,7 +95,7 @@ describe('story group screen UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
     fireEvent.submit(screen.getByRole('main').querySelector('form')!);
 
-    expect(onFormChange).toHaveBeenCalledWith({ label: 'Соседи Анны' });
+    expect(onFormChange).toHaveBeenCalledWith({ name: 'Соседи Анны' });
     expect(onAttributesChange).toHaveBeenCalledWith({ role: 'давят на Анну' });
     expect(onProposalChangeStatus).toHaveBeenCalledWith('name-0', true);
     expect(onAllProposalChanges).toHaveBeenCalledWith(false);

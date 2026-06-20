@@ -141,7 +141,7 @@ export function StoryGroupScreen({
     }
 
     const name = form.name.trim();
-    const label = form.label.trim() || name;
+    const label = name;
 
     if (name.length === 0) {
       setSaveErrorMessage('Название группы обязательно.');

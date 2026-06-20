@@ -214,7 +214,7 @@ describe('story character screen UI', () => {
     expect(screen.getByText('2 полей агента ожидают решения')).toBeInTheDocument();
     expect(screen.getByText('Агент выключен')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Метка'), { target: { value: 'Анна UI' } });
+    fireEvent.change(screen.getByLabelText('Имя'), { target: { value: 'Анна UI' } });
     fireEvent.change(screen.getByLabelText('role'), {
       target: { value: 'соседка; хранит ключ' },
     });
@@ -227,9 +227,9 @@ describe('story character screen UI', () => {
       screen.getByRole('button', { name: 'Принять поле агента Ограничения агента' }),
     );
     fireEvent.click(screen.getAllByRole('button', { name: 'Отклонить все' })[0]);
-    fireEvent.submit(screen.getByLabelText('Метка').closest('form') as HTMLFormElement);
+    fireEvent.submit(screen.getByLabelText('Имя').closest('form') as HTMLFormElement);
 
-    expect(onFormChange).toHaveBeenCalledWith({ label: 'Анна UI' });
+    expect(onFormChange).toHaveBeenCalledWith({ name: 'Анна UI' });
     expect(onAttributesChange).toHaveBeenCalledWith({ role: 'соседка; хранит ключ' });
     expect(onAgentChange).toHaveBeenCalledWith({ enabled: true });
     expect(onAgentChange).toHaveBeenCalledWith({ displayName: 'Agent Anna' });

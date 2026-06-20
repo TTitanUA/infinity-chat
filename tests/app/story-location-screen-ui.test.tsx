@@ -88,7 +88,7 @@ describe('story location screen UI', () => {
     expect(within(summary).getByText('Видно пользователю')).toBeInTheDocument();
     expect(within(summary).getByText('Анна прячет здесь письма.')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Метка'), {
+    fireEvent.change(screen.getByLabelText('Название'), {
       target: { value: 'Дом Анны' },
     });
     fireEvent.change(screen.getByLabelText('visual'), {
@@ -98,7 +98,7 @@ describe('story location screen UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
     fireEvent.submit(screen.getByRole('main').querySelector('form')!);
 
-    expect(onFormChange).toHaveBeenCalledWith({ label: 'Дом Анны' });
+    expect(onFormChange).toHaveBeenCalledWith({ name: 'Дом Анны' });
     expect(onAttributesChange).toHaveBeenCalledWith({ visual: 'желтые окна; заросший сад' });
     expect(onProposalChangeStatus).toHaveBeenCalledWith('name-0', true);
     expect(onAllProposalChanges).toHaveBeenCalledWith(false);

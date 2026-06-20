@@ -74,17 +74,9 @@ export function StoryGroupScreenContent({
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
-            <p>Минимальная шапка группы: UI-метка, название, статус и описание.</p>
+            <p>Минимальная шапка группы: название, статус и описание.</p>
           </header>
           <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Метка</span>
-              <TextInput
-                aria-label="Метка"
-                onChange={(event) => onFormChange({ label: event.currentTarget.value })}
-                value={form.label}
-              />
-            </label>
             <label className={styles.field}>
               <span>Название</span>
               <TextInput

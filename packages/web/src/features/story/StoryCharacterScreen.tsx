@@ -252,7 +252,7 @@ export function StoryCharacterScreen({
     }
 
     const name = form.name.trim();
-    const label = form.label.trim() || name;
+    const label = name;
 
     if (name.length === 0) {
       setSaveErrorMessage('Имя персонажа обязательно.');

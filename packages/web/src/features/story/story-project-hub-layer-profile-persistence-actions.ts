@@ -38,9 +38,17 @@ type StoryHubLayerProfileMapPrepend = (
   entities: StoryHubLayerProfilePersistenceResult['createdEntities'],
 ) => StoryMapLoadState;
 
+export type StoryHubLayerCharacterAgentEnabler = (input: {
+  readonly entityId: string;
+  readonly displayName: string;
+}) => Promise<void>;
+
 export type StoryHubLayerProfilePersistenceFlowInput = {
   readonly config: StoryHubLayerExtractionConfig;
   readonly createEntity: StoryHubLayerProfileEntityCreator;
+  // Извлечённым персонажам сразу заводим персонажного агента (enabled), чтобы их можно было выбрать
+  // как AI-актёров без ручного похода в редактор. Только для kind=character; ошибки не валят персист.
+  readonly enableCharacterAgent?: StoryHubLayerCharacterAgentEnabler;
   readonly persistProfiles?: (
     input: StoryHubLayerProfilePersistenceInput,
   ) => Promise<StoryHubLayerProfilePersistenceResult>;
@@ -56,6 +64,7 @@ export type StoryHubLayerProfilePersistenceFlowInput = {
 export async function runStoryHubLayerProfilePersistenceFlow({
   config,
   createEntity,
+  enableCharacterAgent,
   persistProfiles = persistStoryHubLayerProfiles,
   prependEntities = prependStoryHubMapEntities,
   profiles,
@@ -73,6 +82,10 @@ export async function runStoryHubLayerProfilePersistenceFlow({
       projectId,
     });
 
+    if (config.profileKindId === 'character' && enableCharacterAgent !== undefined) {
+      await enableCharacterAgentsForCreatedEntities(result.createdEntities, enableCharacterAgent);
+    }
+
     setMapLoadState((current) => prependEntities(current, result.createdEntities));
     applyStoryHubExtractionProfilePersistenceResult(
       result.successMessage,
@@ -84,4 +97,21 @@ export async function runStoryHubLayerProfilePersistenceFlow({
   } finally {
     setIsBusy(false);
   }
+}
+
+// Best-effort: персонаж уже создан в кодексе, поэтому сбой включения агента не должен ронять
+// успешный персист. Включаем параллельно, displayName = метка-имя сущности.
+async function enableCharacterAgentsForCreatedEntities(
+  createdEntities: StoryHubLayerProfilePersistenceResult['createdEntities'],
+  enableCharacterAgent: StoryHubLayerCharacterAgentEnabler,
+): Promise<void> {
+  await Promise.all(
+    createdEntities.map(async (entity) => {
+      try {
+        await enableCharacterAgent({ entityId: entity.id, displayName: entity.label });
+      } catch {
+        // Молча игнорируем — агента всегда можно включить вручную в редакторе персонажа.
+      }
+    }),
+  );
 }

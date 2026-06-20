@@ -162,4 +162,55 @@ describe('story-project-hub-layer-profile-persistence-actions', () => {
     expect(setMapLoadState).not.toHaveBeenCalled();
     expect(setActionStatus).not.toHaveBeenCalled();
   });
+
+  it('auto-enables a character agent for each extracted character entity', async () => {
+    const config = getStoryHubLayerExtractionConfig('characters');
+    const createdEntities = [
+      storyEntity({ id: 'entity-alice', label: 'Алиса' }),
+      storyEntity({ id: 'entity-marko', label: 'Марко', refSlug: 'CH_MARKO_1' }),
+    ];
+    const enableCharacterAgent = vi.fn(async () => {});
+
+    await runStoryHubLayerProfilePersistenceFlow({
+      config,
+      createEntity: vi.fn(),
+      enableCharacterAgent,
+      persistProfiles: async () => ({ createdEntities, successMessage: 'Создано персонажей: 2' }),
+      prependEntities: (current) => current,
+      profiles: [profile()],
+      projectId: 'project-1',
+      setActionStatus: vi.fn(),
+      setIsBusy: vi.fn(),
+      setMapLoadState: vi.fn(),
+      setPipeline: vi.fn(),
+    });
+
+    expect(enableCharacterAgent).toHaveBeenCalledTimes(2);
+    expect(enableCharacterAgent).toHaveBeenCalledWith({ entityId: 'entity-alice', displayName: 'Алиса' });
+    expect(enableCharacterAgent).toHaveBeenCalledWith({ entityId: 'entity-marko', displayName: 'Марко' });
+  });
+
+  it('does not enable character agents for non-character layers', async () => {
+    const config = getStoryHubLayerExtractionConfig('locations');
+    const enableCharacterAgent = vi.fn(async () => {});
+
+    await runStoryHubLayerProfilePersistenceFlow({
+      config,
+      createEntity: vi.fn(),
+      enableCharacterAgent,
+      persistProfiles: async () => ({
+        createdEntities: [storyEntity({ kindId: 'location', label: 'Старый парк' })],
+        successMessage: 'Создано локаций: 1',
+      }),
+      prependEntities: (current) => current,
+      profiles: [profile({ label: 'Старый парк' })],
+      projectId: 'project-1',
+      setActionStatus: vi.fn(),
+      setIsBusy: vi.fn(),
+      setMapLoadState: vi.fn(),
+      setPipeline: vi.fn(),
+    });
+
+    expect(enableCharacterAgent).not.toHaveBeenCalled();
+  });
 });

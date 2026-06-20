@@ -130,7 +130,7 @@ export function StoryStorylineScreen({
     }
 
     const name = form.name.trim();
-    const label = form.label.trim() || name;
+    const label = name;
 
     if (name.length === 0) {
       setSaveErrorMessage('Название линии истории обязательно.');
@@ -353,17 +353,9 @@ export function StoryStorylineScreen({
           <section className={styles.block}>
             <header>
               <h2>Карточка</h2>
-              <p>Шапка линии: UI-метка, название, статус профиля и короткое описание.</p>
+              <p>Шапка линии: название, статус профиля и короткое описание.</p>
             </header>
             <div className={styles.twoColumns}>
-              <label className={styles.field}>
-                <span>Метка</span>
-                <TextInput
-                  aria-label="Метка"
-                  onChange={(event) => updateForm({ label: event.currentTarget.value })}
-                  value={form.label}
-                />
-              </label>
               <label className={styles.field}>
                 <span>Название</span>
                 <TextInput

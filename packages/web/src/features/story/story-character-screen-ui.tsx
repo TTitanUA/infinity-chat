@@ -97,17 +97,9 @@ export function StoryCharacterScreenContent({
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
-            <p>Минимальная шапка персонажа: UI-метка, имя, статус, важность и описание.</p>
+            <p>Минимальная шапка персонажа: имя, статус, важность и описание.</p>
           </header>
           <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Метка</span>
-              <TextInput
-                aria-label="Метка"
-                onChange={(event) => onFormChange({ label: event.currentTarget.value })}
-                value={form.label}
-              />
-            </label>
             <label className={styles.field}>
               <span>Имя</span>
               <TextInput

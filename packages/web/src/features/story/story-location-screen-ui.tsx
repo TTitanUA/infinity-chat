@@ -74,17 +74,9 @@ export function StoryLocationScreenContent({
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
-            <p>Минимальная шапка локации: UI-метка, название, статус и описание.</p>
+            <p>Минимальная шапка локации: название, статус и описание.</p>
           </header>
           <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Метка</span>
-              <TextInput
-                aria-label="Метка"
-                onChange={(event) => onFormChange({ label: event.currentTarget.value })}
-                value={form.label}
-              />
-            </label>
             <label className={styles.field}>
               <span>Название</span>
               <TextInput

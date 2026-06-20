@@ -78,7 +78,9 @@ function readCharacterProfileNormalizationToolCall(
 
   return {
     attributes: createExtractedCharacterAttributes(character, profileFields),
-    label: normalizeInlineText(character.label),
+    // Единое поле идентичности: в кодекс пишем имя персонажа (роль-дескриптор живёт в attributes.role
+    // и описании). Фолбэк на label — на случай, если модель не выдала name.
+    label: normalizeInlineText(character.name) || normalizeInlineText(character.label),
     summary:
       normalizeInlineText(character.summary) ||
       truncateStoryMapText(

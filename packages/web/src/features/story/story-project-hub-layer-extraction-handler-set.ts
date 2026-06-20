@@ -21,6 +21,7 @@ type StoryHubLayerExtractionHandlerSetSharedInput<TSession extends StoryHubLayer
   Pick<
     StoryHubLayerExtractionHandlersInput<TSession>,
     | 'createEntity'
+    | 'enableCharacterAgent'
     | 'createLowPrecisionRuntimeSettings'
     | 'draftMarkdown'
     | 'ensureAssistantSession'
