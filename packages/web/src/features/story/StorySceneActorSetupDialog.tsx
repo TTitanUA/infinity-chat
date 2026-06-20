@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react';
 import { Bot, Sparkles, X } from 'lucide-react';
+import type { JsonValue } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
@@ -28,6 +29,12 @@ export type StorySceneActorSetupValues = {
   readonly goalsText: string;
   readonly position: StoryScenePreparationPositionDraft;
 };
+
+function toPromptAttributeRecord(attributes: unknown): Record<string, JsonValue> {
+  return typeof attributes === 'object' && attributes !== null && !Array.isArray(attributes)
+    ? (attributes as Record<string, JsonValue>)
+    : {};
+}
 
 type DraftStatus = 'error' | 'idle' | 'loading';
 
@@ -70,7 +77,9 @@ export function StorySceneActorSetupDialog({
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/gu, '-');
   const assistantProfile: StoryCharacterSceneSetupProfile = {
+    characterAttributes: toPromptAttributeRecord(character.attributes),
     characterLabel: character.label,
+    characterName: character.name ?? character.label,
     characterRefSlug: character.refSlug,
     characterSummary: character.summary,
     conditionsText: conditions,

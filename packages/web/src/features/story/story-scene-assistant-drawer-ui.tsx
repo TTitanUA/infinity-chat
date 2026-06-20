@@ -1,4 +1,4 @@
-import type { FormEventHandler, JSX } from 'react';
+import type { FormEventHandler, JSX, ReactNode } from 'react';
 import { Bot, LoaderCircle, RefreshCcw, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { Button, ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import {
@@ -21,6 +21,7 @@ type StorySceneAssistantDrawerViewProps = {
   readonly assistantSessionReady: boolean;
   readonly canSend: boolean;
   readonly clearRequested: boolean;
+  readonly headerExtra?: ReactNode;
   readonly isRegenerating: boolean;
   readonly isSending: boolean;
   readonly latestAssistantMessageId: string | null;
@@ -64,6 +65,7 @@ export function StorySceneAssistantDrawerView({
   assistantSessionReady,
   canSend,
   clearRequested,
+  headerExtra,
   isRegenerating,
   isSending,
   latestAssistantMessageId,
@@ -95,6 +97,7 @@ export function StorySceneAssistantDrawerView({
           <h2>AI ассистент</h2>
         </div>
         <div className={styles.headerActions}>
+          {headerExtra}
           <IconButton
             disabled={loadStatus !== 'loaded' || !assistantSessionReady || requestPending}
             label="Очистить чат ассистента"
