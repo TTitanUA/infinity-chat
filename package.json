@@ -26,6 +26,8 @@
     "build:server": "vite build -c packages/server/vite.config.ts",
     "start:server": "node packages/server/dist/index.js",
     "dev:server": "vite build -c packages/server/vite.config.ts --watch",
+    "dev:web": "vite dev -c packages/web/vite.config.ts",
+    "build:web": "vite build -c packages/web/vite.config.ts",
     "docker:dev:up": "docker compose -f docker-compose.dev.yml up -d --build",
     "docker:dev:down": "docker compose -f docker-compose.dev.yml down",
     "docker:dev:ps": "docker compose -f docker-compose.dev.yml ps",
