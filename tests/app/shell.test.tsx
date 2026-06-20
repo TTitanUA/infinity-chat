@@ -261,6 +261,18 @@ describe('TitleBar', () => {
         windowControls,
       } satisfies Partial<ElectronBridge>,
     });
+
+    Object.defineProperty(window, 'shellNative', {
+      configurable: true,
+      value: {
+        getAppInfo: vi.fn().mockResolvedValue({
+          name: 'Infinity Chat',
+          platform: 'win32',
+          version: '0.1.0',
+        }),
+        windowControls,
+      },
+    });
   });
 
   it('shows shell affordances', async () => {

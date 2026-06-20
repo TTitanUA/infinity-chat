@@ -1,4 +1,4 @@
-import type { ElectronBridge } from '../../packages/shared/src/lib/electron-api';
+import type { ShellNativeBridge } from '../../packages/shared/src/lib/electron-api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const electronMock = vi.hoisted(() => {
@@ -11,10 +11,6 @@ const electronMock = vi.hoisted(() => {
 
       if (channel.startsWith('window:')) {
         return Promise.resolve(undefined);
-      }
-
-      if (channel === 'app:ping') {
-        return Promise.resolve('pong');
       }
 
       if (channel === 'app:get-info') {
@@ -41,29 +37,31 @@ vi.mock('electron', () => {
   };
 });
 
-describe('preload window controls bridge', () => {
+describe('thin shell preload bridge', () => {
   beforeEach(() => {
     vi.resetModules();
     electronMock.exposeInMainWorld.mockClear();
     electronMock.invoke.mockClear();
   });
 
-  it('exposes safe window controls mapped to IPC channels', async () => {
+  it('exposes only shellNative (no domain bridge) mapped to IPC channels', async () => {
     await import('../../src/preload/index');
 
     expect(electronMock.exposeInMainWorld).toHaveBeenCalledTimes(1);
-    expect(electronMock.exposeInMainWorld).toHaveBeenCalledWith('infinity', expect.any(Object));
+    expect(electronMock.exposeInMainWorld).toHaveBeenCalledWith('shellNative', expect.any(Object));
 
-    const exposedBridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+    const exposed = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ShellNativeBridge;
 
-    await exposedBridge.windowControls.minimize();
-    await exposedBridge.windowControls.toggleMaximize();
-    await exposedBridge.windowControls.close();
-    await exposedBridge.windowControls.getState();
+    await exposed.windowControls.minimize();
+    await exposed.windowControls.toggleMaximize();
+    await exposed.windowControls.close();
+    await exposed.windowControls.getState();
+    await exposed.getAppInfo();
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'window:minimize');
     expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'window:toggle-maximize');
     expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'window:close');
     expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'window:get-state');
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'app:get-info');
   });
 });

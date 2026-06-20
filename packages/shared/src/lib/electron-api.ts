@@ -18,6 +18,17 @@ export type WindowControlsBridge = {
   readonly getState: () => Promise<WindowState>;
 };
 
+/**
+ * Native shell capabilities exposed by the thin Electron preload as
+ * `window.shellNative`. Absent in the plain browser (the SPA feature-detects).
+ * The domain API (`window.infinity`) is transport-only and carries no native
+ * concerns.
+ */
+export type ShellNativeBridge = {
+  readonly getAppInfo: () => Promise<AppInfo>;
+  readonly windowControls: WindowControlsBridge;
+};
+
 export type SetupBridge = {
   readonly getStatus: () => Promise<IpcResponse<'setup:getStatus'>>;
   readonly complete: (

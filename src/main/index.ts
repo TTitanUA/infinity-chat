@@ -1,11 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createMainBackend } from '@main/backend';
-import { configureRuntimeUserDataPath, getE2eOpenDialogSelection } from '@main/e2e-runtime';
-import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
-import type { MainBackend } from '@main/backend';
 import type { AppInfo, WindowState } from '@shared/lib/electron-api';
+
+// Thin shell. The backend runs out-of-process (Docker @infinity/server); this
+// process only hosts the window, loads the SPA renderer, and exposes native
+// shell capabilities (window controls, app info, external-link handling). The
+// SPA reaches the backend over HTTP — there is no domain IPC here.
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const developmentRendererPath = '/src/app/index.html';
@@ -18,10 +19,6 @@ const minimumWindowSize = {
   width: 900,
 } as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
-let mainBackend: MainBackend | undefined;
-let disposeDomainIpcHandlers: (() => void) | undefined;
-let isDisposingBackendForQuit = false;
-let isQuittingAfterBackendDispose = false;
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
   if (rendererUrl) {
@@ -45,10 +42,6 @@ function getWindowState(window: BrowserWindow): WindowState {
   return {
     isMaximized: window.isMaximized(),
   };
-}
-
-function reportShutdownError(error: unknown): void {
-  console.error('Failed to dispose main backend before quit.', error);
 }
 
 function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow {
@@ -109,8 +102,6 @@ function createMainWindow(): BrowserWindow {
   return mainWindow;
 }
 
-ipcMain.handle('app:ping', () => 'pong' as const);
-
 ipcMain.handle('app:get-info', (): AppInfo => {
   return {
     name: app.getName(),
@@ -143,34 +134,7 @@ ipcMain.handle('window:get-state', (event): WindowState => {
   return getWindowState(windowFromEvent(event));
 });
 
-configureRuntimeUserDataPath(app);
-
-app.whenReady().then(async () => {
-  mainBackend = await createMainBackend({ userDataPath: app.getPath('userData') });
-  disposeDomainIpcHandlers = registerIpcHandlers(ipcMain, mainBackend.services, {
-    nativeFiles: {
-      showOpenFileDialog: (event) => {
-        const e2eSelection = getE2eOpenDialogSelection();
-
-        if (e2eSelection !== null) {
-          return Promise.resolve(e2eSelection);
-        }
-
-        return dialog.showOpenDialog(windowFromEvent(event as Electron.IpcMainInvokeEvent), {
-          title: 'Выберите файл',
-          properties: ['openFile', 'multiSelections'],
-          filters: [
-            {
-              name: 'Поддерживаемые файлы',
-              extensions: ['txt', 'md', 'jpg', 'jpeg', 'png', 'webp', 'gif'],
-            },
-            { name: 'Текст для RAG', extensions: ['txt', 'md'] },
-            { name: 'Изображения', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] },
-          ],
-        });
-      },
-    },
-  });
+app.whenReady().then(() => {
   createMainWindow();
 
   app.on('activate', () => {
@@ -184,36 +148,4 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
-});
-
-app.on('before-quit', (event) => {
-  if (isQuittingAfterBackendDispose) {
-    return;
-  }
-
-  if (isDisposingBackendForQuit) {
-    event.preventDefault();
-    return;
-  }
-
-  if (!mainBackend) {
-    return;
-  }
-
-  event.preventDefault();
-
-  const backendToDispose = mainBackend;
-  mainBackend = undefined;
-  disposeDomainIpcHandlers?.();
-  disposeDomainIpcHandlers = undefined;
-  isDisposingBackendForQuit = true;
-
-  void backendToDispose
-    .dispose()
-    .catch(reportShutdownError)
-    .finally(() => {
-      isDisposingBackendForQuit = false;
-      isQuittingAfterBackendDispose = true;
-      app.quit();
-    });
 });

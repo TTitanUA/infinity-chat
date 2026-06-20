@@ -42,7 +42,7 @@ export function TitleBar(): JSX.Element {
   useEffect(() => {
     let isMounted = true;
 
-    window.infinity?.windowControls
+    window.shellNative?.windowControls
       .getState()
       .then((state) => {
         if (isMounted) {
@@ -117,7 +117,7 @@ export function TitleBar(): JSX.Element {
   const maximizeLabel = isMaximized ? t('titleBar.restore') : t('titleBar.maximize');
 
   async function handleToggleMaximize(): Promise<void> {
-    const controls = window.infinity?.windowControls;
+    const controls = window.shellNative?.windowControls;
 
     if (!controls) {
       return;
@@ -133,7 +133,7 @@ export function TitleBar(): JSX.Element {
   }
 
   function handleMinimize(): void {
-    const controls = window.infinity?.windowControls;
+    const controls = window.shellNative?.windowControls;
 
     if (!controls) {
       return;
@@ -145,7 +145,7 @@ export function TitleBar(): JSX.Element {
   }
 
   function handleClose(): void {
-    const controls = window.infinity?.windowControls;
+    const controls = window.shellNative?.windowControls;
 
     if (!controls) {
       return;
