@@ -117,11 +117,20 @@ export function deriveStoryScenePreparationDraft(
   };
 }
 
-export function parseStorySceneTextList(value: string): string[] {
+// Участники/референсы: refSlug'и и короткие имена — допускаем запятую и перенос строки.
+const STORY_SCENE_TEXT_LIST_SEPARATOR = /[\n,]+/;
+// Теги-состояния короткие, поэтому допускаем «;», «,» и перенос строки; при показе нормализуем в «; ».
+const STORY_SCENE_TAG_LIST_SEPARATOR = /[\n,;]+/;
+// Цели — это фразы и часто содержат запятую внутри, поэтому режем только по переносу строки.
+const STORY_SCENE_LINE_LIST_SEPARATOR = /\n+/;
+
+export const STORY_SCENE_TAG_SEPARATOR = '; ';
+
+function splitStorySceneList(value: string, separator: RegExp): string[] {
   const seen = new Set<string>();
   const items: string[] = [];
 
-  for (const item of decodeLiteralTextEscapes(value).split(/[\n,]+/)) {
+  for (const item of decodeLiteralTextEscapes(value).split(separator)) {
     const trimmed = item.trim();
 
     if (!trimmed || seen.has(trimmed)) {
@@ -133,6 +142,20 @@ export function parseStorySceneTextList(value: string): string[] {
   }
 
   return items;
+}
+
+export function parseStorySceneTextList(value: string): string[] {
+  return splitStorySceneList(value, STORY_SCENE_TEXT_LIST_SEPARATOR);
+}
+
+// Теги-состояния: «;», «,» или перенос строки на входе.
+export function parseStorySceneTagList(value: string): string[] {
+  return splitStorySceneList(value, STORY_SCENE_TAG_LIST_SEPARATOR);
+}
+
+// Цели: строго по одной на строку (запятые остаются частью фразы).
+export function parseStorySceneLineList(value: string): string[] {
+  return splitStorySceneList(value, STORY_SCENE_LINE_LIST_SEPARATOR);
 }
 
 export function validateStoryScenePreparationDraft(
@@ -200,8 +223,11 @@ export function buildStoryScenePreparationPayload(
     location: draft.location.trim(),
     participants,
     actors: buildStorySceneActors({
-      conditionsByEntityId: parseStorySceneGoalsByEntityId(draft.sceneConditionsByEntityId),
-      goalsByEntityId: parseStorySceneGoalsByEntityId(draft.sceneGoalsByEntityId),
+      conditionsByEntityId: parseStorySceneListByEntityId(
+        draft.sceneConditionsByEntityId,
+        parseStorySceneTagList,
+      ),
+      goalsByEntityId: parseStorySceneListByEntityId(draft.sceneGoalsByEntityId, parseStorySceneLineList),
       participants,
       playerRoleEntityId,
       playerRoleInstructions,
@@ -446,7 +472,7 @@ function getActorConditionsText(value: unknown): Record<string, string> {
       : [];
 
     if (conditions.length > 0) {
-      result[item.entityId] = conditions.join('\n');
+      result[item.entityId] = conditions.join(STORY_SCENE_TAG_SEPARATOR);
     }
   }
 
@@ -480,16 +506,17 @@ function getActorPositions(value: unknown): Record<string, StoryScenePreparation
   return result;
 }
 
-function parseStorySceneGoalsByEntityId(
-  sceneGoalsByEntityId: Readonly<Record<string, string>> | undefined,
+function parseStorySceneListByEntityId(
+  byEntityId: Readonly<Record<string, string>> | undefined,
+  split: (value: string) => string[],
 ): Record<string, string[]> {
   const result: Record<string, string[]> = {};
 
-  for (const [entityId, text] of Object.entries(sceneGoalsByEntityId ?? {})) {
-    const goals = parseStorySceneTextList(text);
+  for (const [entityId, text] of Object.entries(byEntityId ?? {})) {
+    const items = split(text);
 
-    if (goals.length > 0) {
-      result[entityId] = goals;
+    if (items.length > 0) {
+      result[entityId] = items;
     }
   }
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseCharacterSceneSetupPatchToolCall } from '@features/story/story-character-scene-setup-assistant-tools';
-import { applyCharacterSceneSetupPatch } from '@features/story/story-character-scene-setup-proposals';
+import {
+  appendUniqueTags,
+  applyCharacterSceneSetupPatch,
+} from '@features/story/story-character-scene-setup-proposals';
 import {
   buildCharacterSceneSetupAssistantPrompt,
   type StoryCharacterSceneSetupProfile,
@@ -121,18 +124,25 @@ describe('character scene-setup assistant tool', () => {
 });
 
 describe('applyCharacterSceneSetupPatch', () => {
-  it('appends list fields without duplicates and overwrites position when present', () => {
+  it('appends goals per line and condition tags via "; " without duplicates', () => {
     const next = applyCharacterSceneSetupPatch(
       { conditionsText: 'устал', goalsText: 'выспаться', pose: 'стоит', where: 'у двери' },
       { goals: ['выспаться', 'поесть'], conditions: ['голоден'], positionWhere: 'у окна' },
     );
 
     expect(next).toEqual({
-      conditionsText: 'устал\nголоден',
+      conditionsText: 'устал; голоден',
       goalsText: 'выспаться\nпоесть',
       pose: 'стоит',
       where: 'у окна',
     });
+  });
+
+  it('appendUniqueTags normalizes ; , and newline separators to "; " and dedupes', () => {
+    expect(appendUniqueTags('спокоен, уверен', ['Спокоен', 'в летней одежде'])).toBe(
+      'спокоен; уверен; в летней одежде',
+    );
+    expect(appendUniqueTags('встревожен\nв халате', [])).toBe('встревожен; в халате');
   });
 
   it('leaves fields untouched when patch omits them', () => {

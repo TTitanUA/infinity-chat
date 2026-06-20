@@ -220,7 +220,7 @@ export function StorySceneActorSetupDialog({
               aria-label={`Состояние ${formattedRef}`}
               className={styles.descriptionArea}
               onChange={(event) => setConditions(event.currentTarget.value)}
-              placeholder="По тегу на строку: настроение, одежда, состояние (напр.: встревожен, в деловом костюме, лёгкая рана)"
+              placeholder="Теги через ; (напр.: встревожен; в деловом костюме; лёгкая рана)"
               rows={3}
               value={conditions}
             />

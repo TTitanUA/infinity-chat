@@ -475,7 +475,8 @@ describe('story scene preparation model', () => {
     );
 
     expect(draft.scenePositionByEntityId).toEqual({ mila: { where: 'у плиты', pose: 'стоит' } });
-    expect(draft.sceneConditionsByEntityId).toEqual({ mila: 'встревожена\nв халате' });
+    // Теги-состояния показываем через «; » (общий формат компактных тегов в проекте).
+    expect(draft.sceneConditionsByEntityId).toEqual({ mila: 'встревожена; в халате' });
   });
 
   it('writes per-character initial position and conditions into the payload actors', () => {
@@ -496,6 +497,27 @@ describe('story scene preparation model', () => {
     expect(mila?.position).toEqual({ where: 'у плиты' });
     // Condition tags deduped and blank lines dropped.
     expect(mila?.conditions).toEqual(['встревожена', 'в халате']);
+  });
+
+  it('splits condition tags on ; , or newline but keeps comma-containing goals whole', () => {
+    const payload = buildStoryScenePreparationPayload(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кухня',
+        participantsText: 'CH_MILA_1',
+        openingSituation: 'Чайник свистит.',
+        // Цель — фраза с запятой: остаётся одной целью (режем только по строкам).
+        sceneGoalsByEntityId: { mila: 'расспросить о том, что изменилось\nподружиться с Максом' },
+        // Теги: «;», «,» и перенос строки — все валидные разделители.
+        sceneConditionsByEntityId: { mila: 'спокоен; уверен, бодр\nв летней одежде' },
+      },
+      [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+    );
+
+    const mila = payload.actors?.find((actor) => actor.entityId === 'mila');
+
+    expect(mila?.goals).toEqual(['расспросить о том, что изменилось', 'подружиться с Максом']);
+    expect(mila?.conditions).toEqual(['спокоен', 'уверен', 'бодр', 'в летней одежде']);
   });
 
   it('resolveStoryScenePresentEntities returns resolved participants with labels', () => {
