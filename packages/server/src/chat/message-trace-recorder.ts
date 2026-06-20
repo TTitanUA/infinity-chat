@@ -9,6 +9,25 @@ const REDACTED_CREDENTIAL = '[redacted:credential]';
 
 export type ChatMessageTraceMode = 'development' | 'production';
 
+/**
+ * Запись трейса хода/ответа включена только в режиме `development` (см. `createMessageTraceRecorder`).
+ * Раньше режим выводился из `NODE_ENV`, но докер-образ сервера всегда `NODE_ENV=production`, из-за чего
+ * трейс молча переставал писаться. Поэтому режим управляется отдельной переменной `INFINITY_TRACE_MODE`
+ * (`development`/`production`); если она не задана — откатываемся к поведению по `NODE_ENV`. Dev/manual
+ * compose выставляют её в `development`, прод по умолчанию остаётся `production`.
+ */
+export function resolveChatMessageTraceMode(
+  env: NodeJS.ProcessEnv = process.env,
+): ChatMessageTraceMode {
+  const explicit = env.INFINITY_TRACE_MODE?.trim().toLowerCase();
+
+  if (explicit === 'development' || explicit === 'production') {
+    return explicit;
+  }
+
+  return env.NODE_ENV === 'production' ? 'production' : 'development';
+}
+
 export type ChatMessageTraceNodeKind =
   | 'userInput'
   | 'modelSelection'

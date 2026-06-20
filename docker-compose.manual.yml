@@ -79,6 +79,8 @@ services:
       # No INFINITY_CORS_ORIGINS → the server reflects any origin (origin: true),
       # so the Electron shell renderer (any dev port / file://) and a browser
       # dev:web SPA can all reach this local manual backend without fuss.
+      # The image runs NODE_ENV=production; keep turn/response trace recording on for manual debugging.
+      INFINITY_TRACE_MODE: ${INFINITY_TRACE_MODE:-development}
       # Loopback provider URLs (e.g. local LM Studio on 127.0.0.1:1234) are the
       # host's — rewrite them to the Docker host gateway.
       INFINITY_PROVIDER_LOOPBACK_HOST: ${INFINITY_PROVIDER_LOOPBACK_HOST:-host.docker.internal}

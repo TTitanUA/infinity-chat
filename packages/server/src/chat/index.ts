@@ -19,6 +19,7 @@ export type {
 export {
   createMessageTraceRecorder,
   redactProviderSettingsForTrace,
+  resolveChatMessageTraceMode,
   traceGraphToJson,
 } from './message-trace-recorder';
 export type {

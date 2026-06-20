@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import { createFileContextRetriever } from '@main/chat/file-context-retriever';
 import { createHttpMemoryReranker } from '@main/chat/http-memory-reranker';
+import { resolveChatMessageTraceMode } from '@main/chat/message-trace-recorder';
 import { createHttpStoryReranker } from '@main/story/story-reranker';
 import { createMemoryContextRetriever } from '@main/chat/memory-context-retriever';
 import { createTokenizerRuntime } from '@main/chat/tokenizer-runtime';
@@ -418,7 +419,7 @@ export function createBackendServices(
       ...(memoryContextRetriever === undefined ? {} : { memoryContextRetriever }),
       memoryExtractionPolicy,
       tokenizerRuntime,
-      traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
+      traceMode: resolveChatMessageTraceMode(),
     }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
@@ -479,7 +480,7 @@ export function createBackendServices(
       storyReranker: createHttpStoryReranker(),
       storySceneCheckpoints,
       tokenizerRuntime,
-      traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
+      traceMode: resolveChatMessageTraceMode(),
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
     memoryExtractionRunner,
