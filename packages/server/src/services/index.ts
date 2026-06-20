@@ -437,7 +437,9 @@ export function createBackendServices(
     }),
     messages: createMessagesService(repositories),
     messageTraces: createMessageTracesService(repositories, {
-      isDevelopment: process.env.NODE_ENV !== 'production',
+      // Чтение трейса гейтится тем же тумблером, что и запись (INFINITY_TRACE_MODE → NODE_ENV).
+      // Иначе в докер-образе (NODE_ENV=production) трейс пишется, но get возвращает null → «Данных нет».
+      isDevelopment: resolveChatMessageTraceMode() === 'development',
     }),
     models: createModelSelectionService(repositories),
     projectAiChats: createProjectAiChatSettingsService(repositories),
