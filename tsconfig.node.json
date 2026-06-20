@@ -16,13 +16,14 @@
     "baseUrl": ".",
     "paths": {
       "@shared/*": ["packages/shared/src/*"],
-      "@main/*": ["src/main/*"],
+      "@main/*": ["packages/server/src/*"],
       "@preload/*": ["src/preload/*"]
     }
   },
   "include": [
     "electron.vite.config.ts",
     "src/main/**/*.ts",
+    "packages/server/src/**/*.ts",
     "src/preload/**/*.ts",
     "packages/shared/src/**/*.ts",
     "src/types/**/*.d.ts",

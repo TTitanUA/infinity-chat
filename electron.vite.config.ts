@@ -4,7 +4,7 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 
 const nodeAliases = {
   '@shared': resolve(__dirname, 'packages/shared/src'),
-  '@main': resolve(__dirname, 'src/main'),
+  '@main': resolve(__dirname, 'packages/server/src'),
   '@preload': resolve(__dirname, 'src/preload'),
 };
 

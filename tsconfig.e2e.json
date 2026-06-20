@@ -13,7 +13,7 @@
     "types": ["node", "@playwright/test"],
     "baseUrl": ".",
     "paths": {
-      "@main/*": ["src/main/*"],
+      "@main/*": ["packages/server/src/*"],
       "@shared/*": ["packages/shared/src/*"]
     }
   },

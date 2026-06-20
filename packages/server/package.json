@@ -1,0 +1,20 @@
+{
+  "name": "@infinity/server",
+  "version": "0.1.0",
+  "description": "Infinity Chat backend core (DB, RAG, providers, chat/story runtimes) plus the HTTP/SSE transport. Runs standalone in Docker and is also consumed by the Electron shell.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/backend.ts",
+    "./ipc": "./src/ipc/register-ipc-handlers.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.2.0",
+    "@infinity/shared": "*",
+    "@qdrant/js-client-rest": "1.18.0",
+    "kysely": "0.29.2",
+    "pg": "8.21.0",
+    "zod": "4.4.3"
+  }
+}

@@ -17,6 +17,7 @@ export default tseslint.config(
       'docker/**/*.mjs',
       'scripts/**/*.mjs',
       'src/main/**/*.ts',
+      'packages/server/src/**/*.ts',
       'src/preload/**/*.ts',
     ],
     languageOptions: {
