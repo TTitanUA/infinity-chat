@@ -9,6 +9,10 @@ import { defineConfig } from 'vite';
 const root = __dirname;
 const repoRoot = resolve(root, '../..');
 
+// Project port convention: 170xx for dev, 171xx for dev-manual. The browser SPA
+// dev server defaults to 17000; the manual flow overrides it to 17100 via env.
+const devPort = Number(process.env.INFINITY_WEB_PORT ?? 17000);
+
 export default defineConfig({
   root,
   base: './',
@@ -28,7 +32,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: devPort,
     strictPort: true,
     // @shared + the index.css token import live outside this package root.
     fs: {

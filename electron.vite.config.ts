@@ -47,6 +47,13 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'packages/web'),
     base: './',
+    // Project port convention: 170xx dev / 171xx dev-manual (default 17000;
+    // the manual flow overrides via INFINITY_WEB_PORT). Keeps the shell renderer
+    // dev origin aligned with the dev server's CORS allow-list.
+    server: {
+      port: Number(process.env.INFINITY_WEB_PORT ?? 17000),
+      strictPort: true,
+    },
     resolve: {
       alias: rendererAliases,
     },

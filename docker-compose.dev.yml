@@ -93,7 +93,7 @@ services:
       INFINITY_QDRANT_URL: http://qdrant:6333
       INFINITY_FILE_VAULT_URL: http://file-vault:8080
       INFINITY_FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:-infinity-dev-file-vault-token}
-      INFINITY_CORS_ORIGINS: ${INFINITY_CORS_ORIGINS:-http://localhost:5173}
+      INFINITY_CORS_ORIGINS: ${INFINITY_CORS_ORIGINS:-http://localhost:17000}
     ports:
       - '127.0.0.1:17010:17010'
     volumes:

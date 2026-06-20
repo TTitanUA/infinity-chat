@@ -17,6 +17,7 @@ export function buildManualDevEnv(baseEnv = process.env) {
   const qdrantPort = baseEnv.INFINITY_QDRANT_PORT ?? '17102';
   const fileVaultPort = baseEnv.INFINITY_FILE_VAULT_PORT ?? '17103';
   const serverHostPort = baseEnv.INFINITY_SERVER_HOST_PORT ?? '17110';
+  const webPort = baseEnv.INFINITY_WEB_PORT ?? '17100';
   const userDataPath = baseEnv.INFINITY_USER_DATA_PATH ?? defaultUserDataPath();
 
   mkdirSync(userDataPath, { recursive: true });
@@ -38,6 +39,10 @@ export function buildManualDevEnv(baseEnv = process.env) {
       baseEnv.INFINITY_FILE_VAULT_TOKEN ?? 'infinity-manual-file-vault-token',
     // Host port the dockerised @infinity/server publishes (container binds 17010).
     INFINITY_SERVER_HOST_PORT: serverHostPort,
+    // Front-end dev-server port: 171xx for dev-manual (170xx is plain dev). Read
+    // by both the electron-vite renderer (npm run dev) and the standalone web
+    // Vite (dev:web) when launched through the manual scripts.
+    INFINITY_WEB_PORT: webPort,
     // Point the thin Electron shell's SPA (and any dev:web build run with this
     // env) at the manual backend instead of the default :17010 (the dev stack).
     VITE_INFINITY_SERVER_URL:
@@ -68,4 +73,5 @@ export function printManualDevSummary(env, stream = process.stdout) {
   stream.write(`  qdrant: ${env.INFINITY_QDRANT_URL}\n`);
   stream.write(`  file-vault: ${env.INFINITY_FILE_VAULT_URL}\n`);
   stream.write(`  server: ${env.VITE_INFINITY_SERVER_URL} (host ${env.INFINITY_SERVER_HOST_PORT} → container 17010)\n`);
+  stream.write(`  web (SPA dev): http://localhost:${env.INFINITY_WEB_PORT}\n`);
 }

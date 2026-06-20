@@ -36,7 +36,7 @@ Then run either front-end:
 # Electron thin shell + renderer (electron-vite)
 npm run dev
 
-# Browser SPA only (Vite dev server at http://127.0.0.1:5173)
+# Browser SPA only (Vite dev server at http://localhost:17000)
 npm run dev:web
 ```
 
