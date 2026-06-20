@@ -81,6 +81,18 @@
   color: var(--color-text-muted);
 }
 
+.iconButton[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-muted);
+  color: var(--color-accent-strong);
+}
+
+.iconButton[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-muted);
+  color: var(--color-accent-strong);
+}
+
 .iconButtonDanger {
   color: var(--color-danger);
 }
