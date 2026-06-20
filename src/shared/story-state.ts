@@ -302,6 +302,10 @@ export function createInitialStoryMechanicsState(
   // Начальные цели на сцену (Ф4.3): посев из подготовки (actors[].goals) → приватный слой scene.goals.
   // Дальше их эволюционирует 9a; авторские persona.goals остаются стоящей базой и сюда НЕ копируются.
   const goals = buildInitialStorySceneGoals(input.sceneSetup.actors ?? []);
+  // Стартовое наблюдаемое состояние из подготовки: позиции (actors[].position) и теги-состояния
+  // (actors[].conditions). Дальше их эволюционирует 9a; пустые акторы/поля опускаются.
+  const positions = buildInitialStoryScenePositions(input.sceneSetup.actors ?? []);
+  const conditions = buildInitialStorySceneConditions(input.sceneSetup.actors ?? []);
 
   return storyMechanicsStateSchema.parse({
     version: 1,
@@ -314,6 +318,8 @@ export function createInitialStoryMechanicsState(
       toneTags: [],
       objective:
         input.sceneSetup.openingSituation.length > 0 ? input.sceneSetup.openingSituation : null,
+      ...(positions.length > 0 ? { positions } : {}),
+      ...(Object.keys(conditions).length > 0 ? { conditions } : {}),
       ...(Object.keys(goals).length > 0 ? { goals } : {}),
     },
   });
@@ -719,6 +725,81 @@ export function buildInitialStorySceneGoals(
 
     if (goals.length > 0) {
       seeded[actor.entityId] = goals;
+    }
+  }
+
+  return seeded;
+}
+
+/**
+ * Посев стартовых позиций сцены из подготовки: акторы с непустым `position.where` → `scene.positions`
+ * (entityId, where, опц. pose). Дедуп по entityId (первый выигрывает), лимит окна. Пустые опускаются.
+ */
+export function buildInitialStoryScenePositions(
+  actors: ReadonlyArray<{
+    readonly entityId: string;
+    readonly position?: { readonly where: string; readonly pose?: string | undefined } | undefined;
+  }>,
+): StoryScenePosition[] {
+  const seen = new Set<string>();
+  const positions: StoryScenePosition[] = [];
+
+  for (const actor of actors) {
+    const where = actor.position?.where?.trim() ?? '';
+
+    if (where.length === 0 || seen.has(actor.entityId)) {
+      continue;
+    }
+
+    seen.add(actor.entityId);
+    const pose = actor.position?.pose?.trim();
+    positions.push({
+      entityId: actor.entityId,
+      where,
+      ...(pose !== undefined && pose.length > 0 ? { pose } : {}),
+    });
+
+    if (positions.length >= MAX_STORY_SCENE_POSITIONS) {
+      break;
+    }
+  }
+
+  return positions;
+}
+
+/**
+ * Посев стартовых тегов-состояний из подготовки: акторы с непустыми `conditions` → `scene.conditions`
+ * (по тегу, status-less, since 0). Дедуп тегов внутри актора, лимит окна на персонажа; пустые опущены.
+ */
+export function buildInitialStorySceneConditions(
+  actors: ReadonlyArray<{
+    readonly entityId: string;
+    readonly conditions?: readonly string[] | undefined;
+  }>,
+): Record<string, StorySceneCondition[]> {
+  const seeded: Record<string, StorySceneCondition[]> = {};
+
+  for (const actor of actors) {
+    if (seeded[actor.entityId] !== undefined) {
+      continue;
+    }
+
+    const byTag = new Map<string, StorySceneCondition>();
+
+    for (const raw of actor.conditions ?? []) {
+      const tag = raw.trim();
+
+      if (tag.length === 0 || byTag.has(tag)) {
+        continue;
+      }
+
+      byTag.set(tag, { tag, since: 0 });
+    }
+
+    const conditions = [...byTag.values()].slice(0, MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
+
+    if (conditions.length > 0) {
+      seeded[actor.entityId] = conditions;
     }
   }
 

@@ -197,6 +197,21 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 24%, transparent);
 }
 
+.actorSetupActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Zero-size fixed wrapper: establishes a stacking context above the modal backdrop (z-index 70) so
+   the per-character assistant drawer (z-index 20 internally) paints over the open setup modal. */
+.actorSetupAssistantLayer {
+  position: fixed;
+  z-index: 80;
+}
+
 .checkField {
   display: inline-flex;
   align-items: center;

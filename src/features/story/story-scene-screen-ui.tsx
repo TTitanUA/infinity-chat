@@ -1,5 +1,16 @@
 import type { JSX } from 'react';
-import { ArrowLeft, Bot, Check, Play, RotateCcw, Save, ScrollText, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  Play,
+  RotateCcw,
+  Save,
+  ScrollText,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
@@ -294,12 +305,14 @@ export function ActorControllerControls({
   agentRows = [],
   characters,
   onChange,
+  onConfigureActor,
   playerRoleEntityId,
   playerRoleMode,
 }: {
   readonly agentRows?: readonly StorySceneAgentClarityRow[];
   readonly characters: readonly CharacterEntity[];
   readonly onChange: (character: CharacterEntity, controller: 'ai-personal' | 'player') => void;
+  readonly onConfigureActor: (character: CharacterEntity) => void;
   readonly playerRoleEntityId: string | null;
   readonly playerRoleMode: SceneRoleMode;
 }): JSX.Element | null {
@@ -344,6 +357,12 @@ export function ActorControllerControls({
                 />
                 <span>Игрок</span>
               </label>
+              <IconButton
+                label={`Настроить ${formattedRef}`}
+                onClick={() => onConfigureActor(character)}
+              >
+                <Settings size={16} aria-hidden="true" />
+              </IconButton>
             </div>
           </div>
         );

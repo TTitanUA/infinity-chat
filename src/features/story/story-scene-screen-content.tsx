@@ -47,6 +47,7 @@ type StorySceneScreenContentProps = {
     controller: 'ai-personal' | 'player',
   ) => void;
   readonly onAllProposalChangesStatus: (accepted: boolean) => void;
+  readonly onConfigureActor: (character: CharacterEntity) => void;
   readonly onClearValidationError: (field: keyof StoryScenePreparationValidationErrors) => void;
   readonly onFormSubmit: () => void;
   readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
@@ -71,6 +72,7 @@ export function StorySceneScreenContent({
   onActorControllerChange,
   onAllProposalChangesStatus,
   onClearValidationError,
+  onConfigureActor,
   onFormSubmit,
   onOpenScene,
   onParticipantReferenceChange,
@@ -243,6 +245,7 @@ export function StorySceneScreenContent({
             agentRows={agentRows}
             characters={selectedParticipantCharacters}
             onChange={onActorControllerChange}
+            onConfigureActor={onConfigureActor}
             playerRoleEntityId={form.playerRoleEntityId}
             playerRoleMode={form.playerRoleMode}
           />

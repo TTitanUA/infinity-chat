@@ -86,8 +86,22 @@ describe('story scene settings contracts', () => {
     });
 
     expect(preparation.actors).toEqual([
-      { controller: 'player', entityId: 'hero', goals: [], instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'max', goals: [], instructions: '', roleLabel: '' },
+      {
+        conditions: [],
+        controller: 'player',
+        entityId: 'hero',
+        goals: [],
+        instructions: '',
+        roleLabel: '',
+      },
+      {
+        conditions: [],
+        controller: 'ai-personal',
+        entityId: 'max',
+        goals: [],
+        instructions: '',
+        roleLabel: '',
+      },
     ]);
     expect(preparation).not.toHaveProperty('npcAgents');
   });
@@ -111,6 +125,30 @@ describe('story scene settings contracts', () => {
     const hero = preparation.actors.find((actor) => actor.entityId === 'hero');
     expect(max?.goals).toEqual(['разговорить героя']);
     expect(hero?.goals).toEqual([]);
+  });
+
+  it('keeps per-actor initial position and condition tags (trimmed + deduped)', () => {
+    const preparation = storySceneDraftPreparationInputSchema.parse({
+      actors: [
+        {
+          controller: 'ai-personal',
+          entityId: 'max',
+          conditions: ['  встревожен  ', 'встревожен', 'в костюме', ''],
+          position: { where: '  у окна  ', pose: 'сидит' },
+        },
+        { controller: 'player', entityId: 'hero' },
+      ],
+      location: 'Stairwell',
+      openingSituation: 'Max waits.',
+      participants: ['hero', 'max'],
+    });
+
+    const max = preparation.actors.find((actor) => actor.entityId === 'max');
+    const hero = preparation.actors.find((actor) => actor.entityId === 'hero');
+    expect(max?.conditions).toEqual(['встревожен', 'в костюме']);
+    expect(max?.position).toEqual({ where: 'у окна', pose: 'сидит' });
+    expect(hero?.conditions).toEqual([]);
+    expect(hero?.position).toBeUndefined();
   });
 
   it('requires location, participants and opening situation for confirmed preparation', () => {

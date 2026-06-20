@@ -9,6 +9,13 @@ import {
 import { parseSceneProfilePatchToolCall } from './story-scene-assistant-tools';
 import styles from './StoryDraftAssistantDrawer.module.css';
 
+// Сводка предложения из ответа ассистента: возвращает строку-резюме tool-call'а или null, если в
+// сообщении нет правки. По умолчанию — сценический парсер; персонажный дровер передаёт свой.
+export type AssistantToolSummaryResolver = (content: string) => string | null;
+
+const defaultToolSummaryOf: AssistantToolSummaryResolver = (content) =>
+  parseSceneProfilePatchToolCall(content)?.summary ?? null;
+
 type StorySceneAssistantDrawerViewProps = {
   readonly assistantInput: string;
   readonly assistantSessionReady: boolean;
@@ -34,6 +41,8 @@ type StorySceneAssistantDrawerViewProps = {
   readonly requestPending: boolean;
   readonly runtimeError: string | null;
   readonly settingsOpen: boolean;
+  readonly title?: string;
+  readonly toolSummaryOf?: AssistantToolSummaryResolver;
 };
 
 type StorySceneAssistantMessageListProps = {
@@ -47,6 +56,7 @@ type StorySceneAssistantMessageListProps = {
   readonly onClearConfirm: () => void;
   readonly onRegenerate: (message: SceneAssistantMessage) => void;
   readonly requestPending: boolean;
+  readonly toolSummaryOf?: AssistantToolSummaryResolver;
 };
 
 export function StorySceneAssistantDrawerView({
@@ -71,13 +81,11 @@ export function StorySceneAssistantDrawerView({
   requestPending,
   runtimeError,
   settingsOpen,
+  title = 'AI ассистент сцены',
+  toolSummaryOf = defaultToolSummaryOf,
 }: StorySceneAssistantDrawerViewProps): JSX.Element {
   return (
-    <aside
-      aria-label="AI ассистент сцены"
-      className={`${styles.drawer} ${styles.drawerCompact}`}
-      role="complementary"
-    >
+    <aside aria-label={title} className={`${styles.drawer} ${styles.drawerCompact}`} role="complementary">
       <header className={styles.header}>
         <div className={styles.titleBlock}>
           <span className={styles.kicker}>
@@ -111,6 +119,7 @@ export function StorySceneAssistantDrawerView({
         onClearConfirm={onClearConfirm}
         onRegenerate={onRegenerate}
         requestPending={requestPending}
+        toolSummaryOf={toolSummaryOf}
       />
 
       <form className={styles.composerForm} onSubmit={onSubmit}>
@@ -164,6 +173,7 @@ export function StorySceneAssistantMessageList({
   onClearConfirm,
   onRegenerate,
   requestPending,
+  toolSummaryOf = defaultToolSummaryOf,
 }: StorySceneAssistantMessageListProps): JSX.Element {
   const isThinking = isSending || isRegenerating;
 
@@ -197,7 +207,7 @@ export function StorySceneAssistantMessageList({
       {messages.map((message) => (
         <article className={styles.chatMessage} data-role={message.role} key={message.id}>
           <strong>{getMessageRoleLabel(message.role)}</strong>
-          <StorySceneAssistantMessageContent message={message} />
+          <StorySceneAssistantMessageContent message={message} toolSummaryOf={toolSummaryOf} />
           {message.role === 'assistant' && latestAssistantMessageId === message.id ? (
             <div className={styles.messageActions}>
               <IconButton
@@ -223,17 +233,19 @@ export function StorySceneAssistantMessageList({
 
 function StorySceneAssistantMessageContent({
   message,
+  toolSummaryOf,
 }: {
   readonly message: SceneAssistantMessage;
+  readonly toolSummaryOf: AssistantToolSummaryResolver;
 }): JSX.Element {
   if (message.role === 'assistant') {
-    const toolCall = parseSceneProfilePatchToolCall(message.content);
+    const summary = toolSummaryOf(message.content);
 
-    if (toolCall !== null) {
+    if (summary !== null) {
       return (
         <div className={styles.toolProposal}>
-          <p>{toolCall.summary}</p>
-          <span>Предложены правки в сцене.</span>
+          <p>{summary}</p>
+          <span>Предложены правки.</span>
         </div>
       );
     }

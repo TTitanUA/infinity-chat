@@ -973,6 +973,7 @@ describe('shared IPC contracts', () => {
             roleLabel: 'Главная героиня',
             instructions: 'Игрок действует через нее.',
             goals: [],
+            conditions: [],
           },
           {
             entityId: 'npc-1',
@@ -980,6 +981,7 @@ describe('shared IPC contracts', () => {
             roleLabel: '',
             instructions: '',
             goals: [],
+            conditions: [],
           },
         ],
         openingSituation: 'Завтрак идет не по плану.',

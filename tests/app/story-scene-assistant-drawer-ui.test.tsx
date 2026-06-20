@@ -170,7 +170,7 @@ describe('story scene assistant drawer UI', () => {
     expect(screen.getByText('Проверь сцену')).toBeInTheDocument();
     expect(screen.getByText('Нужно усилить конфликт.')).toBeInTheDocument();
     expect(screen.getByText('Уточнить старт сцены.')).toBeInTheDocument();
-    expect(screen.getByText('Предложены правки в сцене.')).toBeInTheDocument();
+    expect(screen.getByText('Предложены правки.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Перегенерировать ответ' }));
 

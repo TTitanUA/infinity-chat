@@ -82,6 +82,13 @@ export const storySceneReferencesSchema = z
 
 export const storySceneActorControllerSchema = z.enum(['player', 'ai-personal']);
 
+export const storySceneActorPositionSchema = z
+  .object({
+    where: trimmedStringSchema.min(1).max(200),
+    pose: trimmedStringSchema.min(1).max(200).optional(),
+  })
+  .strict();
+
 export const storySceneActorSchema = z
   .object({
     entityId: storyIdSchema,
@@ -92,6 +99,16 @@ export const storySceneActorSchema = z
     // дальше эволюционируют 9a-экстрактом. Отдельны от авторских persona.goals (стоящая база).
     goals: z
       .array(trimmedStringSchema.max(240))
+      .max(10)
+      .default([])
+      .transform((values) => uniqueNonEmpty(values)),
+    // Стартовая позиция персонажа на сцену: посевается в наблюдаемый scene.positions на старте,
+    // дальше эволюционирует 9a-экстрактом. Опускается, когда автор её не задал.
+    position: storySceneActorPositionSchema.optional(),
+    // Стартовые теги-состояния (настроение/одежда/состояние): посеваются в наблюдаемый
+    // scene.conditions (по тегу, since 0). Автор-лимит 10; рантайм режет до окна на персонажа.
+    conditions: z
+      .array(trimmedStringSchema.max(80))
       .max(10)
       .default([])
       .transform((values) => uniqueNonEmpty(values)),
@@ -190,6 +207,7 @@ export const storySceneSessionSettingsSchema = z
 export type StoryScenePreparation = z.output<typeof storyScenePreparationSchema>;
 export type StorySceneSessionSettings = z.output<typeof storySceneSessionSettingsSchema>;
 export type StorySceneActor = z.output<typeof storySceneActorSchema>;
+export type StorySceneActorPosition = z.output<typeof storySceneActorPositionSchema>;
 export type StorySceneActorController = z.output<typeof storySceneActorControllerSchema>;
 export type StoryScenePlayerRoleMode = z.output<typeof storyScenePlayerRoleModeSchema>;
 export type StorySceneDirection = z.output<typeof storySceneDirectionSchema>;

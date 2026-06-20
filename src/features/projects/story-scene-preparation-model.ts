@@ -23,6 +23,17 @@ export type StoryScenePreparationDraft = {
   // Начальные цели на сцену на персонажа (Ф4.3): entityId → текст целей построчно. Посеваются в
   // scene.goals на старте сцены; дальше эволюционируют 9a. Отдельно от авторских persona.goals.
   readonly sceneGoalsByEntityId: Readonly<Record<string, string>>;
+  // Стартовая позиция на персонажа: entityId → {где, поза}. Посевается в наблюдаемый scene.positions
+  // на старте; дальше эволюционирует 9a. Пустое `where` → позиция не задана (в payload опускается).
+  readonly scenePositionByEntityId: Readonly<Record<string, StoryScenePreparationPositionDraft>>;
+  // Стартовые теги-состояния на персонажа: entityId → теги построчно (настроение/одежда/состояние).
+  // Посеваются в наблюдаемый scene.conditions на старте; дальше эволюционируют 9a.
+  readonly sceneConditionsByEntityId: Readonly<Record<string, string>>;
+};
+
+export type StoryScenePreparationPositionDraft = {
+  readonly where: string;
+  readonly pose: string;
 };
 
 export type StoryScenePreparationValidationCode =
@@ -62,6 +73,8 @@ export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   softLengthNote: '',
   referenceFileIds: [],
   sceneGoalsByEntityId: {},
+  scenePositionByEntityId: {},
+  sceneConditionsByEntityId: {},
 };
 
 const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
@@ -98,6 +111,8 @@ export function deriveStoryScenePreparationDraft(
     softLengthNote: getSoftLengthNote(setup.softLengthTarget),
     referenceFileIds: getReferenceFileIds(setup.references),
     sceneGoalsByEntityId: getActorGoalsText(setup.actors),
+    scenePositionByEntityId: getActorPositions(setup.actors),
+    sceneConditionsByEntityId: getActorConditionsText(setup.actors),
   };
 }
 
@@ -184,12 +199,14 @@ export function buildStoryScenePreparationPayload(
     location: draft.location.trim(),
     participants,
     actors: buildStorySceneActors({
+      conditionsByEntityId: parseStorySceneGoalsByEntityId(draft.sceneConditionsByEntityId),
       goalsByEntityId: parseStorySceneGoalsByEntityId(draft.sceneGoalsByEntityId),
       participants,
       playerRoleEntityId,
       playerRoleInstructions,
       playerRoleLabel,
       playerRoleMode,
+      positionByEntityId: draft.scenePositionByEntityId ?? {},
     }),
     openingSituation: draft.openingSituation.trim(),
     possibleDevelopments: parseStorySceneTextList(draft.possibleDevelopmentsText),
@@ -212,29 +229,52 @@ export function buildStoryScenePreparationPayload(
 }
 
 function buildStorySceneActors(input: {
+  readonly conditionsByEntityId: Readonly<Record<string, readonly string[]>>;
   readonly goalsByEntityId: Readonly<Record<string, readonly string[]>>;
   readonly participants: readonly string[];
   readonly playerRoleEntityId: string | null;
   readonly playerRoleInstructions: string;
   readonly playerRoleLabel: string;
   readonly playerRoleMode: StoryScenePreparationDraft['playerRoleMode'];
+  readonly positionByEntityId: Readonly<Record<string, StoryScenePreparationPositionDraft>>;
 }): NonNullable<PreparationPayload['actors']> {
   const actors: NonNullable<PreparationPayload['actors']> = [];
   const goalsOf = (entityId: string): string[] => [...(input.goalsByEntityId[entityId] ?? [])];
+  const conditionsOf = (entityId: string): string[] => [
+    ...(input.conditionsByEntityId[entityId] ?? []),
+  ];
 
   for (const entityId of input.participants) {
     const isPlayer = input.playerRoleMode === 'character' && input.playerRoleEntityId === entityId;
+    const position = buildStorySceneActorPosition(input.positionByEntityId[entityId]);
+    const conditions = conditionsOf(entityId);
 
     actors.push({
       controller: isPlayer ? 'player' : 'ai-personal',
       entityId,
       goals: goalsOf(entityId),
       instructions: isPlayer ? input.playerRoleInstructions : '',
+      ...(conditions.length > 0 ? { conditions } : {}),
+      ...(position === null ? {} : { position }),
       roleLabel: isPlayer ? input.playerRoleLabel : '',
     });
   }
 
   return actors;
+}
+
+function buildStorySceneActorPosition(
+  draft: StoryScenePreparationPositionDraft | undefined,
+): NonNullable<NonNullable<PreparationPayload['actors']>[number]['position']> | null {
+  const where = draft?.where.trim() ?? '';
+
+  if (where.length === 0) {
+    return null;
+  }
+
+  const pose = draft?.pose.trim() ?? '';
+
+  return { where, ...(pose.length > 0 ? { pose } : {}) };
 }
 
 function createStoryEntityReferenceIdMap(
@@ -383,6 +423,57 @@ function getActorGoalsText(value: unknown): Record<string, string> {
     if (goals.length > 0) {
       result[item.entityId] = goals.join('\n');
     }
+  }
+
+  return result;
+}
+
+function getActorConditionsText(value: unknown): Record<string, string> {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+
+  const result: Record<string, string> = {};
+
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.entityId !== 'string' || item.entityId.trim().length === 0) {
+      continue;
+    }
+
+    const conditions = Array.isArray(item.conditions)
+      ? item.conditions.filter((tag): tag is string => typeof tag === 'string')
+      : [];
+
+    if (conditions.length > 0) {
+      result[item.entityId] = conditions.join('\n');
+    }
+  }
+
+  return result;
+}
+
+function getActorPositions(value: unknown): Record<string, StoryScenePreparationPositionDraft> {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+
+  const result: Record<string, StoryScenePreparationPositionDraft> = {};
+
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.entityId !== 'string' || item.entityId.trim().length === 0) {
+      continue;
+    }
+
+    const position = isRecord(item.position) ? item.position : null;
+    const where = position !== null && typeof position.where === 'string' ? position.where : '';
+
+    if (where.trim().length === 0) {
+      continue;
+    }
+
+    const pose = position !== null && typeof position.pose === 'string' ? position.pose : '';
+
+    result[item.entityId] = { where, pose };
   }
 
   return result;

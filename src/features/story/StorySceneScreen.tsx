@@ -4,8 +4,13 @@ import {
   buildStoryScenePreparationPayload,
   emptyStoryScenePreparationDraft,
   validateStoryScenePreparationDraft,
+  type StoryScenePreparationPositionDraft,
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
+import {
+  StorySceneActorSetupDialog,
+  type StorySceneActorSetupValues,
+} from './StorySceneActorSetupDialog';
 import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
@@ -66,6 +71,7 @@ export function StorySceneScreen({
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [agents, setAgents] = useState<readonly CharacterAgent[]>([]);
   const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
+  const [configuringActorId, setConfiguringActorId] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
@@ -101,6 +107,10 @@ export function StorySceneScreen({
     [characters, form, locations, project, sceneId],
   );
   const assistantChatKey = useMemo(() => createSceneAssistantChatKey(sceneId), [sceneId]);
+  const configuringActor =
+    configuringActorId === null
+      ? null
+      : (characters.find((character) => character.id === configuringActorId) ?? null);
 
   useEffect(() => {
     let cancelled = false;
@@ -360,6 +370,38 @@ export function StorySceneScreen({
     }
   }
 
+  function handleConfigureActor(character: CharacterEntity): void {
+    setConfiguringActorId(character.id);
+  }
+
+  function handleActorSetupSave(entityId: string, values: StorySceneActorSetupValues): void {
+    setForm((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            sceneConditionsByEntityId: withSceneTextEntry(
+              current.sceneConditionsByEntityId,
+              entityId,
+              values.conditionsText,
+            ),
+            sceneGoalsByEntityId: withSceneTextEntry(
+              current.sceneGoalsByEntityId,
+              entityId,
+              values.goalsText,
+            ),
+            scenePositionByEntityId: withScenePositionEntry(
+              current.scenePositionByEntityId,
+              entityId,
+              values.position,
+            ),
+          },
+    );
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
+    setConfiguringActorId(null);
+  }
+
   function updateParticipantReference(refSlug: string, selected: boolean): void {
     if (form === null) {
       return;
@@ -584,6 +626,7 @@ export function StorySceneScreen({
         onActorControllerChange={updateActorController}
         onAllProposalChangesStatus={handleAllProposalChanges}
         onClearValidationError={clearValidationError}
+        onConfigureActor={handleConfigureActor}
         onFormSubmit={() => void saveScene({ requireValid: false })}
         onOpenScene={onOpenScene}
         onParticipantReferenceChange={updateParticipantReference}
@@ -626,9 +669,59 @@ export function StorySceneScreen({
           sceneTitle={title}
         />
       ) : null}
+      {configuringActor !== null && form !== null && project !== null ? (
+        <StorySceneActorSetupDialog
+          key={configuringActor.id}
+          character={configuringActor}
+          conditionsText={form.sceneConditionsByEntityId[configuringActor.id] ?? ''}
+          goalsText={form.sceneGoalsByEntityId[configuringActor.id] ?? ''}
+          location={form.location}
+          onClose={() => setConfiguringActorId(null)}
+          onSave={(values) => handleActorSetupSave(configuringActor.id, values)}
+          openingSituation={form.openingSituation}
+          position={form.scenePositionByEntityId[configuringActor.id] ?? { pose: '', where: '' }}
+          project={project}
+          projectId={projectId}
+          sceneId={sceneId}
+        />
+      ) : null}
     </section>
   );
   function clearValidationError(field: keyof StoryScenePreparationValidationErrors): void {
     setValidationErrors((current) => clearStorySceneValidationError(current, field));
   }
+}
+
+// Записываем/удаляем построчный текст (цели/состояние) по entityId: пустой после трима → ключ убираем.
+function withSceneTextEntry(
+  map: Readonly<Record<string, string>>,
+  entityId: string,
+  value: string,
+): Record<string, string> {
+  const next = { ...map };
+
+  if (value.trim().length === 0) {
+    delete next[entityId];
+  } else {
+    next[entityId] = value;
+  }
+
+  return next;
+}
+
+// Записываем/удаляем позицию по entityId: пустое `where` → позиция не задана, ключ убираем.
+function withScenePositionEntry(
+  map: Readonly<Record<string, StoryScenePreparationPositionDraft>>,
+  entityId: string,
+  position: StoryScenePreparationPositionDraft,
+): Record<string, StoryScenePreparationPositionDraft> {
+  const next = { ...map };
+
+  if (position.where.trim().length === 0) {
+    delete next[entityId];
+  } else {
+    next[entityId] = { pose: position.pose, where: position.where };
+  }
+
+  return next;
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyStoryMechanicsDelta,
+  buildInitialStorySceneConditions,
   buildInitialStorySceneGoals,
+  buildInitialStoryScenePositions,
   createInitialStoryMechanicsState,
   deriveStorySceneGoalId,
   formatStorySceneActiveGoalTexts,
@@ -1005,6 +1007,73 @@ describe('story mechanics state', () => {
     expect(seeded.b).toHaveLength(MAX_STORY_SCENE_GOALS_PER_ENTITY);
     // Empty actor omitted.
     expect(seeded.c).toBeUndefined();
+  });
+
+  it('seeds initial positions and conditions from scene setup actors', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: {
+        ...confirmedSceneSetup(),
+        actors: [
+          {
+            controller: 'ai-personal',
+            entityId: 'hero',
+            goals: [],
+            conditions: ['встревожен', 'в костюме'],
+            position: { where: 'у окна', pose: 'стоит' },
+            instructions: '',
+            roleLabel: '',
+          },
+          {
+            controller: 'ai-personal',
+            entityId: 'roommate',
+            goals: ['заварить чай'],
+            conditions: [],
+            instructions: '',
+            roleLabel: '',
+          },
+        ],
+      } as unknown as StoryScenePreparation,
+    });
+
+    expect(state.scene.positions).toEqual([{ entityId: 'hero', where: 'у окна', pose: 'стоит' }]);
+    expect(state.scene.conditions).toEqual({
+      hero: [
+        { tag: 'встревожен', since: 0 },
+        { tag: 'в костюме', since: 0 },
+      ],
+    });
+    expect(state.scene.goals).toEqual({
+      roommate: [expect.objectContaining({ text: 'заварить чай', status: 'active', since: 0 })],
+    });
+  });
+
+  it('buildInitialStoryScenePositions and Conditions seed observable state and cap windows', () => {
+    const positions = buildInitialStoryScenePositions([
+      { entityId: 'a', position: { where: '  у окна  ', pose: '' } },
+      { entityId: 'b', position: { where: '', pose: 'сидит' } },
+      { entityId: 'c' },
+    ]);
+
+    // Empty `where` and missing position are skipped; pose trimmed-away is omitted.
+    expect(positions).toEqual([{ entityId: 'a', where: 'у окна' }]);
+
+    const manyTags = Array.from(
+      { length: MAX_STORY_SCENE_CONDITIONS_PER_ENTITY + 2 },
+      (_value, index) => `тег ${index}`,
+    );
+    const conditions = buildInitialStorySceneConditions([
+      { entityId: 'a', conditions: ['ранен', '  ранен  ', ''] },
+      { entityId: 'b', conditions: manyTags },
+      { entityId: 'c', conditions: [] },
+    ]);
+
+    // Duplicate (after trim) collapses; empty dropped.
+    expect(conditions.a).toEqual([{ tag: 'ранен', since: 0 }]);
+    // Window capped.
+    expect(conditions.b).toHaveLength(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
+    // Empty actor omitted.
+    expect(conditions.c).toBeUndefined();
   });
 });
 

@@ -432,6 +432,65 @@ describe('story scene preparation model', () => {
     expect(player?.goals).toEqual([]);
   });
 
+  it('derives per-character initial position and conditions from setup actors', () => {
+    const draft = deriveStoryScenePreparationDraft(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['mila'],
+              actors: [
+                {
+                  controller: 'ai-personal',
+                  entityId: 'mila',
+                  instructions: '',
+                  roleLabel: '',
+                  goals: [],
+                  conditions: ['встревожена', 'в халате'],
+                  position: { where: 'у плиты', pose: 'стоит' },
+                },
+              ],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: { fileIds: [], memoryItemIds: [], storyEntityIds: [], storyEventIds: [] },
+            },
+          },
+        },
+      }),
+      [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+    );
+
+    expect(draft.scenePositionByEntityId).toEqual({ mila: { where: 'у плиты', pose: 'стоит' } });
+    expect(draft.sceneConditionsByEntityId).toEqual({ mila: 'встревожена\nв халате' });
+  });
+
+  it('writes per-character initial position and conditions into the payload actors', () => {
+    const payload = buildStoryScenePreparationPayload(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кухня',
+        participantsText: 'CH_MILA_1',
+        openingSituation: 'Чайник свистит.',
+        scenePositionByEntityId: { mila: { where: '  у плиты  ', pose: '' } },
+        sceneConditionsByEntityId: { mila: 'встревожена\n\n  встревожена \nв халате' },
+      },
+      [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+    );
+
+    const mila = payload.actors?.find((actor) => actor.entityId === 'mila');
+    // Position trimmed, empty pose omitted.
+    expect(mila?.position).toEqual({ where: 'у плиты' });
+    // Condition tags deduped and blank lines dropped.
+    expect(mila?.conditions).toEqual(['встревожена', 'в халате']);
+  });
+
   it('resolveStoryScenePresentEntities returns resolved participants with labels', () => {
     const present = resolveStoryScenePresentEntities(
       {
