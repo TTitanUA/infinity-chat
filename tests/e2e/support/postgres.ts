@@ -27,6 +27,50 @@ export type E2ePostgresSchema = {
   }) => Promise<{ readonly id: string }>;
 };
 
+// Qdrant — общий для всех e2e-прогонов (services.ts проверяет один инстанс на 17002), тогда как
+// Postgres изолируется отдельной схемой на прогон. DROP SCHEMA чистит только PG, поэтому
+// эмбеддинги, записанные приложением во время теста, оставались сиротами в общем Qdrant и копились
+// от прогона к прогону. Перед сносом схемы удаляем точки по projectId именно этого прогона.
+const QDRANT_COLLECTIONS = [
+  'knowledge_chunks',
+  'memories',
+  'narrative_entities',
+  'narrative_events',
+  'conversation_context',
+] as const;
+
+async function purgeRunQdrantPoints(pool: pg.Pool): Promise<void> {
+  let projectIds: string[] = [];
+
+  try {
+    const { rows } = await pool.query<{ id: string }>('SELECT id FROM projects');
+    projectIds = rows.map((row) => row.id);
+  } catch {
+    // Схема могла не дойти до миграций/таблицы projects — чистить нечего.
+    return;
+  }
+
+  if (projectIds.length === 0) {
+    return;
+  }
+
+  const baseUrl = process.env.INFINITY_QDRANT_URL ?? 'http://127.0.0.1:17002';
+  const filter = {
+    should: projectIds.map((id) => ({ key: 'projectId', match: { value: id } })),
+  };
+
+  // Best-effort: сбой зачистки Qdrant не должен ронять teardown теста.
+  await Promise.all(
+    QDRANT_COLLECTIONS.map((collection) =>
+      fetch(`${baseUrl}/collections/${collection}/points/delete?wait=true`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filter }),
+      }).catch(() => undefined),
+    ),
+  );
+}
+
 function getConfig(): PostgresConfig {
   return {
     database: process.env.INFINITY_POSTGRES_DB ?? 'infinity_chat',
@@ -176,6 +220,8 @@ export async function createE2ePostgresSchema(): Promise<E2ePostgresSchema> {
       pool: e2ePool,
       schemaName,
       cleanup: async () => {
+        // До endPool: запрос идёт через e2ePool с search_path схемы прогона.
+        await purgeRunQdrantPoints(e2ePool);
         await endPool(e2ePool);
         await adminPool.query(`DROP SCHEMA IF EXISTS ${quotedSchemaName} CASCADE`);
         await endPool(adminPool);
