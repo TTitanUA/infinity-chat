@@ -9,7 +9,7 @@ import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 // SPA reaches the backend over HTTP — there is no domain IPC here.
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
-const developmentRendererPath = '/src/app/index.html';
+const developmentRendererPath = '/';
 const defaultWindowSize = {
   height: 1080,
   width: 1920,
@@ -18,7 +18,7 @@ const minimumWindowSize = {
   height: 620,
   width: 900,
 } as const;
-const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
+const productionRendererPath = join(currentDir, '../renderer/index.html');
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
   if (rendererUrl) {

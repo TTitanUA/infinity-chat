@@ -223,7 +223,10 @@ infinity-chat/
       (`out/renderer/src/app/index.html`) и html-скрипт стабильны. Обновлены алиасы (electron-vite/
       web-vite/vitest), tsconfig.web paths+include, eslint browser-globs, относительный CSS `@import`,
       ~35 литеральных путей в тестах. 302 rename. Проверено: typecheck/lint, обе сборки кладут рендерер
-      по ожидаемому пути, 11 тест-файлов зелёные.
+      по ожидаемому пути, 11 тест-файлов зелёные. **Позже** `index.html` перенесён в корень пакета
+      (`packages/web/index.html`), чтобы SPA отдавался на `/` (а не `/src/app/index.html`): dev-URL → `/`,
+      prod → `out/renderer/index.html`, `dist/index.html`. Порты фронта переведены в проектные диапазоны
+      (`INFINITY_WEB_PORT`: 17000 dev / 17100 manual), CORS dev-сервера → `:17000`.
 - [x] **Э6.2 file-audit** story-scoping под монорепо (`a587cb3a`): `STORY_PATH_PATTERNS` →
       `packages/{web,server,shared}/src`, в `DEFAULT_ROOTS` добавлен `packages`; тест обновлён.
 - [x] **Э6.3 слив образа + dep-гигиена** (`07c0e7b9`): фронт-deps root → `packages/web`. Серверный

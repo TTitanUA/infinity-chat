@@ -61,7 +61,7 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'packages/web/src/app/index.html'),
+          index: resolve(__dirname, 'packages/web/index.html'),
         },
       },
     },

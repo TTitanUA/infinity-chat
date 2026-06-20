@@ -28,7 +28,7 @@ export default defineConfig({
     outDir: resolve(root, 'dist'),
     emptyOutDir: true,
     rollupOptions: {
-      input: resolve(root, 'src/app/index.html'),
+      input: resolve(root, 'index.html'),
     },
   },
   server: {

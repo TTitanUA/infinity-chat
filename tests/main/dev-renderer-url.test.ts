@@ -87,15 +87,13 @@ describe('thin shell main process', () => {
     restoreEnvValue('ELECTRON_RENDERER_URL', originalRendererUrl);
   });
 
-  it('loads the nested renderer HTML entry in development', async () => {
+  it('loads the renderer entry at the dev server root in development', async () => {
     process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
 
     await import('../../src/main/index');
     await waitForMainStartup();
 
-    expect(electronMock.windowInstance.loadURL).toHaveBeenCalledWith(
-      'http://127.0.0.1:5199/src/app/index.html',
-    );
+    expect(electronMock.windowInstance.loadURL).toHaveBeenCalledWith('http://127.0.0.1:5199/');
     expect(electronMock.windowInstance.loadFile).not.toHaveBeenCalled();
   });
 

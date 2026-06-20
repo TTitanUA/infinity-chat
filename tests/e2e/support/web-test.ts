@@ -18,7 +18,7 @@ import { assertLocalServicesReady } from './services';
 const repoRoot = process.cwd();
 const serverEntry = resolve(repoRoot, 'packages/server/dist/index.js');
 const spaDistRoot = resolve(repoRoot, 'packages/web/dist');
-const spaEntryPath = '/src/app/index.html';
+const spaEntryPath = '/index.html';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
