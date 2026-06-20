@@ -123,6 +123,8 @@ describe('story completion repository', () => {
           session_id: null,
           status: 'canon',
           summary: 'Анна передала герою записку.',
+          // Канон-событие помечается источником-сессией для отката при очистке сцены.
+          attributes_json: expect.objectContaining({ sourceSessionId: session.id }),
         }),
       ]);
     } finally {

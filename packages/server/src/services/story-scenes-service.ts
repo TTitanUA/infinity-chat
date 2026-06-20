@@ -455,6 +455,15 @@ export function createStoryScenesService(
         ...(sceneSetup === undefined ? {} : { sceneSetup }),
       });
 
+      // Очистка сцены откатывает и долговечный вклад этой сцены в проект: ревизии сущностей/связей/
+      // субъективных состояний (по scene key = заголовок сессии). revertScene пропускает цели, которые
+      // позже изменили другие сцены, поэтому чужой канон не страдает. Канон-события и сессионные данные
+      // снимает resetGeneratedData ниже.
+      await repositories.storyEntityRevisions.revertScene({
+        projectId: parsed.projectId,
+        sourceSceneKey: session.title,
+      });
+
       return mapSession(
         await repositories.storySceneReset.resetGeneratedData({
           projectId: parsed.projectId,

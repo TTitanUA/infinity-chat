@@ -469,28 +469,37 @@ describe('story scenes service', () => {
   });
 
   it('resets generated scene data and reopens preparation editing', async () => {
-    const { repositories, messages, storySceneReset } = createRepositoriesMock({
-      session: sessionRow({
-        last_message_at: timestamp,
-        settings_json: {
-          custom: { keep: true },
-          story: {
-            sessionKind: 'scene',
-            phase: 'completed',
-            preparationRequired: false,
-            readyAt: timestamp,
-            completedAt: timestamp,
-            completionReview: completionReviewPacket(),
-            sceneSetup: preparedSceneSetup(),
+    const { repositories, messages, storySceneReset, storyEntityRevisions } = createRepositoriesMock(
+      {
+        session: sessionRow({
+          title: 'Поезд',
+          last_message_at: timestamp,
+          settings_json: {
+            custom: { keep: true },
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              readyAt: timestamp,
+              completedAt: timestamp,
+              completionReview: completionReviewPacket(),
+              sceneSetup: preparedSceneSetup(),
+            },
           },
-        },
-      }),
-    });
+        }),
+      },
+    );
     const service = createStoryScenesService(repositories);
 
     const result = await service.resetGenerated({
       projectId: 'story-project-1',
       sessionId: 'scene-1',
+    });
+
+    // Очистка откатывает долговечный вклад сцены в проект по scene key (= заголовок сессии).
+    expect(storyEntityRevisions.revertScene).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sourceSceneKey: 'Поезд',
     });
 
     expect(storySceneReset.resetGeneratedData).toHaveBeenCalledWith({

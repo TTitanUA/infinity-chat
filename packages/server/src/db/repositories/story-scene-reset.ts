@@ -90,6 +90,14 @@ export function createStorySceneResetRepository(
           .where('project_id', '=', input.projectId)
           .where('session_id', '=', input.sessionId)
           .execute();
+        // Канон-события, повышенные в project-scope (session_id = null) при завершении ЭТОЙ сцены,
+        // помечены источником-сессией в attributes — откатываем их по провенансу.
+        await trx
+          .deleteFrom('story_events')
+          .where('project_id', '=', input.projectId)
+          .where('session_id', 'is', null)
+          .where(sql<boolean>`attributes_json->>'sourceSessionId' = ${input.sessionId}`)
+          .execute();
         await trx
           .deleteFrom('summaries')
           .where('project_id', '=', input.projectId)

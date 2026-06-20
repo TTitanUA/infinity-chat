@@ -205,6 +205,16 @@ export function createRepositoriesMock(
         }),
     ),
   };
+  const storyEntityRevisions = {
+    revertScene: vi.fn(async () => ({
+      removedRevisions: 0,
+      archivedEntities: 0,
+      archivedRelations: 0,
+      deletedSubjectiveStates: 0,
+      restoredTargets: 0,
+      skippedDiverged: 0,
+    })),
+  };
   const summaries = {
     listStorySceneCheckpoints: vi.fn(async () => input.sceneCheckpoints ?? []),
     createSummary: vi.fn(async (createInput) =>
@@ -247,6 +257,7 @@ export function createRepositoriesMock(
     summaries,
     storyCodex,
     storyCompletion,
+    storyEntityRevisions,
     storySceneReset,
     storyState,
     repositories: {
@@ -257,6 +268,7 @@ export function createRepositoriesMock(
       sessions,
       storyCodex,
       storyCompletion,
+      storyEntityRevisions,
       storySceneReset,
       storyState,
       summaries,

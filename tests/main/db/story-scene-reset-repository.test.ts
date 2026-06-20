@@ -129,6 +129,15 @@ describe('story scene reset repository', () => {
         status: 'canon',
         summary: 'Канон проекта.',
       });
+      // Канон, повышенный завершением ИМЕННО этой сцены (помечен источником-сессией в attributes),
+      // должен откатиться при очистке сцены.
+      const sceneCanonEvent = await repos.storyCodex.createEvent({
+        projectId: project.id,
+        sceneKey: 'Поезд',
+        status: 'canon',
+        summary: 'Канон этой сцены.',
+        attributes: { sourceSessionId: session.id },
+      });
       await db
         .insertInto('story_state_snapshots')
         .values([
@@ -282,13 +291,16 @@ describe('story scene reset repository', () => {
         session_id: null,
         content: 'Проектная память.',
       });
-      await expect(repos.storyCodex.listEvents({ projectId: project.id })).resolves.toEqual([
+      const remainingEvents = await repos.storyCodex.listEvents({ projectId: project.id });
+      // Не помеченный источником канон проекта остаётся, канон ЭТОЙ сцены откатан.
+      expect(remainingEvents).toEqual([
         expect.objectContaining({
           id: projectEvent.id,
           session_id: null,
           summary: 'Канон проекта.',
         }),
       ]);
+      expect(remainingEvents.some((event) => event.id === sceneCanonEvent.id)).toBe(false);
     } finally {
       await db.destroy();
       await fixture.cleanup();

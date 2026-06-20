@@ -321,7 +321,9 @@ async function insertStoryEvent(
       status: 'canon',
       summary: input.summary,
       source_message_id: input.sourceMessageId ?? null,
-      attributes_json: jsonb(input.attributes),
+      // Канон-событие переходит в project-scope (session_id = null), поэтому источник-сессию пишем в
+      // attributes для провенанса: по нему «Очистить сцену» откатывает канон, добавленный этой сценой.
+      attributes_json: jsonb(withSourceSessionProvenance(input.attributes, scope.sessionId)),
       created_at: nowIso(),
     })
     .returningAll()
@@ -358,6 +360,18 @@ async function insertStoryEventLinks(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Помечаем project-scoped канон-событие источником-сессией, чтобы reset мог откатить его по провенансу.
+export const STORY_EVENT_SOURCE_SESSION_ATTRIBUTE = 'sourceSessionId';
+
+function withSourceSessionProvenance(
+  attributes: unknown,
+  sessionId: string,
+): Record<string, unknown> {
+  const base = isRecord(attributes) ? attributes : {};
+
+  return { ...base, [STORY_EVENT_SOURCE_SESSION_ATTRIBUTE]: sessionId };
 }
 
 function uniqueStrings(ids: readonly string[]): string[] {
