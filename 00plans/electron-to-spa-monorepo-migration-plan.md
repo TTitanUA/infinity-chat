@@ -184,11 +184,19 @@ infinity-chat/
 > **Не покрыто:** image-attachment-ветка upload'а (vision-метаданные) живьём не гонял — код тот же
 > `registerFileContent`, только `fileKind==='image-attachment'`; rag-text путь прогнан.
 
-### Э4 — Docker-образ сервера + compose-профиль
-- [ ] `docker/server/Dockerfile` (multi-stage Node; кэш моделей onnxruntime в volume).
-- [ ] Сервис `server` в `docker-compose.{dev,prod}.yml`; env/healthcheck/Bearer/CORS.
-- [ ] dev-профиль: бэк на хосте (быстрый релоад) ИЛИ в compose (prod-сеть) — оба через env.
-- [ ] Проверить запуск всего стека `docker compose up` + SPA в браузере.
+### Э4 — Docker-образ сервера + compose-профиль ✅ (2026-06-20, `ab97a8a2`)
+- [x] `docker/server/Dockerfile` — multi-stage, `node:22-bookworm-slim` (glibc: у onnxruntime-node
+      нет musl-сборок). Builder: `npm ci` + `build:server` (Vite SSR). Runtime: `npm ci --omit=dev`
+      + бандл. Healthcheck на `/health`. `.dockerignore` для чистого контекста.
+- [x] Сервис `server` в `docker-compose.{dev,prod}.yml` — внутренние DNS (`postgres`/`qdrant`/
+      `file-vault`), env, `depends_on` healthy, volume `/data`, порт `127.0.0.1:17010`. prod требует
+      `INFINITY_API_TOKEN` + `INFINITY_CORS_ORIGINS` + qdrant key.
+- [x] **Живой smoke:** образ собран (1.55GB), контейнер healthy, `GET /health`→ok,
+      `POST /rpc/health:get`→`database/qdrant/fileVault: ok` (по внутренним DNS). Оба compose валидны.
+- [x] dev-профиль работает и на хосте (`start:server`/`dev:server`), и в compose — всё через env.
+
+> **Долг на Э6:** образ толстоват — `npm ci --omit=dev` тянет root prod-deps (react, @tanstack,
+> @xyflow…), сервер их не использует. Слить (отдельный prod-манифест сервера / prune / standalone).
 
 ### Э5 — тонкий `@infinity/shell`
 - [ ] Preload ужать до `window.shellNative` (окно, `openExternal`).
