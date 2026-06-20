@@ -243,22 +243,22 @@ describe('Story development workflow scripts', () => {
     expect(classifyLineCount(fileAuditThresholds.splitPlan)).toBe('split-plan');
     expect(classifyLineCount(fileAuditThresholds.critical)).toBe('critical');
 
-    expect(isStoryScopedPath('src/features/story/StorySessionScreen.tsx')).toBe(true);
-    expect(isStoryScopedPath('src/main/services/story-runtime-service.ts')).toBe(true);
+    expect(isStoryScopedPath('packages/web/src/features/story/StorySessionScreen.tsx')).toBe(true);
+    expect(isStoryScopedPath('packages/server/src/services/story-runtime-service.ts')).toBe(true);
     expect(isStoryScopedPath('tests/shared/story-state.test.ts')).toBe(true);
-    expect(isStoryScopedPath('src/features/chat/ChatScreen.tsx')).toBe(false);
+    expect(isStoryScopedPath('packages/web/src/features/chat/ChatScreen.tsx')).toBe(false);
 
     expect(
       formatAuditMarkdown(
         [
           {
             lineCount: fileAuditThresholds.critical,
-            path: 'src/features/story/StoryProjectHub.tsx',
+            path: 'packages/web/src/features/story/StoryProjectHub.tsx',
             severity: 'critical',
           },
         ],
         { limit: 1 },
       ),
-    ).toContain('| critical | 2000 | src/features/story/StoryProjectHub.tsx |');
+    ).toContain('| critical | 2000 | packages/web/src/features/story/StoryProjectHub.tsx |');
   });
 });

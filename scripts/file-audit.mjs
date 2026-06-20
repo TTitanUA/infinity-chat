@@ -8,7 +8,7 @@ export const fileAuditThresholds = {
   critical: 2000,
 };
 
-const DEFAULT_ROOTS = ['src', 'tests', '00docs', '00plans', '00wiki', 'scripts'];
+const DEFAULT_ROOTS = ['src', 'packages', 'tests', '00docs', '00plans', '00wiki', 'scripts'];
 const DEFAULT_EXTENSIONS = new Set(['.css', '.json', '.md', '.mjs', '.ts', '.tsx']);
 const SKIPPED_DIRECTORIES = new Set([
   '.cache',
@@ -22,10 +22,10 @@ const SKIPPED_DIRECTORIES = new Set([
   'test-results',
 ]);
 const STORY_PATH_PATTERNS = [
-  /^src\/features\/story\//u,
-  /^src\/main\/story\//u,
-  /^src\/main\/services\/story-/u,
-  /^src\/shared\/story-/u,
+  /^packages\/web\/src\/features\/story\//u,
+  /^packages\/server\/src\/story\//u,
+  /^packages\/server\/src\/services\/story-/u,
+  /^packages\/shared\/src\/story-/u,
   /^tests\/app\/story-/u,
   /^tests\/e2e\/ai-interactive-story/u,
   /^tests\/main\/services\/story-/u,
