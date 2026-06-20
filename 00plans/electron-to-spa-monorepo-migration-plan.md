@@ -217,11 +217,42 @@ infinity-chat/
 > (smoke — через собранный `out/`, эквивалентно). e2e-харнесс (`run-packaged-e2e`) всё ещё ждёт
 > in-process бэк + e2e-userData — переписать под HTTP/Docker на Э6.
 
-### Э6 — e2e + чистка
-- [ ] Браузерный Playwright-прогон SPA против тест-бэка (рядом с текущим packaged-Electron e2e).
-- [ ] Убрать временные дубли (старый `registerIpcHandlers`-вызов в шелле, мёртвые алиасы).
-- [ ] CI: три артефакта (server-образ, web-статика, shell-инсталлятор).
-- [ ] Обновить README/скрипты (`dev`, `docker:*`, `build`).
+### Э6 — e2e + чистка ✅ (2026-06-20)
+- [x] **Э6.1 физперенос** `src/app`+`src/features` → `packages/web/src` (`f3692ca1`). renderer
+      `root` → `packages/web`, поэтому dev-URL (`/src/app/index.html`), production-путь
+      (`out/renderer/src/app/index.html`) и html-скрипт стабильны. Обновлены алиасы (electron-vite/
+      web-vite/vitest), tsconfig.web paths+include, eslint browser-globs, относительный CSS `@import`,
+      ~35 литеральных путей в тестах. 302 rename. Проверено: typecheck/lint, обе сборки кладут рендерер
+      по ожидаемому пути, 11 тест-файлов зелёные.
+- [x] **Э6.2 file-audit** story-scoping под монорепо (`a587cb3a`): `STORY_PATH_PATTERNS` →
+      `packages/{web,server,shared}/src`, в `DEFAULT_ROOTS` добавлен `packages`; тест обновлён.
+- [x] **Э6.3 слив образа + dep-гигиена** (`07c0e7b9`): фронт-deps root → `packages/web`. Серверный
+      образ ставит prod-deps `npm ci --omit=dev --no-workspaces` — только root package.json, который
+      зеркалит runtime-deps сервера (дрейф закрыт `server-runtime-manifest.test.ts`). Выкинут тяжёлый
+      UI-стек (lucide 39M, @tanstack 13M, @xyflow 5M…): **1.55GB → 1.48GB**. Пол размера —
+      onnxruntime-node 513M (локальные эмбеддинги). Slim-образ live-проверен: healthy, RPC отдаёт
+      database/qdrant/fileVault = ok. *onnxruntime-web 130M и @img 33M не трогали — нужен эмбеддинг-смоук.*
+- [x] **Э6.4 мёртвый `@preload`-алиас** + README (`4971fbaa`): алиас не импортировался — убран из
+      electron-vite/vitest/tsconfig.node. README переписан под 3 деплоя + dev/build потоки. (Старый
+      `registerIpcHandlers`-вызов в шелле уже убран на Э5 — дублей нет.)
+- [x] **Э6.5 браузерный e2e + CI** (`14c9fd59`):
+      - CI `.github/workflows/ci.yml`: `verify` (typecheck/lint + сборка трёх деплоев), `test`
+        (полный vitest против compose-стека), `docker-server-image`.
+      - Браузерный e2e (`test:e2e:web`): @infinity/server-сабпроцесс на изолированной схеме
+        (`INFINITY_E2E=1`+search_path) + собранный SPA на статике + Chromium → успешный cross-origin
+        /rpc. **Зелёный live (2.8s).** Включён runtime baseUrl-override (`window.__INFINITY_CONFIG__`,
+        приоритет над build-time env) — один билд целится в разные бэки.
+- [x] **Полный прогон Э6**: 2302 passed, 2 failed (пред-существующие Story-Hub в
+      `project-screen.test.tsx`, не от миграции — подтверждено stash'ем).
+
+> **Долг (scoped follow-up, не блокирует):**
+> - Легаси Electron e2e (`test:e2e`, `test:e2e:packaged`, специи в `tests/e2e/*.spec.ts` + харнесс
+>   `support/electron-test.ts`) ждут pre-Э5 in-process бэк. Нужен тот же приём, что в `web-test.ts`:
+>   поднять `@infinity/server` + инжектить `window.__INFINITY_CONFIG__` в шелл, заменить нативный
+>   file-picker на HTTP multipart. Браузерный e2e уже покрывает основной путь SPA↔бэк.
+> - `onnxruntime-web` (130M) / `@img` (33M) в образе — срезать после эмбеддинг-смоука.
+> - Шелл (`src/main`+`src/preload`) оставлен на месте, не вынесен в `packages/shell` — структурная
+>   косметика, не требуется.
 
 ## Трудные места / риски
 
