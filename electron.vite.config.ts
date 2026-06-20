@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 
 const nodeAliases = {
-  '@shared': resolve(__dirname, 'src/shared'),
+  '@shared': resolve(__dirname, 'packages/shared/src'),
   '@main': resolve(__dirname, 'src/main'),
   '@preload': resolve(__dirname, 'src/preload'),
 };
@@ -11,7 +11,7 @@ const nodeAliases = {
 const rendererAliases = {
   '@app': resolve(__dirname, 'src/app'),
   '@features': resolve(__dirname, 'src/features'),
-  '@shared': resolve(__dirname, 'src/shared'),
+  '@shared': resolve(__dirname, 'packages/shared/src'),
 };
 
 export default defineConfig({

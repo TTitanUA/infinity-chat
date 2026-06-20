@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const primitivesCss = readFileSync(
-  resolve(process.cwd(), 'src/shared/ui/primitives.module.css'),
+  resolve(process.cwd(), 'packages/shared/src/ui/primitives.module.css'),
   'utf8',
 );
 

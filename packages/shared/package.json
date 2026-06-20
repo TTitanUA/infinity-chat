@@ -1,0 +1,14 @@
+{
+  "name": "@infinity/shared",
+  "version": "0.1.0",
+  "description": "Transport-neutral IPC/HTTP contracts and cross-process types shared by the Infinity Chat server, web SPA, and Electron shell.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ipc": "./src/ipc/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  }
+}

@@ -1,4 +1,4 @@
-@import '../shared/theme/tokens.css';
+@import '../../packages/shared/src/theme/tokens.css';
 
 * {
   box-sizing: border-box;

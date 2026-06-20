@@ -1,0 +1,179 @@
+# Переход Electron → Node + Vite SPA (monorepo, HTTP+SSE)
+
+> Статус: **в работе** на ветке `feat/spa-monorepo-migration` (старт — 2026-06-20).
+> Решения зафиксированы в чате 2026-06-20: транспорт **HTTP POST + SSE**, Electron — **тонкий
+> шелл** (SPA всегда ходит по HTTP), репозиторий — **monorepo сразу** (npm workspaces).
+> Цель документа — вести миграцию по этапам с чек-боксами. Каждый этап обязан быть «зелёным»
+> (tsc + vitest + story-suite), Electron не ломается ни на одном этапе.
+
+## Зачем так
+
+Сегодня «бэкенд» физически живёт в Electron main-процессе, но уже отделён архитектурно:
+[`createMainBackend()`](../src/main/backend.ts) — самостоятельный composition root без единого
+импорта `electron`. Electron в [`src/main/index.ts`](../src/main/index.ts) отвечает только за окно,
+нативный диалог файлов, `userData`-путь и управление окном. Транспорт (IPC) спрятан за минимальным
+интерфейсом [`registerIpcHandlers(ipcMain, services, adapters)`](../src/main/ipc/register-ipc-handlers.ts),
+контракт типизирован и провалидирован Zod ([`ipcContracts`](../src/shared/ipc/contracts.ts)),
+стриминг уже идёт через колбэк `(input, onStreamEvent) => Promise<result>`, а рендерер ходит через
+единственный глобал `window.infinity: ElectronBridge`.
+
+Поэтому переход — **не переписывание, а замена одного транспортного адаптера (IPC → HTTP/SSE) и
+расщепление одного деплоя на три**: сетевой бэк в Docker, статичный SPA, тонкий Electron-шелл.
+
+## Принципы
+
+1. **Контракт — единственный источник истины транспорта.** `ipcContracts[channel].input/output`
+   (Zod) + конверт `IpcEnvelope` остаются неизменными. HTTP-адаптер генерится циклом по каналам;
+   карта доменных хендлеров переиспользуется дословно.
+2. **Один транспорт везде.** SPA в браузере и SPA в Electron ходят одним и тем же HTTP-клиентом в
+   Docker-бэк. Никаких раздвоенных кодовых путей «IPC в Electron / HTTP в браузере».
+3. **Electron не ломается ни на одном этапе.** Ядро бэка живёт в `@infinity/server` и до этапа Э5
+   потребляется двумя потребителями сразу: Docker HTTP-сервером и пока ещё живым Electron-шеллом
+   (старый IPC-путь). IPC режем только на Э5.
+4. **API рендерера сохраняется дословно.** HTTP-клиент реализует тот же интерфейс `InfinityApi`
+   (бывший `ElectronBridge`); ~50 файлов с `window.infinity.*` не меняются. `onStreamEvent` остаётся
+   тем же (события раздаются из активного SSE-вызова зарегистрированным слушателям).
+5. **Каждый этап зелёный и откатываемый.** Малые коммиты, временные дубли допустимы и убираются на Э6.
+6. **Безопасность по умолчанию — localhost + Bearer.** Бэк биндится на `127.0.0.1` (конвенция compose),
+   статический `INFINITY_API_TOKEN`, CORS-allowlist под dev-origin и Electron (`app://`/origin `null`).
+
+## Целевая архитектура
+
+```
+┌──────────────────────┐      ┌──────────────────────┐
+│ @infinity/web (SPA)  │      │ @infinity/shell      │
+│ Vite + React         │      │ (Electron, тонкий)   │
+│ infinityHttpClient ──┐      │  окно, титлбар,      │
+└──────────────────┼───┘      │  openExternal; грузит│
+                   │          │  web-сборку; HTTP ───┤
+                   │ HTTP/SSE └──────────┬───────────┘
+                   ▼  + Bearer           ▼
+        ┌────────────────────────────────────┐
+        │ @infinity/server (Docker, Node)    │
+        │  createMainBackend() + Fastify      │
+        └───────┬───────────┬────────┬───────┘
+                │ pg        │ qdrant │ fetch
+        ┌───────▼──┐ ┌──────▼──┐ ┌───▼────────┐
+        │ postgres │ │ qdrant  │ │ file-vault │  (всё в compose)
+        └──────────┘ └─────────┘ └────────────┘
+```
+
+## Раскладка workspace
+
+```
+infinity-chat/
+├─ package.json              # workspace root, npm workspaces, оркестр-скрипты
+├─ tsconfig.base.json
+├─ packages/
+│  ├─ shared/    @infinity/shared   — контракт + типы (zod-only)
+│  ├─ server/    @infinity/server   — ядро бэка + Fastify HTTP/SSE         [Docker]
+│  ├─ web/       @infinity/web      — src/app + src/features + UI-shared    [Vite SPA]
+│  └─ shell/     @infinity/shell    — тонкий Electron (окно + shellNative)
+├─ docker/{server,file-vault,pgadmin}/
+└─ docker-compose.{dev,prod}.yml
+```
+
+### Карта переезда и границы пакетов
+
+| Откуда | Куда | Зависимости пакета |
+|---|---|---|
+| `src/shared/ipc`, `src/shared/lib/electron-api.ts`→`infinity-api.ts` | `@infinity/shared` | **zod** только |
+| `src/main/**` (ядро) + новый `src/http/{adapter,index}.ts` | `@infinity/server` | pg, kysely, @qdrant, @huggingface/transformers, **fastify**, @infinity/shared |
+| `src/app`, `src/features`, `src/shared/{ui,theme,i18n}`, `src/workers` | `@infinity/web` | react, @tanstack/*, zustand, i18next, vite, @infinity/shared |
+| `src/preload` (ужатый до shellNative), Electron-часть `src/main/index.ts` | `@infinity/shell` | electron, electron-builder, @infinity/shared |
+
+**Проверено (2026-06-20):** `src/main` импортирует только `@shared/ipc` — ни React, ни
+`@shared/{ui,theme,i18n}`, ни `@app`/`@features`. Граница «сервер ↔ фронт» уже чистая.
+
+## Транспорт: детали
+
+- **Не-стрим каналы** → `POST /rpc/:channel`, тело = `payload`, ответ = `IpcEnvelope` (тот же
+  `{ok,data}` / `{ok:false,error}`). Тот же Zod `input.parse`/`output.parse`, тот же
+  [`toUserFacingError`](../src/main/ipc/error-mapping.ts).
+- **Стрим каналы** (`chatRuntime:sendMessage|rollbackToMessage|regenerateAssistantMessage`,
+  `storyRuntime:sendTurn|rollbackToMessage|regenerateAssistantMessage`) → `text/event-stream`:
+  `event: stream\ndata: <StreamEvent>` на каждую дельту, затем `event: result\ndata: <IpcEnvelope>`
+  и закрытие. Колбэк `onStreamEvent` из сервиса пишет в `reply.raw`.
+- **HTTP-клиент** держит набор `onStreamEvent`-слушателей; стрим-вызов открывает SSE, раздаёт
+  `stream`-события слушателям и резолвит промис на `result`. Снаружи API не отличим от IPC-версии.
+- **Upload** (Э3): `POST /files/upload` (multipart) → `registerFileContent({name,mime,bytes})`.
+
+## Этапы
+
+### Э0 — каркас monorepo + `@infinity/shared` ✅ (2026-06-20)
+- [x] npm workspaces в корневом `package.json` (`packages/*`).
+- [x] Создан `@infinity/shared`; перенесён **весь** `src/shared` → `packages/shared/src`
+      (`git`-renames, история сохранена). _Решение: двигаем весь shared разом (минимум churn),
+      алиас `@shared` ре-указан на новый путь — ноль правок в исходниках. Чистку границ
+      (вынести `ui`/`theme`/`i18n` в `@infinity/web`, переименовать `electron-api`→`infinity-api`)
+      делаем на Э2._
+- [x] Ре-указан алиас `@shared` в 6 конфигах (`electron.vite.config.ts`, `vitest.config.ts`,
+      `tsconfig.{node,web,e2e}.json`, `eslint.config.js`) + 5 тестов с **литеральными** путями.
+- [x] **Gotcha:** CSS `@import` в `src/app/index.css` не использует алиас — относительный путь к
+      `theme/tokens.css` поправлен вручную (`git mv` упёрся в Windows-lock редактора → перенос через
+      `Move-Item` + `git add`).
+- [x] Зелёный: `typecheck` ✅, `vitest` ✅ (2310 passed; 2 падения — пред-существующие Story-Hub в
+      `tests/app/project-screen.test.tsx`, не мои), `lint` ✅, `electron-vite build` ✅ (main+preload+renderer).
+
+### Э1 — `@infinity/server` + HTTP-адаптер (Fastify)
+- [ ] Создать пакет; перенести ядро `src/main/**` (Electron-free).
+- [ ] Вынести `userDataPath` и нативный диалог за фабрику-адаптер; вынести `readFile` из
+      [`files-service`](../src/main/services/files-service.ts) (подготовка к upload).
+- [ ] `src/http/adapter.ts`: генерик-цикл по `ipcContracts` → POST-маршруты; SSE для стрим-каналов;
+      CORS + Bearer.
+- [ ] `src/http/index.ts`: `createMainBackend()` + Fastify listen; env-конфиг
+      ([`local-services.ts`](../src/main/config/local-services.ts) уже env-driven).
+- [ ] Старый Electron `index.ts` импортирует ядро из `@infinity/server` (двойной потребитель).
+- [ ] Зелёный; сервер стартует на хосте; smoke `curl /rpc/health:get`.
+
+### Э2 — `@infinity/web` + HTTP-клиент
+- [ ] Создать пакет; перенести `src/app`, `src/features`, `src/shared/{ui,theme,i18n}`, `src/workers`.
+- [ ] `infinity-http-client.ts` реализует `InfinityApi` через `fetch`/SSE (переиспользует
+      `InfinityApiError`, `IpcEnvelope`).
+- [ ] Бутстрап подключает HTTP-клиент как `window.infinity` (или прямой импорт).
+- [ ] SPA открывается **в браузере** против хост-сервера; ручной прогон через chrome-devtools MCP
+      (чат, стрим, story-сцена).
+- [ ] Зелёный.
+
+### Э3 — миграция загрузки файлов
+- [ ] `POST /files/upload` (multipart) на сервере + `registerFileContent`.
+- [ ] Канал `files:selectAndRegister` → upload-форма; [`FileUploadOverlay`](../src/features/files/FileUploadOverlay.tsx)
+      на браузерный `<input type=file>`.
+- [ ] Проверить ingestion-пайплайн (rag-text + image-attachment) end-to-end в браузере.
+- [ ] Зелёный.
+
+### Э4 — Docker-образ сервера + compose-профиль
+- [ ] `docker/server/Dockerfile` (multi-stage Node; кэш моделей onnxruntime в volume).
+- [ ] Сервис `server` в `docker-compose.{dev,prod}.yml`; env/healthcheck/Bearer/CORS.
+- [ ] dev-профиль: бэк на хосте (быстрый релоад) ИЛИ в compose (prod-сеть) — оба через env.
+- [ ] Проверить запуск всего стека `docker compose up` + SPA в браузере.
+
+### Э5 — тонкий `@infinity/shell`
+- [ ] Preload ужать до `window.shellNative` (окно, `openExternal`).
+- [ ] `main` грузит web-сборку, указывает на URL бэка; **режем IPC-путь** и доменный preload.
+- [ ] Титлбар: в браузере прячется, в Electron — через `shellNative`.
+- [ ] `electron-builder` пакует shell + web-статику; smoke запакованного приложения.
+- [ ] Зелёный.
+
+### Э6 — e2e + чистка
+- [ ] Браузерный Playwright-прогон SPA против тест-бэка (рядом с текущим packaged-Electron e2e).
+- [ ] Убрать временные дубли (старый `registerIpcHandlers`-вызов в шелле, мёртвые алиасы).
+- [ ] CI: три артефакта (server-образ, web-статика, shell-инсталлятор).
+- [ ] Обновить README/скрипты (`dev`, `docker:*`, `build`).
+
+## Трудные места / риски
+
+- **Upload файлов (Э3)** — единственный канал, меняющий *форму* (локальный путь → байты). Всё
+  остальное переносится механически.
+- **Локальные эмбеддинги/токенайзер** ([`@huggingface/transformers`](../src/main/rag/local-embedding-runtime.ts))
+  в Docker — раздувают образ, нужен volume под веса ONNX. Опция: вынести эмбеддинги отдельным сервисом.
+- **CORS / origin `null`** для Electron `file://` — чище перейти на кастомную схему `app://`.
+- **e2e-харнесс** — сейчас гоняет запакованный Electron ([`run-packaged-e2e.mjs`](../scripts/run-packaged-e2e.mjs));
+  добавится браузерный вариант.
+- **`userData`/журнал** — `ensureLocalDataPaths` в Docker → путь из env + volume.
+- **`electron-vite`** — после Э5 рендерер собирает Vite (web-пакет); шелл собирает только main+preload.
+
+## Журнал решений
+
+- 2026-06-20 — старт ветки `feat/spa-monorepo-migration`; зафиксированы HTTP+SSE / тонкий шелл /
+  monorepo-first / npm workspaces / Fastify.

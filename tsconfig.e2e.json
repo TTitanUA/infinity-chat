@@ -14,7 +14,7 @@
     "baseUrl": ".",
     "paths": {
       "@main/*": ["src/main/*"],
-      "@shared/*": ["src/shared/*"]
+      "@shared/*": ["packages/shared/src/*"]
     }
   },
   "include": ["playwright.config.ts", "tests/e2e/**/*.ts"]

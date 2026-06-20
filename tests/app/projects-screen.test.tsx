@@ -15,7 +15,7 @@ const projectsScreenCss = readFileSync(
   'utf8',
 );
 const primitivesCss = readFileSync(
-  resolve(process.cwd(), 'src/shared/ui/primitives.module.css'),
+  resolve(process.cwd(), 'packages/shared/src/ui/primitives.module.css'),
   'utf8',
 );
 

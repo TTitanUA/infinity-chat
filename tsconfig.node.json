@@ -15,7 +15,7 @@
     "types": ["node", "electron-vite/node"],
     "baseUrl": ".",
     "paths": {
-      "@shared/*": ["src/shared/*"],
+      "@shared/*": ["packages/shared/src/*"],
       "@main/*": ["src/main/*"],
       "@preload/*": ["src/preload/*"]
     }
@@ -24,7 +24,7 @@
     "electron.vite.config.ts",
     "src/main/**/*.ts",
     "src/preload/**/*.ts",
-    "src/shared/**/*.ts",
+    "packages/shared/src/**/*.ts",
     "src/types/**/*.d.ts",
     "src/workers/**/*.ts"
   ]

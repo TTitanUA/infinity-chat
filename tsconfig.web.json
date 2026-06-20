@@ -22,7 +22,7 @@
     "paths": {
       "@app/*": ["src/app/*"],
       "@features/*": ["src/features/*"],
-      "@shared/*": ["src/shared/*"]
+      "@shared/*": ["packages/shared/src/*"]
     }
   },
   "include": [
@@ -30,8 +30,8 @@
     "src/app/**/*.tsx",
     "src/features/**/*.ts",
     "src/features/**/*.tsx",
-    "src/shared/**/*.ts",
-    "src/shared/**/*.tsx",
+    "packages/shared/src/**/*.ts",
+    "packages/shared/src/**/*.tsx",
     "src/types/**/*.d.ts"
   ]
 }

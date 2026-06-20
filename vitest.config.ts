@@ -10,7 +10,7 @@ export default defineConfig({
       '@features': resolve(__dirname, 'src/features'),
       '@main': resolve(__dirname, 'src/main'),
       '@preload': resolve(__dirname, 'src/preload'),
-      '@shared': resolve(__dirname, 'src/shared'),
+      '@shared': resolve(__dirname, 'packages/shared/src'),
     },
   },
   test: {

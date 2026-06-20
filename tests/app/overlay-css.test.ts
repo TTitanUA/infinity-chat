@@ -67,10 +67,13 @@ const chatSearchTsx = readFileSync(
   'utf8',
 );
 const sharedPrimitivesCss = readFileSync(
-  resolve(process.cwd(), 'src/shared/ui/primitives.module.css'),
+  resolve(process.cwd(), 'packages/shared/src/ui/primitives.module.css'),
   'utf8',
 );
-const tokensCss = readFileSync(resolve(process.cwd(), 'src/shared/theme/tokens.css'), 'utf8');
+const tokensCss = readFileSync(
+  resolve(process.cwd(), 'packages/shared/src/theme/tokens.css'),
+  'utf8',
+);
 
 const migratedModalFeatureCss = [
   ['command palette', commandPaletteCss],

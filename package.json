@@ -58,6 +58,9 @@
   },
   "homepage": "https://github.com/TTitanUA/infinity-chat#readme",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "engines": {
     "node": ">=22.12.0",
     "npm": ">=10.0.0"

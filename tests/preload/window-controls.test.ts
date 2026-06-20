@@ -1,4 +1,4 @@
-import type { ElectronBridge } from '../../src/shared/lib/electron-api';
+import type { ElectronBridge } from '../../packages/shared/src/lib/electron-api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const electronMock = vi.hoisted(() => {
