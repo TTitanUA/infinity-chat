@@ -186,8 +186,56 @@ describe('story-project-hub-layer-profile-persistence-actions', () => {
     });
 
     expect(enableCharacterAgent).toHaveBeenCalledTimes(2);
-    expect(enableCharacterAgent).toHaveBeenCalledWith({ entityId: 'entity-alice', displayName: 'Алиса' });
-    expect(enableCharacterAgent).toHaveBeenCalledWith({ entityId: 'entity-marko', displayName: 'Марко' });
+    expect(enableCharacterAgent).toHaveBeenCalledWith({
+      entityId: 'entity-alice',
+      displayName: 'Алиса',
+      goals: [],
+      boundaries: [],
+    });
+    expect(enableCharacterAgent).toHaveBeenCalledWith({
+      entityId: 'entity-marko',
+      displayName: 'Марко',
+      goals: [],
+      boundaries: [],
+    });
+  });
+
+  it('seeds agent goals from the extracted goals attribute and boundaries from fears', async () => {
+    const config = getStoryHubLayerExtractionConfig('characters');
+    const createdEntities = [
+      storyEntity({
+        id: 'entity-alice',
+        label: 'Алиса',
+        attributes: {
+          name: 'Алиса',
+          goals: 'вернуть близость с братом; понять тайну деревни',
+          fears: 'быть отвергнутой\nнавредить семье; навредить семье',
+        },
+      }),
+    ];
+    const enableCharacterAgent = vi.fn(async () => {});
+
+    await runStoryHubLayerProfilePersistenceFlow({
+      config,
+      createEntity: vi.fn(),
+      enableCharacterAgent,
+      persistProfiles: async () => ({ createdEntities, successMessage: 'Создано персонажей: 1' }),
+      prependEntities: (current) => current,
+      profiles: [profile()],
+      projectId: 'project-1',
+      setActionStatus: vi.fn(),
+      setIsBusy: vi.fn(),
+      setMapLoadState: vi.fn(),
+      setPipeline: vi.fn(),
+    });
+
+    expect(enableCharacterAgent).toHaveBeenCalledWith({
+      entityId: 'entity-alice',
+      displayName: 'Алиса',
+      goals: ['вернуть близость с братом', 'понять тайну деревни'],
+      // Дубли и переводы строки схлопываются.
+      boundaries: ['быть отвергнутой', 'навредить семье'],
+    });
   });
 
   it('does not enable character agents for non-character layers', async () => {

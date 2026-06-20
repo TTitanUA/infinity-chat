@@ -41,6 +41,8 @@ type StoryHubLayerProfileMapPrepend = (
 export type StoryHubLayerCharacterAgentEnabler = (input: {
   readonly entityId: string;
   readonly displayName: string;
+  readonly goals: readonly string[];
+  readonly boundaries: readonly string[];
 }) => Promise<void>;
 
 export type StoryHubLayerProfilePersistenceFlowInput = {
@@ -100,7 +102,8 @@ export async function runStoryHubLayerProfilePersistenceFlow({
 }
 
 // Best-effort: персонаж уже создан в кодексе, поэтому сбой включения агента не должен ронять
-// успешный персист. Включаем параллельно, displayName = метка-имя сущности.
+// успешный персист. Включаем параллельно: displayName = имя сущности; цели агента берём из
+// извлечённого атрибута goals, ограничения — из fears (что персонаж пытается избежать).
 async function enableCharacterAgentsForCreatedEntities(
   createdEntities: StoryHubLayerProfilePersistenceResult['createdEntities'],
   enableCharacterAgent: StoryHubLayerCharacterAgentEnabler,
@@ -108,10 +111,41 @@ async function enableCharacterAgentsForCreatedEntities(
   await Promise.all(
     createdEntities.map(async (entity) => {
       try {
-        await enableCharacterAgent({ entityId: entity.id, displayName: entity.label });
+        await enableCharacterAgent({
+          entityId: entity.id,
+          displayName: entity.label,
+          goals: readStoryAgentListAttribute(entity.attributes, 'goals'),
+          boundaries: readStoryAgentListAttribute(entity.attributes, 'fears'),
+        });
       } catch {
         // Молча игнорируем — агента всегда можно включить вручную в редакторе персонажа.
       }
     }),
   );
+}
+
+// Атрибуты профиля хранятся compact tag-list через «; » (иногда перевод строки). Режем в список
+// для агента; пустые/дубли отбрасываем. Возвращаем максимум 20 пунктов под схему конфигурации.
+function readStoryAgentListAttribute(
+  attributes: StoryHubLayerProfilePersistenceResult['createdEntities'][number]['attributes'],
+  key: string,
+): readonly string[] {
+  if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) {
+    return [];
+  }
+
+  const raw = (attributes as Record<string, unknown>)[key];
+
+  if (typeof raw !== 'string') {
+    return [];
+  }
+
+  return [
+    ...new Set(
+      raw
+        .split(/[\n;]+/u)
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+    ),
+  ].slice(0, 20);
 }

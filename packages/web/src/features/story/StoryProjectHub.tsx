@@ -460,7 +460,7 @@ export function StoryProjectHub({
         setPipeline: setCharacterExtractionPipeline,
       },
       createEntity: (input) => window.infinity.storyCodex.createEntity(input),
-      enableCharacterAgent: async ({ entityId, displayName }) => {
+      enableCharacterAgent: async ({ entityId, displayName, goals, boundaries }) => {
         await window.infinity.storyCharacterAgents.update({
           projectId: project.id,
           entityId,
@@ -469,8 +469,8 @@ export function StoryProjectHub({
             displayName,
             initiative: 'med',
             voice: 'natural',
-            goals: [],
-            boundaries: [],
+            goals: [...goals],
+            boundaries: [...boundaries],
           },
         });
       },
