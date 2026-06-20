@@ -12,6 +12,15 @@ screens. Внутри репозитория живут как минимум т
 - `Roleplay` - будущий отдельный режим, который может переиспользовать часть инфраструктуры, но не должен
   раствориться в Story или Chat.
 
+> **Раскладка путей (v2 monorepo).** Этот документ написан в терминах долегаси-раскладки `src/...`. После
+> миграции на npm-workspaces monorepo физические пути сместились, но логические границы и алиасы импортов
+> сохранены. Маппинг: `src/main/*` → `packages/server/src/*` (`@main`), `src/features/*` →
+> `packages/web/src/features/*` (`@features`), `src/app/*` → `packages/web/src/app/*` (`@app`),
+> `src/shared/*` → `packages/shared/src/*` (`@shared`). Везде ниже читай `src/...` как соответствующий
+> `packages/*/src/...`; правила границ остаются в силе без изменений. Backend больше не за IPC, а за
+> HTTP/SSE-адаптером Fastify (`POST /rpc/:channel`), но «service facade → domain use case →
+> repositories/adapters» — то же самое.
+
 ## 1. Backend Boundary
 
 `src/main/services` должен быть application/API слоем, а не местом, где лежит вся доменная логика.

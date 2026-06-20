@@ -25,7 +25,31 @@ npm run docker:dev:down
 - Postgres: `127.0.0.1:17001`;
 - Qdrant: `127.0.0.1:17002`;
 - file-vault: `127.0.0.1:17003`;
-- pgAdmin dev-only: `127.0.0.1:17004`.
+- pgAdmin dev-only: `127.0.0.1:17004`;
+- `@infinity/server` (HTTP/SSE): `127.0.0.1:17010`, health — `http://127.0.0.1:17010/health`.
+
+## Фронтенд (SPA)
+
+Бэкенд в Docker поднимает только сервер; сам фронт запускается отдельно. Есть веб-версия (SPA в браузере)
+и тонкий Electron-шелл, который грузит ту же SPA.
+
+```powershell
+# Браузерная SPA (Vite dev-server) -> http://localhost:17000
+npm run dev:web
+
+# Electron-шелл + renderer (electron-vite)
+npm run dev
+```
+
+Перед запуском фронта подними backend stack (`npm run docker:dev:up`) — SPA/шелл ходят на сервер по HTTP.
+
+Сборка деплоев:
+
+```powershell
+npm run build:server   # Vite SSR bundle -> packages/server/dist/index.js (entry докер-образа)
+npm run build:web      # статическая SPA -> packages/web/dist
+npm run build          # Electron-шелл + renderer (typecheck + electron-vite) -> out/
+```
 
 ## Manual dev stack
 
@@ -38,10 +62,14 @@ npm run docker:dev:down
 npm run docker:manual:up
 ```
 
-Запуск Electron dev-приложения в manual-профиле:
+Запуск фронта в manual-профиле:
 
 ```powershell
+# Electron dev-приложение в manual-профиле
 npm run dev:manual
+
+# Браузерная SPA в manual-профиле -> http://localhost:17100 (ходит на manual-сервер 17110)
+npm run dev:web:manual
 ```
 
 Проверка и логи:
@@ -62,7 +90,11 @@ Manual-профиль по умолчанию:
 - `userData`: `%LOCALAPPDATA%\Infinity Chat Manual Dev`;
 - Postgres: `127.0.0.1:17101`, database `infinity_chat_manual`;
 - Qdrant: `127.0.0.1:17102`;
-- file-vault: `127.0.0.1:17103`.
+- file-vault: `127.0.0.1:17103`;
+- `@infinity/server`: `127.0.0.1:17110`;
+- web dev-server: `http://localhost:17100`.
+
+Соглашение по портам: dev — диапазон `170xx`, dev-manual — `171xx` (зеркало `+100`).
 
 Для локальных переопределений можно выставить env-переменные перед запуском `docker:manual:*` и
 `dev:manual`: `INFINITY_USER_DATA_PATH`, `INFINITY_POSTGRES_PORT`, `INFINITY_POSTGRES_DB`,
@@ -75,7 +107,10 @@ Manual-профиль по умолчанию:
 npm run typecheck
 npm run lint
 npm run test
+npm run build:server
+npm run build:web
 npm run build
+npm run test:e2e:web
 npm run test:e2e:build
 ```
 
