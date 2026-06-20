@@ -9,7 +9,6 @@ export default defineConfig({
       '@app': resolve(__dirname, 'packages/web/src/app'),
       '@features': resolve(__dirname, 'packages/web/src/features'),
       '@main': resolve(__dirname, 'packages/server/src'),
-      '@preload': resolve(__dirname, 'src/preload'),
       '@shared': resolve(__dirname, 'packages/shared/src'),
     },
   },

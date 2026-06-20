@@ -1,6 +1,15 @@
 # Infinity Chat
 
-Local-first desktop AI chat with long-term memory, built for long conversations, projects, files, RAG and future roleplay/story modes.
+Local-first AI chat with long-term memory, built for long conversations, projects, files, RAG and roleplay/story modes.
+
+## Architecture
+
+A npm-workspaces monorepo with three independently buildable deployables that talk over HTTP + SSE:
+
+- **`@infinity/server`** (`packages/server`) — backend core (DB, RAG, services, IPC contract handlers) wrapped in a Fastify HTTP/SSE adapter. Runs out-of-process, in Docker. Domain calls go through `POST /rpc/:channel`; streaming channels (chat/story turns) stream over SSE; file uploads use `POST /files/upload` (multipart).
+- **`@infinity/web`** (`packages/web`) — the React SPA (`packages/web/src/{app,features}`). It builds `window.infinity` as an HTTP client and reaches the server over HTTP. Runs in the browser, or inside the Electron shell.
+- **`@infinity/shared`** (`packages/shared`) — the cross-cutting contract (Zod IPC schemas, shared UI/theme/i18n, story domain types) consumed by all three.
+- **Electron thin shell** (`src/main`, `src/preload`) — hosts the window, loads the SPA, and exposes only native capabilities (`window.shellNative`: window controls, app info, external links). It has **no** domain IPC; the SPA always talks to the server over HTTP.
 
 ## Development
 
@@ -15,29 +24,44 @@ Install dependencies:
 npm install
 ```
 
-Run the Electron app in development mode:
-
-```powershell
-npm run dev
-```
-
-## Local Backend Stack
-
-Start development services:
+Bring up the backend stack first (the SPA/shell need the server at `127.0.0.1:17010`):
 
 ```powershell
 npm run docker:dev:up
 ```
 
-Open viewers:
+Then run either front-end:
+
+```powershell
+# Electron thin shell + renderer (electron-vite)
+npm run dev
+
+# Browser SPA only (Vite dev server at http://127.0.0.1:5173)
+npm run dev:web
+```
+
+## Local Backend Stack
+
+`docker:dev:up` starts postgres, qdrant, the file-vault, and the `@infinity/server` container.
+
+Viewers:
 
 - pgAdmin: http://127.0.0.1:17004
 - Qdrant dashboard: http://127.0.0.1:17002/dashboard
+- Server health: http://127.0.0.1:17010/health
 
 Stop services:
 
 ```powershell
 npm run docker:dev:down
+```
+
+## Building the deployables
+
+```powershell
+npm run build:server   # Vite SSR bundle -> packages/server/dist/index.js (also the Docker image entry)
+npm run build:web      # static SPA      -> packages/web/dist
+npm run build          # Electron shell + renderer (typecheck + electron-vite) -> out/
 ```
 
 ## Packaging

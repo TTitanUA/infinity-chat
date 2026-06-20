@@ -16,8 +16,7 @@
     "baseUrl": ".",
     "paths": {
       "@shared/*": ["packages/shared/src/*"],
-      "@main/*": ["packages/server/src/*"],
-      "@preload/*": ["src/preload/*"]
+      "@main/*": ["packages/server/src/*"]
     }
   },
   "include": [
