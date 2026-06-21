@@ -17,6 +17,11 @@ import {
 } from '@main/runtime/conversation-runner';
 import { mapMessage } from '@main/services/mappers';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
+import {
+  buildStoryStageSamplingOverride,
+  mergeStoryStageSamplingIntoSettings,
+  STORY_NARRATOR_SAMPLING_CHAT_KEY,
+} from '@shared/story-stage-sampling';
 import { parseMemorySettings } from '@shared/memory-settings';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import {
@@ -441,6 +446,23 @@ export async function createStoryNarratorResponse(input: {
     throw error;
   }
 
+  // Рассказчик (story-narrator): свой sampling поверх модели проекта для стрима прозы. Нет строки →
+  // базовые settings провайдера. Применяется и к v2-писателю, и к легаси-нарратору (оба — проза).
+  const narratorSamplingRow = await input.repositories.projectAiChatSettings.getSettings({
+    projectId: input.project.id,
+    chatKey: STORY_NARRATOR_SAMPLING_CHAT_KEY,
+  });
+  const narratorSettings = mergeStoryStageSamplingIntoSettings(
+    providerSettings,
+    narratorSamplingRow === null
+      ? null
+      : buildStoryStageSamplingOverride({
+          temperature: narratorSamplingRow.temperature,
+          topP: narratorSamplingRow.top_p,
+          settings: decodeJson<JsonValue>(narratorSamplingRow.settings_json),
+        }),
+  );
+
   const result = await runProviderConversation({
     repositories: input.repositories,
     adapter,
@@ -451,7 +473,7 @@ export async function createStoryNarratorResponse(input: {
       providerId: provider.id,
       model: chatModel.provider_model_id,
       messages: providerMessages,
-      settings: providerSettings,
+      settings: narratorSettings,
     },
     tokenizerRuntime,
     tokenizerProfile,

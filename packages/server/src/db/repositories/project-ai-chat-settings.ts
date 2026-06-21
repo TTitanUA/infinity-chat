@@ -18,7 +18,9 @@ export type UpsertProjectAiChatSettingsInput = GetProjectAiChatSettingsInput & {
 
 export type ProjectAiChatSettingsRepository = {
   getSettings(input: GetProjectAiChatSettingsInput): Promise<ProjectAiChatSettingsRow | null>;
+  listSettings(input: { readonly projectId: string }): Promise<ProjectAiChatSettingsRow[]>;
   upsertSettings(input: UpsertProjectAiChatSettingsInput): Promise<ProjectAiChatSettingsRow>;
+  deleteSettings(input: GetProjectAiChatSettingsInput): Promise<boolean>;
 };
 
 export function createProjectAiChatSettingsRepository(
@@ -34,6 +36,24 @@ export function createProjectAiChatSettingsRepository(
           .where('chat_key', '=', input.chatKey)
           .executeTakeFirst()) ?? null
       );
+    },
+
+    async listSettings(input) {
+      return db
+        .selectFrom('project_ai_chat_settings')
+        .selectAll()
+        .where('project_id', '=', input.projectId)
+        .execute();
+    },
+
+    async deleteSettings(input) {
+      const result = await db
+        .deleteFrom('project_ai_chat_settings')
+        .where('project_id', '=', input.projectId)
+        .where('chat_key', '=', input.chatKey)
+        .executeTakeFirst();
+
+      return (result.numDeletedRows ?? 0n) > 0n;
     },
 
     async upsertSettings(input) {

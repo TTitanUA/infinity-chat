@@ -549,6 +549,14 @@ export const updateProjectAiChatSettingsInputSchema = z
     });
   });
 
+export const listProjectAiChatSettingsInputSchema = z
+  .object({ projectId: entityIdSchema })
+  .strict();
+
+export const deleteProjectAiChatSettingsInputSchema = z
+  .object({ projectId: entityIdSchema, chatKey: projectAiChatKeySchema })
+  .strict();
+
 export const updateProjectDetailsInputSchema = z
   .object({
     id: entityIdSchema,
@@ -2312,6 +2320,14 @@ export const ipcContracts = {
   'projectAiChats:updateSettings': {
     input: updateProjectAiChatSettingsInputSchema,
     output: projectAiChatSettingsDtoSchema,
+  },
+  'projectAiChats:listSettings': {
+    input: listProjectAiChatSettingsInputSchema,
+    output: z.array(projectAiChatSettingsDtoSchema),
+  },
+  'projectAiChats:deleteSettings': {
+    input: deleteProjectAiChatSettingsInputSchema,
+    output: z.object({ deleted: z.boolean() }).strict(),
   },
   'projects:updateDetails': {
     input: updateProjectDetailsInputSchema,

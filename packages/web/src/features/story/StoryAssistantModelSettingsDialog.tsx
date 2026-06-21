@@ -241,7 +241,7 @@ export function StoryAssistantModelSettingsDialog({
   );
 }
 
-type NumberSliderControlProps = {
+export type NumberSliderControlProps = {
   readonly disabled: boolean;
   readonly label: string;
   readonly max: number;
@@ -251,7 +251,7 @@ type NumberSliderControlProps = {
   readonly value: number;
 };
 
-function NumberSliderControl({
+export function NumberSliderControl({
   disabled,
   label,
   max,

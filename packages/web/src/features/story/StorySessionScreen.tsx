@@ -78,6 +78,7 @@ export function StorySessionScreen({
   const [isDirectionDialogOpen, setIsDirectionDialogOpen] = useState(false);
   const [directionDraft, setDirectionDraft] = useState<SceneDirectionFormDraft | null>(null);
   const [isModelDialogOpen, setIsModelDialogOpen] = useState(false);
+  const [isNpcSamplingDialogOpen, setIsNpcSamplingDialogOpen] = useState(false);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
@@ -183,6 +184,15 @@ export function StorySessionScreen({
   );
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
   const playerRole = useMemo(() => getScenePlayerRole(currentSession), [currentSession]);
+  // Список НПС для настроек генерации = персонажи проекта без персонажа-игрока (per-NPC sampling
+  // проектно-скоупленный: применяется к НПС, когда он отыгрывает в любой сцене).
+  const samplingNpcs = useMemo(
+    () =>
+      (charactersQuery.data ?? [])
+        .filter((character) => character.id !== playerRole.playerRoleEntityId)
+        .map((character) => ({ entityId: character.id, label: character.label })),
+    [charactersQuery.data, playerRole.playerRoleEntityId],
+  );
   const sceneDirection = useMemo(() => getSceneDirection(currentSession), [currentSession]);
   const lengthSignals = useMemo(
     () => getSceneLengthSignals(messages, currentSession),
@@ -717,6 +727,12 @@ export function StorySessionScreen({
           onClose: () => setIsModelDialogOpen(false),
           onSelect: (modelId) => updateProjectModelMutation.mutate(modelId),
         },
+        npcSampling: {
+          isOpen: isNpcSamplingDialogOpen,
+          npcs: samplingNpcs,
+          onClose: () => setIsNpcSamplingDialogOpen(false),
+          projectId,
+        },
         regenerate: {
           error:
             regenerateNarratorMutation.isError &&
@@ -834,8 +850,10 @@ export function StorySessionScreen({
         onDirectionOpen: handleDirectionDialogOpen,
         sceneDirectionLabel: getSceneDirectionSummaryLabel(sceneDirection),
         isModelActionDisabled,
+        isNpcSamplingActionDisabled: false,
         modelActionLabel: currentProjectModelLabel,
         onModelOpen: () => setIsModelDialogOpen(true),
+        onNpcSamplingOpen: () => setIsNpcSamplingDialogOpen(true),
         pendingCompletionReviewAvailable: pendingCompletionReview !== null,
         sceneCheckpointActionLabel,
         sceneCheckpointReviewCount,

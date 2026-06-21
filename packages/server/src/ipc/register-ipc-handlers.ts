@@ -139,6 +139,18 @@ export function createHandlers(
           ipcContracts['projectAiChats:updateSettings'].input.parse(payload),
         ),
       ),
+    'projectAiChats:listSettings': async (payload) =>
+      ok(
+        await services.projectAiChats.listSettings(
+          ipcContracts['projectAiChats:listSettings'].input.parse(payload),
+        ),
+      ),
+    'projectAiChats:deleteSettings': async (payload) =>
+      ok(
+        await services.projectAiChats.deleteSettings(
+          ipcContracts['projectAiChats:deleteSettings'].input.parse(payload),
+        ),
+      ),
     'projects:updateDetails': async (payload) =>
       ok(
         await services.projects.updateDetails(

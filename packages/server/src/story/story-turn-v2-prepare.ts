@@ -17,6 +17,11 @@ import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import { formatStorySceneActiveGoalTexts, type StoryMechanicsState } from '@shared/story-state';
+import {
+  buildStoryStageSamplingOverride,
+  mergeStoryStageSamplingIntoSettings,
+  storyNpcSamplingChatKey,
+} from '@shared/story-stage-sampling';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import type { StoryCandidateSource } from './story-candidate-pool';
@@ -53,7 +58,12 @@ import {
 export async function prepareStoryV2Turn(input: {
   readonly repositories: Pick<
     Repositories,
-    'memory' | 'storySubjective' | 'storyCharacterAgents' | 'storyCodex' | 'providers'
+    | 'memory'
+    | 'storySubjective'
+    | 'storyCharacterAgents'
+    | 'storyCodex'
+    | 'providers'
+    | 'projectAiChatSettings'
   >;
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
@@ -80,24 +90,50 @@ export async function prepareStoryV2Turn(input: {
   const presentEntityIds = collectStoryPresentEntityIds(input.sceneSetup);
   const refByEntityId = new Map(input.storyEntityRefs.map((ref) => [ref.id, ref]));
 
-  const [subjectiveRows, personaConfigs, memoryRows, relationRows, rerankerSelection] =
-    await Promise.all([
-      input.repositories.storySubjective.listStatesForHolders({
-        projectId: input.project.id,
-        sessionId: input.session.id,
-        holderEntityIds: aiPersonalEntityIds,
-      }),
-      input.repositories.storyCharacterAgents.listEnabledByEntityIds({
-        projectId: input.project.id,
-        entityIds: aiPersonalEntityIds,
-      }),
-      input.repositories.memory.listProjectMemory({
-        projectId: input.project.id,
-        sessionId: input.session.id,
-      }),
-      input.repositories.storyCodex.listRelations({ projectId: input.project.id }),
-      resolveStoryRerankerSelection(input.repositories, input.project),
-    ]);
+  const [
+    subjectiveRows,
+    personaConfigs,
+    memoryRows,
+    relationRows,
+    rerankerSelection,
+    stageSamplingRows,
+  ] = await Promise.all([
+    input.repositories.storySubjective.listStatesForHolders({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      holderEntityIds: aiPersonalEntityIds,
+    }),
+    input.repositories.storyCharacterAgents.listEnabledByEntityIds({
+      projectId: input.project.id,
+      entityIds: aiPersonalEntityIds,
+    }),
+    input.repositories.memory.listProjectMemory({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+    }),
+    input.repositories.storyCodex.listRelations({ projectId: input.project.id }),
+    resolveStoryRerankerSelection(input.repositories, input.project),
+    input.repositories.projectAiChatSettings.listSettings({ projectId: input.project.id }),
+  ]);
+
+  // Per-NPC sampling (story-npc-<entityId>): свои temperature/top_p/… поверх модели проекта. Строки
+  // нет → НПС наследует базовые settings провайдера. Карта по chat_key для O(1) поиска per holder.
+  const stageSamplingByChatKey = new Map(stageSamplingRows.map((row) => [row.chat_key, row]));
+  const npcSamplingByEntityId = new Map(
+    aiPersonalEntityIds.map((entityId) => {
+      const row = stageSamplingByChatKey.get(storyNpcSamplingChatKey(entityId));
+      const override =
+        row === undefined
+          ? null
+          : buildStoryStageSamplingOverride({
+              temperature: row.temperature,
+              topP: row.top_p,
+              settings: decodeJson<JsonValue>(row.settings_json),
+            });
+
+      return [entityId, mergeStoryStageSamplingIntoSettings(input.settings, override)];
+    }),
+  );
 
   const subjectiveContextBlocks = buildStorySubjectiveContextByHolder({
     holderEntityIds: aiPersonalEntityIds,
@@ -153,6 +189,7 @@ export async function prepareStoryV2Turn(input: {
       profileContextBlock: profileContextByHolder.get(entityId) ?? '',
       currentThought: focus?.currentThought ?? null,
       drive: focus?.drive ?? null,
+      samplingSettings: npcSamplingByEntityId.get(entityId) ?? input.settings,
     };
   });
 

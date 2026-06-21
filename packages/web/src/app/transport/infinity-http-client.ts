@@ -68,6 +68,8 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
     projectAiChats: {
       getSettings: (input) => invokeDomain('projectAiChats:getSettings', input),
       updateSettings: (input) => invokeDomain('projectAiChats:updateSettings', input),
+      listSettings: (input) => invokeDomain('projectAiChats:listSettings', input),
+      deleteSettings: (input) => invokeDomain('projectAiChats:deleteSettings', input),
     },
     sessions: {
       list: (input) => invokeDomain('sessions:list', input),

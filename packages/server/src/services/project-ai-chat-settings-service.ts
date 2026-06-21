@@ -9,6 +9,12 @@ export type ProjectAiChatSettingsService = {
   updateSettings(
     input: IpcRequest<'projectAiChats:updateSettings'>,
   ): Promise<IpcResponse<'projectAiChats:updateSettings'>>;
+  listSettings(
+    input: IpcRequest<'projectAiChats:listSettings'>,
+  ): Promise<IpcResponse<'projectAiChats:listSettings'>>;
+  deleteSettings(
+    input: IpcRequest<'projectAiChats:deleteSettings'>,
+  ): Promise<IpcResponse<'projectAiChats:deleteSettings'>>;
 };
 
 export function createProjectAiChatSettingsService(
@@ -66,6 +72,21 @@ export function createProjectAiChatSettingsService(
           settings: parsed.settings,
         }),
       );
+    },
+
+    async listSettings(input) {
+      const parsed = ipcContracts['projectAiChats:listSettings'].input.parse(input);
+      const rows = await repositories.projectAiChatSettings.listSettings({
+        projectId: parsed.projectId,
+      });
+
+      return rows.map(mapProjectAiChatSettings);
+    },
+
+    async deleteSettings(input) {
+      const parsed = ipcContracts['projectAiChats:deleteSettings'].input.parse(input);
+
+      return { deleted: await repositories.projectAiChatSettings.deleteSettings(parsed) };
     },
   };
 }

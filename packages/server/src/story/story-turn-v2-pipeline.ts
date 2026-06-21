@@ -64,6 +64,9 @@ export type StoryV2Npc = {
   // Текущий фокус для rerank-запроса (B3): сырые summary активной скрытой мысли и драйва, либо null.
   readonly currentThought: string | null;
   readonly drive: string | null;
+  // Per-NPC settings провайдера с наложенным sampling этого НПС (temperature/top_p/…). Если у НПС
+  // нет своей строки настроек — это базовые settings провайдера (наследование модели проекта).
+  readonly samplingSettings: JsonValue;
 };
 
 export type StoryV2NpcTurnDebug = {
@@ -275,7 +278,9 @@ export async function runStoryTurnV2Pipeline(input: {
       adapter: input.adapter,
       providerId: input.providerId,
       model: input.model,
-      settings: input.settings,
+      // Per-NPC sampling (temperature/top_p/…) поверх модели проекта; при отсутствии своей строки
+      // настроек — базовые settings провайдера (см. samplingSettings в prepare).
+      settings: npc.samplingSettings,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       persona: npc.persona,
       sceneView,

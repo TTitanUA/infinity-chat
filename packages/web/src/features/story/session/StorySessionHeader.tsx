@@ -14,6 +14,7 @@ export type StorySessionHeaderProps = {
   readonly contextActionLabel: string;
   readonly isDirectionActionDisabled: boolean;
   readonly isModelActionDisabled: boolean;
+  readonly isNpcSamplingActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly lengthSignals: SceneLengthSignals;
   readonly modelActionLabel: string;
@@ -22,6 +23,7 @@ export type StorySessionHeaderProps = {
   readonly onContextOpen: () => void;
   readonly onDirectionOpen: () => void;
   readonly onModelOpen: () => void;
+  readonly onNpcSamplingOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
@@ -45,6 +47,7 @@ export function StorySessionHeader({
   contextActionLabel,
   isDirectionActionDisabled,
   isModelActionDisabled,
+  isNpcSamplingActionDisabled,
   isRoleActionDisabled,
   lengthSignals,
   modelActionLabel,
@@ -53,6 +56,7 @@ export function StorySessionHeader({
   onContextOpen,
   onDirectionOpen,
   onModelOpen,
+  onNpcSamplingOpen,
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
@@ -99,12 +103,14 @@ export function StorySessionHeader({
         contextActionLabel={contextActionLabel}
         isDirectionActionDisabled={isDirectionActionDisabled}
         isModelActionDisabled={isModelActionDisabled}
+        isNpcSamplingActionDisabled={isNpcSamplingActionDisabled}
         isRoleActionDisabled={isRoleActionDisabled}
         modelActionLabel={modelActionLabel}
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
         onDirectionOpen={onDirectionOpen}
         onModelOpen={onModelOpen}
+        onNpcSamplingOpen={onNpcSamplingOpen}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}

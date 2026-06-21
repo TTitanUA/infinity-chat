@@ -50,6 +50,7 @@ function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, '
     subjectiveContextBlock: 'Субъективный контекст персонажа:\nnone',
     currentThought: focus?.currentThought ?? null,
     drive: focus?.drive ?? null,
+    samplingSettings: {},
   };
 }
 

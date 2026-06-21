@@ -2,6 +2,7 @@ import type { ComponentProps, JSX, ReactNode } from 'react';
 import type { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
 import { ContextUsageDialog as ContextUsageDialogComponent } from '@features/chat/ContextUsageDialog';
 import { StorySceneCheckpointDialog } from '../StorySceneCheckpointDialog';
+import { StoryStageSamplingDialog } from '../StoryStageSamplingDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
 import { StorySceneDirectionDialog } from './StorySceneDirectionDialog';
@@ -45,6 +46,9 @@ export type StorySessionDialogsProps = {
   readonly model: ComponentProps<typeof StorySceneModelDialog> & {
     readonly isOpen: boolean;
   };
+  readonly npcSampling: ComponentProps<typeof StoryStageSamplingDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
     readonly isOpen: boolean;
   };
@@ -64,6 +68,7 @@ export function StorySessionDialogs({
   debug,
   direction,
   model,
+  npcSampling,
   regenerate,
   role,
   sceneCheckpoints,
@@ -85,6 +90,13 @@ export function StorySessionDialogs({
         <StorySceneDirectionDialog {...direction} direction={direction.direction} />
       ) : null}
       {model.isOpen ? <StorySceneModelDialog {...model} /> : null}
+      {npcSampling.isOpen ? (
+        <StoryStageSamplingDialog
+          npcs={npcSampling.npcs}
+          onClose={npcSampling.onClose}
+          projectId={npcSampling.projectId}
+        />
+      ) : null}
       {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}
       {trace.dialog}
     </>

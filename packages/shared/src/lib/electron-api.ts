@@ -86,6 +86,12 @@ export type ProjectAiChatsBridge = {
   readonly updateSettings: (
     input: IpcRequest<'projectAiChats:updateSettings'>,
   ) => Promise<IpcResponse<'projectAiChats:updateSettings'>>;
+  readonly listSettings: (
+    input: IpcRequest<'projectAiChats:listSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:listSettings'>>;
+  readonly deleteSettings: (
+    input: IpcRequest<'projectAiChats:deleteSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:deleteSettings'>>;
 };
 
 export type SessionsBridge = {

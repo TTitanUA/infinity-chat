@@ -6,6 +6,7 @@ import {
   FileText,
   Gauge,
   ScrollText,
+  SlidersHorizontal,
   UserRound,
 } from 'lucide-react';
 import type { JSX } from 'react';
@@ -20,12 +21,14 @@ export type StorySessionToolsSurfaceProps = {
   readonly contextActionLabel: string;
   readonly isDirectionActionDisabled: boolean;
   readonly isModelActionDisabled: boolean;
+  readonly isNpcSamplingActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly modelActionLabel: string;
   readonly onCompleteScene: () => void;
   readonly onContextOpen: () => void;
   readonly onDirectionOpen: () => void;
   readonly onModelOpen: () => void;
+  readonly onNpcSamplingOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
@@ -48,12 +51,14 @@ export function StorySessionToolsSurface({
   contextActionLabel,
   isDirectionActionDisabled,
   isModelActionDisabled,
+  isNpcSamplingActionDisabled,
   isRoleActionDisabled,
   modelActionLabel,
   onCompleteScene,
   onContextOpen,
   onDirectionOpen,
   onModelOpen,
+  onNpcSamplingOpen,
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
@@ -116,6 +121,14 @@ export function StorySessionToolsSurface({
         onClick={onRoleOpen}
       >
         <UserRound aria-hidden="true" size={16} />
+      </IconButton>
+      <IconButton
+        className={styles.headerToolButton}
+        disabled={isNpcSamplingActionDisabled}
+        label="Настройки генерации НПС и рассказчика"
+        onClick={onNpcSamplingOpen}
+      >
+        <SlidersHorizontal aria-hidden="true" size={16} />
       </IconButton>
       <IconButton
         className={styles.headerToolButton}

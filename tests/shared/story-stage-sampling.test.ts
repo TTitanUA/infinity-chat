@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildStoryStageSamplingOverride,
+  isStoryStageSamplingChatKey,
+  mergeStoryStageSamplingIntoSettings,
+  parseStoryNpcSamplingChatKey,
+  STORY_NARRATOR_SAMPLING_CHAT_KEY,
+  storyNpcSamplingChatKey,
+} from '@shared/story-stage-sampling';
+
+describe('story stage sampling chat keys', () => {
+  it('round-trips an NPC entity id through its chat key', () => {
+    const entityId = '642ac78f-11f5-4c44-b073-d047213912be';
+    const key = storyNpcSamplingChatKey(entityId);
+
+    expect(key).toBe(`story-npc-${entityId}`);
+    expect(parseStoryNpcSamplingChatKey(key)).toBe(entityId);
+    expect(isStoryStageSamplingChatKey(key)).toBe(true);
+  });
+
+  it('recognizes the narrator key and rejects unrelated keys', () => {
+    expect(isStoryStageSamplingChatKey(STORY_NARRATOR_SAMPLING_CHAT_KEY)).toBe(true);
+    expect(parseStoryNpcSamplingChatKey('story-narrator')).toBeNull();
+    expect(isStoryStageSamplingChatKey('story-draft')).toBe(false);
+    expect(parseStoryNpcSamplingChatKey('story-relations')).toBeNull();
+  });
+});
+
+describe('buildStoryStageSamplingOverride', () => {
+  it('always carries temperature/topP and only the non-null extras', () => {
+    const override = buildStoryStageSamplingOverride({
+      temperature: 0.4,
+      topP: 0.85,
+      settings: { topK: 30, maxTokens: 2048, samplingPreset: 'custom' },
+    });
+
+    expect(override).toEqual({ temperature: 0.4, topP: 0.85, topK: 30, maxTokens: 2048 });
+  });
+
+  it("omits reasoningEffort when it is 'auto' (inherit), keeps it otherwise", () => {
+    expect(
+      buildStoryStageSamplingOverride({ temperature: 0.7, topP: 1, settings: {} }),
+    ).toEqual({ temperature: 0.7, topP: 1 });
+
+    expect(
+      buildStoryStageSamplingOverride({
+        temperature: 0.7,
+        topP: 1,
+        settings: { reasoningEffort: 'high' },
+      }),
+    ).toEqual({ temperature: 0.7, topP: 1, reasoningEffort: 'high' });
+  });
+});
+
+describe('mergeStoryStageSamplingIntoSettings', () => {
+  it('returns the base unchanged when there is no override row', () => {
+    const base = { apiKey: 'k', baseUrl: 'http://x', temperature: 0.9 };
+
+    expect(mergeStoryStageSamplingIntoSettings(base, null)).toBe(base);
+  });
+
+  it('overlays the override onto the provider settings, preserving non-sampling keys', () => {
+    const base = { apiKey: 'k', baseUrl: 'http://x', temperature: 0.9, topP: 0.95 };
+    const override = buildStoryStageSamplingOverride({
+      temperature: 0.3,
+      topP: 0.8,
+      settings: { topK: 20 },
+    });
+
+    expect(mergeStoryStageSamplingIntoSettings(base, override)).toEqual({
+      apiKey: 'k',
+      baseUrl: 'http://x',
+      temperature: 0.3,
+      topP: 0.8,
+      topK: 20,
+    });
+  });
+});
