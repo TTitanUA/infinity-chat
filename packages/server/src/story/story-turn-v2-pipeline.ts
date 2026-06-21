@@ -33,7 +33,7 @@ import {
 } from './story-reranker';
 import {
   runStoryScenePlanner,
-  selectActiveStoryNpcEntityIds,
+  selectStoryReactorCandidates,
   type StoryActiveNpc,
 } from './story-v2-planner';
 import { buildStoryWriterRerankQuery, buildStoryWriterTurnInstruction } from './story-writer';
@@ -136,7 +136,7 @@ export async function runStoryTurnV2Pipeline(input: {
   });
 
   const npcByEntityId = new Map(input.npcs.map((npc) => [npc.entityId, npc]));
-  const activeEntityIds = selectActiveStoryNpcEntityIds({
+  const { presentNpcEntityIds, addressedEntityIds } = selectStoryReactorCandidates({
     npcs: input.npcs.map((npc) => ({
       entityId: npc.entityId,
       names: npc.names,
@@ -145,13 +145,15 @@ export async function runStoryTurnV2Pipeline(input: {
     present: input.shared.present,
     visibleAction: stimulus.visibleAction,
   });
-  const activeNpcs: StoryActiveNpc[] = activeEntityIds.map((entityId) => ({
+  const presentNpcs: StoryActiveNpc[] = presentNpcEntityIds.map((entityId) => ({
     entityId,
     label: npcByEntityId.get(entityId)?.label ?? entityId,
     initiative: npcByEntityId.get(entityId)?.persona.initiative ?? 'med',
   }));
 
   let plannerTrace: StoryStageTrace | null = null;
+  // Планировщик выбирает реагирующих среди present (dag = реакторы) и их порядок; адресованные —
+  // гарантированный пол. Финальный активный набор — узлы dag (см. story-v2-planner).
   const planner = await runStoryScenePlanner({
     adapter: input.adapter,
     providerId: input.providerId,
@@ -159,12 +161,14 @@ export async function runStoryTurnV2Pipeline(input: {
     settings: input.settings,
     plannerView: selectStoryPlannerSceneView(input.shared),
     stimulus,
-    activeNpcs,
+    presentNpcs,
+    addressedEntityIds,
     captureTrace: (trace) => {
       plannerTrace = trace;
     },
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
+  const activeEntityIds = planner.dag.map((node) => node.npcEntityId);
 
   // Per-NPC rerank: каждому активному НПС — свой top-k под его агенду/фокус.
   const npcQueryByEntityId = new Map(

@@ -3,12 +3,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import {
-  normalizeStoryPlannerOutput,
+  normalizeStoryReactorPlan,
   runStoryScenePlanner,
-  selectActiveStoryNpcEntityIds,
+  selectStoryReactorCandidates,
   StoryPlannerError,
   type StoryActiveNpc,
 } from '@main/story/story-v2-planner';
+import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import type { StoryPlannerOutput } from '@shared/story-scene-memory';
 import type { StoryPlannerSceneView, StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
 
@@ -24,10 +25,16 @@ const PLANNER_VIEW: StoryPlannerSceneView = {
 
 const STIMULUS: StoryPublicPlayerStimulus = { visibleAction: 'я вхожу', oocDirective: '' };
 
-const ACTIVE: StoryActiveNpc[] = [
+const PRESENT: StoryActiveNpc[] = [
   { entityId: 'anna', label: 'Анна' },
   { entityId: 'max', label: 'Макс' },
 ];
+
+function initiativeMap(
+  entries: ReadonlyArray<readonly [string, StoryInitiativeScale]>,
+): ReadonlyMap<string, StoryInitiativeScale> {
+  return new Map(entries);
+}
 
 function adapterReturning(...contents: string[]): ProviderAdapter {
   const queue = [...contents];
@@ -41,111 +48,130 @@ function adapterReturning(...contents: string[]): ProviderAdapter {
   return { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
 }
 
-describe('selectActiveStoryNpcEntityIds', () => {
+describe('selectStoryReactorCandidates', () => {
   const npcs = [
     { entityId: 'anna', names: ['Анна'] },
     { entityId: 'max', names: ['Макс'] },
     { entityId: 'ghost', names: ['Призрак'] },
   ];
 
-  it('keeps only present NPCs named verbatim in the visible action', () => {
+  it('returns all present NPCs as candidates and the named ones as the addressed floor', () => {
     expect(
-      selectActiveStoryNpcEntityIds({ npcs, present: ['anna', 'max'], visibleAction: 'Анна, привет' }),
-    ).toEqual(['anna']);
+      selectStoryReactorCandidates({ npcs, present: ['anna', 'max'], visibleAction: 'Анна, привет' }),
+    ).toEqual({ presentNpcEntityIds: ['anna', 'max'], addressedEntityIds: ['anna'] });
   });
 
-  it('falls back to all present NPCs when none are matched (incl. declined names)', () => {
-    // Naive substring matching misses Russian declensions ("Анну" != "Анна");
-    // the safe fallback keeps every present NPC active so the scene never goes quiet.
-    expect(
-      selectActiveStoryNpcEntityIds({ npcs, present: ['anna', 'max'], visibleAction: 'смотрю на Анну' }),
-    ).toEqual(['anna', 'max']);
-    expect(
-      selectActiveStoryNpcEntityIds({ npcs, present: ['anna', 'max'], visibleAction: 'я молчу' }),
-    ).toEqual(['anna', 'max']);
-  });
-
-  it('returns the single present NPC without mention matching', () => {
-    expect(
-      selectActiveStoryNpcEntityIds({ npcs, present: ['anna'], visibleAction: 'тишина' }),
-    ).toEqual(['anna']);
-  });
-
-  it('keeps a high-initiative NPC active even when only another is named', () => {
-    const withInitiative = [
-      { entityId: 'anna', names: ['Анна'], initiative: 'med' as const },
-      { entityId: 'max', names: ['Макс'], initiative: 'high' as const },
-    ];
+  it('matches names case- and ё-insensitively', () => {
+    const withYo = [{ entityId: 'artem', names: ['Артем'] }, { entityId: 'max', names: ['Макс'] }];
 
     expect(
-      selectActiveStoryNpcEntityIds({
-        npcs: withInitiative,
-        present: ['anna', 'max'],
-        visibleAction: 'Анна, привет',
+      selectStoryReactorCandidates({
+        npcs: withYo,
+        present: ['artem', 'max'],
+        visibleAction: 'АРТЁМ, стой!',
       }),
-    ).toEqual(['anna', 'max']);
+    ).toEqual({ presentNpcEntityIds: ['artem', 'max'], addressedEntityIds: ['artem'] });
   });
 
-  it('drops a low-initiative NPC when nobody is named, keeping the non-low one', () => {
-    const withInitiative = [
-      { entityId: 'anna', names: ['Анна'], initiative: 'low' as const },
-      { entityId: 'max', names: ['Макс'], initiative: 'med' as const },
-    ];
-
+  it('addresses nobody when no present NPC is named verbatim', () => {
     expect(
-      selectActiveStoryNpcEntityIds({
-        npcs: withInitiative,
-        present: ['anna', 'max'],
-        visibleAction: 'я молчу',
-      }),
-    ).toEqual(['max']);
+      selectStoryReactorCandidates({ npcs, present: ['anna', 'max'], visibleAction: 'я молчу' }),
+    ).toEqual({ presentNpcEntityIds: ['anna', 'max'], addressedEntityIds: [] });
   });
 
-  it('keeps every present NPC when all are low and none are named (scene must not go quiet)', () => {
-    const allLow = [
-      { entityId: 'anna', names: ['Анна'], initiative: 'low' as const },
-      { entityId: 'max', names: ['Макс'], initiative: 'low' as const },
-    ];
-
+  it('excludes non-present NPCs from candidates and addressed', () => {
     expect(
-      selectActiveStoryNpcEntityIds({
-        npcs: allLow,
-        present: ['anna', 'max'],
-        visibleAction: 'я молчу',
+      selectStoryReactorCandidates({
+        npcs,
+        present: ['anna'],
+        visibleAction: 'Призрак, ты тут?',
       }),
-    ).toEqual(['anna', 'max']);
+    ).toEqual({ presentNpcEntityIds: ['anna'], addressedEntityIds: [] });
   });
 });
 
-describe('normalizeStoryPlannerOutput', () => {
-  it('forces nodes to exactly the active set and filters dependencies', () => {
+describe('normalizeStoryReactorPlan', () => {
+  const present = ['anna', 'max', 'sam'];
+  const initiative = initiativeMap([
+    ['anna', 'med'],
+    ['max', 'med'],
+    ['sam', 'med'],
+  ]);
+
+  it('keeps only the planner-chosen reactors (the rest stay silent)', () => {
     const parsed: StoryPlannerOutput = {
-      dag: [
-        { npcEntityId: 'max', dependsOn: ['anna', 'max', 'ghost', 'anna'] },
-        { npcEntityId: 'ghost', dependsOn: [] },
-      ],
-      beatHint: 'двигай к ссоре',
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: 'к ссоре',
     };
 
-    const normalized = normalizeStoryPlannerOutput(parsed, ['anna', 'max']);
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
 
-    expect(normalized.dag).toEqual([
-      { npcEntityId: 'anna', dependsOn: [] },
-      { npcEntityId: 'max', dependsOn: ['anna'] },
-    ]);
-    expect(normalized.beatHint).toBe('двигай к ссоре');
+    expect(normalized.dag).toEqual([{ npcEntityId: 'max', dependsOn: [] }]);
+    expect(normalized.beatHint).toBe('к ссоре');
   });
 
-  it('breaks dependency cycles into a flat independent set', () => {
+  it('always includes addressed NPCs even if the planner omitted them, putting them first', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'sam', dependsOn: [] }],
+      beatHint: null,
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, ['anna'], initiative);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'sam']);
+  });
+
+  it('caps the crowd to two reactors when nobody is addressed', () => {
     const parsed: StoryPlannerOutput = {
       dag: [
-        { npcEntityId: 'anna', dependsOn: ['max'] },
+        { npcEntityId: 'anna', dependsOn: [] },
+        { npcEntityId: 'max', dependsOn: [] },
+        { npcEntityId: 'sam', dependsOn: [] },
+      ],
+      beatHint: null,
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
+  });
+
+  it('lifts the cap to the number of explicitly addressed NPCs', () => {
+    const parsed: StoryPlannerOutput = { dag: [], beatHint: null };
+
+    const normalized = normalizeStoryReactorPlan(
+      parsed,
+      present,
+      ['anna', 'max', 'sam'],
+      initiative,
+    );
+
+    expect(normalized.dag.map((node) => node.npcEntityId).sort()).toEqual(['anna', 'max', 'sam']);
+  });
+
+  it('falls back to the top-initiative NPC when nobody reacts and nobody is addressed', () => {
+    const parsed: StoryPlannerOutput = { dag: [], beatHint: null };
+    const skewed = initiativeMap([
+      ['anna', 'low'],
+      ['max', 'high'],
+      ['sam', 'med'],
+    ]);
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], skewed);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['max']);
+  });
+
+  it('filters dependencies to reactors and breaks cycles into a flat set', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [
+        { npcEntityId: 'anna', dependsOn: ['max', 'ghost'] },
         { npcEntityId: 'max', dependsOn: ['anna'] },
       ],
       beatHint: null,
     };
 
-    const normalized = normalizeStoryPlannerOutput(parsed, ['anna', 'max']);
+    const normalized = normalizeStoryReactorPlan(parsed, ['anna', 'max'], [], initiative);
 
     expect(normalized.dag).toEqual([
       { npcEntityId: 'anna', dependsOn: [] },
@@ -155,7 +181,7 @@ describe('normalizeStoryPlannerOutput', () => {
 });
 
 describe('runStoryScenePlanner', () => {
-  it('returns a trivial DAG without calling the model for a single NPC', async () => {
+  it('returns a trivial DAG without calling the model for a single present NPC', async () => {
     const adapter = adapterReturning();
 
     const result = await runStoryScenePlanner({
@@ -165,14 +191,14 @@ describe('runStoryScenePlanner', () => {
       settings: {},
       plannerView: PLANNER_VIEW,
       stimulus: STIMULUS,
-      activeNpcs: [{ entityId: 'anna', label: 'Анна' }],
+      presentNpcs: [{ entityId: 'anna', label: 'Анна' }],
     });
 
     expect(result).toEqual({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null });
     expect(adapter.completeChat).not.toHaveBeenCalled();
   });
 
-  it('parses a valid planner DAG and normalizes it', async () => {
+  it('parses a valid reactor DAG and normalizes it', async () => {
     const adapter = adapterReturning(
       '```json\n{"dag":[{"npcEntityId":"anna","dependsOn":[]},{"npcEntityId":"max","dependsOn":["anna"],"initiative":true}],"beatHint":"к развязке"}\n```',
     );
@@ -184,7 +210,7 @@ describe('runStoryScenePlanner', () => {
       settings: {},
       plannerView: PLANNER_VIEW,
       stimulus: STIMULUS,
-      activeNpcs: ACTIVE,
+      presentNpcs: PRESENT,
     });
 
     expect(result.dag).toEqual([
@@ -192,6 +218,47 @@ describe('runStoryScenePlanner', () => {
       { npcEntityId: 'max', dependsOn: ['anna'], initiative: true },
     ]);
     expect(result.beatHint).toBe('к развязке');
+  });
+
+  it('caps a planner that activates the whole crowd', async () => {
+    const adapter = adapterReturning(
+      '{"dag":[{"npcEntityId":"anna","dependsOn":[]},{"npcEntityId":"max","dependsOn":[]},{"npcEntityId":"sam","dependsOn":[]}],"beatHint":null}',
+    );
+
+    const result = await runStoryScenePlanner({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: [
+        { entityId: 'anna', label: 'Анна' },
+        { entityId: 'max', label: 'Макс' },
+        { entityId: 'sam', label: 'Сэм' },
+      ],
+    });
+
+    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
+  });
+
+  it('guarantees an addressed NPC reacts even if the planner ignored it', async () => {
+    const adapter = adapterReturning(
+      '{"dag":[{"npcEntityId":"max","dependsOn":[]}],"beatHint":null}',
+    );
+
+    const result = await runStoryScenePlanner({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: PRESENT,
+      addressedEntityIds: ['anna'],
+    });
+
+    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
   });
 
   it('retries on unparseable output then succeeds', async () => {
@@ -207,7 +274,7 @@ describe('runStoryScenePlanner', () => {
       settings: {},
       plannerView: PLANNER_VIEW,
       stimulus: STIMULUS,
-      activeNpcs: ACTIVE,
+      presentNpcs: PRESENT,
     });
 
     expect(result.dag).toHaveLength(2);
@@ -225,7 +292,7 @@ describe('runStoryScenePlanner', () => {
         settings: {},
         plannerView: PLANNER_VIEW,
         stimulus: STIMULUS,
-        activeNpcs: ACTIVE,
+        presentNpcs: PRESENT,
       }),
     ).rejects.toBeInstanceOf(StoryPlannerError);
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);

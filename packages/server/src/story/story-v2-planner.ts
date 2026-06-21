@@ -39,39 +39,57 @@ type StoryFocusNpc = {
   readonly initiative?: StoryInitiativeScale;
 };
 
-// Детерминированный фокус (Ф6.2 — мягкий приор инициативы, не жёсткий оверрайд):
-// активны упомянутые в видимом действии + все present с initiative='high' (берут слово сами).
-// Если никто не упомянут и нет high — активны present без 'low' (а если все low — все present,
-// сцена не должна замолкать).
-export function selectActiveStoryNpcEntityIds(input: {
+export type StoryReactorCandidates = {
+  // Все present-НПС — кандидаты, из которых планировщик выбирает реагирующих.
+  readonly presentNpcEntityIds: string[];
+  // Детерминированный пол: к кому игрок обратился по имени — они реагируют всегда.
+  readonly addressedEntityIds: string[];
+};
+
+// Мягкое сравнение имён: регистр + ё→е. Склонения/уменьшительные осознанно НЕ ловим здесь —
+// это лишь гарантированный пол (addressed). Реальный выбор «кто реагирует» делает планировщик,
+// который видит всё видимое действие, поэтому консервативный матч безопасен (не ложно-включает).
+function normalizeStoryMatchText(value: string): string {
+  return value.toLocaleLowerCase('ru').replace(/ё/gu, 'е');
+}
+
+// Кандидаты на реакцию: present-набор (из кого выбирать) + addressed-пол (кого включить всегда).
+export function selectStoryReactorCandidates(input: {
   readonly npcs: readonly StoryFocusNpc[];
   readonly present: readonly string[];
   readonly visibleAction: string;
-}): string[] {
+}): StoryReactorCandidates {
   const presentSet = new Set(input.present);
   const presentNpcs = input.npcs.filter((npc) => presentSet.has(npc.entityId));
+  const action = normalizeStoryMatchText(input.visibleAction);
+  const addressed = presentNpcs.filter((npc) =>
+    npc.names.some((name) => {
+      const normalized = normalizeStoryMatchText(name.trim());
 
-  if (presentNpcs.length <= 1) {
-    return presentNpcs.map((npc) => npc.entityId);
-  }
-
-  const actionLower = input.visibleAction.toLowerCase();
-  const isMentioned = (npc: StoryFocusNpc): boolean =>
-    npc.names.some(
-      (name) => name.trim().length >= 3 && actionLower.includes(name.trim().toLowerCase()),
-    );
-  const initiativeOf = (npc: StoryFocusNpc): StoryInitiativeScale => npc.initiative ?? 'med';
-  const alwaysActive = presentNpcs.filter(
-    (npc) => isMentioned(npc) || initiativeOf(npc) === 'high',
+      return normalized.length >= 3 && action.includes(normalized);
+    }),
   );
 
-  if (alwaysActive.length > 0) {
-    return alwaysActive.map((npc) => npc.entityId);
-  }
+  return {
+    presentNpcEntityIds: presentNpcs.map((npc) => npc.entityId),
+    addressedEntityIds: addressed.map((npc) => npc.entityId),
+  };
+}
 
-  const nonLow = presentNpcs.filter((npc) => initiativeOf(npc) !== 'low');
+const STORY_INITIATIVE_RANK: Record<StoryInitiativeScale, number> = { high: 0, med: 1, low: 2 };
 
-  return (nonLow.length > 0 ? nonLow : presentNpcs).map((npc) => npc.entityId);
+// Кого взять, когда планировщик никого не выбрал и никто не назван: один с самой высокой
+// инициативой (стабильный тай-брейк — порядок present). Сцена получает ровно одного реактора,
+// а не всю толпу.
+function pickStoryTopInitiative(
+  presentIds: readonly string[],
+  initiativeById: ReadonlyMap<string, StoryInitiativeScale>,
+): string | undefined {
+  return [...presentIds].sort(
+    (left, right) =>
+      STORY_INITIATIVE_RANK[initiativeById.get(left) ?? 'med'] -
+      STORY_INITIATIVE_RANK[initiativeById.get(right) ?? 'med'],
+  )[0];
 }
 
 export async function runStoryScenePlanner(input: {
@@ -81,21 +99,35 @@ export async function runStoryScenePlanner(input: {
   readonly settings: JsonValue;
   readonly plannerView: StoryPlannerSceneView;
   readonly stimulus: StoryPublicPlayerStimulus;
-  readonly activeNpcs: readonly StoryActiveNpc[];
+  // Все present-НПС — кандидаты; планировщик выбирает из них реагирующих (dag) и порядок.
+  readonly presentNpcs: readonly StoryActiveNpc[];
+  // Адресованные по имени — гарантированный пол (войдут в реакторов всегда).
+  readonly addressedEntityIds?: readonly string[];
   readonly signal?: AbortSignal;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryPlannerOutput> {
-  const activeIds = input.activeNpcs.map((npc) => npc.entityId);
+  const presentIds = input.presentNpcs.map((npc) => npc.entityId);
+  const addressedEntityIds = (input.addressedEntityIds ?? []).filter((id) =>
+    presentIds.includes(id),
+  );
+  const initiativeById = new Map<string, StoryInitiativeScale>(
+    input.presentNpcs.map((npc) => [npc.entityId, npc.initiative ?? 'med']),
+  );
 
-  // Один НПС или меньше — order'ить нечего, не тратим вызов на тривиальный DAG.
-  if (activeIds.length <= 1) {
+  // Один present-НПС или меньше — выбирать/order'ить нечего, не тратим вызов.
+  if (presentIds.length <= 1) {
     return {
-      dag: activeIds.map((entityId) => ({ npcEntityId: entityId, dependsOn: [] })),
+      dag: presentIds.map((entityId) => ({ npcEntityId: entityId, dependsOn: [] })),
       beatHint: null,
     };
   }
 
-  const baseMessages = buildStoryPlannerMessages(input);
+  const baseMessages = buildStoryPlannerMessages({
+    plannerView: input.plannerView,
+    stimulus: input.stimulus,
+    presentNpcs: input.presentNpcs,
+    addressedEntityIds,
+  });
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= STORY_PLANNER_MAX_ATTEMPTS; attempt += 1) {
@@ -114,7 +146,7 @@ export async function runStoryScenePlanner(input: {
     const parsed = storyPlannerOutputSchema.safeParse(extractStoryJsonObject(completion.content));
 
     if (parsed.success) {
-      return normalizeStoryPlannerOutput(parsed.data, activeIds);
+      return normalizeStoryReactorPlan(parsed.data, presentIds, addressedEntityIds, initiativeById);
     }
 
     lastError = parsed.error;
@@ -126,22 +158,63 @@ export async function runStoryScenePlanner(input: {
   );
 }
 
-// Приводим выход планировщика к контракту: узлы = ровно активный набор (лишние выкидываем,
-// недостающих добавляем независимыми), зависимости — только на активных, без self-петель и
-// дубликатов; циклы (логически невозможное «A слышит B и B слышит A») разрываем в плоский набор.
-export function normalizeStoryPlannerOutput(
+// Верхняя граница реакторов на ход. Толпа не должна говорить вся сразу (жалоба #3); явное
+// обращение к нескольким НПС поднимает кап ровно до их числа.
+const STORY_REACTOR_BASE_CAP = 2;
+
+// Приводим выход планировщика к контракту реакторов: dag = подмножество present, которое реально
+// реагирует. Адресованные включаются всегда; если планировщик никого не выбрал — берём одного по
+// инициативе (сцена не молчит, но и не галдит); кап ограничивает число говорящих; зависимости —
+// только внутри реакторов, без self-петель/дублей; циклы разрываем в плоский набор.
+export function normalizeStoryReactorPlan(
   parsed: StoryPlannerOutput,
-  activeIds: readonly string[],
+  presentIds: readonly string[],
+  addressedIds: readonly string[],
+  initiativeById: ReadonlyMap<string, StoryInitiativeScale>,
 ): StoryPlannerOutput {
-  const active = new Set(activeIds);
+  const present = new Set(presentIds);
+  const addressed = [...new Set(addressedIds.filter((id) => present.has(id)))];
+
+  // Выбор планировщика (в порядке dag), только внутри present, без дублей.
+  const chosen: string[] = [];
+  const chosenSet = new Set<string>();
+
+  for (const node of parsed.dag) {
+    if (present.has(node.npcEntityId) && !chosenSet.has(node.npcEntityId)) {
+      chosenSet.add(node.npcEntityId);
+      chosen.push(node.npcEntityId);
+    }
+  }
+
+  // Адресованные — впереди (переживают кап), затем выбор планировщика.
+  const ordered = [...addressed];
+
+  for (const id of chosen) {
+    if (!ordered.includes(id)) {
+      ordered.push(id);
+    }
+  }
+
+  // Пол: хотя бы один реактор, когда present ≥ 2, но планировщик/адресация дали пусто.
+  if (ordered.length === 0) {
+    const top = pickStoryTopInitiative(presentIds, initiativeById);
+
+    if (top !== undefined) {
+      ordered.push(top);
+    }
+  }
+
+  const cap = Math.max(STORY_REACTOR_BASE_CAP, addressed.length);
+  const react = ordered.slice(0, cap);
+  const reactSet = new Set(react);
   const byId = new Map(
-    parsed.dag.filter((node) => active.has(node.npcEntityId)).map((node) => [node.npcEntityId, node]),
+    parsed.dag.filter((node) => reactSet.has(node.npcEntityId)).map((node) => [node.npcEntityId, node]),
   );
 
-  const nodes: StoryPlannerDagNode[] = activeIds.map((entityId) => {
+  const nodes: StoryPlannerDagNode[] = react.map((entityId) => {
     const node = byId.get(entityId);
     const dependsOn = [
-      ...new Set((node?.dependsOn ?? []).filter((dep) => dep !== entityId && active.has(dep))),
+      ...new Set((node?.dependsOn ?? []).filter((dep) => dep !== entityId && reactSet.has(dep))),
     ];
 
     return {
@@ -193,22 +266,27 @@ const STORY_PLANNER_RETRY_HINT =
 function buildStoryPlannerMessages(input: {
   readonly plannerView: StoryPlannerSceneView;
   readonly stimulus: StoryPublicPlayerStimulus;
-  readonly activeNpcs: readonly StoryActiveNpc[];
+  readonly presentNpcs: readonly StoryActiveNpc[];
+  readonly addressedEntityIds: readonly string[];
 }): ProviderChatMessage[] {
-  const { plannerView, stimulus, activeNpcs } = input;
+  const { plannerView, stimulus, presentNpcs, addressedEntityIds } = input;
+  const addressed = new Set(addressedEntityIds);
 
   return [
     {
       role: 'system',
       content: [
         'запрос планировщика интерактивной сцены',
-        'Ты планировщик последовательности. Не пиши прозу и не играй за персонажей.',
-        'Активный набор НПС задан — менять его нельзя. Реши ТОЛЬКО порядок: кто кого должен услышать.',
+        'Ты планировщик. Не пиши прозу и не играй за персонажей.',
+        'Из присутствующих НПС выбери, кто РЕАЛЬНО реагирует в этот ход, и упорядочь их.',
+        'Реагируют обычно один-два, а не все сразу: в живой сцене большинство молчит или остаётся на фоне. Включай НПС, только если у него есть весомый повод действовать или говорить прямо сейчас.',
+        'Кто не реагирует — НЕ добавляй его в dag (он промолчит). Каждый узел dag = один реагирующий НПС.',
+        'НПС, отмеченных [адресован], игрок назвал напрямую — их включай обязательно.',
         'dependsOn[B]=[A] означает «B реагирует после того, как услышал публичный выход A». Нет ребра — НПС независимы.',
         'initiative=true — у НПС есть пространство проявить инициативу (рекомендация, не приказ).',
-        'У каждого НПС указан уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово и идёт раньше, low уступает. Это рекомендация, не жёсткое правило.',
+        'Уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово, low молчит, если повода нет.',
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
-        'OOC — авторская директива на ход, учитывай её в порядке/инициативе, но это не действие персонажа.',
+        'OOC — авторская директива на ход (учитывай, кому реагировать и в каком порядке), но это не действие персонажа.',
         'Верни строго JSON без markdown.',
         'JSON shape: {"dag":[{"npcEntityId":"...","dependsOn":["..."],"initiative":false}],"beatHint":null}',
       ].join('\n'),
@@ -230,9 +308,12 @@ function buildStoryPlannerMessages(input: {
         `visibleAction: ${stimulus.visibleAction || 'none'}`,
         `oocDirective: ${stimulus.oocDirective || 'none'}`,
         '',
-        'activeNpcs (упорядочи именно их):',
-        ...activeNpcs.map(
-          (npc) => `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]`,
+        'НПС в сцене (выбери реагирующих и упорядочь dag):',
+        ...presentNpcs.map(
+          (npc) =>
+            `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]${
+              addressed.has(npc.entityId) ? ' [адресован]' : ''
+            }`,
         ),
       ].join('\n'),
     },
