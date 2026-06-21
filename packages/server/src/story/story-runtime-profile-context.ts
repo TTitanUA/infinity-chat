@@ -89,11 +89,17 @@ export function buildStoryRuntimeProfileContext(input: {
     : [];
   const omniscient = input.viewerEntityId === undefined || input.viewerEntityId === null;
   const valueLines = sceneEntities
-    .map((entity) =>
-      formatEntityProfileValues(entity, contextFields, {
-        includePrivate: omniscient || entity.id === input.viewerEntityId,
-      }),
-    )
+    .map((entity) => {
+      const isSelf = entity.id === input.viewerEntityId;
+
+      return formatEntityProfileValues(entity, contextFields, {
+        includePrivate: omniscient || isSelf,
+        // Сжатие контекста НПС: SD-визуальные теги (внешность/одежда) — это метадата для генерации
+        // картинки, агенту НПС для отыгрыша они не нужны, особенно про ЧУЖИХ. У per-NPC viewer'а
+        // режем их у других present (свой профиль и всеведущий нарратор — без изменений).
+        excludeVisualTags: !omniscient && !isSelf,
+      });
+    })
     .filter((line): line is string => line !== null);
 
   // Без схемы и без значений per-NPC блок пустой — не зашумляем промпт «none»-болванкой.
@@ -209,7 +215,7 @@ function toPromptField(field: StoryEntityProfileFieldRow) {
 function formatEntityProfileValues(
   entity: StoryEntityRow,
   fields: readonly StoryEntityProfileFieldRow[],
-  options: { readonly includePrivate: boolean },
+  options: { readonly includePrivate: boolean; readonly excludeVisualTags?: boolean },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
   const visibilityMap = options.includePrivate
@@ -219,6 +225,7 @@ function formatEntityProfileValues(
       );
   const values = fields
     .filter((field) => isProfileFieldApplicableToAttributes(field, entity.kind_id, attributes))
+    .filter((field) => options.excludeVisualTags !== true || field.value_format !== 'sd_visual_tags')
     .filter(
       (field) =>
         options.includePrivate ||

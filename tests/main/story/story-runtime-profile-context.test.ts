@@ -270,6 +270,50 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     expect(blockB).toContain('role=капитан');
   });
 
+  it('drops other characters SD visual-tag fields but keeps the viewer own (context compression)', () => {
+    const visualEntities = [
+      storyEntity({
+        attributes_json: { appearance: 'высокий; шрам', role: 'капитан' },
+        id: 'character-a',
+        label: 'Alpha',
+        ref_slug: 'CH_A_1',
+      }),
+      storyEntity({
+        attributes_json: { appearance: 'низкая; рыжая', role: 'врач' },
+        id: 'character-b',
+        label: 'Beta',
+        ref_slug: 'CH_B_1',
+      }),
+    ];
+    const visualFields = [
+      profileField({
+        key: 'appearance',
+        label: 'Внешность',
+        storage_path: 'attributes.appearance',
+        value_format: 'sd_visual_tags',
+      }),
+      profileField({
+        key: 'role',
+        label: 'Роль',
+        sort_order: 20,
+        storage_path: 'attributes.role',
+      }),
+    ];
+
+    const byHolder = buildStoryNpcProfileContextByHolder({
+      entities: visualEntities,
+      profileFields: visualFields,
+      sceneEntityIds: ['character-a', 'character-b'],
+      holderEntityIds: ['character-a'],
+    });
+    const blockA = byHolder.get('character-a') ?? '';
+
+    // Свою внешность viewer видит, чужую (SD-теги) — нет; роль другого остаётся.
+    expect(blockA).toContain('appearance=высокий; шрам');
+    expect(blockA).not.toContain('appearance=низкая; рыжая');
+    expect(blockA).toContain('role=врач');
+  });
+
   it('omits the field schema block from per-NPC blocks (authoring metadata noise, #2a)', () => {
     const byHolder = buildStoryNpcProfileContextByHolder({
       entities,
