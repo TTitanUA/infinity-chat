@@ -54,7 +54,14 @@ export function buildStoryRuntimeProfileContext(input: {
    * Omit (or `null`) for omniscient consumers (narrator/writer/choices) that see everything.
    */
   readonly viewerEntityId?: string | null;
+  /**
+   * Печатать ли блок «Схема:» (определения полей с type/format/settings/aiHint). Нужен всеведущим
+   * потребителям (нарратор/экстракт) для уважения форматов. Для per-NPC отыгрыша это authoring-
+   * метадата-шум — там передаём `false`, оставляя только значения профилей.
+   */
+  readonly includeSchema?: boolean;
 }): string | null {
+  const includeSchema = input.includeSchema ?? true;
   const contextFields = input.profileFields
     .filter((field) => field.is_enabled && field.include_in_context)
     .filter((field) => field.storage_path === `attributes.${field.key}`)
@@ -71,13 +78,15 @@ export function buildStoryRuntimeProfileContext(input: {
     .filter((entity) => sceneEntityIds.has(entity.id))
     .filter((entity) => entity.status === 'active' && entity.visibility !== 'private')
     .sort((left, right) => left.label.localeCompare(right.label));
-  const schemaFields = contextFields.filter((field) =>
-    sceneEntities.some((entity) => isProfileFieldApplicableToEntity(field, entity)),
-  );
-  const schemaLines = schemaFields
-    .map((field) => toPromptField(field))
-    .sort(compareStoryProfilePromptFields)
-    .map((field) => formatStoryProfileFieldPromptLine(field, { includeRequired: true }));
+  const schemaLines = includeSchema
+    ? contextFields
+        .filter((field) =>
+          sceneEntities.some((entity) => isProfileFieldApplicableToEntity(field, entity)),
+        )
+        .map((field) => toPromptField(field))
+        .sort(compareStoryProfilePromptFields)
+        .map((field) => formatStoryProfileFieldPromptLine(field, { includeRequired: true }))
+    : [];
   const omniscient = input.viewerEntityId === undefined || input.viewerEntityId === null;
   const valueLines = sceneEntities
     .map((entity) =>
@@ -87,11 +96,17 @@ export function buildStoryRuntimeProfileContext(input: {
     )
     .filter((line): line is string => line !== null);
 
+  // Без схемы и без значений per-NPC блок пустой — не зашумляем промпт «none»-болванкой.
+  if (!includeSchema && valueLines.length === 0) {
+    return null;
+  }
+
   return [
     'Контекст профилей истории:',
-    'Используй эти значения профилей как устойчивые ограничения сцены. Уважай тип/формат/настройки схемы при трактовке чисел, выборов, тегов и текста. Не выводи этот блок как видимую прозу.',
-    'Схема:',
-    ...(schemaLines.length === 0 ? ['none'] : schemaLines),
+    includeSchema
+      ? 'Используй эти значения профилей как устойчивые ограничения сцены. Уважай тип/формат/настройки схемы при трактовке чисел, выборов, тегов и текста. Не выводи этот блок как видимую прозу.'
+      : 'Устойчивые факты о персонажах сцены. Учитывай их, но не выводи этот блок как видимую прозу.',
+    ...(includeSchema ? ['Схема:', ...(schemaLines.length === 0 ? ['none'] : schemaLines)] : []),
     'Значения профилей сущностей сцены:',
     ...(valueLines.length === 0 ? ['none'] : valueLines),
   ].join('\n');
@@ -118,6 +133,8 @@ export function buildStoryNpcProfileContextByHolder(input: {
       profileFields: input.profileFields,
       sceneEntityIds: input.sceneEntityIds,
       viewerEntityId: holderEntityId,
+      // Per-NPC отыгрышу схема полей не нужна — это authoring-метадата (см. аудит, #2a).
+      includeSchema: false,
     });
 
     if (block !== null) {

@@ -59,6 +59,8 @@ describe('story runtime profile context', () => {
     });
 
     expect(context).toContain('Контекст профилей истории:');
+    // Всеведущий потребитель (нарратор/экстракт) получает блок «Схема:» с определениями полей.
+    expect(context).toContain('Схема:');
     expect(context).toContain(
       '- attractiveness_level (Уровень выразительности): type=number; format=number; required=false; settings=min=1, max=10, step=1, unit=ур.',
     );
@@ -266,6 +268,23 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     expect(blockB).toContain('fears=крови');
     expect(blockB).not.toContain('fears=высоты');
     expect(blockB).toContain('role=капитан');
+  });
+
+  it('omits the field schema block from per-NPC blocks (authoring metadata noise, #2a)', () => {
+    const byHolder = buildStoryNpcProfileContextByHolder({
+      entities,
+      profileFields,
+      sceneEntityIds,
+      holderEntityIds: ['character-a'],
+    });
+
+    const blockA = byHolder.get('character-a') ?? '';
+
+    // Значения остаются, а блок «Схема:» с определениями полей — нет.
+    expect(blockA).toContain('Значения профилей сущностей сцены:');
+    expect(blockA).not.toContain('Схема:');
+    expect(blockA).not.toContain('type=');
+    expect(blockA).toContain('role=врач');
   });
 
   it('omits holders when there is no in-context profile schema at all', () => {
