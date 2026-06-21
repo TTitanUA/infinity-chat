@@ -22,6 +22,7 @@ function relation(overrides: Partial<StoryObjectiveRelation> = {}): StoryObjecti
     relationType: 'бывшие',
     strength: 40,
     summary: null,
+    visibility: 'assistant-visible',
     ...overrides,
   };
 }
@@ -43,50 +44,81 @@ describe('formatStoryRelationObjectiveText', () => {
 });
 
 describe('buildStoryRelationCandidates', () => {
-  it('scopes one candidate per holder-party with distinct ids and the shared objective text', () => {
+  it('emits one shared general candidate (no subject scope) for a non-private relation', () => {
     const candidates = buildStoryRelationCandidates({
       relations: [relation()],
       holderEntityIds: ['anna', 'max'],
       labelOf,
     });
 
-    expect(candidates).toEqual([
-      { id: 'r1@anna', text: 'Анна → Макс: бывшие', subjectEntityId: 'anna' },
-      { id: 'r1@max', text: 'Анна → Макс: бывшие', subjectEntityId: 'max' },
-    ]);
+    // Не-приватная связь — общее канон-знание: один кандидат без subjectEntityId/secret, виден всем.
+    expect(candidates).toEqual([{ id: 'r1', text: 'Анна → Макс: бывшие' }]);
   });
 
-  it('emits only the holder side when the other party is not a holder', () => {
+  it('makes a non-private relation common knowledge even when no party is a present holder', () => {
+    // Ключевой кейс жалобы: «у Артёма есть сестра» — связь, в которой присутствующий НПС не сторона,
+    // всё равно должна доходить до него как общий факт мира.
     const candidates = buildStoryRelationCandidates({
       relations: [relation({ sourceEntityId: 'anna', targetEntityId: 'ghost' })],
-      holderEntityIds: ['anna'],
+      holderEntityIds: ['max'],
+      labelOf,
+    });
+
+    expect(candidates).toEqual([{ id: 'r1', text: 'Анна → Призрак: бывшие' }]);
+  });
+
+  it('emits a private relation as a secret candidate to each present holder party', () => {
+    const candidates = buildStoryRelationCandidates({
+      relations: [relation({ visibility: 'private' })],
+      holderEntityIds: ['anna', 'max'],
       labelOf,
     });
 
     expect(candidates).toEqual([
-      { id: 'r1@anna', text: 'Анна → Призрак: бывшие', subjectEntityId: 'anna' },
+      { id: 'r1@anna', text: 'Анна → Макс: бывшие', subjectEntityId: 'anna', secret: true },
+      { id: 'r1@max', text: 'Анна → Макс: бывшие', subjectEntityId: 'max', secret: true },
     ]);
   });
 
-  it('omits relations where neither party is an active holder', () => {
+  it('scopes a private relation only to the present holder side, flagged secret', () => {
+    // Тайная влюблённость Макса: секрет доходит только до Макса (его сторона present-холдер).
+    const candidates = buildStoryRelationCandidates({
+      relations: [
+        relation({ visibility: 'private', sourceEntityId: 'max', targetEntityId: 'ghost' }),
+      ],
+      holderEntityIds: ['max'],
+      labelOf,
+    });
+
+    expect(candidates).toEqual([
+      { id: 'r1@max', text: 'Макс → Призрак: бывшие', subjectEntityId: 'max', secret: true },
+    ]);
+  });
+
+  it('drops a private relation with no present holder party (secret has no owner)', () => {
     expect(
       buildStoryRelationCandidates({
-        relations: [relation({ sourceEntityId: 'anna', targetEntityId: 'ghost' })],
+        relations: [
+          relation({ visibility: 'private', sourceEntityId: 'anna', targetEntityId: 'ghost' }),
+        ],
         holderEntityIds: ['max'],
         labelOf,
       }),
     ).toEqual([]);
   });
 
-  it('collapses a self-relation to a single holder candidate', () => {
+  it('collapses a private self-relation to a single secret holder candidate', () => {
     const candidates = buildStoryRelationCandidates({
-      relations: [relation({ sourceEntityId: 'anna', targetEntityId: 'anna' })],
+      relations: [
+        relation({ visibility: 'private', sourceEntityId: 'anna', targetEntityId: 'anna' }),
+      ],
       holderEntityIds: ['anna'],
       labelOf,
     });
 
-    expect(candidates).toHaveLength(1);
-    expect(candidates[0]?.subjectEntityId).toBe('anna');
+    expect(candidates).toEqual([
+      { id: 'r1@anna', text: 'Анна → Анна: бывшие', subjectEntityId: 'anna', secret: true },
+    ]);
   });
 
   it('skips relations whose objective text is empty', () => {

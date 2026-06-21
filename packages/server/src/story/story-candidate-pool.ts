@@ -17,6 +17,8 @@ export type StoryCandidateSource = {
   readonly id: string;
   readonly text: string;
   readonly subjectEntityId?: string;
+  // Секрет (см. storyCandidateSchema.secret): доходит только до своего холдера и не течёт писателю.
+  readonly secret?: boolean;
 };
 
 export type StoryCandidatePoolInput = {
@@ -37,6 +39,7 @@ export function buildStoryCandidatePool(input: StoryCandidatePoolInput): StoryCa
     id: string,
     text: string,
     subjectEntityId?: string,
+    secret?: boolean,
   ): void => {
     if (out.length >= MAX_STORY_CANDIDATE_POOL) {
       return;
@@ -63,6 +66,7 @@ export function buildStoryCandidatePool(input: StoryCandidatePoolInput): StoryCa
       ...(subjectEntityId !== undefined && subjectEntityId.trim().length > 0
         ? { subjectEntityId: subjectEntityId.trim() }
         : {}),
+      ...(secret === true ? { secret: true } : {}),
     });
   };
 
@@ -85,17 +89,17 @@ export function buildStoryCandidatePool(input: StoryCandidatePoolInput): StoryCa
 
   // Связи present-сущностей — kind:rel.
   for (const relation of input.relations ?? []) {
-    push('rel', relation.id, relation.text, relation.subjectEntityId);
+    push('rel', relation.id, relation.text, relation.subjectEntityId, relation.secret);
   }
 
   // Сессионная/проектная память — kind:mem.
   for (const item of input.memoryItems ?? []) {
-    push('mem', item.id, item.text, item.subjectEntityId);
+    push('mem', item.id, item.text, item.subjectEntityId, item.secret);
   }
 
   // Факты канона — kind:canon.
   for (const fact of input.canon ?? []) {
-    push('canon', fact.id, fact.text, fact.subjectEntityId);
+    push('canon', fact.id, fact.text, fact.subjectEntityId, fact.secret);
   }
 
   return out;
@@ -114,6 +118,17 @@ export function selectStoryCandidatesForSubject(
     (candidate) =>
       candidate.subjectEntityId === undefined || candidate.subjectEntityId === subjectEntityId,
   );
+}
+
+/**
+ * Пул для всеведущего нарратора/писателя: он реранкает НЕскоупленный пул (видит и чужие
+ * subject-кандидаты), поэтому subject-firewall его не защищает. Секретные кандидаты (приватные
+ * связи/факты — секрет своего холдера) из его пула вырезаем, чтобы они не утекли в видимую прозу.
+ */
+export function selectStoryCandidatesForNarrator(
+  pool: readonly StoryCandidate[],
+): StoryCandidate[] {
+  return pool.filter((candidate) => candidate.secret !== true);
 }
 
 function normalizeCandidateText(text: string): string {

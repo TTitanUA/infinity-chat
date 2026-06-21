@@ -19,6 +19,7 @@ import {
 } from '@shared/story-turn-firewall';
 import {
   buildStoryCandidatePool,
+  selectStoryCandidatesForNarrator,
   type StoryCandidateSource,
 } from './story-candidate-pool';
 import { runStoryNpcAgent, type StoryNpcAgentPersona } from './story-npc-agent';
@@ -318,8 +319,10 @@ export async function runStoryTurnV2Pipeline(input: {
     visibleAction: stimulus.visibleAction,
   });
   const writerRerank = await input.reranker.rerank({
+    // Писатель всеведущ и реранкает нескоупленный пул, но секретные кандидаты (приватные связи —
+    // секрет своего холдера) из его пула вырезаем, чтобы они не утекли в видимую прозу.
     query: writerRerankQuery,
-    candidates: pool,
+    candidates: selectStoryCandidatesForNarrator(pool),
     selection,
     topK,
   });

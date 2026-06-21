@@ -160,13 +160,15 @@ export async function prepareStoryV2Turn(input: {
     .filter((row) => row.status === 'active' && row.content.trim().length > 0)
     .map((row) => ({ id: row.id, text: row.content }));
 
-  // Связи как кандидаты ретрива (Ф3.3): объективный слой, субъект-скоупленный на сторону-холдера.
-  // Видимость гейтит объективный слой — private-связи в рантайм-пул не попадают.
+  // Связи как кандидаты ретрива (Ф3.3): visibility задаёт модель знания внутри
+  // buildStoryRelationCandidates — не-приватные едут общим кандидатом (общее канон-знание для всех
+  // НПС сцены), приватные — секретом только своему present-холдеру (и не писателю). Поэтому здесь
+  // private БОЛЬШЕ НЕ режем глобально — пускаем все активные связи, а гейт делает билдер по visibility.
   const relationCandidates = buildStoryRelationCandidates({
     // Лик Rule/Quest: связи с тематической стороной (правило/квест) — «бред», в пул не пускаем
     // (см. [[story-codex-rule-quest-leak]]). Гасит и исторически накопленные порченые связи.
     relations: selectStoryNonThemeRelationRows(
-      relationRows.filter((row) => row.status === 'active' && row.visibility !== 'private'),
+      relationRows.filter((row) => row.status === 'active'),
       (entityId) => refByEntityId.get(entityId)?.kindId,
     ).map(toStoryObjectiveRelation),
     holderEntityIds: aiPersonalEntityIds,
@@ -274,6 +276,7 @@ function toStoryObjectiveRelation(row: StoryRelationRow): StoryObjectiveRelation
     relationType: row.relation_type,
     strength: row.strength,
     summary: readStoryRelationSummary(row.attributes_json),
+    visibility: row.visibility,
   };
 }
 

@@ -33,6 +33,11 @@ export const storyCandidateSchema = z
     id: z.string().trim().min(1).max(120),
     kind: z.enum(storyCandidateKindValues),
     subjectEntityId: z.string().trim().min(1).max(80).optional(),
+    // Секрет: кандидат виден ТОЛЬКО своему холдеру (через subjectEntityId), но дополнительно
+    // не попадает к всеведущему писателю — чтобы приватная связь/факт не утекли в видимую прозу.
+    // NPC-firewall режет по subjectEntityId; писатель реранкает нескоупленный пул, поэтому ему
+    // нужен отдельный фильтр `selectStoryCandidatesForNarrator`.
+    secret: z.boolean().optional(),
     text: z.string().trim().min(1).max(600),
   })
   .strict();

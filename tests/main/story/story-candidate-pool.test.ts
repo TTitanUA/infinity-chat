@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStoryCandidatePool,
   MAX_STORY_CANDIDATE_TEXT,
+  selectStoryCandidatesForNarrator,
   selectStoryCandidatesForSubject,
   type StoryCandidatePoolInput,
 } from '@main/story/story-candidate-pool';
@@ -85,6 +86,36 @@ describe('story candidate pool', () => {
     expect(
       buildStoryCandidatePool({ shared: sharedMemory({ openQuestions: [], beats: [] }) }),
     ).toEqual([]);
+  });
+
+  it('propagates the secret flag from a private relation source onto its pool candidate', () => {
+    const pool = buildStoryCandidatePool({
+      shared: sharedMemory({ openQuestions: [], beats: [] }),
+      relations: [
+        { id: 'r1@max', text: 'Макс → Алина: влюблённость', subjectEntityId: 'max', secret: true },
+        { id: 'r2', text: 'Анна → Макс: бывшие' },
+      ],
+    });
+
+    const secretCandidate = pool.find((candidate) => candidate.id === 'r1@max');
+    expect(secretCandidate?.secret).toBe(true);
+    expect(secretCandidate?.subjectEntityId).toBe('max');
+    expect(pool.find((candidate) => candidate.id === 'r2')?.secret).toBeUndefined();
+  });
+});
+
+describe('selectStoryCandidatesForNarrator (writer secret guard)', () => {
+  const pool: StoryCandidate[] = [
+    { id: 'g1', kind: 'fact', text: 'общий факт' },
+    { id: 'r-open', kind: 'rel', text: 'не-приватная связь' },
+    { id: 'r-secret', kind: 'rel', text: 'тайная влюблённость', subjectEntityId: 'max', secret: true },
+  ];
+
+  it('drops secret candidates from the omniscient writer pool, keeps the rest', () => {
+    expect(selectStoryCandidatesForNarrator(pool).map((candidate) => candidate.id)).toEqual([
+      'g1',
+      'r-open',
+    ]);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { StoryEntityVisibility } from '@shared/story-codex';
 import type { StoryCandidateSource } from './story-candidate-pool';
 import { isStoryThemeEntityKindId } from './story-runtime-context';
 
@@ -8,14 +9,20 @@ import { isStoryThemeEntityKindId } from './story-runtime-context';
  * объективная сводка). Перспектива сторон НЕ хранится на связи — это субъектив L2 (holder→target,
  * через sentiment/belief), который инъектится отдельным `subjectiveContextBlock` per holder.
  * `relation.strength` — объективная авторская база (другая ось, чем живое sentiment).
- * Видимость связи гейтит объективный слой: private-связи в рантайм-пул не попадают (фильтр — в
- * prepare, по образцу `isProviderVisibleRelation`).
  *
- * Firewall (Ф3.2/3.3): каждый objective-кандидат **субъект-скоупится** на сторону-холдера
- * (`subjectEntityId`). Так холдер в своём пуле видит объективный слой именно СВОИХ связей; связи,
- * где он не сторона, в его пул не текут, а чужая перспектива (L2) не течёт никогда — она не на
- * связи. Нарратор/писатель всеведущ: relation-блок ему даёт `buildStoryCanonContext` (обе стороны),
- * а реранк полного пула — без субъект-фильтра.
+ * Видимость задаёт МОДЕЛЬ ЗНАНИЯ кандидата (решение пользователя «все связи кодекса»):
+ * - **не-приватная** (assistant/user-visible) связь — общее канон-знание мира: один общий кандидат
+ *   БЕЗ `subjectEntityId`, виден всем НПС сцены и писателю. Так НПС знает не только свои связи, но и
+ *   факты о других (напр. «у Артёма есть сестра Алина»), хотя сам в этой связи не сторона. Реранк
+ *   per-NPC отбирает релевантное под агенду каждого, поэтому индивидуальность не плывёт.
+ * - **приватная** (private) связь — секрет: кандидат скоупится на свою present-сторону-холдера
+ *   (`subjectEntityId`) И помечается `secret` → доходит ТОЛЬКО до этого холдера (напр. Макс — про
+ *   свою тайную влюблённость) и НЕ течёт всеведущему писателю в видимую прозу
+ *   (`selectStoryCandidatesForNarrator`). Если у приватной связи нет present-стороны-холдера —
+ *   кандидат не порождается (секрет некому отдать).
+ *
+ * Нарратор/писатель всеведущ: основной relation-блок ему даёт `buildStoryCanonContext` (обе стороны,
+ * private отфильтрован), а реранк нескоупленного пула — без субъект-фильтра, но с вырезкой `secret`.
  *
  * Миграция односторонних (Ф3.4): историческая запись `source→target` = объективный слой; былая
  * «перспектива source» теперь живёт в L2. Перспектива target пуста до заполнения сюжетом — данные
@@ -29,6 +36,7 @@ export type StoryObjectiveRelation = {
   readonly relationType: string;
   readonly strength: number;
   readonly summary?: string | null;
+  readonly visibility: StoryEntityVisibility;
 };
 
 /**
@@ -63,19 +71,29 @@ export function buildStoryRelationCandidates(input: {
       continue;
     }
 
-    // Одна объективная строка на связь, продублированная под каждую сторону-холдера: так в пуле
-    // каждого активного НПС оседает объективный слой именно ЕГО связей (через subjectEntityId).
-    for (const holderEntityId of relationParties(relation)) {
-      if (!holders.has(holderEntityId)) {
-        continue;
+    if (relation.visibility === 'private') {
+      // Приватная связь — секрет: одна строка на связь, скоупленная на каждую present-сторону-
+      // холдера (subjectEntityId) и помеченная secret. Так секрет оседает в пуле только своего
+      // носителя и не течёт писателю в прозу. Нет present-холдера → секрет некому отдать, пропуск.
+      for (const holderEntityId of relationParties(relation)) {
+        if (!holders.has(holderEntityId)) {
+          continue;
+        }
+
+        out.push({
+          id: `${relation.id}@${holderEntityId}`,
+          text,
+          subjectEntityId: holderEntityId,
+          secret: true,
+        });
       }
 
-      out.push({
-        id: `${relation.id}@${holderEntityId}`,
-        text,
-        subjectEntityId: holderEntityId,
-      });
+      continue;
     }
+
+    // Не-приватная связь — общее канон-знание: один общий кандидат без subjectEntityId, виден всем
+    // НПС сцены и писателю (модель «все связи кодекса»; реранк отбирает релевантные под запрос).
+    out.push({ id: relation.id, text });
   }
 
   return out;
