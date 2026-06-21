@@ -310,6 +310,7 @@ export function createBackendServices(
         repositories,
         jobQueue,
         llmExtractor: llmMemoryCandidateExtractor,
+        ...(embeddingRuntime === undefined ? {} : { embeddingRuntime }),
       }),
     onError: (error) => {
       void journal

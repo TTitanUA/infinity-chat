@@ -2,6 +2,7 @@ import type { CreateMemoryCandidateInput, Repositories } from '@main/db/reposito
 import { decodeJson } from '@main/db/json';
 import type { JsonValue, MessageRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
+import type { EmbeddingRuntime } from '@main/rag/embedding-runtime';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
 import { candidateReviewConfidenceThreshold, parseMemorySettings } from '@shared/memory-settings';
@@ -11,12 +12,19 @@ import {
   type MemoryExtractionKnownItem,
   type MemoryCandidateExtractor,
 } from './memory-candidate-extractor';
+import {
+  dedupeMemoryCandidatesBySimilarity,
+  resolveMemoryDedupCosineThreshold,
+} from './memory-semantic-dedupe';
 
 export type MemoryExtractionWorkerDependencies = {
   readonly repositories: Repositories;
   readonly jobQueue: PostgresJobQueue;
   readonly extractors?: readonly MemoryCandidateExtractor[];
   readonly llmExtractor?: MemoryCandidateLlmExtractor;
+  // Реальный (не hash) рантайм эмбеддингов для семантического дедупа кандидатов: ловит парафраз-
+  // повторы, которые токенный near-duplicate пропускает. Undefined/fallback → дедуп пропускается.
+  readonly embeddingRuntime?: EmbeddingRuntime;
 };
 
 export type MemoryExtractionWorkerResult = {
@@ -163,16 +171,27 @@ export async function claimAndRunMemoryExtractionJob(
       candidates.filter((candidate) => (candidate.confidence ?? 1) >= confidenceThreshold),
       knownMemory,
     );
+    // Семантический дедуп поверх токенного: убирает парафраз-повторы (главная боль story-режима).
+    // Только при реальном (не fallback) рантайме эмбеддингов; иначе оставляем token-результат.
+    const dedupedForReview =
+      dependencies.embeddingRuntime !== undefined && !dependencies.embeddingRuntime.isFallback
+        ? await dedupeMemoryCandidatesBySimilarity({
+            candidates: candidatesForReview,
+            knownMemory,
+            embeddingRuntime: dependencies.embeddingRuntime,
+            threshold: resolveMemoryDedupCosineThreshold(process.env.INFINITY_MEMORY_DEDUP_COSINE),
+          })
+        : candidatesForReview;
 
     await dependencies.jobQueue.updateProgress(job.id, {
       progress: 0.65,
       userStatus: 'Сохраняем кандидаты памяти',
-      detailsPatch: { candidateCount: candidatesForReview.length },
+      detailsPatch: { candidateCount: dedupedForReview.length },
     });
 
     const persisted =
       await dependencies.repositories.memory.createMemoryCandidatesFromExtraction(
-        candidatesForReview,
+        dedupedForReview,
       );
     const result = {
       candidateCount: persisted.matchedCount,
