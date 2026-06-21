@@ -5,6 +5,7 @@ import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/provid
 import {
   normalizeStoryReactorPlan,
   runStoryScenePlanner,
+  sanitizeStoryPlannerRaw,
   selectStoryReactorCandidates,
   StoryPlannerError,
   type StoryActiveNpc,
@@ -180,7 +181,65 @@ describe('normalizeStoryReactorPlan', () => {
   });
 });
 
+describe('sanitizeStoryPlannerRaw', () => {
+  it('strips beatHint nested inside dag nodes and lifts it to the top level', () => {
+    const raw = {
+      dag: [
+        {
+          npcEntityId: 'max',
+          dependsOn: [],
+          initiative: true,
+          beatHint: 'Макс подталкивает Артёма',
+        },
+        { npcEntityId: 'anna', dependsOn: ['max'], initiative: false },
+      ],
+      beatHint: null,
+    };
+
+    expect(sanitizeStoryPlannerRaw(raw)).toEqual({
+      dag: [
+        { npcEntityId: 'max', dependsOn: [], initiative: true },
+        { npcEntityId: 'anna', dependsOn: ['max'], initiative: false },
+      ],
+      beatHint: 'Макс подталкивает Артёма',
+    });
+  });
+
+  it('keeps a present top-level beatHint and drops unknown node keys', () => {
+    const raw = {
+      dag: [{ npcEntityId: 'max', dependsOn: [], mood: 'angry' }],
+      beatHint: 'к развязке',
+      extra: 'junk',
+    };
+
+    expect(sanitizeStoryPlannerRaw(raw)).toEqual({
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: 'к развязке',
+    });
+  });
+});
+
 describe('runStoryScenePlanner', () => {
+  it('parses a planner response that nests beatHint inside dag nodes (local-model quirk)', async () => {
+    const adapter = adapterReturning(
+      '{"dag":[{"npcEntityId":"max","dependsOn":[],"initiative":true,"beatHint":"Макс берёт слово"},{"npcEntityId":"anna","dependsOn":["max"]}],"beatHint":null}',
+    );
+
+    const result = await runStoryScenePlanner({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: PRESENT,
+    });
+
+    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['max', 'anna']);
+    expect(result.beatHint).toBe('Макс берёт слово');
+    expect(adapter.completeChat).toHaveBeenCalledTimes(1);
+  });
+
   it('returns a trivial DAG without calling the model for a single present NPC', async () => {
     const adapter = adapterReturning();
 

@@ -143,7 +143,9 @@ export async function runStoryScenePlanner(input: {
       signal: input.signal ?? new AbortController().signal,
     });
     input.captureTrace?.(toStoryStageTrace(messages, completion.content));
-    const parsed = storyPlannerOutputSchema.safeParse(extractStoryJsonObject(completion.content));
+    const parsed = storyPlannerOutputSchema.safeParse(
+      sanitizeStoryPlannerRaw(extractStoryJsonObject(completion.content)),
+    );
 
     if (parsed.success) {
       return normalizeStoryReactorPlan(parsed.data, presentIds, addressedEntityIds, initiativeById);
@@ -227,6 +229,44 @@ export function normalizeStoryReactorPlan(
   return {
     dag: storyPlannerHasCycle(nodes) ? nodes.map((node) => ({ ...node, dependsOn: [] })) : nodes,
     beatHint: parsed.beatHint,
+  };
+}
+
+function isStoryPlannerRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Локалка любит подмешивать лишние ключи (особенно класть beatHint ВНУТРЬ узлов dag), а схема
+// планировщика strict — это роняло парс и весь ход с непрозрачной ошибкой. Срезаем выход до
+// контракта: на узлах оставляем только {npcEntityId, dependsOn, initiative}, а beatHint поднимаем
+// (top-level, иначе первый встреченный внутри узла). Best-effort на границе LLM, как в агенте НПС.
+export function sanitizeStoryPlannerRaw(raw: unknown): unknown {
+  if (!isStoryPlannerRecord(raw)) {
+    return raw;
+  }
+
+  let nodeBeatHint: string | null = null;
+  const dag = Array.isArray(raw.dag)
+    ? raw.dag.map((node) => {
+        if (!isStoryPlannerRecord(node)) {
+          return node;
+        }
+
+        if (nodeBeatHint === null && typeof node.beatHint === 'string') {
+          nodeBeatHint = node.beatHint;
+        }
+
+        return {
+          npcEntityId: node.npcEntityId,
+          ...(node.dependsOn !== undefined ? { dependsOn: node.dependsOn } : {}),
+          ...(node.initiative !== undefined ? { initiative: node.initiative } : {}),
+        };
+      })
+    : raw.dag;
+
+  return {
+    ...(dag !== undefined ? { dag } : {}),
+    beatHint: typeof raw.beatHint === 'string' ? raw.beatHint : nodeBeatHint,
   };
 }
 
