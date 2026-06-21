@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStoryRelationCandidates,
   formatStoryRelationObjectiveText,
+  selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
 } from '@main/story/story-relation-candidates';
 
@@ -96,5 +97,36 @@ describe('buildStoryRelationCandidates', () => {
         labelOf,
       }),
     ).toEqual([]);
+  });
+});
+
+describe('selectStoryNonThemeRelationRows', () => {
+  const kinds: Record<string, string> = {
+    anna: 'character',
+    max: 'character',
+    'rule-1': 'rule',
+    'quest-1': 'quest',
+    base: 'location',
+  };
+  const kindIdOf = (id: string): string | undefined => kinds[id];
+
+  it('drops relations where either side is a rule/quest theme entity, keeps the rest', () => {
+    const rows = [
+      { source_entity_id: 'anna', target_entity_id: 'max' },
+      { source_entity_id: 'rule-1', target_entity_id: 'anna' },
+      { source_entity_id: 'anna', target_entity_id: 'quest-1' },
+      { source_entity_id: 'max', target_entity_id: 'base' },
+    ];
+
+    expect(selectStoryNonThemeRelationRows(rows, kindIdOf)).toEqual([
+      { source_entity_id: 'anna', target_entity_id: 'max' },
+      { source_entity_id: 'max', target_entity_id: 'base' },
+    ]);
+  });
+
+  it('keeps a relation whose endpoint kind is unknown (back-compat, no false drops)', () => {
+    const rows = [{ source_entity_id: 'anna', target_entity_id: 'stranger' }];
+
+    expect(selectStoryNonThemeRelationRows(rows, kindIdOf)).toEqual(rows);
   });
 });

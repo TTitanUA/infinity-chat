@@ -163,8 +163,18 @@ psyche-signals не могут сделать их holder/target (любой т�
 Архивные уже исключены дефолтом `listEntities` (active-only). Историческая порча почищена как
 миграция под инвариант: удалено 17 субъективных состояний с holder/target kind∈{rule,quest}
 (`story_subjective_states` проекта: 94→77; proposals были уже чисты). Live: ростер 9b без rule/quest,
-`droppedUnknownEntity=0`, все новые proposals — character→character/self. Остаётся лик в `story_relations`
-(Rule→Character) и память писателя — `task_f73a69cd` (см. `[[story-codex-rule-quest-leak]]`).
+`droppedUnknownEntity=0`, все новые proposals — character→character/self.
+
+**✅ Сделано (2026-06-21) — лик Rule/Quest в связи (`task_f73a69cd`):** тематические сущности больше
+не могут быть стороной связи. (1) Создание: scene-completion relation-экстрактор
+(`story-scene-relation-extractor.ts`) строит справочник связей БЕЗ rule/quest → модель не плодит
+Rule→X. (2) Рантайм-пул НПС/писателя: `selectStoryNonThemeRelationRows` фильтрует связи по kind
+стороны в `story-turn-v2-prepare.ts` (гасит и исторически накопленные). (3) Канон-контекст писателя:
+`isProviderVisibleRelation` (`story-canon-context.ts`) дропает связи с тематической стороной из блока
+«Связи:». Историч. порча почищена: удалено 10 связей с rule/quest-стороной (`story_relations`: 67→57).
+Live: запрос прямо про «традицию» → в контексте НПС/писателя 0 rule-связей (хотя порченые ещё были в
+БД), легитимные связи проходят. Канон-сущности `[rule]` оставлены как авторская тема (вне скоупа
+«связи»). См. `[[story-codex-rule-quest-leak]]`.
 
 ---
 

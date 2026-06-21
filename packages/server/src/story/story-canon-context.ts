@@ -5,6 +5,7 @@ import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex
 import type { ProviderChatMessage } from '@main/providers/types';
 import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
+import { isStoryThemeEntityKindId } from './story-runtime-context';
 
 export type StoryCanonContext = {
   readonly message: ProviderChatMessage | null;
@@ -135,11 +136,18 @@ function isProviderVisibleRelation(
   relation: StoryRelationRow,
   entityMap: ReadonlyMap<string, StoryEntityRow>,
 ): boolean {
+  const source = entityMap.get(relation.source_entity_id);
+  const target = entityMap.get(relation.target_entity_id);
+
+  // Лик Rule/Quest: связь с тематической стороной (правило/квест) — «бред», не отдаём её писателю в
+  // канон-контекст «Связи:» (см. [[story-codex-rule-quest-leak]]).
   return (
     relation.status === 'active' &&
     relation.visibility !== 'private' &&
-    entityMap.has(relation.source_entity_id) &&
-    entityMap.has(relation.target_entity_id)
+    source !== undefined &&
+    target !== undefined &&
+    !isStoryThemeEntityKindId(source.kind_id) &&
+    !isStoryThemeEntityKindId(target.kind_id)
   );
 }
 

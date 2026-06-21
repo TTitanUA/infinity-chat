@@ -1,4 +1,5 @@
 import type { StoryCandidateSource } from './story-candidate-pool';
+import { isStoryThemeEntityKindId } from './story-runtime-context';
 
 /**
  * Связи как кандидаты ретрива (живая модель мира, Ф3).
@@ -29,6 +30,23 @@ export type StoryObjectiveRelation = {
   readonly strength: number;
   readonly summary?: string | null;
 };
+
+/**
+ * Связи, обе стороны которых — НЕ тематические сущности (kind=rule/quest). Тематические сущности
+ * кодекса — это утверждения о сюжете, а не акторы; связь с ними («Жанр истории → Лес», «правило →
+ * персонаж») — «бред» и не должна течь в пул кандидатов / память писателя. См.
+ * [[story-codex-rule-quest-leak]]. `kindIdOf` — резолвер kind по entityId (из refs/entityMap);
+ * неизвестный id трактуем как не-тематический (back-compat: не роняем легитимные связи).
+ */
+export function selectStoryNonThemeRelationRows<
+  T extends { readonly source_entity_id: string; readonly target_entity_id: string },
+>(rows: readonly T[], kindIdOf: (entityId: string) => string | undefined): T[] {
+  return rows.filter(
+    (row) =>
+      !isStoryThemeEntityKindId(kindIdOf(row.source_entity_id) ?? '') &&
+      !isStoryThemeEntityKindId(kindIdOf(row.target_entity_id) ?? ''),
+  );
+}
 
 export function buildStoryRelationCandidates(input: {
   readonly relations: readonly StoryObjectiveRelation[];

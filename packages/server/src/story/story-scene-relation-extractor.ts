@@ -22,6 +22,7 @@ import {
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
 import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
+import { isStoryThemeEntityKindId } from './story-runtime-context';
 
 /**
  * Scene-completion relation extractor (Ф5.2). Reads the played scene plus the existing entity and
@@ -88,7 +89,13 @@ export function createStorySceneRelationExtractor(input: {
         input.repositories.storyCodex.listEntities({ projectId: request.projectId }),
         input.repositories.storyCodex.listRelations({ projectId: request.projectId }),
       ]);
-      const directory = projectStoryCodexDirectory(entities, 'summary');
+      // Лик Rule/Quest (см. [[story-codex-rule-quest-leak]]): тематические сущности кодекса —
+      // утверждения о сюжете, не акторы; они не могут быть сторонами объективной связи. Убираем их
+      // из справочника связей, иначе модель плодит «бред» вроде «Жанр истории → Лес».
+      const directory = projectStoryCodexDirectory(
+        entities.filter((entity) => !isStoryThemeEntityKindId(entity.kind_id)),
+        'summary',
+      );
       const rawText = await completeStoryCodexExtractionText({
         adapter,
         providerId: provider.id,

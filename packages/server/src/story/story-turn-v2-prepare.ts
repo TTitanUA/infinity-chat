@@ -27,6 +27,7 @@ import {
 } from './story-runtime-profile-context';
 import {
   buildStoryRelationCandidates,
+  selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
 } from './story-relation-candidates';
 import type { StoryNpcAgentPersona } from './story-npc-agent';
@@ -162,9 +163,12 @@ export async function prepareStoryV2Turn(input: {
   // Связи как кандидаты ретрива (Ф3.3): объективный слой, субъект-скоупленный на сторону-холдера.
   // Видимость гейтит объективный слой — private-связи в рантайм-пул не попадают.
   const relationCandidates = buildStoryRelationCandidates({
-    relations: relationRows
-      .filter((row) => row.status === 'active' && row.visibility !== 'private')
-      .map(toStoryObjectiveRelation),
+    // Лик Rule/Quest: связи с тематической стороной (правило/квест) — «бред», в пул не пускаем
+    // (см. [[story-codex-rule-quest-leak]]). Гасит и исторически накопленные порченые связи.
+    relations: selectStoryNonThemeRelationRows(
+      relationRows.filter((row) => row.status === 'active' && row.visibility !== 'private'),
+      (entityId) => refByEntityId.get(entityId)?.kindId,
+    ).map(toStoryObjectiveRelation),
     holderEntityIds: aiPersonalEntityIds,
     labelOf: (entityId) => refByEntityId.get(entityId)?.label ?? entityId,
   });
