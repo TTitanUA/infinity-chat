@@ -214,6 +214,41 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(everyMessage).toContain('выведать тайну Макса');
   });
 
+  it('lets an OOC presence directive drop NPCs before planning (mechanical isolation)', async () => {
+    // OOC-интерпретатор отвечает первым: остаётся только Анна (Макс «ушёл»). После override present
+    // сцены = [hero, anna] → у планировщика один НПС → он короткозамыкается, агент Макса не зовётся.
+    const adapter = adapterReturning(
+      JSON.stringify({ present: ['Анна'], location: null }),
+      JSON.stringify({ line: 'Мы одни.' }),
+    );
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      shared: { ...SHARED, present: ['hero', 'anna', 'max'] },
+      inputSplit: {
+        rawInput: 'я увожу Анну (OOC: Макс ушёл, мы остались вдвоём)',
+        playerAction: 'я увожу Анну',
+        playerSelfReport: '',
+        oocDirective: 'Макс ушёл, мы остались вдвоём',
+      },
+      // hero — игрок (не в npcs); anna+max — НПС.
+      npcs: [npc('anna', 'Анна'), npc('max', 'Макс')],
+      entityLabels: new Map([
+        ['hero', 'Артём'],
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+      ]),
+    });
+
+    expect(result.presenceOverride).toEqual({ present: ['hero', 'anna'], location: null });
+    expect(result.debug.sceneState.present).toEqual(['hero', 'anna']);
+    expect(result.debug.activeNpcEntityIds).toEqual(['anna']);
+    expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['anna']);
+    // OOC-интерпретатор (1) + один агент НПС (1); планировщик короткозамкнут (≤1 НПС).
+    expect(adapter.completeChat).toHaveBeenCalledTimes(2);
+  });
+
   it('fails loud when no reranker is configured', async () => {
     const input = { ...baseInput(adapterReturning(), passthroughReranker()), rerankerSelection: undefined };
 

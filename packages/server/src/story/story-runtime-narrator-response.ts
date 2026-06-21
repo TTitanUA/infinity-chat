@@ -71,6 +71,10 @@ import {
   buildStorySceneStateDelta,
   extractStorySceneState,
 } from './story-scene-extract';
+import {
+  mergeStoryPresenceOverrideIntoDelta,
+  type StoryOocPresenceOverride,
+} from './story-ooc-presence';
 import type { StoryReranker } from './story-reranker';
 import type { StoryTurnV2Debug } from './story-turn-v2-pipeline';
 import { prepareStoryV2Turn } from './story-turn-v2-prepare';
@@ -121,6 +125,9 @@ type StoryV2PostTurnContext = {
   // Активные цели на сцену на холдера (из снапшота до хода). 9a-экстракт видит их, чтобы закрывать
   // достигнутые/брошенные цели (Ф4.3).
   readonly goalsByEntityId: ReadonlyMap<string, readonly string[]>;
+  // #B: OOC-переопределение присутствия/локации этого хода (null — без изменений). Вкладывается в
+  // дельту снапшота, чтобы новый состав/место держались между ходами.
+  readonly presenceOverride: StoryOocPresenceOverride | null;
 };
 
 export async function createStoryNarratorResponse(input: {
@@ -300,6 +307,7 @@ export async function createStoryNarratorResponse(input: {
         ),
         turnIndex: stateBefore.scene.beats?.length ?? 0,
         goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
+        presenceOverride: v2Result.presenceOverride,
       };
     }
     if (v2Result !== null) {
@@ -689,7 +697,12 @@ async function updateStoryV2SceneStateSafely(input: {
       input.context.npcPrivateProposals,
       input.context.turnIndex,
     );
-    const delta = withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas);
+    // #B: OOC-переопределение присутствия/локации — авторитетный новый состав хода; вкладываем его в
+    // дельту (present = full replace в mergeStorySceneState), чтобы изоляция держалась дальше.
+    const delta = mergeStoryPresenceOverrideIntoDelta(
+      withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
+      input.context.presenceOverride,
+    );
 
     if (delta !== null) {
       await input.repositories.storyState.applyDelta({
@@ -737,6 +750,7 @@ function summarizeStorySceneExtractDelta(
   return {
     changed: true,
     ...(scene.location !== undefined ? { location: scene.location } : {}),
+    ...(scene.present !== undefined ? { present: scene.present } : {}),
     ...(scene.timeBlock !== undefined && scene.timeBlock !== null
       ? { timeBlock: scene.timeBlock }
       : {}),

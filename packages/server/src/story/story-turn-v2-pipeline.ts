@@ -23,6 +23,11 @@ import {
 } from './story-candidate-pool';
 import { runStoryNpcAgent, type StoryNpcAgentPersona } from './story-npc-agent';
 import {
+  interpretStoryOocPresence,
+  type StoryOocPresenceOverride,
+  type StoryOocPresenceRosterEntry,
+} from './story-ooc-presence';
+import {
   buildStoryNpcRerankQuery,
   rerankStoryCandidatesForNpcs,
 } from './story-npc-retrieval';
@@ -76,6 +81,8 @@ export type StoryTurnV2Debug = {
   readonly activeNpcEntityIds: readonly string[];
   readonly candidatePoolSize: number;
   readonly sceneState: StorySceneSharedMemory;
+  // #B: переопределение присутствия из OOC, применённое к этому ходу (null — OOC не менял состав).
+  readonly presenceOverride: StoryOocPresenceOverride | null;
   readonly planner: {
     readonly beatHint: string | null;
     readonly dag: readonly StoryPlannerDagNode[];
@@ -93,6 +100,9 @@ export type StoryTurnV2Result = {
   readonly beatHint: string | null;
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
+  // #B: финальный состав/локация хода после OOC-интерпретации (null — без изменений). Персистится
+  // в снапшот вызывающим, чтобы изоляция держалась между ходами.
+  readonly presenceOverride: StoryOocPresenceOverride | null;
   readonly debug: StoryTurnV2Debug;
 };
 
@@ -127,22 +137,46 @@ export async function runStoryTurnV2Pipeline(input: {
   const selection = input.rerankerSelection;
   const topK = input.topK ?? STORY_V2_DEFAULT_TOP_K;
   const stimulus = toStoryPublicPlayerStimulus(input.inputSplit);
+  const npcByEntityId = new Map(input.npcs.map((npc) => [npc.entityId, npc]));
+
+  // #B: OOC-директива получает механический канал. До выбора реагирующих интерпретируем директивы
+  // присутствия/локации и мутируем present/location на этот ход. Вызов идёт ТОЛЬКО когда OOC непуст;
+  // best-effort (null → ход как раньше, OOC только текстом). `shared` ниже — единый источник для всех
+  // стадий (планировщик, НПС, писатель, пул), поэтому override пробрасывается во весь ход разом.
+  const presenceOverride = await interpretStoryOocPresence({
+    adapter: input.adapter,
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    oocDirective: stimulus.oocDirective,
+    location: input.shared.location,
+    present: input.shared.present,
+    roster: buildStoryOocPresenceRoster(input.shared.present, npcByEntityId, input.entityLabels),
+  });
+  const shared: StorySceneSharedMemory =
+    presenceOverride === null
+      ? input.shared
+      : {
+          ...input.shared,
+          present: presenceOverride.present,
+          ...(presenceOverride.location !== null ? { location: presenceOverride.location } : {}),
+        };
 
   const pool = buildStoryCandidatePool({
-    shared: input.shared,
+    shared,
     establishedFacts: input.establishedFacts,
     memoryItems: input.memoryItems,
     relations: input.relations,
   });
 
-  const npcByEntityId = new Map(input.npcs.map((npc) => [npc.entityId, npc]));
   const { presentNpcEntityIds, addressedEntityIds } = selectStoryReactorCandidates({
     npcs: input.npcs.map((npc) => ({
       entityId: npc.entityId,
       names: npc.names,
       initiative: npc.persona.initiative,
     })),
-    present: input.shared.present,
+    present: shared.present,
     visibleAction: stimulus.visibleAction,
   });
   const presentNpcs: StoryActiveNpc[] = presentNpcEntityIds.map((entityId) => ({
@@ -159,7 +193,7 @@ export async function runStoryTurnV2Pipeline(input: {
     providerId: input.providerId,
     model: input.model,
     settings: input.settings,
-    plannerView: selectStoryPlannerSceneView(input.shared),
+    plannerView: selectStoryPlannerSceneView(shared),
     stimulus,
     presentNpcs,
     addressedEntityIds,
@@ -198,7 +232,7 @@ export async function runStoryTurnV2Pipeline(input: {
   // Память сцены с приватными слоями активных НПС: психика идёт отдельным subjectiveContextBlock,
   // а perceptionLog поднимается из снапшота прошлых ходов (петля «ход N пишет → ход N+1 читает»).
   const sceneMemory: StorySceneMemory = {
-    shared: input.shared,
+    shared,
     private: Object.fromEntries(
       activeEntityIds.map((entityId) => [
         entityId,
@@ -280,7 +314,7 @@ export async function runStoryTurnV2Pipeline(input: {
 
   const writerRerankQuery = buildStoryWriterRerankQuery({
     beatHint: planner.beatHint,
-    present: input.shared.present,
+    present: shared.present,
     visibleAction: stimulus.visibleAction,
   });
   const writerRerank = await input.reranker.rerank({
@@ -291,7 +325,7 @@ export async function runStoryTurnV2Pipeline(input: {
   });
 
   const writerTurnInstruction = buildStoryWriterTurnInstruction({
-    sceneView: selectStoryWriterSceneView(input.shared),
+    sceneView: selectStoryWriterSceneView(shared),
     topK: writerRerank.selected.map((entry) => entry.candidate),
     npcPublicOutputs,
     stimulus,
@@ -304,15 +338,42 @@ export async function runStoryTurnV2Pipeline(input: {
     beatHint: planner.beatHint,
     npcPublicOutputs,
     npcPrivateProposals,
+    presenceOverride,
     debug: {
       activeNpcEntityIds: activeEntityIds,
       candidatePoolSize: pool.length,
-      sceneState: input.shared,
+      sceneState: shared,
+      presenceOverride,
       planner: { beatHint: planner.beatHint, dag: planner.dag, trace: plannerTrace },
       npcs: npcDebug,
       writer: { rerankQuery: writerRerankQuery, turnInstruction: writerTurnInstruction },
     },
   };
+}
+
+// Ростер для OOC-интерпретатора: present-набор с именами/алиасами на резолв. НПС берут имена из
+// своей персоны, игрок (id не из npcByEntityId) — из entityLabels; игрока интерпретатор не убирает.
+function buildStoryOocPresenceRoster(
+  present: readonly string[],
+  npcByEntityId: ReadonlyMap<string, StoryV2Npc>,
+  entityLabels: ReadonlyMap<string, string> | undefined,
+): StoryOocPresenceRosterEntry[] {
+  return present.map((entityId) => {
+    const npc = npcByEntityId.get(entityId);
+
+    if (npc !== undefined) {
+      const names = [...npc.names, npc.label].filter((name) => name.trim().length > 0);
+
+      return { entityId, names: names.length > 0 ? names : [entityId], isPlayer: false };
+    }
+
+    const label = entityLabels?.get(entityId);
+    const names = [label].filter(
+      (name): name is string => typeof name === 'string' && name.trim().length > 0,
+    );
+
+    return { entityId, names: names.length > 0 ? names : [entityId], isPlayer: true };
+  });
 }
 
 function formatStoryNpcAgenda(npc: StoryV2Npc | undefined): string {
