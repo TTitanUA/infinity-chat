@@ -184,6 +184,9 @@ export function createStoryCodexService(
             description: parsed.description,
             fieldType: parsed.fieldType,
             genderScope: parsed.genderScope,
+            // Видимость из редактора/библиотеки: без этого поле молча падало в дефолт 'public'
+            // (репозиторий `?? 'public'`), и приватные атрибуты (напр. true_personality) текли всем.
+            defaultVisibility: parsed.defaultVisibility,
             includeInContext: parsed.includeInContext,
             isEnabled: parsed.isEnabled,
             isRequired: parsed.isRequired,
@@ -251,6 +254,9 @@ export function createStoryCodexService(
           ...(parsed.includeInContext === undefined
             ? {}
             : { includeInContext: parsed.includeInContext }),
+          ...(parsed.defaultVisibility === undefined
+            ? {}
+            : { defaultVisibility: parsed.defaultVisibility }),
           ...(parsed.sortOrder === undefined ? {} : { sortOrder: parsed.sortOrder }),
           ...(parsed.promptHint === undefined ? {} : { promptHint: parsed.promptHint }),
           ...(parsed.settings === undefined

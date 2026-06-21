@@ -430,4 +430,57 @@ describe('story codex service', () => {
       await fixture.cleanup();
     }
   });
+
+  it('persists and updates profile field defaultVisibility (no silent fallback to public)', async () => {
+    const fixture = await createBackendFixture();
+    const service = createStoryCodexService(fixture.backend.repositories, {
+      storyCanonSemanticIndexer: {
+        upsertEntity: vi.fn(async () => undefined),
+        upsertEvent: vi.fn(async () => undefined),
+        deleteEntity: vi.fn(async () => undefined),
+        deleteEvent: vi.fn(async () => undefined),
+      },
+    });
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'История видимости',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      // Создаём приватное поле (как библиотечный true_personality). Раньше сервис ронял видимость
+      // в дефолт 'public', и приватные атрибуты текли всем present.
+      const created = await service.createProfileField({
+        projectId: project.id,
+        kindId: 'character',
+        key: 'secret_motive',
+        label: 'Тайный мотив',
+        defaultVisibility: 'private',
+      });
+
+      expect(created.defaultVisibility).toBe('private');
+
+      const afterCreate = await service.listProfileFields({
+        projectId: project.id,
+        kindId: 'character',
+        includeDisabled: true,
+      });
+
+      expect(
+        afterCreate.find((field) => field.key === 'secret_motive')?.defaultVisibility,
+      ).toBe('private');
+
+      // Редактор может менять видимость и обратно — патч тоже должен дойти до БД.
+      const updated = await service.updateProfileField({
+        projectId: project.id,
+        fieldId: created.id,
+        defaultVisibility: 'public',
+      });
+
+      expect(updated.defaultVisibility).toBe('public');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });
