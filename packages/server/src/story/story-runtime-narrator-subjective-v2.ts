@@ -18,7 +18,10 @@ import {
   dedupeStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDraftsAgainstPendingProposals,
 } from './story-psyche-signal-proposals';
-import type { StoryRuntimeEntityRef } from './story-runtime-context';
+import {
+  selectStorySubjectiveEligibleRefs,
+  type StoryRuntimeEntityRef,
+} from './story-runtime-context';
 import { normalizeStorySubjectiveProposalDrafts } from './story-subjective-draft-normalization';
 import type { StorySubjectiveSource } from '@shared/story-subjective';
 import { storySubjectiveSourceValues } from '@shared/story-subjective';
@@ -134,8 +137,13 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
         ]),
       ],
     });
+    // Лик Rule/Quest (см. [[story-codex-rule-quest-leak]]): абстрактные тематические сущности кодекса
+    // не должны быть holder/target субъективки. Убираем их из ростера и allowlist'а ДО всех веток 9b
+    // (prose-экстрактор, self-report, psyche-signals все гейтят target по knownEntityIds), поэтому
+    // модель не видит их в «персонажах сцены», а любой намайненный theme-target дропается на парсе.
+    const subjectiveEligibleRefs = selectStorySubjectiveEligibleRefs(input.storyEntityRefs);
     const knownEntityIds = [
-      ...new Set([...input.storyEntityRefs.map((ref) => ref.id), ...input.holderEntityIds]),
+      ...new Set([...subjectiveEligibleRefs.map((ref) => ref.id), ...input.holderEntityIds]),
     ];
     // Valid L1 attribute fieldKeys for `aboutAttribute` validation (Ф2 follow-up). Project-accurate
     // (custom fields included); empty list → lenient parsing. One cheap query, shared across holders.
@@ -167,7 +175,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
               model: input.model,
               settings: input.settings,
               ...(input.signal === undefined ? {} : { signal: input.signal }),
-              storyEntityRefs: input.storyEntityRefs,
+              storyEntityRefs: subjectiveEligibleRefs,
               playerEntityId: playerSelfReportHolderEntityId,
               selfReport: input.inputSplit.playerSelfReport,
               currentSubjectiveRows,
@@ -193,7 +201,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
           model: input.model,
           settings: input.settings,
           ...(input.signal === undefined ? {} : { signal: input.signal }),
-          storyEntityRefs: input.storyEntityRefs,
+          storyEntityRefs: subjectiveEligibleRefs,
           holderEntityIds: [holderEntityId],
           inputSplit: input.inputSplit,
           npcPrivateProposals: input.npcPrivateProposals.filter(

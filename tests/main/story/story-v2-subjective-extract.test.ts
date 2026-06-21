@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import { runStoryV2SubjectiveProposalExtractor } from '@main/story/story-v2-subjective-extract';
 import { updateStoryV2SubjectiveProposalMetadata } from '@main/story/story-runtime-narrator-subjective-v2';
-import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
+import {
+  isStoryThemeEntityKindId,
+  selectStorySubjectiveEligibleRefs,
+  type StoryRuntimeEntityRef,
+} from '@main/story/story-runtime-context';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 
 const ENTITY_REFS: StoryRuntimeEntityRef[] = [
@@ -177,6 +181,30 @@ describe('runStoryV2SubjectiveProposalExtractor', () => {
     expect(prompt).toContain('id этих персонажей: anna');
     expect(prompt).toContain('Анна напряглась.');
     expect(prompt).toContain('он что-то подозревает');
+  });
+});
+
+describe('selectStorySubjectiveEligibleRefs (theme-entity leak guard)', () => {
+  it('flags rule/quest kinds as theme entities, keeps actors/objects', () => {
+    expect(isStoryThemeEntityKindId('rule')).toBe(true);
+    expect(isStoryThemeEntityKindId('quest')).toBe(true);
+    expect(isStoryThemeEntityKindId('character')).toBe(false);
+    expect(isStoryThemeEntityKindId('faction')).toBe(false);
+    expect(isStoryThemeEntityKindId('location')).toBe(false);
+  });
+
+  it('drops rule/quest refs but keeps character/faction/location', () => {
+    const refs = [
+      ...ENTITY_REFS,
+      { id: 'faction-1', kindId: 'faction', label: 'Взрослые', refSlug: 'F1' } as never,
+      { id: 'loc-1', kindId: 'location', label: 'База', refSlug: 'L1' } as never,
+      { id: 'rule-1', kindId: 'rule', label: 'Артём проходит трансформацию', refSlug: 'CN_1' } as never,
+      { id: 'quest-1', kindId: 'quest', label: 'Финал зависит от воли', refSlug: 'QU_1' } as never,
+    ];
+
+    const eligible = selectStorySubjectiveEligibleRefs(refs).map((ref) => ref.id);
+
+    expect(eligible).toEqual(['anna', 'max', 'faction-1', 'loc-1']);
   });
 });
 
@@ -368,6 +396,66 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     expect(subjectiveExtract.traces).toHaveLength(1);
     expect(subjectiveExtract.traces[0]).toMatchObject({ holderEntityId: 'anna' });
     expect(subjectiveExtract.traces[0]?.rawResponse).toContain('меньше доверять');
+  });
+
+  it('drops a proposal whose target is a rule/quest theme entity (leak guard)', async () => {
+    const createProposalsForAssistantMessage = vi.fn(
+      async (args: {
+        proposals: { holderEntityId: string; targetEntityId: string | null }[];
+        buildAssistantMetadata: (rows: unknown[]) => unknown;
+      }) => ({
+        assistantMessage: { id: 'assistant-1', metadata_json: args.buildAssistantMetadata([]) },
+        proposals: [],
+      }),
+    );
+    const repositories = {
+      messages: { updateMessage: vi.fn() },
+      storyProfileFields: { listFields: vi.fn(async () => []) },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+        listPendingProposals: vi.fn(async () => []),
+        createProposalsForAssistantMessage,
+      },
+    };
+    const input = baseInput(repositories, ['anna']);
+    // Roster includes a rule theme entity; the model points a belief at it — must be dropped.
+    input.storyEntityRefs = [
+      ...ENTITY_REFS,
+      { id: 'rule-1', kindId: 'rule', label: 'Артём проходит трансформацию', refSlug: 'CN_1' } as never,
+    ];
+    input.adapter = adapterReturning(
+      JSON.stringify({
+        proposals: [
+          {
+            holderEntityId: 'anna',
+            targetEntityId: 'rule-1',
+            kind: 'belief',
+            stateKey: 'theme',
+            proposedValue: {
+              summary: 'Анна думает про правило-тему.',
+              evidence: ['x'],
+              confidence: 0.8,
+              polarity: 0,
+              band: null,
+              details: {},
+            },
+            rationale: 'leak',
+          },
+        ],
+      }),
+    );
+
+    await updateStoryV2SubjectiveProposalMetadata(input);
+
+    const created = createProposalsForAssistantMessage.mock.calls[0]?.[0];
+    // The rule-targeted belief never reaches the review queue.
+    expect((created?.proposals ?? []).some((p) => p.targetEntityId === 'rule-1')).toBe(false);
+    // The rule entity is not even offered to the model in the roster.
+    const prompt = (input.adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+    expect(prompt).not.toContain('rule-1');
   });
 
   it('extracts the player (Я:) self-report into a manual-source proposal, even with no NPC holders (B5)', async () => {

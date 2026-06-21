@@ -22,6 +22,25 @@ export type StoryRuntimeEntityRef = {
   readonly refSlug: string;
 };
 
+/**
+ * Абстрактные «тематические» сущности кодекса (kind=`rule`/`quest`) — это утверждения о сюжете
+ * («Артём проходит трансформацию…», «Финал зависит от воли Артёма»), а НЕ акторы/объекты. Они не
+ * могут держать или быть целью субъективного состояния — иначе текут в субъективку как «бред»
+ * (правило «чувствует» к персонажу). См. [[story-codex-rule-quest-leak]].
+ */
+export const STORY_THEME_ENTITY_KIND_IDS: ReadonlySet<string> = new Set(['rule', 'quest']);
+
+export function isStoryThemeEntityKindId(kindId: string): boolean {
+  return STORY_THEME_ENTITY_KIND_IDS.has(kindId);
+}
+
+/** Подмножество refs, пригодное как holder/target субъективки (исключает тематические kind). */
+export function selectStorySubjectiveEligibleRefs(
+  refs: readonly StoryRuntimeEntityRef[],
+): StoryRuntimeEntityRef[] {
+  return refs.filter((ref) => !isStoryThemeEntityKindId(ref.kindId));
+}
+
 export type StoryRuntimeContext = {
   readonly projectSettings: StoryProjectSettings;
   readonly sceneSettings: StorySceneSessionSettings;

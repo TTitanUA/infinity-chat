@@ -155,6 +155,17 @@ holder/target (theme-entity leak — напр. «Артём пр… → Артё
 - Исключить из holder/target субъективки и связей сущности kind=Rule/Quest и архивные
   (`status='archived'`).
 
+**✅ Сделано (2026-06-21) — лик Rule/Quest в субъективку:** `selectStorySubjectiveEligibleRefs`
+(`story-runtime-context.ts`, по `isStoryThemeEntityKindId` = kind∈{rule,quest}) фильтрует ростер ДО
+всех веток 9b в `story-runtime-narrator-subjective-v2.ts` — тематические сущности не попадают ни в
+«персонажей сцены» промпта, ни в allowlist `knownEntityIds`, поэтому prose-экстрактор / self-report /
+psyche-signals не могут сделать их holder/target (любой такой намайненный target дропается на парсе).
+Архивные уже исключены дефолтом `listEntities` (active-only). Историческая порча почищена как
+миграция под инвариант: удалено 17 субъективных состояний с holder/target kind∈{rule,quest}
+(`story_subjective_states` проекта: 94→77; proposals были уже чисты). Live: ростер 9b без rule/quest,
+`droppedUnknownEntity=0`, все новые proposals — character→character/self. Остаётся лик в `story_relations`
+(Rule→Character) и память писателя — `task_f73a69cd` (см. `[[story-codex-rule-quest-leak]]`).
+
 ---
 
 ## Жалоба про контекст НПС: «много шума»
