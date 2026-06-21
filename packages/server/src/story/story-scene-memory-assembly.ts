@@ -1,6 +1,6 @@
 import type { StorySceneSharedMemory } from '@shared/story-scene-memory';
 import type { StorySceneDirection } from '@shared/story-scene-settings';
-import type { StoryMechanicsSceneState } from '@shared/story-state';
+import type { StoryMechanicsSceneState, StorySceneOpenQuestion } from '@shared/story-state';
 
 /**
  * Сборка общего (shared) слоя памяти сцены — read-model на ход.
@@ -9,6 +9,23 @@ import type { StoryMechanicsSceneState } from '@shared/story-state';
  * (sceneDirection). present с фоллбэком на participants для старых снапшотов, где живого
  * present ещё нет.
  */
+
+// Открытые вопросы копятся (хранилище до 24) и редко закрываются, поэтому в промпты НПС/писателя/
+// планировщика и в пул кандидатов утекала вся пачка устаревших нитей (см. аудит #C/#G). В
+// read-model отдаём только недавние открытые — самые релевантные сцене сейчас. Это потолок показа,
+// не правка хранилища.
+export const STORY_PROMPT_MAX_OPEN_QUESTIONS = 6;
+
+function selectRecentStoryOpenQuestions(
+  questions: readonly StorySceneOpenQuestion[],
+): StorySceneOpenQuestion[] {
+  const open = questions.filter((question) => question.status === 'open');
+
+  return open.length <= STORY_PROMPT_MAX_OPEN_QUESTIONS
+    ? open
+    : open.slice(open.length - STORY_PROMPT_MAX_OPEN_QUESTIONS);
+}
+
 export function buildStorySceneSharedMemory(input: {
   readonly scene: StoryMechanicsSceneState;
   readonly sceneDirection: StorySceneDirection;
@@ -28,7 +45,7 @@ export function buildStorySceneSharedMemory(input: {
     tempo: sceneDirection.tempo === 'auto' ? null : sceneDirection.tempo,
     objectStates: scene.objectStates ?? [],
     positions: scene.positions ?? [],
-    openQuestions: scene.openQuestions ?? [],
+    openQuestions: selectRecentStoryOpenQuestions(scene.openQuestions ?? []),
     beats: scene.beats ?? [],
     conditions: scene.conditions ?? {},
   };
