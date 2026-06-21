@@ -5,6 +5,7 @@ import type { StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema
 import {
   buildStoryNpcProfileContextByHolder,
   buildStoryRuntimeProfileContext,
+  STORY_OTHER_PROFILE_VALUE_MAX,
 } from '@main/story/story-runtime-profile-context';
 
 const timestamp = '2026-06-12T10:00:00.000Z';
@@ -312,6 +313,49 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     expect(blockA).toContain('appearance=высокий; шрам');
     expect(blockA).not.toContain('appearance=низкая; рыжая');
     expect(blockA).toContain('role=врач');
+  });
+
+  it('truncates other characters long public values but keeps the viewer own full (L1 brevity, #C)', () => {
+    const longOther = 'B'.repeat(STORY_OTHER_PROFILE_VALUE_MAX + 80);
+    const longSelf = 'A'.repeat(STORY_OTHER_PROFILE_VALUE_MAX + 80);
+    const wordyEntities = [
+      storyEntity({
+        attributes_json: { personality: longSelf },
+        id: 'character-a',
+        label: 'Alpha',
+        ref_slug: 'CH_A_1',
+      }),
+      storyEntity({
+        attributes_json: { personality: longOther },
+        id: 'character-b',
+        label: 'Beta',
+        ref_slug: 'CH_B_1',
+      }),
+    ];
+    const wordyFields = [
+      profileField({
+        default_visibility: 'public',
+        key: 'personality',
+        label: 'Характер',
+        storage_path: 'attributes.personality',
+      }),
+    ];
+
+    const byHolder = buildStoryNpcProfileContextByHolder({
+      entities: wordyEntities,
+      profileFields: wordyFields,
+      sceneEntityIds: ['character-a', 'character-b'],
+      holderEntityIds: ['character-a'],
+    });
+    const blockA = byHolder.get('character-a') ?? '';
+
+    // Свой полный характер не урезан; чужой — обрезан до окна с многоточием.
+    expect(blockA).toContain(`personality=${longSelf}`);
+    expect(blockA).not.toContain(`personality=${longOther}`);
+    expect(blockA).toContain('…');
+    const otherLine = blockA.split('\n').find((line) => line.includes('CH_B_1')) ?? '';
+    const otherValue = otherLine.split('personality=')[1] ?? '';
+    expect(otherValue.length).toBeLessThanOrEqual(STORY_OTHER_PROFILE_VALUE_MAX);
   });
 
   it('omits the field schema block from per-NPC blocks (authoring metadata noise, #2a)', () => {

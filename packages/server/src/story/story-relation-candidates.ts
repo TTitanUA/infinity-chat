@@ -73,9 +73,12 @@ export function formatStoryRelationObjectiveText(
     return '';
   }
 
+  // Сырая авторская сила-база (0..100) — шум для отыгрывающей модели и дублирует то, что несёт тип/
+  // сводка (аудит #C: «связи со strength-числами»). `relation.strength` остаётся осью ранжирования,
+  // но в текст кандидата не печатается — модель видит тип отношения и объективную сводку.
   const head = `${labelOf(relation.sourceEntityId)} → ${labelOf(
     relation.targetEntityId,
-  )}: ${relationType} (сила ${relation.strength})`;
+  )}: ${relationType}`;
   const summary = normalizeInline(relation.summary ?? '');
 
   return summary.length === 0 ? head : `${head} — ${summary}`;

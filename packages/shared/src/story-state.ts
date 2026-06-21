@@ -7,7 +7,17 @@ export const MAX_STORY_ESTABLISHED_FACTS = 24;
 export const MAX_STORY_SCENE_OBJECT_STATES = 48;
 export const MAX_STORY_SCENE_POSITIONS = 24;
 export const MAX_STORY_SCENE_OPEN_QUESTIONS = 24;
+// Политика гигиены openQuestions в ХРАНИЛИЩЕ (аудит #G): раньше вопросы только копились (до 24,
+// FIFO) и почти не закрывались, протухшие нити текли в промпты/пул. Теперь на запись держим окно
+// активных OPEN и небольшой хвост RESOLVED; самые старые сверх окна гасим (aging-out). Это потолок
+// хранения, ортогональный показу в read-model (STORY_PROMPT_MAX_OPEN_QUESTIONS).
+export const STORY_SCENE_OPEN_QUESTIONS_RETAINED = 12;
+export const STORY_SCENE_RESOLVED_QUESTIONS_RETAINED = 6;
 export const MAX_STORY_SCENE_BEATS = 64;
+// Сколько последних битов держим в снапшоте на запись (аудит #G: обрезка beats(64)). Потребители и
+// так берут хвост (пул 16, экстракт 8, планировщик ~12), поэтому хранить 64 незачем — режем окно.
+// Схема снапшота допускает до MAX_STORY_SCENE_BEATS (back-compat для старых снапшотов с 64).
+export const STORY_SCENE_BEATS_RETAINED = 32;
 // Окно восприятия на персонажа (см. план §5: окно + сводка, компакция отложена, размер
 // инструментируем). Держим небольшим — это «что НПС подметил», а не вся история сцены.
 export const MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES = 12;
@@ -412,7 +422,8 @@ function mergeStorySceneState(
   };
 
   if (sceneDelta === undefined) {
-    return next;
+    // Гигиена окон применяется даже к stats/flags-only дельте (без scene-изменений).
+    return applyStorySceneRetention(next);
   }
 
   if (sceneDelta.location !== undefined) {
@@ -456,11 +467,9 @@ function mergeStorySceneState(
     );
   }
   if (sceneDelta.openQuestions !== undefined) {
-    next.openQuestions = upsertStorySceneEntries(
+    next.openQuestions = mergeStorySceneOpenQuestions(
       scene.openQuestions ?? [],
       sceneDelta.openQuestions,
-      (entry) => entry.id,
-      MAX_STORY_SCENE_OPEN_QUESTIONS,
     );
   }
   if (sceneDelta.beats !== undefined) {
@@ -468,7 +477,7 @@ function mergeStorySceneState(
       scene.beats ?? [],
       sceneDelta.beats,
       (entry) => entry.id,
-      MAX_STORY_SCENE_BEATS,
+      STORY_SCENE_BEATS_RETAINED,
     );
   }
   if (sceneDelta.perceptionDeltas !== undefined && sceneDelta.perceptionDeltas.length > 0) {
@@ -487,7 +496,8 @@ function mergeStorySceneState(
     next.goals = applyStorySceneGoalDeltas(scene.goals ?? {}, sceneDelta.goalDeltas);
   }
 
-  return next;
+  // Безусловная гигиена окон (beats/openQuestions) на каждую запись снапшота.
+  return applyStorySceneRetention(next);
 }
 
 function cloneStorySceneConditions(
@@ -871,6 +881,87 @@ function upsertStorySceneEntries<T>(
   const merged = [...byKey.values()];
 
   return merged.length <= max ? merged : merged.slice(merged.length - max);
+}
+
+/**
+ * Status-aware мёрж openQuestions (аудит #G): upsert по id (дельта переопределяет статус/текст,
+ * порядок хронологический), затем гигиена хранилища `pruneStorySceneOpenQuestions`.
+ */
+function mergeStorySceneOpenQuestions(
+  existing: readonly StorySceneOpenQuestion[],
+  additions: readonly StorySceneOpenQuestion[],
+): StorySceneOpenQuestion[] {
+  const byId = new Map<string, StorySceneOpenQuestion>();
+
+  for (const entry of existing) {
+    byId.set(entry.id, entry);
+  }
+  for (const entry of additions) {
+    byId.set(entry.id, entry);
+  }
+
+  return pruneStorySceneOpenQuestions([...byId.values()]);
+}
+
+/**
+ * Гигиена хранилища openQuestions (аудит #G): aging-out самых старых сверх окна. Держим последние
+ * STORY_SCENE_OPEN_QUESTIONS_RETAINED открытых и STORY_SCENE_RESOLVED_QUESTIONS_RETAINED закрытых
+ * (статусы капаются независимо; остальные сохраняют хронологический порядок). Применяется на КАЖДУЮ
+ * запись снапшота, не только когда дельта трогает вопросы — иначе протухшие нити копятся годами
+ * (раньше росли до 24 и почти не закрывались, утекая в промпты/пул).
+ */
+function pruneStorySceneOpenQuestions(
+  questions: readonly StorySceneOpenQuestion[],
+): StorySceneOpenQuestion[] {
+  const openCount = questions.filter((entry) => entry.status === 'open').length;
+  const resolvedCount = questions.length - openCount;
+  let openToDrop = Math.max(0, openCount - STORY_SCENE_OPEN_QUESTIONS_RETAINED);
+  let resolvedToDrop = Math.max(0, resolvedCount - STORY_SCENE_RESOLVED_QUESTIONS_RETAINED);
+
+  // Идём в хронологическом порядке и выкидываем самые старые сверх окна каждого статуса.
+  const retained = questions.filter((entry) => {
+    if (entry.status === 'open') {
+      if (openToDrop > 0) {
+        openToDrop -= 1;
+
+        return false;
+      }
+
+      return true;
+    }
+
+    if (resolvedToDrop > 0) {
+      resolvedToDrop -= 1;
+
+      return false;
+    }
+
+    return true;
+  });
+
+  // Жёсткий потолок схемы (страховка): не больше MAX_STORY_SCENE_OPEN_QUESTIONS всего.
+  return retained.length <= MAX_STORY_SCENE_OPEN_QUESTIONS
+    ? retained
+    : retained.slice(retained.length - MAX_STORY_SCENE_OPEN_QUESTIONS);
+}
+
+/**
+ * Безусловная гигиена окон снапшота, применяемая на КАЖДУЮ запись (даже если дельта эти поля не
+ * трогала): обрезка beats до STORY_SCENE_BEATS_RETAINED и aging openQuestions. Так протухшие
+ * вопросы/старые биты гаснут на любом ходе, а не только когда экстракт случайно их затронул.
+ * Мутирует переданный scene (он уже свежескопирован в mergeStorySceneState) и возвращает его.
+ */
+function applyStorySceneRetention(
+  scene: StoryMechanicsState['scene'],
+): StoryMechanicsState['scene'] {
+  if (scene.beats !== undefined && scene.beats.length > STORY_SCENE_BEATS_RETAINED) {
+    scene.beats = scene.beats.slice(scene.beats.length - STORY_SCENE_BEATS_RETAINED);
+  }
+  if (scene.openQuestions !== undefined) {
+    scene.openQuestions = pruneStorySceneOpenQuestions(scene.openQuestions);
+  }
+
+  return scene;
 }
 
 function mergeStoryEstablishedFacts(

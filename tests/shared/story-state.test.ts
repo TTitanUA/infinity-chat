@@ -8,10 +8,12 @@ import {
   deriveStorySceneGoalId,
   formatStorySceneActiveGoalTexts,
   MAX_STORY_ESTABLISHED_FACTS,
-  MAX_STORY_SCENE_BEATS,
   MAX_STORY_SCENE_CONDITIONS_PER_ENTITY,
   MAX_STORY_SCENE_GOALS_PER_ENTITY,
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
+  STORY_SCENE_BEATS_RETAINED,
+  STORY_SCENE_OPEN_QUESTIONS_RETAINED,
+  STORY_SCENE_RESOLVED_QUESTIONS_RETAINED,
 } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
 
@@ -525,13 +527,13 @@ describe('story mechanics state', () => {
     ]);
   });
 
-  it('appends beats and caps to the most recent MAX_STORY_SCENE_BEATS entries', () => {
+  it('appends beats and caps to the most recent STORY_SCENE_BEATS_RETAINED entries', () => {
     let current = createInitialStoryMechanicsState({
       projectSettings: storyProjectSettings(),
       sceneSetup: confirmedSceneSetup(),
     });
 
-    for (let index = 0; index < MAX_STORY_SCENE_BEATS + 5; index += 1) {
+    for (let index = 0; index < STORY_SCENE_BEATS_RETAINED + 5; index += 1) {
       current = applyStoryMechanicsDelta({
         state: current,
         delta: {
@@ -544,9 +546,83 @@ describe('story mechanics state', () => {
       }).state;
     }
 
-    expect(current.scene.beats).toHaveLength(MAX_STORY_SCENE_BEATS);
+    expect(current.scene.beats).toHaveLength(STORY_SCENE_BEATS_RETAINED);
     expect(current.scene.beats?.[0]?.id).toBe('beat-5');
-    expect(current.scene.beats?.at(-1)?.id).toBe(`beat-${MAX_STORY_SCENE_BEATS + 4}`);
+    expect(current.scene.beats?.at(-1)?.id).toBe(`beat-${STORY_SCENE_BEATS_RETAINED + 4}`);
+  });
+
+  it('ages out the oldest OPEN questions beyond STORY_SCENE_OPEN_QUESTIONS_RETAINED', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const total = STORY_SCENE_OPEN_QUESTIONS_RETAINED + 5;
+
+    for (let index = 0; index < total; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { openQuestions: [{ id: `q-${index}`, text: `Question ${index}`, status: 'open' }] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Question raised.' },
+        },
+      }).state;
+    }
+
+    const open = current.scene.openQuestions ?? [];
+    expect(open).toHaveLength(STORY_SCENE_OPEN_QUESTIONS_RETAINED);
+    // Самые старые открытые погашены; держим последние RETAINED.
+    expect(open[0]?.id).toBe('q-5');
+    expect(open.at(-1)?.id).toBe(`q-${total - 1}`);
+    expect(open.every((entry) => entry.status === 'open')).toBe(true);
+  });
+
+  it('keeps only a short tail of RESOLVED questions, never crowding out open ones', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    // Открываем, затем закрываем много вопросов; плюс один живой открытый.
+    const resolvedTotal = STORY_SCENE_RESOLVED_QUESTIONS_RETAINED + 4;
+
+    for (let index = 0; index < resolvedTotal; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            openQuestions: [{ id: `r-${index}`, text: `Resolved ${index}`, status: 'resolved' }],
+          },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Question resolved.' },
+        },
+      }).state;
+    }
+
+    current = applyStoryMechanicsDelta({
+      state: current,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { openQuestions: [{ id: 'live', text: 'Still open', status: 'open' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'New thread.' },
+      },
+    }).state;
+
+    const questions = current.scene.openQuestions ?? [];
+    const resolved = questions.filter((entry) => entry.status === 'resolved');
+    const openOnes = questions.filter((entry) => entry.status === 'open');
+
+    expect(resolved).toHaveLength(STORY_SCENE_RESOLVED_QUESTIONS_RETAINED);
+    expect(resolved.at(-1)?.id).toBe(`r-${resolvedTotal - 1}`);
+    // Живой открытый вопрос не вытеснен закрытыми.
+    expect(openOnes.map((entry) => entry.id)).toContain('live');
   });
 
   it('adds a condition tag and keeps it across turns until an explicit clear', () => {

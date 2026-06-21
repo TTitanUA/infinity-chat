@@ -26,16 +26,14 @@ function relation(overrides: Partial<StoryObjectiveRelation> = {}): StoryObjecti
 }
 
 describe('formatStoryRelationObjectiveText', () => {
-  it('formats the objective layer with labels, type and baseline strength', () => {
-    expect(formatStoryRelationObjectiveText(relation(), labelOf)).toBe(
-      'Анна → Макс: бывшие (сила 40)',
-    );
+  it('formats the objective layer with labels and type, omitting the raw strength number', () => {
+    expect(formatStoryRelationObjectiveText(relation(), labelOf)).toBe('Анна → Макс: бывшие');
   });
 
   it('appends the objective summary when present', () => {
     expect(
       formatStoryRelationObjectiveText(relation({ summary: 'Расстались год назад' }), labelOf),
-    ).toBe('Анна → Макс: бывшие (сила 40) — Расстались год назад');
+    ).toBe('Анна → Макс: бывшие — Расстались год назад');
   });
 
   it('returns empty string when relation type is blank', () => {
@@ -52,8 +50,8 @@ describe('buildStoryRelationCandidates', () => {
     });
 
     expect(candidates).toEqual([
-      { id: 'r1@anna', text: 'Анна → Макс: бывшие (сила 40)', subjectEntityId: 'anna' },
-      { id: 'r1@max', text: 'Анна → Макс: бывшие (сила 40)', subjectEntityId: 'max' },
+      { id: 'r1@anna', text: 'Анна → Макс: бывшие', subjectEntityId: 'anna' },
+      { id: 'r1@max', text: 'Анна → Макс: бывшие', subjectEntityId: 'max' },
     ]);
   });
 
@@ -65,7 +63,7 @@ describe('buildStoryRelationCandidates', () => {
     });
 
     expect(candidates).toEqual([
-      { id: 'r1@anna', text: 'Анна → Призрак: бывшие (сила 40)', subjectEntityId: 'anna' },
+      { id: 'r1@anna', text: 'Анна → Призрак: бывшие', subjectEntityId: 'anna' },
     ]);
   });
 

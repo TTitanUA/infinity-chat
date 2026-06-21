@@ -13,6 +13,12 @@ import {
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import type { StoryScenePreparation } from '@shared/story-settings';
 
+// Сжатие L1 чужих (аудит #C): публичные поведенческие поля ДРУГИХ present (характер/манеры/роль)
+// печатаются полным текстом — стена слов на каждого. Для per-NPC viewer'а режем значения чужих до
+// краткой длины (свой профиль и всеведущий нарратор/писатель — полностью, без обрезки). Короткие
+// значения (имя/возраст/роль) не страдают, длинные абзацы сворачиваются в блерб.
+export const STORY_OTHER_PROFILE_VALUE_MAX = 120;
+
 export async function loadStoryRuntimeProfileFields(input: {
   readonly kindIds: readonly StoryEntityRow['kind_id'][];
   readonly projectId: string;
@@ -92,12 +98,17 @@ export function buildStoryRuntimeProfileContext(input: {
     .map((entity) => {
       const isSelf = entity.id === input.viewerEntityId;
 
+      const isOther = !omniscient && !isSelf;
+
       return formatEntityProfileValues(entity, contextFields, {
         includePrivate: omniscient || isSelf,
         // Сжатие контекста НПС: SD-визуальные теги (внешность/одежда) — это метадата для генерации
         // картинки, агенту НПС для отыгрыша они не нужны, особенно про ЧУЖИХ. У per-NPC viewer'а
         // режем их у других present (свой профиль и всеведущий нарратор — без изменений).
-        excludeVisualTags: !omniscient && !isSelf,
+        excludeVisualTags: isOther,
+        // L1 чужих — кратко: длинные поведенческие тексты других present обрезаем (свой/всеведущий —
+        // полностью). См. STORY_OTHER_PROFILE_VALUE_MAX.
+        ...(isOther ? { maxValueLength: STORY_OTHER_PROFILE_VALUE_MAX } : {}),
       });
     })
     .filter((line): line is string => line !== null);
@@ -215,7 +226,11 @@ function toPromptField(field: StoryEntityProfileFieldRow) {
 function formatEntityProfileValues(
   entity: StoryEntityRow,
   fields: readonly StoryEntityProfileFieldRow[],
-  options: { readonly includePrivate: boolean; readonly excludeVisualTags?: boolean },
+  options: {
+    readonly includePrivate: boolean;
+    readonly excludeVisualTags?: boolean;
+    readonly maxValueLength?: number;
+  },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
   const visibilityMap = options.includePrivate
@@ -235,7 +250,7 @@ function formatEntityProfileValues(
         ) === 'public',
     )
     .map((field) => {
-      const value = formatAttributeValue(attributes[field.key]);
+      const value = truncateProfileValue(formatAttributeValue(attributes[field.key]), options.maxValueLength);
 
       return value.length === 0 ? null : `${field.key}=${value}`;
     })
@@ -286,4 +301,14 @@ function formatAttributeValue(value: JsonValue | undefined): string {
 
 function normalizeInlineText(value: string): string {
   return value.replace(/\s+/gu, ' ').trim();
+}
+
+// Обрезка значения профиля до краткой длины (только для L1 чужих). Без maxLength или для коротких
+// значений — без изменений; длинные сворачиваются с многоточием.
+function truncateProfileValue(value: string, maxLength: number | undefined): string {
+  if (maxLength === undefined || value.length <= maxLength) {
+    return value;
+  }
+
+  return `${value.slice(0, maxLength - 1).trimEnd()}…`;
 }
