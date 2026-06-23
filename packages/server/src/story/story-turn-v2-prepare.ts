@@ -219,8 +219,15 @@ export async function prepareStoryV2Turn(input: {
   });
   // Родство как ГАРАНТИРОВАННЫЙ факт (фикс «персонаж плавает в родстве»): не-приватные связи,
   // касающиеся участников/present сцены, доходят до каждого НПС вне рерайта (top-k их вытесняет).
+  // Только связи ПЕРСОНАЖ↔ПЕРСОНАЖ (это «связи между персонажами»): связи с локациями/группами
+  // («Артём → лес: исследует») — шум, и при капе вытесняли бы саму степень родства.
+  const isCharacterEntity = (entityId: string): boolean =>
+    refByEntityId.get(entityId)?.kindId === 'character';
   const relationFacts = buildStorySceneRelationFacts({
-    relations: objectiveRelations,
+    relations: objectiveRelations.filter(
+      (relation) =>
+        isCharacterEntity(relation.sourceEntityId) && isCharacterEntity(relation.targetEntityId),
+    ),
     sceneEntityIds: new Set<string>([
       ...presentEntityIds,
       ...aiPersonalEntityIds,
