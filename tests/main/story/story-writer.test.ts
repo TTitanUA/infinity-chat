@@ -67,6 +67,13 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(instruction).not.toContain('почему расстались?');
   });
 
+  it('forbids a character addressing itself and pins each line to its own NPC', () => {
+    const instruction = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(instruction).toContain('Ни один персонаж не обращается к самому себе');
+    expect(instruction).toContain('Каждую реплику приписывай ровно тому персонажу');
+  });
+
   it('has no channel for private content (firewall invariant)', () => {
     // No private layer / NpcPrivateProposal / self-report type is accepted by the builder.
     // A private phrase that is never passed must never appear.

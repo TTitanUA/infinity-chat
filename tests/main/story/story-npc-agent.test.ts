@@ -118,6 +118,26 @@ describe('runStoryNpcAgent', () => {
     expect(everyMessage).toContain('Артём → Алина: брат/сестра');
   });
 
+  it('guards against self-addressing: forbids it in the role rules and marks own lines in the recent transcript', async () => {
+    let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      recentTranscript: 'assistant: Анна вздохнула. «Я подожду», — сказала она.',
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const trace = captured as { systemPrompt: string; userPrompt: string } | null;
+
+    // Hard rule in the persona instructions: never address or answer yourself.
+    expect(trace?.systemPrompt).toContain('Никогда не обращайся к самому себе');
+    // Recent transcript is labelled so the NPC reads its own past lines as its own, not a stranger's.
+    expect(trace?.userPrompt).toContain('слова и действия Анна здесь — твои собственные');
+  });
+
   it('redacts private-notes fragments that leak into public fields', async () => {
     const adapter = adapterReturning(
       JSON.stringify({ action: null, line: 'Я не отравила деда!', visibleEmotion: null }),
