@@ -169,6 +169,9 @@ export async function runStoryNpcAgent(input: {
   readonly subjectiveContextBlock: string;
   readonly profileContextBlock?: string;
   readonly topK: readonly StoryCandidate[];
+  // Объективные связи как гарантированный факт (тип родства и т.п.), вне рерайта (фикс «плавает в
+  // родстве»). Общее канон-знание — одни и те же строки для всех НПС сцены.
+  readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly beatHint: string | null;
@@ -274,6 +277,7 @@ function buildStoryNpcAgentMessages(input: {
   readonly subjectiveContextBlock: string;
   readonly profileContextBlock?: string;
   readonly topK: readonly StoryCandidate[];
+  readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly beatHint: string | null;
@@ -325,6 +329,7 @@ function buildStoryNpcAgentMessages(input: {
     'Реши, что ты делаешь и/или говоришь прямо сейчас — коротко, по-русски, в характере.',
     'Если к тебе обратились или есть повод — обязательно дай реплику или действие. Молчи только если это осмысленно.',
     'Описывай только свой ход: не пиши за других персонажей и не давай абзац повествования.',
+    'Учитывай своё расположение и состояние (поза, к кому повёрнут, чем ограничен в движении): не совершай действий, несовместимых с ними. Если хочешь сменить позу или повернуться — сначала опиши само движение, а не его результат.',
     'Верни ТОЛЬКО JSON, без markdown и пояснений:',
     '{"action": "видимое действие или null", "line": "прямая речь или null", "visibleEmotion": "видимая эмоция или null", "noticed": ["что важного ты подметил в этот ход"], "psycheSignals": [{"kind": "currentThought", "summary": "что ты сейчас чувствуешь, думаешь или хочешь", "targetEntityId": null}]}',
     'Поля noticed и psycheSignals приватные — их не увидят другие персонажи и читатель. Заполняй их, только если в этот ход у тебя действительно что-то изменилось внутри; иначе оставь пустыми ([]).',
@@ -341,6 +346,16 @@ function buildStoryNpcAgentMessages(input: {
 
   if (othersPresent.length > 0) {
     userLines.push(`Рядом: ${othersPresent.join(', ')}.`);
+  }
+  // Родство/связи как твёрдый факт (вне рерайта): не путай степень родства между персонажами.
+  const relationFacts = input.relationFacts ?? [];
+
+  if (relationFacts.length > 0) {
+    userLines.push(
+      '',
+      'Связи между персонажами (факт — не путай и не выдумывай родство):',
+      ...relationFacts.map((fact) => `- ${fact}`),
+    );
   }
   if (sceneView.shared.objectStates.length > 0) {
     userLines.push(`Обстановка: ${formatStoryObjectStates(sceneView.shared.objectStates)}.`);

@@ -124,6 +124,9 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly memoryItems: readonly StoryCandidateSource[];
   // Объективный слой связей present-холдеров, субъект-скоупленный per holder (Ф3.3).
   readonly relations: readonly StoryCandidateSource[];
+  // Объективные связи как ГАРАНТИРОВАННЫЙ факт (тип родства и т.п.) — доходят до каждого НПС вне
+  // рерайта, чтобы родство не «плавало» при вытеснении из top-k. Не-приватные, сцен-скоупленные.
+  readonly relationFacts?: readonly string[];
   readonly npcs: readonly StoryV2Npc[];
   readonly priorAssistantMessage: string | null;
   readonly recentTranscript: string;
@@ -287,6 +290,7 @@ export async function runStoryTurnV2Pipeline(input: {
       subjectiveContextBlock: npc.subjectiveContextBlock,
       profileContextBlock: npc.profileContextBlock,
       topK: topKCandidates,
+      relationFacts: input.relationFacts ?? [],
       ancestorPublicOutputs,
       stimulus,
       beatHint: planner.beatHint,

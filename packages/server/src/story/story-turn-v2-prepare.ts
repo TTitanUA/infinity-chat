@@ -32,6 +32,7 @@ import {
 } from './story-runtime-profile-context';
 import {
   buildStoryRelationCandidates,
+  buildStorySceneRelationFacts,
   selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
 } from './story-relation-candidates';
@@ -201,15 +202,34 @@ export async function prepareStoryV2Turn(input: {
   // buildStoryRelationCandidates — не-приватные едут общим кандидатом (общее канон-знание для всех
   // НПС сцены), приватные — секретом только своему present-холдеру (и не писателю). Поэтому здесь
   // private БОЛЬШЕ НЕ режем глобально — пускаем все активные связи, а гейт делает билдер по visibility.
+  // Лик Rule/Quest: связи с тематической стороной (правило/квест) — «бред», в пул не пускаем
+  // (см. [[story-codex-rule-quest-leak]]). Гасит и исторически накопленные порченые связи.
+  const objectiveRelations = selectStoryNonThemeRelationRows(
+    relationRows.filter((row) => row.status === 'active'),
+    (entityId) => refByEntityId.get(entityId)?.kindId,
+  ).map(toStoryObjectiveRelation);
+  const relationLabelOf = (entityId: string): string =>
+    refByEntityId.get(entityId)?.label ?? entityId;
   const relationCandidates = buildStoryRelationCandidates({
-    // Лик Rule/Quest: связи с тематической стороной (правило/квест) — «бред», в пул не пускаем
-    // (см. [[story-codex-rule-quest-leak]]). Гасит и исторически накопленные порченые связи.
-    relations: selectStoryNonThemeRelationRows(
-      relationRows.filter((row) => row.status === 'active'),
-      (entityId) => refByEntityId.get(entityId)?.kindId,
-    ).map(toStoryObjectiveRelation),
+    // visibility задаёт модель знания внутри билдера — не-приватные общим кандидатом, приватные
+    // секретом своему present-холдеру.
+    relations: objectiveRelations,
     holderEntityIds: aiPersonalEntityIds,
-    labelOf: (entityId) => refByEntityId.get(entityId)?.label ?? entityId,
+    labelOf: relationLabelOf,
+  });
+  // Родство как ГАРАНТИРОВАННЫЙ факт (фикс «персонаж плавает в родстве»): не-приватные связи,
+  // касающиеся участников/present сцены, доходят до каждого НПС вне рерайта (top-k их вытесняет).
+  const relationFacts = buildStorySceneRelationFacts({
+    relations: objectiveRelations,
+    sceneEntityIds: new Set<string>([
+      ...presentEntityIds,
+      ...aiPersonalEntityIds,
+      ...input.sceneSetup.participants,
+      ...(input.sceneSetup.playerRoleEntityId === null
+        ? []
+        : [input.sceneSetup.playerRoleEntityId]),
+    ]),
+    labelOf: relationLabelOf,
   });
 
   const shared = buildStorySceneSharedMemory({
@@ -253,6 +273,7 @@ export async function prepareStoryV2Turn(input: {
     establishedFacts: input.state.scene.establishedFacts ?? [],
     memoryItems,
     relations: relationCandidates,
+    relationFacts,
     npcs,
     priorAssistantMessage,
     recentTranscript: input.recentTranscript,

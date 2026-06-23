@@ -101,6 +101,23 @@ describe('runStoryNpcAgent', () => {
     expect(outcome.private.perceptionDeltas).toEqual([{ text: 'Макс пристально смотрит' }]);
   });
 
+  it('feeds objective relation facts into the prompt as a guaranteed (non-rerank) fact block', async () => {
+    const adapter = adapterReturning(JSON.stringify({ action: null, line: 'Угу.', visibleEmotion: null }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      relationFacts: ['Артём → Алина: брат/сестра'],
+    });
+
+    const everyMessage = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(everyMessage).toContain('Связи между персонажами');
+    expect(everyMessage).toContain('Артём → Алина: брат/сестра');
+  });
+
   it('redacts private-notes fragments that leak into public fields', async () => {
     const adapter = adapterReturning(
       JSON.stringify({ action: null, line: 'Я не отравила деда!', visibleEmotion: null }),

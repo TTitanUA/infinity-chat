@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStoryRelationCandidates,
+  buildStorySceneRelationFacts,
   formatStoryRelationObjectiveText,
   selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
@@ -129,6 +130,56 @@ describe('buildStoryRelationCandidates', () => {
         labelOf,
       }),
     ).toEqual([]);
+  });
+});
+
+describe('buildStorySceneRelationFacts', () => {
+  const sceneEntityIds = new Set(['anna', 'max']);
+
+  it('emits a non-private relation touching the scene as a guaranteed fact line', () => {
+    expect(
+      buildStorySceneRelationFacts({ relations: [relation()], sceneEntityIds, labelOf }),
+    ).toEqual(['Анна → Макс: бывшие']);
+  });
+
+  it('includes a relation when only one side is in the scene (e.g. an absent sister)', () => {
+    expect(
+      buildStorySceneRelationFacts({
+        relations: [relation({ targetEntityId: 'ghost' })],
+        sceneEntityIds,
+        labelOf,
+      }),
+    ).toEqual(['Анна → Призрак: бывшие']);
+  });
+
+  it('excludes private (secret) relations from the common-knowledge fact block', () => {
+    expect(
+      buildStorySceneRelationFacts({
+        relations: [relation({ visibility: 'private' })],
+        sceneEntityIds,
+        labelOf,
+      }),
+    ).toEqual([]);
+  });
+
+  it('drops relations that touch no scene entity', () => {
+    expect(
+      buildStorySceneRelationFacts({
+        relations: [relation({ sourceEntityId: 'ghost', targetEntityId: 'stranger' })],
+        sceneEntityIds,
+        labelOf,
+      }),
+    ).toEqual([]);
+  });
+
+  it('deduplicates identical fact lines', () => {
+    expect(
+      buildStorySceneRelationFacts({
+        relations: [relation(), relation({ id: 'r2' })],
+        sceneEntityIds,
+        labelOf,
+      }),
+    ).toEqual(['Анна → Макс: бывшие']);
   });
 });
 

@@ -99,6 +99,51 @@ export function buildStoryRelationCandidates(input: {
   return out;
 }
 
+/**
+ * Объективные связи как **гарантированный факт** для промпта НПС (фикс «персонаж плавает в родстве»).
+ *
+ * Связи попадают и в пул кандидатов, но там их может вытеснить реранк из top-k — и НПС теряет тип
+ * родства (зовёт тётю мамой). Здесь — отдельный канал: НЕ-приватные (общее канон-знание) связи,
+ * касающиеся хоть одной сцен-сущности, отдаём строкой-фактом вне рерайта. Приватные (секреты)
+ * сюда НЕ попадают — они и так скоупятся секретом своему холдеру в пуле. Дедуп по тексту, кап 16.
+ */
+export function buildStorySceneRelationFacts(input: {
+  readonly relations: readonly StoryObjectiveRelation[];
+  readonly sceneEntityIds: ReadonlySet<string>;
+  readonly labelOf: (entityId: string) => string;
+}): string[] {
+  const facts: string[] = [];
+  const seen = new Set<string>();
+
+  for (const relation of input.relations) {
+    if (relation.visibility === 'private') {
+      continue;
+    }
+
+    if (
+      !input.sceneEntityIds.has(relation.sourceEntityId) &&
+      !input.sceneEntityIds.has(relation.targetEntityId)
+    ) {
+      continue;
+    }
+
+    const text = formatStoryRelationObjectiveText(relation, input.labelOf);
+
+    if (text.length === 0 || seen.has(text)) {
+      continue;
+    }
+
+    seen.add(text);
+    facts.push(text);
+
+    if (facts.length >= 16) {
+      break;
+    }
+  }
+
+  return facts;
+}
+
 export function formatStoryRelationObjectiveText(
   relation: StoryObjectiveRelation,
   labelOf: (entityId: string) => string,
