@@ -36,6 +36,36 @@ export function getSceneRoleModeLabel(mode: ScenePlayerRoleMode): string {
   return sceneRoleModeOptions.find((option) => option.id === mode)?.label ?? 'Наблюдатель';
 }
 
+/**
+ * НПС-каст текущей сцены = актёры `controller: 'ai-personal'` из подготовки сцены — ровно тот же
+ * источник, что читает рантайм хода на сервере (`readStoryAgenticActors`). Игрок (`controller:
+ * 'player'`) и персонаж-роль игрока сюда не попадают. Порядок сохраняется как в подготовке.
+ */
+export function getSceneNpcActorEntityIds(session: StorySession): string[] {
+  const sceneSetup = getSceneSetup(session);
+  const actors = Array.isArray(sceneSetup.actors) ? sceneSetup.actors : [];
+  const playerRoleEntityId = readNullableString(sceneSetup.playerRoleEntityId);
+  const seen = new Set<string>();
+  const entityIds: string[] = [];
+
+  for (const actor of actors) {
+    if (!isRecord(actor) || actor.controller !== 'ai-personal') {
+      continue;
+    }
+
+    const entityId = readNullableString(actor.entityId);
+
+    if (entityId === null || entityId === playerRoleEntityId || seen.has(entityId)) {
+      continue;
+    }
+
+    seen.add(entityId);
+    entityIds.push(entityId);
+  }
+
+  return entityIds;
+}
+
 export function getSceneComposerPlaceholder(role: ScenePlayerRoleDraft): string {
   if (role.playerRoleMode === 'character') {
     return `Что делает ${role.playerRoleLabel || 'персонаж'}?`;

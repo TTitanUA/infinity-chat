@@ -30,6 +30,7 @@ import {
 import { toStorySessionUserFacingError } from './session/story-session-screen-errors';
 import {
   getScenePlayerRole,
+  getSceneNpcActorEntityIds,
   getSceneRoleModeLabel,
   type ScenePlayerRoleDraft,
   type ScenePlayerRoleMode,
@@ -184,15 +185,19 @@ export function StorySessionScreen({
   );
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
   const playerRole = useMemo(() => getScenePlayerRole(currentSession), [currentSession]);
-  // Список НПС для настроек генерации = персонажи проекта без персонажа-игрока (per-NPC sampling
-  // проектно-скоупленный: применяется к НПС, когда он отыгрывает в любой сцене).
-  const samplingNpcs = useMemo(
-    () =>
-      (charactersQuery.data ?? [])
-        .filter((character) => character.id !== playerRole.playerRoleEntityId)
-        .map((character) => ({ entityId: character.id, label: character.label })),
-    [charactersQuery.data, playerRole.playerRoleEntityId],
-  );
+  // Список НПС для настроек генерации = НПС-каст ТЕКУЩЕЙ сцены (актёры ai-personal из подготовки —
+  // тот же источник, что и рантайм хода), а не весь ростер проекта. Хранятся настройки проектно
+  // (chat_key story-npc-<id>): применяются к НПС в любой сцене, но показываем только участников этой.
+  const samplingNpcs = useMemo(() => {
+    const labelByEntityId = new Map(
+      (charactersQuery.data ?? []).map((character) => [character.id, character.label] as const),
+    );
+
+    return getSceneNpcActorEntityIds(currentSession).map((entityId) => ({
+      entityId,
+      label: labelByEntityId.get(entityId) ?? storyEntityLabelById.get(entityId) ?? entityId,
+    }));
+  }, [currentSession, charactersQuery.data, storyEntityLabelById]);
   const sceneDirection = useMemo(() => getSceneDirection(currentSession), [currentSession]);
   const lengthSignals = useMemo(
     () => getSceneLengthSignals(messages, currentSession),
