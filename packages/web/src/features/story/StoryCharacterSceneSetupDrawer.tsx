@@ -30,6 +30,7 @@ import {
   buildCharacterSceneSetupAssistantPrompt,
   type StoryCharacterSceneSetupProfile,
 } from './story-character-scene-setup-assistant-prompt';
+import { stripAssistantToolCallJson } from './story-assistant-tool-prose';
 import {
   parseCharacterSceneSetupPatchToolCall,
   type CharacterSceneSetupPatchToolCall,
@@ -65,6 +66,12 @@ type StoryCharacterSceneSetupDrawerProps = {
 
 const toolSummaryOf = (content: string): string | null =>
   parseCharacterSceneSetupPatchToolCall(content)?.summary ?? null;
+
+const toolProseOf = (content: string): string =>
+  stripAssistantToolCallJson(
+    content,
+    (candidate) => parseCharacterSceneSetupPatchToolCall(candidate) !== null,
+  );
 
 export function StoryCharacterSceneSetupDrawer({
   chatKey,
@@ -475,6 +482,7 @@ export function StoryCharacterSceneSetupDrawer({
         runtimeError={runtimeError}
         settingsOpen={settingsOpen}
         title="AI ассистент подготовки персонажа"
+        toolProseOf={toolProseOf}
         toolSummaryOf={toolSummaryOf}
       />
       {settingsOpen ? (

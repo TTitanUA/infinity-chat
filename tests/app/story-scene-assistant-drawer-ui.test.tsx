@@ -177,6 +177,40 @@ describe('story scene assistant drawer UI', () => {
     expect(onRegenerate).toHaveBeenCalledWith(toolMessage);
   });
 
+  it('keeps the assistant prose visible and hides only the JSON tool-call', () => {
+    const proseToolMessage = message({
+      content: `Хорошо, отвечаю от лица персонажа.\n\n${JSON.stringify({
+        summary: 'Уточнить старт сцены.',
+        title: 'Кухонный разговор',
+        tool: 'scene.propose_patch',
+      })}`,
+      id: 'assistant-prose-tool',
+      orderIndex: 1,
+      role: 'assistant',
+    });
+
+    render(
+      <StorySceneAssistantMessageList
+        clearRequested={false}
+        isRegenerating={false}
+        isSending={false}
+        latestAssistantMessageId={proseToolMessage.id}
+        loadStatus="loaded"
+        messages={[proseToolMessage]}
+        onClearCancel={() => undefined}
+        onClearConfirm={() => undefined}
+        onRegenerate={() => undefined}
+        requestPending={false}
+      />,
+    );
+
+    expect(screen.getByText('Хорошо, отвечаю от лица персонажа.')).toBeInTheDocument();
+    expect(screen.getByText('Уточнить старт сцены.')).toBeInTheDocument();
+    expect(screen.getByText('Предложены правки.')).toBeInTheDocument();
+    // Сырой JSON tool-call в текст не просочился.
+    expect(screen.queryByText(/scene\.propose_patch/u)).not.toBeInTheDocument();
+  });
+
   it('renders loading, error and pending states', () => {
     const { rerender } = render(
       <StorySceneAssistantMessageList

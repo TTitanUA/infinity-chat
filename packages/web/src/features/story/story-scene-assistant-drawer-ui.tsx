@@ -6,6 +6,7 @@ import {
   type LoadStatus,
   type SceneAssistantMessage,
 } from './story-scene-assistant-drawer-model';
+import { stripAssistantToolCallJson } from './story-assistant-tool-prose';
 import { parseSceneProfilePatchToolCall } from './story-scene-assistant-tools';
 import styles from './StoryDraftAssistantDrawer.module.css';
 
@@ -13,8 +14,15 @@ import styles from './StoryDraftAssistantDrawer.module.css';
 // сообщении нет правки. По умолчанию — сценический парсер; персонажный дровер передаёт свой.
 export type AssistantToolSummaryResolver = (content: string) => string | null;
 
+// Проза ответа без JSON tool-call'а (реплика в режиме «от лица персонажа» и т.п.): возвращает текст
+// с вырезанным tool-call'ом или пустую строку, если ничего кроме правки не было.
+export type AssistantToolProseResolver = (content: string) => string;
+
 const defaultToolSummaryOf: AssistantToolSummaryResolver = (content) =>
   parseSceneProfilePatchToolCall(content)?.summary ?? null;
+
+const defaultToolProseOf: AssistantToolProseResolver = (content) =>
+  stripAssistantToolCallJson(content, (candidate) => parseSceneProfilePatchToolCall(candidate) !== null);
 
 type StorySceneAssistantDrawerViewProps = {
   readonly assistantInput: string;
@@ -43,6 +51,7 @@ type StorySceneAssistantDrawerViewProps = {
   readonly runtimeError: string | null;
   readonly settingsOpen: boolean;
   readonly title?: string;
+  readonly toolProseOf?: AssistantToolProseResolver;
   readonly toolSummaryOf?: AssistantToolSummaryResolver;
 };
 
@@ -57,6 +66,7 @@ type StorySceneAssistantMessageListProps = {
   readonly onClearConfirm: () => void;
   readonly onRegenerate: (message: SceneAssistantMessage) => void;
   readonly requestPending: boolean;
+  readonly toolProseOf?: AssistantToolProseResolver;
   readonly toolSummaryOf?: AssistantToolSummaryResolver;
 };
 
@@ -84,6 +94,7 @@ export function StorySceneAssistantDrawerView({
   runtimeError,
   settingsOpen,
   title = 'AI ассистент сцены',
+  toolProseOf = defaultToolProseOf,
   toolSummaryOf = defaultToolSummaryOf,
 }: StorySceneAssistantDrawerViewProps): JSX.Element {
   return (
@@ -122,6 +133,7 @@ export function StorySceneAssistantDrawerView({
         onClearConfirm={onClearConfirm}
         onRegenerate={onRegenerate}
         requestPending={requestPending}
+        toolProseOf={toolProseOf}
         toolSummaryOf={toolSummaryOf}
       />
 
@@ -176,6 +188,7 @@ export function StorySceneAssistantMessageList({
   onClearConfirm,
   onRegenerate,
   requestPending,
+  toolProseOf = defaultToolProseOf,
   toolSummaryOf = defaultToolSummaryOf,
 }: StorySceneAssistantMessageListProps): JSX.Element {
   const isThinking = isSending || isRegenerating;
@@ -210,7 +223,11 @@ export function StorySceneAssistantMessageList({
       {messages.map((message) => (
         <article className={styles.chatMessage} data-role={message.role} key={message.id}>
           <strong>{getMessageRoleLabel(message.role)}</strong>
-          <StorySceneAssistantMessageContent message={message} toolSummaryOf={toolSummaryOf} />
+          <StorySceneAssistantMessageContent
+            message={message}
+            toolProseOf={toolProseOf}
+            toolSummaryOf={toolSummaryOf}
+          />
           {message.role === 'assistant' && latestAssistantMessageId === message.id ? (
             <div className={styles.messageActions}>
               <IconButton
@@ -236,20 +253,28 @@ export function StorySceneAssistantMessageList({
 
 function StorySceneAssistantMessageContent({
   message,
+  toolProseOf,
   toolSummaryOf,
 }: {
   readonly message: SceneAssistantMessage;
+  readonly toolProseOf: AssistantToolProseResolver;
   readonly toolSummaryOf: AssistantToolSummaryResolver;
 }): JSX.Element {
   if (message.role === 'assistant') {
     const summary = toolSummaryOf(message.content);
 
     if (summary !== null) {
+      // Прозу ответа (реплику в роли) показываем, скрываем только JSON tool-call'а.
+      const prose = toolProseOf(message.content);
+
       return (
-        <div className={styles.toolProposal}>
-          <p>{summary}</p>
-          <span>Предложены правки.</span>
-        </div>
+        <>
+          {prose.length > 0 ? <p>{prose}</p> : null}
+          <div className={styles.toolProposal}>
+            <p>{summary}</p>
+            <span>Предложены правки.</span>
+          </div>
+        </>
       );
     }
   }
