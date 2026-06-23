@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Bot, Save, SlidersHorizontal, Trash2, UserRound } from 'lucide-react';
+import { Archive, ArrowLeft, Bot, Save, SlidersHorizontal, UserRound } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
@@ -581,10 +581,10 @@ export function StoryCharacterScreen({
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
-            label="Удалить персонажа"
+            label="Вывести персонажа из игры"
             onClick={handleDeleteRequest}
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Archive size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip

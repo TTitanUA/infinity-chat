@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react';
 import {
+  Archive,
   Pin,
   PinOff,
   Plus,
@@ -347,11 +348,11 @@ export function StoryRelationsToolsSidebar({
                     </button>
                     <IconButton
                       className={styles.relationToolDeleteButton}
-                      label={`Удалить связь ${title}: ${details}`}
+                      label={`Вывести связь из игры ${title}: ${details}`}
                       onClick={() => onRelationDeleteRequest(relation.id)}
                       tone="danger"
                     >
-                      <Trash2 size={15} aria-hidden="true" />
+                      <Archive size={15} aria-hidden="true" />
                     </IconButton>
                   </article>
                 );
@@ -394,7 +395,7 @@ export function DeleteHubRelationDialog({
         <ModalHeader
           closeLabel="Закрыть"
           onClose={onCancel}
-          title="Удалить связь?"
+          title="Вывести связь из игры?"
           titleId="delete-hub-relation-title"
         />
         <ModalBody>
@@ -413,8 +414,8 @@ export function DeleteHubRelationDialog({
             Отмена
           </Button>
           <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            <Trash2 size={16} aria-hidden="true" />
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
+            <Archive size={16} aria-hidden="true" />
+            {isDeleting ? 'Вывожу...' : 'Вывести из игры'}
           </Button>
         </ModalFooter>
       </ModalDialog>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Link2, Save, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Link2, Save } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
@@ -338,11 +338,11 @@ export function StoryRelationScreen({
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || relation === null || deleteStatus === 'deleting'}
-            label="Удалить связь"
+            label="Вывести связь из игры"
             onClick={handleDeleteRequest}
             tone="danger"
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Archive size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip

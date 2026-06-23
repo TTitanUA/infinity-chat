@@ -2790,12 +2790,12 @@ describe('ProjectScreen', () => {
     expect(
       await screen.findByRole('heading', { name: 'Примирение брата и сестры' }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить линию истории' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести линию истории из игры' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Удалить линию истории?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Вывести линию истории из игры?' });
 
     expect(within(dialog).getByText('Примирение брата и сестры')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
@@ -4672,8 +4672,8 @@ describe('ProjectScreen', () => {
       });
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить связь' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести связь из игры' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести из игры' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveRelation).toHaveBeenCalledWith({
@@ -4731,15 +4731,15 @@ describe('ProjectScreen', () => {
     expect(within(sidebar).getByText('брат/сестра')).toBeInTheDocument();
     fireEvent.click(
       within(sidebar).getByRole('button', {
-        name: 'Удалить связь брат/сестра: Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1)',
+        name: 'Вывести связь из игры брат/сестра: Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1)',
       }),
     );
 
-    const dialog = await screen.findByRole('dialog', { name: 'Удалить связь?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Вывести связь из игры?' });
     expect(
       within(dialog).getByText(/Максим \(CH_MAKSIM_1\) -> Алина \(CH_ALINA_1\)/),
     ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveRelation).toHaveBeenCalledWith({
@@ -4747,7 +4747,7 @@ describe('ProjectScreen', () => {
         projectId: 'project-1',
       });
     });
-    expect(screen.queryByRole('dialog', { name: 'Удалить связь?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Вывести связь из игры?' })).not.toBeInTheDocument();
     expect(within(sidebar).queryByText('брат/сестра')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Открыть связь брат/сестра' }),
@@ -7379,12 +7379,12 @@ describe('ProjectScreen', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Семья Максимовых' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить группу' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести группу из игры' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Удалить группу?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Вывести группу из игры?' });
 
     expect(within(dialog).getByText('Семья Максимовых')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
@@ -7422,12 +7422,12 @@ describe('ProjectScreen', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить персонажа' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести персонажа из игры' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Удалить персонажа?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Вывести персонажа из игры?' });
 
     expect(within(dialog).getByText('Максим')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveEntity).toHaveBeenCalledWith({

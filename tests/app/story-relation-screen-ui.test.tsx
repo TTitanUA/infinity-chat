@@ -28,12 +28,12 @@ describe('story relation screen UI', () => {
       />,
     );
 
-    expect(screen.getByRole('dialog', { name: 'Удалить связь' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Вывести связь из игры' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Связь уже архивирована.');
     expect(screen.getByText(/Связь «дружба» будет архивирована/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести из игры' }));
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledTimes(1);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, BookOpen, Eye, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, BookOpen, Eye, Save, SlidersHorizontal } from 'lucide-react';
 import type { StoryEntityVisibility } from '@shared/story-codex';
 import {
   Button,
@@ -273,10 +273,10 @@ export function StoryCanonScreen({
           ) : null}
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
-            label="Удалить факт канона"
+            label="Вывести факт канона из игры"
             onClick={handleDeleteRequest}
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Archive size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip
@@ -529,7 +529,7 @@ function DeleteCanonDialog({
         <ModalHeader
           closeLabel="Закрыть"
           onClose={onCancel}
-          title="Удалить факт канона?"
+          title="Вывести факт канона из игры?"
           titleId="delete-canon-title"
         />
         <ModalBody>
@@ -548,8 +548,8 @@ function DeleteCanonDialog({
             Отмена
           </Button>
           <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            <Trash2 size={16} aria-hidden="true" />
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
+            <Archive size={16} aria-hidden="true" />
+            {isDeleting ? 'Вывожу...' : 'Вывести из игры'}
           </Button>
         </ModalFooter>
       </ModalDialog>

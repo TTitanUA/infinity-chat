@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Bot, Save, SlidersHorizontal, Trash2, UsersRound } from 'lucide-react';
+import { Archive, ArrowLeft, Bot, Save, SlidersHorizontal, UsersRound } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
@@ -356,10 +356,10 @@ export function StoryGroupScreen({
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
-            label="Удалить группу"
+            label="Вывести группу из игры"
             onClick={handleDeleteRequest}
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Archive size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip

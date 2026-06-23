@@ -198,11 +198,11 @@ describe('StoryProjectHubOverlays', () => {
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Удалить связь место каникул: Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1)',
+        name: 'Вывести связь из игры место каникул: Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1)',
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести из игры' }));
 
     expect(onCharacterOpen).toHaveBeenCalledWith('character-nika');
     expect(onSelectedNodeClose).toHaveBeenCalledTimes(1);

@@ -8,7 +8,16 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { Bot, FileText, Link2, Network, Settings, SlidersHorizontal, Wrench } from 'lucide-react';
+import {
+  Archive,
+  Bot,
+  FileText,
+  Link2,
+  Network,
+  Settings,
+  SlidersHorizontal,
+  Wrench,
+} from 'lucide-react';
 
 import { Badge } from '@shared/ui';
 import { sliceOfLifeStoryHubTemplate, storyHubLayers } from './story-project-hub-content';
@@ -40,6 +49,7 @@ type StoryProjectHubCanvasProps = {
   readonly isRelationsSidebarOpen: boolean;
   readonly layerStats: readonly StoryProjectHubLayerStat[];
   readonly mapStageRef: RefObject<HTMLDivElement | null>;
+  readonly onArchiveOpen: () => void;
   readonly onDraftOpen: () => void;
   readonly onFlowInit: (instance: ReactFlowInstance<StoryFlowNode, StoryFlowEdge>) => void;
   readonly onLayerSelect: (layerId: StoryHubLayerId) => void;
@@ -65,6 +75,7 @@ export function StoryProjectHubCanvas({
   isRelationsSidebarOpen,
   layerStats,
   mapStageRef,
+  onArchiveOpen,
   onDraftOpen,
   onFlowInit,
   onLayerSelect,
@@ -108,6 +119,18 @@ export function StoryProjectHubCanvas({
           type="button"
         >
           <SlidersHorizontal size={17} aria-hidden="true" />
+        </button>
+        <button
+          aria-label="Открыть архив"
+          className={styles.layerButton}
+          onClick={(event) => {
+            event.stopPropagation();
+            onArchiveOpen();
+          }}
+          title="Архив"
+          type="button"
+        >
+          <Archive size={17} aria-hidden="true" />
         </button>
         <span aria-hidden="true" className={styles.railDivider} />
         {storyHubLayers.map((layer) => {

@@ -28,11 +28,11 @@ describe('story group screen UI', () => {
       />,
     );
 
-    expect(screen.getByRole('dialog', { name: 'Удалить группу?' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Вывести группу из игры?' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Группа уже используется в сцене.');
 
     fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Вывести из игры' }));
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledTimes(1);

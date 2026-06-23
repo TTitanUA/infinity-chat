@@ -1,5 +1,5 @@
 import type { FormEventHandler, JSX } from 'react';
-import { Bot, Check, Eye, EyeOff, Trash2, X } from 'lucide-react';
+import { Archive, Bot, Check, Eye, EyeOff, X } from 'lucide-react';
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
@@ -472,7 +472,7 @@ export function DeleteCharacterDialog({
         <ModalHeader
           closeLabel="Закрыть"
           onClose={onCancel}
-          title="Удалить персонажа?"
+          title="Вывести персонажа из игры?"
           titleId="delete-character-title"
         />
         <ModalBody>
@@ -491,8 +491,8 @@ export function DeleteCharacterDialog({
             Отмена
           </Button>
           <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            <Trash2 size={16} aria-hidden="true" />
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
+            <Archive size={16} aria-hidden="true" />
+            {isDeleting ? 'Вывожу...' : 'Вывести из игры'}
           </Button>
         </ModalFooter>
       </ModalDialog>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Bot, MapPin, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Bot, MapPin, Save, SlidersHorizontal } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
@@ -391,10 +391,10 @@ export function StoryLocationScreen({
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
-            label="Удалить локацию"
+            label="Вывести локацию из игры"
             onClick={handleDeleteRequest}
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Archive size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip

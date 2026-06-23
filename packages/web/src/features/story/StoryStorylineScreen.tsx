@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Eye, Route, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Eye, Route, Save, SlidersHorizontal } from 'lucide-react';
 import type { StoryEntityVisibility } from '@shared/story-codex';
 import {
   Button,
@@ -273,10 +273,10 @@ export function StoryStorylineScreen({
           ) : null}
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
-            label="Удалить линию истории"
+            label="Вывести линию истории из игры"
             onClick={handleDeleteRequest}
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Archive size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip
@@ -523,7 +523,7 @@ function DeleteStorylineDialog({
         <ModalHeader
           closeLabel="Закрыть"
           onClose={onCancel}
-          title="Удалить линию истории?"
+          title="Вывести линию истории из игры?"
           titleId="delete-storyline-title"
         />
         <ModalBody>
@@ -542,8 +542,8 @@ function DeleteStorylineDialog({
             Отмена
           </Button>
           <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            <Trash2 size={16} aria-hidden="true" />
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
+            <Archive size={16} aria-hidden="true" />
+            {isDeleting ? 'Вывожу...' : 'Вывести из игры'}
           </Button>
         </ModalFooter>
       </ModalDialog>

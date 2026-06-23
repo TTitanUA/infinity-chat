@@ -113,7 +113,7 @@ describe('story-project-hub-ui', () => {
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Удалить связь место каникул: Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1)',
+        name: 'Вывести связь из игры место каникул: Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1)',
       }),
     );
 

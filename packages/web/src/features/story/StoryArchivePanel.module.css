@@ -1,0 +1,92 @@
+.dialog {
+  width: min(620px, calc(100vw - 48px));
+}
+
+.body {
+  display: grid;
+  gap: 16px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  color: var(--color-danger, #e5484d);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.groups {
+  display: grid;
+  gap: 18px;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+
+.group {
+  display: grid;
+  gap: 8px;
+}
+
+.groupTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-border);
+  padding: 12px 0;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.rowBody {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rowBody h4,
+.rowBody p {
+  margin: 0;
+}
+
+.rowBody h4 {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.rowBody p {
+  overflow-wrap: anywhere;
+  color: var(--color-text-subtle);
+  font-size: 13px;
+  line-height: 1.4;
+}

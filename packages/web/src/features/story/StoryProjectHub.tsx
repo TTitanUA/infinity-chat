@@ -23,6 +23,7 @@ import {
 } from './story-project-hub-navigation-actions';
 import { storyHubLayers } from './story-project-hub-content';
 import { createStoryProjectHubDerivedState } from './story-project-hub-derived-state';
+import { StoryArchivePanel } from './StoryArchivePanel';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryProjectHubOverlays } from './story-project-hub-overlays';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
@@ -108,6 +109,9 @@ export function StoryProjectHub({
     sessions: [],
     status: 'loading',
   });
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  // Бамп для принудительной перезагрузки карты (после возврата сущности/связи из архива).
+  const [mapReloadToken, setMapReloadToken] = useState(0);
   const [characterExtractionPipeline, setCharacterExtractionPipeline] =
     useState<CharacterExtractionPipelineState | null>(null);
   const [locationExtractionPipeline, setLocationExtractionPipeline] =
@@ -262,7 +266,7 @@ export function StoryProjectHub({
     return () => {
       cancelled = true;
     };
-  }, [project.id, templatePending]);
+  }, [project.id, templatePending, mapReloadToken]);
   useEffect(
     () => () => {
       if (layoutSaveTimeoutRef.current !== null) {
@@ -614,6 +618,7 @@ export function StoryProjectHub({
         isRelationsSidebarOpen={relationsSidebarOpen}
         layerStats={layerStats}
         mapStageRef={mapStageRef}
+        onArchiveOpen={() => setArchiveOpen(true)}
         onDraftOpen={routeActions.openDraft}
         onFlowInit={(instance) => {
           flowInstanceRef.current = instance;
@@ -706,6 +711,13 @@ export function StoryProjectHub({
         relationsSidebarOpen={relationsSidebarOpen}
         selectedNode={selectedNode}
       />
+      {archiveOpen ? (
+        <StoryArchivePanel
+          onClose={() => setArchiveOpen(false)}
+          onRestored={() => setMapReloadToken((token) => token + 1)}
+          projectId={project.id}
+        />
+      ) : null}
     </div>
   );
 }

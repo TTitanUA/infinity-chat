@@ -248,7 +248,7 @@ export function DeleteRelationDialog({
         <ModalHeader
           closeLabel="Закрыть"
           onClose={onCancel}
-          title="Удалить связь"
+          title="Вывести связь из игры"
           titleId="delete-relation-title"
         />
         <ModalBody>
@@ -264,7 +264,7 @@ export function DeleteRelationDialog({
             Отмена
           </Button>
           <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
+            {isDeleting ? 'Вывожу...' : 'Вывести из игры'}
           </Button>
         </ModalFooter>
       </ModalDialog>
