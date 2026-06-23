@@ -35,10 +35,12 @@ import {
   storySubjectiveValueSchema,
 } from '../story-subjective';
 import {
+  MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
   storySceneConditionDeltaSchema,
   storySceneConditionSchema,
   storySceneGoalDeltaSchema,
   storySceneGoalSchema,
+  storyScenePerceptionLogEntrySchema,
   storyScenePositionSchema,
 } from '../story-state';
 import {
@@ -750,9 +752,13 @@ export const draftStorySceneInitialGoalsResultSchema = z
 export const storyLiveSceneStateDtoSchema = z
   .object({
     snapshotId: entityIdSchema.nullable(),
+    // Текущий состав «в кадре» (entityId), которым управляет тумблер присутствия в пульте сцены.
+    present: z.array(z.string()),
     positions: z.array(storyScenePositionSchema),
     conditions: z.record(z.string(), z.array(storySceneConditionSchema)),
     goals: z.record(z.string(), z.array(storySceneGoalSchema)),
+    // Приватное окно восприятия по владельцу (entityId → записи): чтение для пульта сцены.
+    perceptionLog: z.record(z.string(), z.array(storyScenePerceptionLogEntrySchema)),
     entities: z.array(
       z.object({ entityId: entityIdSchema, label: z.string() }).strict(),
     ),
@@ -770,9 +776,15 @@ export const applyStoryGmStateEditInputSchema = z
   .object({
     projectId: entityIdSchema,
     sessionId: entityIdSchema,
+    // Ручная замена состава «в кадре» целиком (пульт сцены: тумблер присутствия).
+    present: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
     positions: z.array(storyScenePositionSchema).max(24).optional(),
     conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
     goalDeltas: z.array(storySceneGoalDeltaSchema).max(32).optional(),
+    // Ручная замена окна восприятия по владельцу (пульт сцены: edit/delete/pin записей).
+    perceptionReplace: z
+      .record(z.string(), z.array(storyScenePerceptionLogEntrySchema).max(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES))
+      .optional(),
   })
   .strict();
 

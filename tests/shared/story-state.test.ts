@@ -405,6 +405,123 @@ describe('story mechanics state', () => {
     expect(window.at(-1)?.text).toBe(`Observation ${MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES + 3}`);
   });
 
+  it('overwrites a persona perception window wholesale via perceptionReplace (GM edit/delete)', () => {
+    const seeded = applyStoryMechanicsDelta({
+      state: createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      }),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionDeltas: [
+            { entityId: 'roommate', turnIndex: 0, text: 'Hero looks tense.' },
+            { entityId: 'roommate', turnIndex: 1, text: 'Hero hides a note.' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Seed.' },
+      },
+    }).state;
+
+    expect(seeded.scene.perceptionLog?.roommate).toHaveLength(2);
+
+    const replaced = applyStoryMechanicsDelta({
+      state: seeded,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionReplace: {
+            roommate: [{ turnIndex: 1, text: 'Hero hides a note.', pinned: true }],
+          },
+        },
+        debug: { mechanicsUsed: ['gm-edit'], rationale: 'GM rewrite.' },
+      },
+    }).state;
+
+    expect(replaced.scene.perceptionLog?.roommate).toEqual([
+      { turnIndex: 1, text: 'Hero hides a note.', pinned: true },
+    ]);
+  });
+
+  it('clears a persona perception window when perceptionReplace passes an empty list', () => {
+    const seeded = applyStoryMechanicsDelta({
+      state: createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      }),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionDeltas: [{ entityId: 'roommate', turnIndex: 0, text: 'Hero looks tense.' }],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Seed.' },
+      },
+    }).state;
+
+    expect(seeded.scene.perceptionLog?.roommate).toHaveLength(1);
+
+    const cleared = applyStoryMechanicsDelta({
+      state: seeded,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { perceptionReplace: { roommate: [] } },
+        debug: { mechanicsUsed: ['gm-edit'], rationale: 'GM clear.' },
+      },
+    }).state;
+
+    expect(cleared.scene.perceptionLog ?? {}).not.toHaveProperty('roommate');
+  });
+
+  it('keeps pinned perception entries when the window overflows during append', () => {
+    let current = applyStoryMechanicsDelta({
+      state: createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      }),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionReplace: {
+            roommate: [{ turnIndex: 0, text: 'Critical clue.', pinned: true }],
+          },
+        },
+        debug: { mechanicsUsed: ['gm-edit'], rationale: 'Pin a clue.' },
+      },
+    }).state;
+
+    for (let index = 1; index <= MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES + 4; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            perceptionDeltas: [{ entityId: 'roommate', turnIndex: index, text: `Observation ${index}` }],
+          },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Flood.' },
+        },
+      }).state;
+    }
+
+    const window = current.scene.perceptionLog?.roommate ?? [];
+    expect(window).toHaveLength(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES);
+    // Pinned clue survives at the head; the rest are the freshest unpinned observations.
+    expect(window[0]).toEqual({ turnIndex: 0, text: 'Critical clue.', pinned: true });
+    expect(window.filter((entry) => entry.pinned === true)).toHaveLength(1);
+    expect(window.at(-1)?.text).toBe(`Observation ${MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES + 4}`);
+  });
+
   it('replaces present and currentThread scalars from a scene delta', () => {
     const state = createInitialStoryMechanicsState({
       projectSettings: storyProjectSettings(),

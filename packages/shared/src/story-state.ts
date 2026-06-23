@@ -71,6 +71,10 @@ export const storyScenePerceptionLogEntrySchema = z
   .object({
     turnIndex: z.number().int().min(0),
     text: z.string().trim().min(1).max(400),
+    // Закреплённая запись (ручной пин из пульта сцены): не выпадает из окна при тримминге, в отличие
+    // от обычных наблюдений. Авто-append с хода кладёт записи без флага (unpinned). Опционально для
+    // back-compat со старыми снапшотами.
+    pinned: z.boolean().optional(),
   })
   .strict();
 
@@ -233,6 +237,13 @@ export const storyMechanicsSceneDeltaSchema = z
           .strict(),
       )
       .max(32)
+      .optional(),
+    // Ручная GM-замена окна восприятия целиком по каждому указанному персонажу (пульт сцены:
+    // edit/delete/pin). В отличие от `perceptionDeltas` (append) — авторитетно перезаписывает список
+    // владельца; пустой массив очищает окно. Применяется в `mergeStorySceneState` с pin-aware
+    // триммингом. Не используется турн-экстрактом, только ручной правкой через applyGmStateEdit.
+    perceptionReplace: z
+      .record(z.string(), z.array(storyScenePerceptionLogEntrySchema).max(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES))
       .optional(),
     // Дельты тегов-состояний за ход (add/clear), мёрж в `mergeStorySceneState`.
     conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
@@ -484,6 +495,12 @@ function mergeStorySceneState(
     next.perceptionLog = appendStoryScenePerceptionDeltas(
       scene.perceptionLog ?? {},
       sceneDelta.perceptionDeltas,
+    );
+  }
+  if (sceneDelta.perceptionReplace !== undefined) {
+    next.perceptionLog = applyStoryScenePerceptionReplace(
+      next.perceptionLog ?? {},
+      sceneDelta.perceptionReplace,
     );
   }
   if (sceneDelta.conditionDeltas !== undefined && sceneDelta.conditionDeltas.length > 0) {
@@ -850,10 +867,57 @@ function appendStoryScenePerceptionDeltas(
     }
 
     window.push({ turnIndex: delta.turnIndex, text });
-    next[delta.entityId] =
-      window.length <= MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES
-        ? window
-        : window.slice(window.length - MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES);
+    next[delta.entityId] = trimStoryScenePerceptionWindow(window);
+  }
+
+  return next;
+}
+
+// Pin-aware обрезка окна восприятия: закреплённые (pinned) записи держим всегда, остальные слоты
+// заполняем самыми свежими unpinned, сохраняя хронологический порядок. Если одних только pinned
+// больше потолка — оставляем все pinned (ручной пин авторитетнее авто-гигиены).
+function trimStoryScenePerceptionWindow(
+  window: readonly StoryScenePersistedPerceptionLogEntry[],
+): StoryScenePersistedPerceptionLogEntry[] {
+  if (window.length <= MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES) {
+    return [...window];
+  }
+
+  const pinnedCount = window.reduce((count, entry) => (entry.pinned === true ? count + 1 : count), 0);
+  const unpinnedSlots = Math.max(0, MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES - pinnedCount);
+  const keptUnpinnedIndices = new Set<number>();
+  let kept = 0;
+
+  for (let index = window.length - 1; index >= 0 && kept < unpinnedSlots; index -= 1) {
+    if (window[index]?.pinned !== true) {
+      keptUnpinnedIndices.add(index);
+      kept += 1;
+    }
+  }
+
+  return window.filter(
+    (entry, index) => entry.pinned === true || keptUnpinnedIndices.has(index),
+  );
+}
+
+// Ручная GM-замена окна по персонажам (пульт сцены): для каждого указанного владельца список
+// перезаписывается целиком (с pin-aware триммингом), пустой список — очищает окно. Остальные
+// владельцы не трогаются.
+function applyStoryScenePerceptionReplace(
+  existing: Readonly<Record<string, readonly StoryScenePersistedPerceptionLogEntry[]>>,
+  replace: Readonly<Record<string, readonly StoryScenePersistedPerceptionLogEntry[]>>,
+): Record<string, StoryScenePersistedPerceptionLogEntry[]> {
+  const next = cloneStoryScenePerceptionLog(existing);
+
+  for (const [entityId, entries] of Object.entries(replace)) {
+    const trimmed = trimStoryScenePerceptionWindow(entries.map((entry) => ({ ...entry })));
+
+    if (trimmed.length === 0) {
+      delete next[entityId];
+      continue;
+    }
+
+    next[entityId] = trimmed;
   }
 
   return next;

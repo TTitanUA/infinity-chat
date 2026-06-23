@@ -16,6 +16,7 @@ export type StorySessionHeaderProps = {
   readonly isModelActionDisabled: boolean;
   readonly isNpcSamplingActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
+  readonly isSceneControlActionDisabled: boolean;
   readonly lengthSignals: SceneLengthSignals;
   readonly modelActionLabel: string;
   readonly onBackToProject?: (() => void) | undefined;
@@ -28,6 +29,7 @@ export type StorySessionHeaderProps = {
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
   readonly onSceneCheckpointsOpen: () => void;
+  readonly onSceneControlOpen: () => void;
   readonly onSubjectiveProposalInboxOpen: () => void;
   readonly pendingCompletionReviewAvailable: boolean;
   readonly sceneCheckpointActionLabel: string;
@@ -49,6 +51,7 @@ export function StorySessionHeader({
   isModelActionDisabled,
   isNpcSamplingActionDisabled,
   isRoleActionDisabled,
+  isSceneControlActionDisabled,
   lengthSignals,
   modelActionLabel,
   onBackToProject,
@@ -61,6 +64,7 @@ export function StorySessionHeader({
   onOpenCompletionReview,
   onRoleOpen,
   onSceneCheckpointsOpen,
+  onSceneControlOpen,
   onSubjectiveProposalInboxOpen,
   pendingCompletionReviewAvailable,
   sceneCheckpointActionLabel,
@@ -105,6 +109,7 @@ export function StorySessionHeader({
         isModelActionDisabled={isModelActionDisabled}
         isNpcSamplingActionDisabled={isNpcSamplingActionDisabled}
         isRoleActionDisabled={isRoleActionDisabled}
+        isSceneControlActionDisabled={isSceneControlActionDisabled}
         modelActionLabel={modelActionLabel}
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
@@ -115,6 +120,7 @@ export function StorySessionHeader({
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
         onSceneCheckpointsOpen={onSceneCheckpointsOpen}
+        onSceneControlOpen={onSceneControlOpen}
         onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
         pendingCompletionReviewAvailable={pendingCompletionReviewAvailable}
         sceneCheckpointActionLabel={sceneCheckpointActionLabel}

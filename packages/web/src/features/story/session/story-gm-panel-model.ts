@@ -2,6 +2,7 @@ import {
   deriveStorySceneGoalId,
   type StorySceneConditionDelta,
   type StorySceneGoalDelta,
+  type StoryScenePersistedPerceptionLogEntry,
   type StoryScenePosition,
 } from '@shared/story-state';
 
@@ -15,9 +16,15 @@ import {
  */
 
 export type GmSceneEdit = {
+  // Ручная замена состава «в кадре» целиком (пульт сцены: тумблер присутствия).
+  readonly present?: readonly string[];
   readonly positions?: readonly StoryScenePosition[];
   readonly conditionDeltas?: readonly StorySceneConditionDelta[];
   readonly goalDeltas?: readonly StorySceneGoalDelta[];
+  // Ручная замена окна восприятия по владельцу (пульт сцены: edit/delete/pin записей).
+  readonly perceptionReplace?: Readonly<
+    Record<string, readonly StoryScenePersistedPerceptionLogEntry[]>
+  >;
 };
 
 export function gmSetPositionEdit(entityId: string, where: string, pose: string): GmSceneEdit {

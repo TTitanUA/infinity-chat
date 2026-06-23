@@ -291,6 +291,9 @@ export function createStoryScenesService(
 
       const scene: NonNullable<StoryMechanicsStateDelta['scene']> = {};
 
+      if (parsed.present !== undefined) {
+        scene.present = parsed.present;
+      }
       if (parsed.positions !== undefined) {
         scene.positions = parsed.positions;
       }
@@ -299,6 +302,9 @@ export function createStoryScenesService(
       }
       if (parsed.goalDeltas !== undefined) {
         scene.goalDeltas = parsed.goalDeltas;
+      }
+      if (parsed.perceptionReplace !== undefined) {
+        scene.perceptionReplace = parsed.perceptionReplace;
       }
 
       if (Object.keys(scene).length > 0) {
@@ -2098,16 +2104,26 @@ async function buildStoryLiveSceneStateDto(
   const entityDtos = entities.map((entity) => ({ entityId: entity.id, label: entity.label }));
 
   if (snapshot === null) {
-    return { snapshotId: null, positions: [], conditions: {}, goals: {}, entities: entityDtos };
+    return {
+      snapshotId: null,
+      present: [],
+      positions: [],
+      conditions: {},
+      goals: {},
+      perceptionLog: {},
+      entities: entityDtos,
+    };
   }
 
   const state = storyMechanicsStateSchema.parse(snapshot.state_json);
 
   return {
     snapshotId: snapshot.id,
+    present: state.scene.present ?? [],
     positions: state.scene.positions ?? [],
     conditions: state.scene.conditions ?? {},
     goals: state.scene.goals ?? {},
+    perceptionLog: state.scene.perceptionLog ?? {},
     entities: entityDtos,
   };
 }

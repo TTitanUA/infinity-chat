@@ -80,6 +80,7 @@ export function createRepositoriesMock(
       state_json: {},
       created_at: timestamp,
     })),
+    applyGmStateEdit: vi.fn(async () => undefined),
   };
   const storyCodex = {
     listEntities: vi.fn(async () => input.storyEntities ?? []),

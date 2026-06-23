@@ -45,9 +45,20 @@ export function StoryGmPanel({
       window.infinity.storyScenes.applyGmStateEdit({
         projectId,
         sessionId,
+        ...(edit.present === undefined ? {} : { present: [...edit.present] }),
         ...(edit.positions === undefined ? {} : { positions: [...edit.positions] }),
         ...(edit.conditionDeltas === undefined ? {} : { conditionDeltas: [...edit.conditionDeltas] }),
         ...(edit.goalDeltas === undefined ? {} : { goalDeltas: [...edit.goalDeltas] }),
+        ...(edit.perceptionReplace === undefined
+          ? {}
+          : {
+              perceptionReplace: Object.fromEntries(
+                Object.entries(edit.perceptionReplace).map(([id, entries]) => [
+                  id,
+                  entries.map((entry) => ({ ...entry })),
+                ]),
+              ),
+            }),
       }),
     onSuccess: (next) => {
       queryClient.setQueryData(liveStateKey(sessionId), next);

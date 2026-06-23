@@ -7,6 +7,7 @@ import {
   Gauge,
   ScrollText,
   SlidersHorizontal,
+  UserCog,
   UserRound,
 } from 'lucide-react';
 import type { JSX } from 'react';
@@ -23,6 +24,7 @@ export type StorySessionToolsSurfaceProps = {
   readonly isModelActionDisabled: boolean;
   readonly isNpcSamplingActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
+  readonly isSceneControlActionDisabled: boolean;
   readonly modelActionLabel: string;
   readonly onCompleteScene: () => void;
   readonly onContextOpen: () => void;
@@ -30,6 +32,7 @@ export type StorySessionToolsSurfaceProps = {
   readonly onModelOpen: () => void;
   readonly onNpcSamplingOpen: () => void;
   readonly onOpenCodex: () => void;
+  readonly onSceneControlOpen: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
   readonly onSceneCheckpointsOpen: () => void;
@@ -53,6 +56,7 @@ export function StorySessionToolsSurface({
   isModelActionDisabled,
   isNpcSamplingActionDisabled,
   isRoleActionDisabled,
+  isSceneControlActionDisabled,
   modelActionLabel,
   onCompleteScene,
   onContextOpen,
@@ -60,6 +64,7 @@ export function StorySessionToolsSurface({
   onModelOpen,
   onNpcSamplingOpen,
   onOpenCodex,
+  onSceneControlOpen,
   onOpenCompletionReview,
   onRoleOpen,
   onSceneCheckpointsOpen,
@@ -129,6 +134,14 @@ export function StorySessionToolsSurface({
         onClick={onNpcSamplingOpen}
       >
         <SlidersHorizontal aria-hidden="true" size={16} />
+      </IconButton>
+      <IconButton
+        className={styles.headerToolButton}
+        disabled={isSceneControlActionDisabled}
+        label="Пульт сцены: присутствие, инициатива, состояние и память"
+        onClick={onSceneControlOpen}
+      >
+        <UserCog aria-hidden="true" size={16} />
       </IconButton>
       <IconButton
         className={styles.headerToolButton}

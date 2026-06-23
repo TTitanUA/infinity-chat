@@ -137,6 +137,19 @@ function emptyDialogs() {
       onClose: vi.fn(),
       onSelect: vi.fn(),
     },
+    npcSampling: {
+      isOpen: false,
+      npcs: [],
+      onClose: vi.fn(),
+      projectId: 'project-1',
+    },
+    sceneControl: {
+      isOpen: false,
+      npcs: [],
+      onClose: vi.fn(),
+      projectId: 'project-1',
+      sessionId: 'scene-1',
+    },
     regenerate: {
       error: null,
       isOpen: false,

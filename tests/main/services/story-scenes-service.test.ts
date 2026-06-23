@@ -679,4 +679,94 @@ describe('story scenes service', () => {
     await expect(service.confirmPreparation({ sessionId: 'scene-1' })).rejects.toThrow(RangeError);
     expect(sessions.updateSession).not.toHaveBeenCalled();
   });
+
+  it('exposes present cast and perception log in the live scene-state DTO', async () => {
+    const { repositories, storyState } = createRepositoriesMock({ session: readySceneSessionRow() });
+    storyState.getCurrentSnapshot.mockResolvedValue({
+      id: 'snapshot-live-1',
+      project_id: 'story-project-1',
+      session_id: 'scene-1',
+      source_message_id: null,
+      revision: 3,
+      state_json: {
+        version: 1,
+        stats: [],
+        flags: {},
+        scene: {
+          location: 'Кухня',
+          participants: ['hero', 'character-anna'],
+          timeBlock: null,
+          toneTags: [],
+          objective: null,
+          present: ['character-anna'],
+          perceptionLog: {
+            'character-anna': [{ turnIndex: 2, text: 'Видел записку.', pinned: true }],
+          },
+        },
+      },
+      created_at: timestamp,
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.getLiveSceneState({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.snapshotId).toBe('snapshot-live-1');
+    expect(result.present).toEqual(['character-anna']);
+    expect(result.perceptionLog).toEqual({
+      'character-anna': [{ turnIndex: 2, text: 'Видел записку.', pinned: true }],
+    });
+  });
+
+  it('maps present and perceptionReplace into the GM state-edit delta', async () => {
+    const { repositories, storyState } = createRepositoriesMock({ session: readySceneSessionRow() });
+    storyState.getCurrentSnapshot.mockResolvedValue({
+      id: 'snapshot-gm-1',
+      project_id: 'story-project-1',
+      session_id: 'scene-1',
+      source_message_id: null,
+      revision: 4,
+      state_json: {
+        version: 1,
+        stats: [],
+        flags: {},
+        scene: {
+          location: 'Кухня',
+          participants: ['hero'],
+          timeBlock: null,
+          toneTags: [],
+          objective: null,
+        },
+      },
+      created_at: timestamp,
+    });
+    const service = createStoryScenesService(repositories);
+
+    await service.applyGmStateEdit({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      present: ['character-anna'],
+      perceptionReplace: {
+        'character-anna': [{ turnIndex: 2, text: 'Видел записку.', pinned: true }],
+      },
+    });
+
+    expect(storyState.applyGmStateEdit).toHaveBeenCalledTimes(1);
+    expect(storyState.applyGmStateEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        delta: expect.objectContaining({
+          scene: expect.objectContaining({
+            present: ['character-anna'],
+            perceptionReplace: {
+              'character-anna': [{ turnIndex: 2, text: 'Видел записку.', pinned: true }],
+            },
+          }),
+        }),
+      }),
+    );
+  });
 });

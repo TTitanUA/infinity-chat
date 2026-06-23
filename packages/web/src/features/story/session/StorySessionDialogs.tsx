@@ -4,6 +4,7 @@ import { ContextUsageDialog as ContextUsageDialogComponent } from '@features/cha
 import { StorySceneCheckpointDialog } from '../StorySceneCheckpointDialog';
 import { StoryStageSamplingDialog } from '../StoryStageSamplingDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
+import { StorySceneControlDialog } from './StorySceneControlDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
 import { StorySceneDirectionDialog } from './StorySceneDirectionDialog';
 import { StorySceneModelDialog } from './StorySceneModelDialog';
@@ -49,6 +50,9 @@ export type StorySessionDialogsProps = {
   readonly npcSampling: ComponentProps<typeof StoryStageSamplingDialog> & {
     readonly isOpen: boolean;
   };
+  readonly sceneControl: ComponentProps<typeof StorySceneControlDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
     readonly isOpen: boolean;
   };
@@ -72,6 +76,7 @@ export function StorySessionDialogs({
   regenerate,
   role,
   sceneCheckpoints,
+  sceneControl,
   subjectiveInbox,
   trace,
 }: StorySessionDialogsProps): JSX.Element {
@@ -95,6 +100,14 @@ export function StorySessionDialogs({
           npcs={npcSampling.npcs}
           onClose={npcSampling.onClose}
           projectId={npcSampling.projectId}
+        />
+      ) : null}
+      {sceneControl.isOpen ? (
+        <StorySceneControlDialog
+          npcs={sceneControl.npcs}
+          onClose={sceneControl.onClose}
+          projectId={sceneControl.projectId}
+          sessionId={sceneControl.sessionId}
         />
       ) : null}
       {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}

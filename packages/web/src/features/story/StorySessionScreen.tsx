@@ -80,6 +80,7 @@ export function StorySessionScreen({
   const [directionDraft, setDirectionDraft] = useState<SceneDirectionFormDraft | null>(null);
   const [isModelDialogOpen, setIsModelDialogOpen] = useState(false);
   const [isNpcSamplingDialogOpen, setIsNpcSamplingDialogOpen] = useState(false);
+  const [isSceneControlDialogOpen, setIsSceneControlDialogOpen] = useState(false);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
@@ -738,6 +739,13 @@ export function StorySessionScreen({
           onClose: () => setIsNpcSamplingDialogOpen(false),
           projectId,
         },
+        sceneControl: {
+          isOpen: isSceneControlDialogOpen,
+          npcs: samplingNpcs,
+          onClose: () => setIsSceneControlDialogOpen(false),
+          projectId,
+          sessionId,
+        },
         regenerate: {
           error:
             regenerateNarratorMutation.isError &&
@@ -856,9 +864,11 @@ export function StorySessionScreen({
         sceneDirectionLabel: getSceneDirectionSummaryLabel(sceneDirection),
         isModelActionDisabled,
         isNpcSamplingActionDisabled: false,
+        isSceneControlActionDisabled: false,
         modelActionLabel: currentProjectModelLabel,
         onModelOpen: () => setIsModelDialogOpen(true),
         onNpcSamplingOpen: () => setIsNpcSamplingDialogOpen(true),
+        onSceneControlOpen: () => setIsSceneControlDialogOpen(true),
         pendingCompletionReviewAvailable: pendingCompletionReview !== null,
         sceneCheckpointActionLabel,
         sceneCheckpointReviewCount,

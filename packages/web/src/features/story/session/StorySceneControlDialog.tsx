@@ -1,0 +1,639 @@
+import { Pin, PinOff, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { useState, type JSX } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { StoryInitiativeScale } from '@shared/story-character-agents';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  SegmentedControl,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
+import {
+  gmAddConditionEdit,
+  gmAddGoalEdit,
+  gmClearConditionEdit,
+  gmCloseGoalEdit,
+  gmSetPositionEdit,
+  type GmSceneEdit,
+} from './story-gm-panel-model';
+import {
+  STORY_INITIATIVE_OPTIONS,
+  buildSceneInitiativeConfig,
+  buildScenePerceptionReplaceEdit,
+  buildScenePresenceEdit,
+  findSceneAgent,
+  isSceneEntityPresent,
+  removeScenePerceptionEntry,
+  scenePerceptionDraftDiffers,
+  selectSceneEntityConditions,
+  selectSceneEntityGoals,
+  selectSceneEntityPerception,
+  selectSceneEntityPositions,
+  setScenePerceptionText,
+  toggleScenePerceptionPin,
+  type SceneControlNpc,
+  type ScenePerceptionEntry,
+} from './story-scene-control-model';
+import styles from './StorySceneControlDialog.module.css';
+
+type LiveSceneState = IpcResponse<'storyScenes:getLiveSceneState'>;
+type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
+type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
+
+const TITLE_ID = 'story-scene-control-title';
+
+const liveKey = (sessionId: string): readonly unknown[] => ['story-scene-control-live', sessionId];
+const agentsKey = (projectId: string): readonly unknown[] => ['story-scene-control-agents', projectId];
+const memoryKey = (projectId: string, sessionId: string): readonly unknown[] => [
+  'story-scene-control-memory',
+  projectId,
+  sessionId,
+];
+
+export function StorySceneControlDialog({
+  npcs,
+  onClose,
+  projectId,
+  sessionId,
+}: {
+  readonly npcs: readonly SceneControlNpc[];
+  readonly onClose: () => void;
+  readonly projectId: string;
+  readonly sessionId: string;
+}): JSX.Element {
+  const queryClient = useQueryClient();
+  const [selectedEntityId, setSelectedEntityId] = useState<string>(npcs[0]?.entityId ?? '');
+
+  const selected = npcs.find((npc) => npc.entityId === selectedEntityId) ?? npcs[0];
+  const activeEntityId = selected?.entityId ?? '';
+
+  const liveStateQuery = useQuery({
+    queryFn: () => window.infinity.storyScenes.getLiveSceneState({ projectId, sessionId }),
+    queryKey: liveKey(sessionId),
+  });
+  const agentsQuery = useQuery({
+    queryFn: () => window.infinity.storyCharacterAgents.list({ projectId }),
+    queryKey: agentsKey(projectId),
+  });
+  const memoryQuery = useQuery({
+    queryFn: () => window.infinity.memory.listProjectMemory({ projectId, sessionId }),
+    queryKey: memoryKey(projectId, sessionId),
+  });
+
+  const editMutation = useMutation({
+    mutationFn: (edit: GmSceneEdit) =>
+      window.infinity.storyScenes.applyGmStateEdit({
+        projectId,
+        sessionId,
+        ...(edit.present === undefined ? {} : { present: [...edit.present] }),
+        ...(edit.positions === undefined ? {} : { positions: [...edit.positions] }),
+        ...(edit.conditionDeltas === undefined ? {} : { conditionDeltas: [...edit.conditionDeltas] }),
+        ...(edit.goalDeltas === undefined ? {} : { goalDeltas: [...edit.goalDeltas] }),
+        ...(edit.perceptionReplace === undefined
+          ? {}
+          : {
+              perceptionReplace: Object.fromEntries(
+                Object.entries(edit.perceptionReplace).map(([id, entries]) => [
+                  id,
+                  entries.map((entry) => ({ ...entry })),
+                ]),
+              ),
+            }),
+      }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(liveKey(sessionId), next);
+    },
+  });
+  const initiativeMutation = useMutation({
+    mutationFn: (input: { readonly entityId: string; readonly config: CharacterAgent }) =>
+      window.infinity.storyCharacterAgents.update({
+        projectId,
+        entityId: input.entityId,
+        config: buildSceneInitiativeConfig(input.config, input.config.initiative),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentsKey(projectId) });
+    },
+  });
+  const memoryUpdateMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: memoryKey(projectId, sessionId) });
+    },
+  });
+  const memoryDeleteMutation = useMutation({
+    mutationFn: (id: string) => window.infinity.memory.delete({ id }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: memoryKey(projectId, sessionId) });
+    },
+  });
+
+  const live = liveStateQuery.data ?? null;
+  const busy = editMutation.isPending;
+
+  const setInitiative = (agent: CharacterAgent, initiative: StoryInitiativeScale): void => {
+    initiativeMutation.mutate({ config: { ...agent, initiative }, entityId: agent.entityId });
+  };
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog className={styles.dialog} labelledBy={TITLE_ID}>
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onClose}
+          title="Пульт сцены"
+          titleId={TITLE_ID}
+        />
+        <ModalBody className={styles.body}>
+          {npcs.length === 0 ? (
+            <EmptyState
+              description="Добавьте в сцену персонажей-актёров, чтобы управлять ими во время игры."
+              title="В сцене нет управляемых персонажей"
+            />
+          ) : (
+            <div className={styles.layout}>
+              <nav aria-label="Персонажи сцены" className={styles.npcList}>
+                {npcs.map((npc) => {
+                  const present = live !== null && isSceneEntityPresent(live.present, npc.entityId);
+
+                  return (
+                    <button
+                      aria-pressed={npc.entityId === activeEntityId}
+                      className={styles.npcButton}
+                      data-active={npc.entityId === activeEntityId}
+                      key={npc.entityId}
+                      onClick={() => setSelectedEntityId(npc.entityId)}
+                      type="button"
+                    >
+                      <span className={styles.npcLabel}>{npc.label}</span>
+                      <span className={styles.npcMeta} data-present={present}>
+                        {present ? 'в кадре' : 'вне сцены'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <section aria-label={selected?.label ?? 'Персонаж'} className={styles.detail}>
+                <h3 className={styles.detailTitle}>{selected?.label}</h3>
+
+                {liveStateQuery.isPending ? (
+                  <p className={styles.emptyNote}>Загрузка состояния сцены…</p>
+                ) : liveStateQuery.isError || live === null ? (
+                  <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+                    Не удалось загрузить состояние сцены.
+                  </StatusChip>
+                ) : live.snapshotId === null ? (
+                  <p className={styles.emptyNote}>
+                    Состояние сцены появится после первого хода — сыграйте ход, затем вернитесь.
+                  </p>
+                ) : (
+                  <>
+                    {editMutation.isError ? (
+                      <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+                        Не удалось применить правку состояния.
+                      </StatusChip>
+                    ) : null}
+
+                    <PresenceSection
+                      busy={busy}
+                      entityId={activeEntityId}
+                      live={live}
+                      onApply={(edit) => editMutation.mutate(edit)}
+                    />
+
+                    <InitiativeSection
+                      agent={findSceneAgent(agentsQuery.data ?? [], activeEntityId)}
+                      busy={initiativeMutation.isPending}
+                      onSelect={setInitiative}
+                    />
+
+                    <PositionSection
+                      busy={busy}
+                      entityId={activeEntityId}
+                      key={`position:${activeEntityId}`}
+                      live={live}
+                      onApply={(edit) => editMutation.mutate(edit)}
+                    />
+
+                    <ConditionSection
+                      busy={busy}
+                      entityId={activeEntityId}
+                      key={`condition:${activeEntityId}`}
+                      live={live}
+                      onApply={(edit) => editMutation.mutate(edit)}
+                    />
+
+                    <GoalSection
+                      busy={busy}
+                      entityId={activeEntityId}
+                      key={`goal:${activeEntityId}`}
+                      live={live}
+                      onApply={(edit) => editMutation.mutate(edit)}
+                    />
+
+                    <ScenePerceptionSection
+                      busy={busy}
+                      entityId={activeEntityId}
+                      initialEntries={selectSceneEntityPerception(live, activeEntityId)}
+                      key={`perception:${activeEntityId}:${live.snapshotId}`}
+                      onApply={(edit) => editMutation.mutate(edit)}
+                    />
+
+                    <DurableMemorySection
+                      busy={memoryUpdateMutation.isPending || memoryDeleteMutation.isPending}
+                      items={memoryQuery.data ?? []}
+                      onDelete={(id) => memoryDeleteMutation.mutate(id)}
+                      onTogglePin={(item) =>
+                        memoryUpdateMutation.mutate({ id: item.id, pinned: !item.pinned })
+                      }
+                    />
+                  </>
+                )}
+              </section>
+            </div>
+          )}
+        </ModalBody>
+        <ModalFooter>
+          <Button onClick={onClose} variant="secondary">
+            Готово
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function PresenceSection({
+  busy,
+  entityId,
+  live,
+  onApply,
+}: {
+  readonly busy: boolean;
+  readonly entityId: string;
+  readonly live: LiveSceneState;
+  readonly onApply: (edit: GmSceneEdit) => void;
+}): JSX.Element {
+  const present = isSceneEntityPresent(live.present, entityId);
+
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Присутствие</h4>
+      <label className={styles.presenceRow}>
+        <input
+          checked={present}
+          disabled={busy}
+          onChange={(event) =>
+            onApply(buildScenePresenceEdit(live.present, entityId, event.target.checked))
+          }
+          type="checkbox"
+        />
+        В кадре (участвует в сцене)
+      </label>
+      <p className={styles.hint}>
+        Ручной контрол поверх OOC-присутствия: уберите галочку, чтобы персонаж не реагировал, пока вы
+        не вернёте его.
+      </p>
+    </section>
+  );
+}
+
+function InitiativeSection({
+  agent,
+  busy,
+  onSelect,
+}: {
+  readonly agent: CharacterAgent | undefined;
+  readonly busy: boolean;
+  readonly onSelect: (agent: CharacterAgent, initiative: StoryInitiativeScale) => void;
+}): JSX.Element {
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Инициатива в диалоге</h4>
+      {agent === undefined ? (
+        <p className={styles.emptyNote}>
+          Персонаж не управляется ИИ-агентом — инициатива недоступна.
+        </p>
+      ) : (
+        <>
+          <SegmentedControl
+            ariaLabel="Инициатива персонажа"
+            onSelect={(id) => onSelect(agent, id as StoryInitiativeScale)}
+            segments={STORY_INITIATIVE_OPTIONS.map((option) => ({
+              disabled: busy,
+              id: option.value,
+              label: option.label,
+            }))}
+            selectedId={agent.initiative}
+          />
+          <p className={styles.hint}>
+            Влияет на то, как охотно персонаж берёт слово, когда к нему не обращаются. Меняет настройку
+            персонажа для всей истории.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function PositionSection({
+  busy,
+  entityId,
+  live,
+  onApply,
+}: {
+  readonly busy: boolean;
+  readonly entityId: string;
+  readonly live: LiveSceneState;
+  readonly onApply: (edit: GmSceneEdit) => void;
+}): JSX.Element {
+  const positions = selectSceneEntityPositions(live, entityId);
+  const current = positions[0];
+  const [where, setWhere] = useState(current?.where ?? '');
+  const [pose, setPose] = useState(current?.pose ?? '');
+  const canSubmit = where.trim().length > 0 && !busy;
+
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Позиция и поза</h4>
+      <div className={styles.form}>
+        <TextInput
+          aria-label="Где находится"
+          onChange={(event) => setWhere(event.target.value)}
+          placeholder="Где (например, у окна)"
+          value={where}
+        />
+        <TextInput
+          aria-label="Поза"
+          onChange={(event) => setPose(event.target.value)}
+          placeholder="Поза (необязательно)"
+          value={pose}
+        />
+        <Button disabled={!canSubmit} onClick={() => onApply(gmSetPositionEdit(entityId, where, pose))}>
+          Задать
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ConditionSection({
+  busy,
+  entityId,
+  live,
+  onApply,
+}: {
+  readonly busy: boolean;
+  readonly entityId: string;
+  readonly live: LiveSceneState;
+  readonly onApply: (edit: GmSceneEdit) => void;
+}): JSX.Element {
+  const conditions = selectSceneEntityConditions(live, entityId);
+  const [tag, setTag] = useState('');
+  const [severity, setSeverity] = useState('');
+  const canSubmit = tag.trim().length > 0 && !busy;
+
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Состояние</h4>
+      <ul className={styles.list}>
+        {conditions.map((condition) => (
+          <li className={styles.row} key={condition.tag}>
+            <span className={styles.rowBody}>
+              {condition.tag}
+              {condition.severity ? ` (${condition.severity})` : ''}
+            </span>
+            <Button
+              disabled={busy}
+              onClick={() => onApply(gmClearConditionEdit(entityId, condition.tag))}
+              variant="ghost"
+            >
+              Снять
+            </Button>
+          </li>
+        ))}
+        {conditions.length === 0 ? <li className={styles.emptyNote}>Нет состояний.</li> : null}
+      </ul>
+      <div className={styles.form}>
+        <TextInput
+          aria-label="Тег состояния"
+          onChange={(event) => setTag(event.target.value)}
+          placeholder="Состояние (ранен, испуган…)"
+          value={tag}
+        />
+        <TextInput
+          aria-label="Степень"
+          onChange={(event) => setSeverity(event.target.value)}
+          placeholder="Степень (необязательно)"
+          value={severity}
+        />
+        <Button
+          disabled={!canSubmit}
+          onClick={() => {
+            onApply(gmAddConditionEdit(entityId, tag, severity));
+            setTag('');
+            setSeverity('');
+          }}
+        >
+          Добавить
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function GoalSection({
+  busy,
+  entityId,
+  live,
+  onApply,
+}: {
+  readonly busy: boolean;
+  readonly entityId: string;
+  readonly live: LiveSceneState;
+  readonly onApply: (edit: GmSceneEdit) => void;
+}): JSX.Element {
+  const goals = selectSceneEntityGoals(live, entityId);
+  const [text, setText] = useState('');
+  const canSubmit = text.trim().length > 0 && !busy;
+
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Цели в сцене</h4>
+      <ul className={styles.list}>
+        {goals.map((goal) => (
+          <li className={styles.row} key={goal.id}>
+            <span className={styles.rowBody}>
+              {goal.text}
+              {goal.status === 'active' ? '' : ` [${goal.status}]`}
+            </span>
+            <Button disabled={busy} onClick={() => onApply(gmCloseGoalEdit(entityId, goal.id))} variant="ghost">
+              Закрыть
+            </Button>
+          </li>
+        ))}
+        {goals.length === 0 ? <li className={styles.emptyNote}>Нет целей.</li> : null}
+      </ul>
+      <div className={styles.form}>
+        <TextInput
+          aria-label="Новая цель"
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Цель персонажа в сцене"
+          value={text}
+        />
+        <Button
+          disabled={!canSubmit}
+          onClick={() => {
+            onApply(gmAddGoalEdit(entityId, text));
+            setText('');
+          }}
+        >
+          Добавить
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ScenePerceptionSection({
+  busy,
+  entityId,
+  initialEntries,
+  onApply,
+}: {
+  readonly busy: boolean;
+  readonly entityId: string;
+  readonly initialEntries: readonly ScenePerceptionEntry[];
+  readonly onApply: (edit: GmSceneEdit) => void;
+}): JSX.Element {
+  const [draft, setDraft] = useState<ScenePerceptionEntry[]>(() =>
+    initialEntries.map((entry) => ({ ...entry })),
+  );
+  const dirty = scenePerceptionDraftDiffers(draft, initialEntries);
+
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Память сцены (восприятие)</h4>
+      <p className={styles.hint}>
+        Что персонаж подметил в этой сцене. Правьте, удаляйте или закрепляйте записи — закреплённые не
+        вытесняются из окна.
+      </p>
+      <ul className={styles.list}>
+        {draft.map((entry, index) => (
+          <li className={styles.perceptionEntry} key={`${index}:${entry.turnIndex}`}>
+            <textarea
+              aria-label={`Запись восприятия ${index + 1}`}
+              className={styles.perceptionText}
+              disabled={busy}
+              onChange={(event) => setDraft(setScenePerceptionText(draft, index, event.target.value))}
+              value={entry.text}
+            />
+            <div className={styles.perceptionMeta}>
+              <span className={styles.hint}>ход {entry.turnIndex}</span>
+              <div className={styles.perceptionActions}>
+                <IconButton
+                  label={entry.pinned === true ? 'Открепить' : 'Закрепить'}
+                  onClick={() => setDraft(toggleScenePerceptionPin(draft, index))}
+                >
+                  {entry.pinned === true ? (
+                    <PinOff aria-hidden="true" size={15} />
+                  ) : (
+                    <Pin aria-hidden="true" size={15} />
+                  )}
+                </IconButton>
+                <IconButton
+                  label="Удалить запись"
+                  onClick={() => setDraft(removeScenePerceptionEntry(draft, index))}
+                >
+                  <Trash2 aria-hidden="true" size={15} />
+                </IconButton>
+              </div>
+            </div>
+          </li>
+        ))}
+        {draft.length === 0 ? <li className={styles.emptyNote}>Окно восприятия пусто.</li> : null}
+      </ul>
+      <div className={styles.saveRow}>
+        <Button
+          onClick={() => setDraft([...draft, { pinned: true, text: '', turnIndex: 0 }])}
+          variant="ghost"
+        >
+          <Plus aria-hidden="true" size={15} />
+          Добавить запись
+        </Button>
+        <Button
+          disabled={!dirty || busy}
+          onClick={() => onApply(buildScenePerceptionReplaceEdit(entityId, draft))}
+        >
+          <Save aria-hidden="true" size={15} />
+          Сохранить память
+        </Button>
+        <Button
+          disabled={!dirty || busy}
+          onClick={() => setDraft(initialEntries.map((entry) => ({ ...entry })))}
+          variant="ghost"
+        >
+          <RotateCcw aria-hidden="true" size={15} />
+          Сбросить
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function DurableMemorySection({
+  busy,
+  items,
+  onDelete,
+  onTogglePin,
+}: {
+  readonly busy: boolean;
+  readonly items: readonly MemoryItem[];
+  readonly onDelete: (id: string) => void;
+  readonly onTogglePin: (item: MemoryItem) => void;
+}): JSX.Element {
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Долговременная память сессии</h4>
+      <p className={styles.hint}>
+        Записи памяти сессии: закрепляйте важные или убирайте лишние. Память не привязана к одному
+        персонажу.
+      </p>
+      <ul className={styles.list}>
+        {items.map((item) => (
+          <li className={styles.row} key={item.id}>
+            <span className={styles.rowBody}>
+              {item.pinned ? (
+                <Badge tone="info">пин</Badge>
+              ) : null}{' '}
+              {item.content}
+            </span>
+            <div className={styles.perceptionActions}>
+              <IconButton
+                disabled={busy}
+                label={item.pinned ? 'Открепить' : 'Закрепить'}
+                onClick={() => onTogglePin(item)}
+              >
+                {item.pinned ? <PinOff aria-hidden="true" size={15} /> : <Pin aria-hidden="true" size={15} />}
+              </IconButton>
+              <IconButton disabled={busy} label="Удалить запись памяти" onClick={() => onDelete(item.id)}>
+                <Trash2 aria-hidden="true" size={15} />
+              </IconButton>
+            </div>
+          </li>
+        ))}
+        {items.length === 0 ? <li className={styles.emptyNote}>Память сессии пуста.</li> : null}
+      </ul>
+    </section>
+  );
+}
