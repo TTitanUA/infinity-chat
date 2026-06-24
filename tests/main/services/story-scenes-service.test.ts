@@ -720,6 +720,40 @@ describe('story scenes service', () => {
     });
   });
 
+  it('falls back present to participants for a legacy snapshot without a live present set', async () => {
+    // Пульт сцены должен открываться, показывая РЕАЛЬНЫЙ состав (как его видит рантайм), а не пусто —
+    // иначе персонаж выглядит «вне сцены», хотя продолжает действовать (баг тумблера присутствия).
+    const { repositories, storyState } = createRepositoriesMock({ session: readySceneSessionRow() });
+    storyState.getCurrentSnapshot.mockResolvedValue({
+      id: 'snapshot-legacy-1',
+      project_id: 'story-project-1',
+      session_id: 'scene-1',
+      source_message_id: null,
+      revision: 1,
+      state_json: {
+        version: 1,
+        stats: [],
+        flags: {},
+        scene: {
+          location: 'Кухня',
+          participants: ['hero', 'character-anna'],
+          timeBlock: null,
+          toneTags: [],
+          objective: null,
+        },
+      },
+      created_at: timestamp,
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.getLiveSceneState({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.present).toEqual(['hero', 'character-anna']);
+  });
+
   it('maps present and perceptionReplace into the GM state-edit delta', async () => {
     const { repositories, storyState } = createRepositoriesMock({ session: readySceneSessionRow() });
     storyState.getCurrentSnapshot.mockResolvedValue({

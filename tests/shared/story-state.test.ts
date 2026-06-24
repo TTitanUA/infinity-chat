@@ -11,10 +11,12 @@ import {
   MAX_STORY_SCENE_CONDITIONS_PER_ENTITY,
   MAX_STORY_SCENE_GOALS_PER_ENTITY,
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
+  resolveStoryScenePresent,
   STORY_SCENE_BEATS_RETAINED,
   STORY_SCENE_OPEN_QUESTIONS_RETAINED,
   STORY_SCENE_RESOLVED_QUESTIONS_RETAINED,
 } from '@shared/story-state';
+import type { StoryMechanicsSceneState } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
 
 describe('story mechanics state', () => {
@@ -897,6 +899,56 @@ describe('story mechanics state', () => {
     expect(conditions.at(-1)?.tag).toBe(`состояние-${MAX_STORY_SCENE_CONDITIONS_PER_ENTITY + 2}`);
   });
 
+  it('collapses condition tags that differ only by case/ё/whitespace instead of piling duplicates', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { conditionDeltas: [{ entityId: 'hero', op: 'add', tag: 'Испуган', since: 1 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Scared.' },
+      },
+    });
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          conditionDeltas: [{ entityId: 'hero', op: 'add', tag: '  испуган ', since: 4, severity: 'сильное' }],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Still scared.' },
+      },
+    });
+
+    // Один тег (обрезанный), исходный since сохранён, severity обновлён — не два почти-одинаковых.
+    expect(second.state.scene.conditions?.hero).toEqual([
+      { tag: 'испуган', since: 1, severity: 'сильное' },
+    ]);
+
+    // clear по другому регистру тоже снимает нормализованный тег.
+    const cleared = applyStoryMechanicsDelta({
+      state: second.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { conditionDeltas: [{ entityId: 'hero', op: 'clear', tag: 'ИСПУГАН' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Calmed.' },
+      },
+    });
+
+    expect(cleared.state.scene.conditions?.hero).toBeUndefined();
+  });
+
   it('adds a scene goal and keeps it across turns until an explicit close', () => {
     const state = createInitialStoryMechanicsState({
       projectSettings: storyProjectSettings(),
@@ -1267,6 +1319,32 @@ describe('story mechanics state', () => {
     expect(conditions.b).toHaveLength(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
     // Empty actor omitted.
     expect(conditions.c).toBeUndefined();
+  });
+});
+
+describe('resolveStoryScenePresent', () => {
+  function scene(overrides: Partial<StoryMechanicsSceneState> = {}): StoryMechanicsSceneState {
+    return {
+      location: 'Кухня',
+      participants: ['hero', 'roommate'],
+      timeBlock: null,
+      toneTags: [],
+      objective: null,
+      ...overrides,
+    };
+  }
+
+  it('falls back to participants only when present is undefined (legacy snapshot)', () => {
+    expect(resolveStoryScenePresent(scene())).toEqual(['hero', 'roommate']);
+  });
+
+  it('honors an explicit present subset', () => {
+    expect(resolveStoryScenePresent(scene({ present: ['hero'] }))).toEqual(['hero']);
+  });
+
+  it('honors an explicit EMPTY present as «nobody in frame» rather than reverting to participants', () => {
+    // Регрессия бага пульта: пустой present должен означать «никого», а не «вернуть всех участников».
+    expect(resolveStoryScenePresent(scene({ present: [] }))).toEqual([]);
   });
 });
 

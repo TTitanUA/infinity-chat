@@ -32,6 +32,17 @@ describe('buildStorySceneSharedMemory', () => {
     expect(shared.beats).toEqual([]);
   });
 
+  it('honors an explicit empty present as «nobody in frame» instead of reverting to participants', () => {
+    // Регрессия бага пульта сцены: ручной вывод всех из кадра (present: []) не должен откатываться
+    // обратно ко всем участникам — иначе тумблер «в кадре» не работает.
+    const shared = buildStorySceneSharedMemory({
+      scene: scene({ present: [] }),
+      sceneDirection: direction(),
+    });
+
+    expect(shared.present).toEqual([]);
+  });
+
   it('uses the live present set and maps tone/tempo from scene direction', () => {
     const shared = buildStorySceneSharedMemory({
       scene: scene({

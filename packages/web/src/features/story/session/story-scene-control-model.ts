@@ -161,6 +161,21 @@ export function selectSceneEntityConditions(
   return [...(live.conditions[entityId] ?? [])];
 }
 
+// Снять ВСЕ состояния персонажа разом (ручная чистка накопившегося «зоопарка»): по clear-дельте на
+// каждый текущий тег. Пустой список тегов → пустая дельта (мутация просто не меняет состояние).
+export function buildSceneClearAllConditionsEdit(
+  entityId: string,
+  conditions: readonly StorySceneCondition[],
+): GmSceneEdit {
+  return {
+    conditionDeltas: conditions.map((condition) => ({
+      entityId,
+      op: 'clear' as const,
+      tag: condition.tag,
+    })),
+  };
+}
+
 export function selectSceneEntityGoals(live: LiveSceneState, entityId: string): StorySceneGoal[] {
   return [...(live.goals[entityId] ?? [])];
 }

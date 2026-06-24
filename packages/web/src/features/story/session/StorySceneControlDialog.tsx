@@ -27,6 +27,7 @@ import {
 } from './story-gm-panel-model';
 import {
   STORY_INITIATIVE_OPTIONS,
+  buildSceneClearAllConditionsEdit,
   buildSceneInitiativeConfig,
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
@@ -405,7 +406,18 @@ function ConditionSection({
 
   return (
     <section className={styles.section}>
-      <h4 className={styles.sectionTitle}>Состояние</h4>
+      <div className={styles.sectionHeader}>
+        <h4 className={styles.sectionTitle}>Состояние</h4>
+        {conditions.length > 0 ? (
+          <Button
+            disabled={busy}
+            onClick={() => onApply(buildSceneClearAllConditionsEdit(entityId, conditions))}
+            variant="ghost"
+          >
+            Снять все
+          </Button>
+        ) : null}
+      </div>
       <ul className={styles.list}>
         {conditions.map((condition) => (
           <li className={styles.row} key={condition.tag}>

@@ -517,6 +517,20 @@ function mergeStorySceneState(
   return applyStorySceneRetention(next);
 }
 
+/**
+ * Эффективный состав «в кадре» сцены — ЕДИНЫЙ источник истины для рантайма (планировщик/писатель)
+ * и для DTO пульта сцены, чтобы они не расходились.
+ *
+ * Семантика: `scene.present === undefined` — легаси-снапшот, где живого present ещё нет → фоллбэк на
+ * `participants` (все участники в кадре). Явный массив (в т.ч. ПУСТОЙ) уважаем как есть: пустой
+ * present означает «никто из НПС не реагирует» (ручной вывод всех из кадра через пульт/OOC), а не
+ * «вернуть всех». Раньше `length > 0 ? present : participants` путал пустой с undefined и
+ * откатывал ручной вывод обратно ко всем участникам — из-за этого переключатель «в кадре» не работал.
+ */
+export function resolveStoryScenePresent(scene: StoryMechanicsSceneState): string[] {
+  return scene.present !== undefined ? [...scene.present] : [...scene.participants];
+}
+
 function cloneStorySceneConditions(
   conditions: Readonly<Record<string, readonly StorySceneCondition[]>>,
 ): Record<string, StorySceneCondition[]> {
@@ -544,6 +558,10 @@ function applyStorySceneConditionDeltas(
       continue;
     }
 
+    // Дедуп по НОРМАЛИЗОВАННОМУ тегу (регистр/ё/пробелы), а не по точной строке: иначе «Испуган» и
+    // «испуган» копились как два состояния. Синонимы/противоречия тут не разруливаем — это семантика.
+    const normalizedTag = normalizeStoryConditionTag(tag);
+
     if (delta.op === 'clear') {
       const window = next[delta.entityId];
 
@@ -551,7 +569,9 @@ function applyStorySceneConditionDeltas(
         continue;
       }
 
-      const filtered = window.filter((entry) => entry.tag !== tag);
+      const filtered = window.filter(
+        (entry) => normalizeStoryConditionTag(entry.tag) !== normalizedTag,
+      );
 
       if (filtered.length === 0) {
         delete next[delta.entityId];
@@ -563,7 +583,9 @@ function applyStorySceneConditionDeltas(
     }
 
     const window = next[delta.entityId] ?? [];
-    const existingEntry = window.find((entry) => entry.tag === tag);
+    const existingEntry = window.find(
+      (entry) => normalizeStoryConditionTag(entry.tag) === normalizedTag,
+    );
     const merged: StorySceneCondition = {
       tag,
       since: existingEntry?.since ?? delta.since ?? 0,
@@ -572,7 +594,10 @@ function applyStorySceneConditionDeltas(
       ...optionalConditionField('note', delta.note, existingEntry?.note),
     };
 
-    const others = window.filter((entry) => entry.tag !== tag);
+    // Схлопываем и легаси-дубли: убираем ВСЕ записи с тем же нормализованным тегом, заменяя их одной.
+    const others = window.filter(
+      (entry) => normalizeStoryConditionTag(entry.tag) !== normalizedTag,
+    );
     const updated = [...others, merged];
     next[delta.entityId] =
       updated.length <= MAX_STORY_SCENE_CONDITIONS_PER_ENTITY
@@ -581,6 +606,16 @@ function applyStorySceneConditionDeltas(
   }
 
   return next;
+}
+
+// Нормализация тега состояния для дедупа: регистр + ё→е + схлопывание пробелов. Ловит тривиальные
+// дубли («Испуган»/«испуган ») при upsert/clear, но синонимы осознанно НЕ трогаем — это семантика.
+function normalizeStoryConditionTag(tag: string): string {
+  return tag
+    .trim()
+    .toLocaleLowerCase('ru')
+    .replace(/ё/gu, 'е')
+    .replace(/\s+/gu, ' ');
 }
 
 function optionalConditionField<K extends 'severity' | 'until' | 'note'>(

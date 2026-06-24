@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildSceneClearAllConditionsEdit,
   buildSceneInitiativeConfig,
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
@@ -75,6 +76,22 @@ describe('story scene control model', () => {
     expect(buildScenePresenceEdit(['anna', 'max'], 'max', true)).toEqual({
       present: ['anna', 'max'],
     });
+  });
+
+  it('builds a bulk clear edit with one clear delta per current condition', () => {
+    expect(
+      buildSceneClearAllConditionsEdit('anna', [
+        { tag: 'устала', since: 1 },
+        { tag: 'испугана', since: 3, severity: 'сильное' },
+      ]),
+    ).toEqual({
+      conditionDeltas: [
+        { entityId: 'anna', op: 'clear', tag: 'устала' },
+        { entityId: 'anna', op: 'clear', tag: 'испугана' },
+      ],
+    });
+    // No conditions → empty delta (the merge layer just leaves state unchanged).
+    expect(buildSceneClearAllConditionsEdit('anna', [])).toEqual({ conditionDeltas: [] });
   });
 
   it('finds the agent by entity id and builds an initiative update config', () => {

@@ -91,7 +91,11 @@ import {
   type StoryScenePreparation,
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
-import { storyMechanicsStateSchema, type StoryMechanicsStateDelta } from '@shared/story-state';
+import {
+  resolveStoryScenePresent,
+  storyMechanicsStateSchema,
+  type StoryMechanicsStateDelta,
+} from '@shared/story-state';
 import { mapMemoryItem, mapSession } from './mappers';
 import type {
   StoryCodexEventWithLinks,
@@ -2119,7 +2123,9 @@ async function buildStoryLiveSceneStateDto(
 
   return {
     snapshotId: snapshot.id,
-    present: state.scene.present ?? [],
+    // Эффективный present (как его видит рантайм): легаси-снапшот без present → все participants,
+    // иначе явный список. Пульт сцены должен показывать, кто РЕАЛЬНО в кадре, а не пустой набор.
+    present: resolveStoryScenePresent(state.scene),
     positions: state.scene.positions ?? [],
     conditions: state.scene.conditions ?? {},
     goals: state.scene.goals ?? {},

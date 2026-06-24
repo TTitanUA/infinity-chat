@@ -1,6 +1,10 @@
 import type { StorySceneSharedMemory } from '@shared/story-scene-memory';
 import type { StorySceneDirection } from '@shared/story-scene-settings';
-import type { StoryMechanicsSceneState, StorySceneOpenQuestion } from '@shared/story-state';
+import {
+  resolveStoryScenePresent,
+  type StoryMechanicsSceneState,
+  type StorySceneOpenQuestion,
+} from '@shared/story-state';
 
 /**
  * Сборка общего (shared) слоя памяти сцены — read-model на ход.
@@ -31,10 +35,9 @@ export function buildStorySceneSharedMemory(input: {
   readonly sceneDirection: StorySceneDirection;
 }): StorySceneSharedMemory {
   const { scene, sceneDirection } = input;
-  const present =
-    scene.present !== undefined && scene.present.length > 0
-      ? [...scene.present]
-      : [...scene.participants];
+  // Единый резолвер present (см. resolveStoryScenePresent): явный пустой present уважаем как
+  // «никто не реагирует», фоллбэк на participants — только для легаси-снапшотов без present.
+  const present = resolveStoryScenePresent(scene);
 
   return {
     location: scene.location,
