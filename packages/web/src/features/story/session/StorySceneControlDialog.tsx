@@ -25,6 +25,7 @@ import {
   gmSetPositionEdit,
   type GmSceneEdit,
 } from './story-gm-panel-model';
+import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import {
   STORY_INITIATIVE_OPTIONS,
   buildSceneClearAllConditionsEdit,
@@ -32,9 +33,13 @@ import {
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
   findSceneAgent,
+  formatSceneChangeLabel,
   isSceneEntityPresent,
   removeScenePerceptionEntry,
   scenePerceptionDraftDiffers,
+  selectAddableSceneCharacters,
+  selectSceneChangesNewestFirst,
+  selectSceneCodexLocations,
   selectSceneEntityConditions,
   selectSceneEntityGoals,
   selectSceneEntityPerception,
@@ -63,11 +68,13 @@ const memoryKey = (projectId: string, sessionId: string): readonly unknown[] => 
 export function StorySceneControlDialog({
   npcs,
   onClose,
+  playerRoleEntityId = null,
   projectId,
   sessionId,
 }: {
   readonly npcs: readonly SceneControlNpc[];
   readonly onClose: () => void;
+  readonly playerRoleEntityId?: string | null;
   readonly projectId: string;
   readonly sessionId: string;
 }): JSX.Element {
@@ -114,6 +121,22 @@ export function StorySceneControlDialog({
       queryClient.setQueryData(liveKey(sessionId), next);
     },
   });
+  const changeLocationMutation = useMutation({
+    mutationFn: (location: string) =>
+      window.infinity.storyScenes.changeSceneLocation({ projectId, sessionId, location }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(liveKey(sessionId), next);
+    },
+  });
+  const addCharacterMutation = useMutation({
+    mutationFn: (entityId: string) =>
+      window.infinity.storyScenes.addSceneCharacter({ projectId, sessionId, entityId }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(liveKey(sessionId), next);
+      // Каст сцены живёт в настройках сессии — обновим, чтобы новый персонаж появился в навигации.
+      void queryClient.invalidateQueries({ queryKey: storyScenePreparationSessionQueryKey(sessionId) });
+    },
+  });
   const initiativeMutation = useMutation({
     mutationFn: (input: { readonly entityId: string; readonly config: CharacterAgent }) =>
       window.infinity.storyCharacterAgents.update({
@@ -155,6 +178,26 @@ export function StorySceneControlDialog({
           titleId={TITLE_ID}
         />
         <ModalBody className={styles.body}>
+          {live !== null && live.snapshotId !== null ? (
+            <SceneStageSection
+              busy={changeLocationMutation.isPending || addCharacterMutation.isPending}
+              error={
+                changeLocationMutation.isError
+                  ? 'Не удалось сменить локацию.'
+                  : addCharacterMutation.isError
+                    ? 'Не удалось добавить персонажа.'
+                    : null
+              }
+              excludeEntityIds={[
+                ...npcs.map((npc) => npc.entityId),
+                ...(playerRoleEntityId === null ? [] : [playerRoleEntityId]),
+              ]}
+              live={live}
+              onAddCharacter={(entityId) => addCharacterMutation.mutate(entityId)}
+              onChangeLocation={(location) => changeLocationMutation.mutate(location)}
+            />
+          ) : null}
+
           {npcs.length === 0 ? (
             <EmptyState
               description="Добавьте в сцену персонажей-актёров, чтобы управлять ими во время игры."
@@ -271,6 +314,120 @@ export function StorySceneControlDialog({
         </ModalFooter>
       </ModalDialog>
     </ModalBackdrop>
+  );
+}
+
+function SceneStageSection({
+  busy,
+  error,
+  excludeEntityIds,
+  live,
+  onAddCharacter,
+  onChangeLocation,
+}: {
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly excludeEntityIds: readonly string[];
+  readonly live: LiveSceneState;
+  readonly onAddCharacter: (entityId: string) => void;
+  readonly onChangeLocation: (location: string) => void;
+}): JSX.Element {
+  const addable = selectAddableSceneCharacters(live, excludeEntityIds);
+  const locations = selectSceneCodexLocations(live);
+  const changes = selectSceneChangesNewestFirst(live);
+  const [locationDraft, setLocationDraft] = useState(live.location);
+  const [characterToAdd, setCharacterToAdd] = useState('');
+
+  const trimmedLocation = locationDraft.trim();
+  const canChangeLocation =
+    trimmedLocation.length > 0 && trimmedLocation !== live.location && !busy;
+
+  return (
+    <section className={styles.stageSection}>
+      <h4 className={styles.sectionTitle}>Локация</h4>
+      <p className={styles.hint}>Текущая: {live.location || '—'}</p>
+      <div className={styles.form}>
+        {locations.length > 0 ? (
+          <select
+            aria-label="Локация из кодекса"
+            className={styles.stageSelect}
+            disabled={busy}
+            onChange={(event) => {
+              if (event.target.value.length > 0) {
+                setLocationDraft(event.target.value);
+              }
+            }}
+            value=""
+          >
+            <option value="">Из кодекса…</option>
+            {locations.map((location) => (
+              <option key={location.entityId} value={location.label}>
+                {location.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <TextInput
+          aria-label="Новая локация"
+          onChange={(event) => setLocationDraft(event.target.value)}
+          placeholder="Где теперь происходит сцена"
+          value={locationDraft}
+        />
+        <Button disabled={!canChangeLocation} onClick={() => onChangeLocation(trimmedLocation)}>
+          Сменить
+        </Button>
+      </div>
+
+      <h4 className={styles.sectionTitle}>Добавить персонажа</h4>
+      {addable.length === 0 ? (
+        <p className={styles.emptyNote}>Все персонажи проекта уже в сцене.</p>
+      ) : (
+        <div className={styles.form}>
+          <select
+            aria-label="Персонаж для добавления"
+            className={styles.stageSelect}
+            disabled={busy}
+            onChange={(event) => setCharacterToAdd(event.target.value)}
+            value={characterToAdd}
+          >
+            <option value="">Выберите персонажа…</option>
+            {addable.map((character) => (
+              <option key={character.entityId} value={character.entityId}>
+                {character.label}
+              </option>
+            ))}
+          </select>
+          <Button
+            disabled={busy || characterToAdd.length === 0}
+            onClick={() => {
+              onAddCharacter(characterToAdd);
+              setCharacterToAdd('');
+            }}
+          >
+            Добавить
+          </Button>
+        </div>
+      )}
+
+      {error ? (
+        <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+          {error}
+        </StatusChip>
+      ) : null}
+
+      {changes.length > 0 ? (
+        <>
+          <h4 className={styles.sectionTitle}>Журнал изменений сцены</h4>
+          <ul className={styles.list}>
+            {changes.map((entry, index) => (
+              <li className={styles.emptyNote} key={`${entry.turnIndex}:${index}`}>
+                {formatSceneChangeLabel(entry)}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
   );
 }
 

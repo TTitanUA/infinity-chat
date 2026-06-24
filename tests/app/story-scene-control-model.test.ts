@@ -6,6 +6,10 @@ import {
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
   findSceneAgent,
+  formatSceneChangeLabel,
+  selectAddableSceneCharacters,
+  selectSceneChangesNewestFirst,
+  selectSceneCodexLocations,
   isSceneEntityPresent,
   removeScenePerceptionEntry,
   scenePerceptionDraftDiffers,
@@ -24,6 +28,7 @@ type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
   return {
     snapshotId: 'snapshot-1',
+    location: 'Кухня',
     present: ['anna'],
     positions: [
       { entityId: 'anna', where: 'у окна', pose: 'стоит' },
@@ -37,9 +42,16 @@ function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
         { turnIndex: 2, text: 'Макс нервничает.', pinned: true },
       ],
     },
+    sceneChanges: [
+      { turnIndex: 3, kind: 'location-changed', detail: 'Локация: Лес' },
+      { turnIndex: 5, kind: 'character-added', detail: 'Добавлен персонаж: Сашка', entityId: 'sasha' },
+    ],
     entities: [
-      { entityId: 'anna', label: 'Анна' },
-      { entityId: 'max', label: 'Макс' },
+      { entityId: 'anna', label: 'Анна', kindId: 'character' },
+      { entityId: 'max', label: 'Макс', kindId: 'character' },
+      { entityId: 'sasha', label: 'Сашка', kindId: 'character' },
+      { entityId: 'forest', label: 'Лес', kindId: 'location' },
+      { entityId: 'river', label: 'Река', kindId: 'location' },
     ],
     ...overrides,
   };
@@ -76,6 +88,28 @@ describe('story scene control model', () => {
     expect(buildScenePresenceEdit(['anna', 'max'], 'max', true)).toEqual({
       present: ['anna', 'max'],
     });
+  });
+
+  it('selects addable characters (kind=character, excluding cast + player) and codex locations', () => {
+    const state = live();
+
+    // anna/max уже в касте, sasha — добавляем; локации в персонажи не попадают.
+    expect(selectAddableSceneCharacters(state, ['anna', 'max']).map((option) => option.entityId)).toEqual([
+      'sasha',
+    ]);
+    // Роль игрока (anna) тоже исключаем через excludeEntityIds.
+    expect(
+      selectAddableSceneCharacters(state, ['max', 'anna', 'sasha']),
+    ).toEqual([]);
+
+    expect(selectSceneCodexLocations(state).map((option) => option.label)).toEqual(['Лес', 'Река']);
+  });
+
+  it('lists scene changes newest-first and formats a labelled changelog line', () => {
+    const ordered = selectSceneChangesNewestFirst(live());
+
+    expect(ordered.map((entry) => entry.turnIndex)).toEqual([5, 3]);
+    expect(formatSceneChangeLabel(ordered[0]!)).toBe('Добавлен персонаж: Сашка · ход 5');
   });
 
   it('builds a bulk clear edit with one clear delta per current condition', () => {

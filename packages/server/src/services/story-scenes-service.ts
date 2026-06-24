@@ -94,6 +94,7 @@ import {
 import {
   resolveStoryScenePresent,
   storyMechanicsStateSchema,
+  type StoryMechanicsState,
   type StoryMechanicsStateDelta,
 } from '@shared/story-state';
 import { mapMemoryItem, mapSession } from './mappers';
@@ -118,6 +119,12 @@ export type StoryScenesService = {
   applyGmStateEdit(
     input: IpcRequest<'storyScenes:applyGmStateEdit'>,
   ): Promise<IpcResponse<'storyScenes:applyGmStateEdit'>>;
+  changeSceneLocation(
+    input: IpcRequest<'storyScenes:changeSceneLocation'>,
+  ): Promise<IpcResponse<'storyScenes:changeSceneLocation'>>;
+  addSceneCharacter(
+    input: IpcRequest<'storyScenes:addSceneCharacter'>,
+  ): Promise<IpcResponse<'storyScenes:addSceneCharacter'>>;
   listSceneRevisions(
     input: IpcRequest<'storyScenes:listSceneRevisions'>,
   ): Promise<IpcResponse<'storyScenes:listSceneRevisions'>>;
@@ -324,6 +331,121 @@ export function createStoryScenesService(
           },
         });
       }
+
+      return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
+    },
+
+    async changeSceneLocation(input) {
+      const parsed = ipcContracts['storyScenes:changeSceneLocation'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
+      const storySettings = requireStorySceneSession(session);
+
+      if (storySettings.phase === 'completed') {
+        throw new RangeError('Локацию нельзя менять в завершённой сцене.');
+      }
+
+      const scene = await requireCurrentStorySceneState(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+      );
+      const location = parsed.location.trim();
+      const turnIndex = scene.beats?.length ?? 0;
+
+      await repositories.storyState.applyGmStateEdit({
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            location,
+            beats: [{ id: createId(), text: `Действие переносится: ${location}.`, turnIndex }],
+            sceneChanges: [{ turnIndex, kind: 'location-changed', detail: `Локация: ${location}` }],
+          },
+          debug: { mechanicsUsed: ['gm-edit', 'scene-location'], rationale: 'Manual location change.' },
+        },
+      });
+
+      return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
+    },
+
+    async addSceneCharacter(input) {
+      const parsed = ipcContracts['storyScenes:addSceneCharacter'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
+      const storySettings = requireStorySceneSession(session);
+
+      if (storySettings.phase === 'completed') {
+        throw new RangeError('Персонажа нельзя добавить в завершённую сцену.');
+      }
+
+      const sceneSetup = storyScenePreparationSchema.parse(storySettings.sceneSetup ?? {});
+
+      if (sceneSetup.actors.some((actor) => actor.entityId === parsed.entityId)) {
+        throw new RangeError('Персонаж уже в сцене.');
+      }
+
+      const characters = await repositories.storyCodex.listEntities({
+        projectId: parsed.projectId,
+        kindId: 'character',
+      });
+      const character = characters.find((entity) => entity.id === parsed.entityId);
+
+      if (character === undefined) {
+        throw new RangeError('Персонаж недоступен в этом проекте.');
+      }
+
+      // Каст сцены — это `actors` с controller `ai-personal`; добавляем туда нового персонажа, чтобы
+      // рантайм собрал ему агента из профиля кодекса (отдельный agent-конфиг не обязателен).
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        sceneSetup: {
+          ...sceneSetup,
+          actors: [...sceneSetup.actors, { entityId: parsed.entityId, controller: 'ai-personal' }],
+        },
+      });
+      await repositories.sessions.updateSession({
+        id: session.id,
+        settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+      });
+
+      const scene = await requireCurrentStorySceneState(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+      );
+      const turnIndex = scene.beats?.length ?? 0;
+      const present = [...resolveStoryScenePresent(scene)];
+
+      if (!present.includes(parsed.entityId)) {
+        present.push(parsed.entityId);
+      }
+
+      await repositories.storyState.applyGmStateEdit({
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            present,
+            beats: [{ id: createId(), text: `${character.label} присоединяется к сцене.`, turnIndex }],
+            sceneChanges: [
+              {
+                turnIndex,
+                kind: 'character-added',
+                detail: `Добавлен персонаж: ${character.label}`,
+                entityId: parsed.entityId,
+              },
+            ],
+          },
+          debug: { mechanicsUsed: ['gm-edit', 'scene-character'], rationale: 'Manual character add.' },
+        },
+      });
 
       return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
     },
@@ -2105,16 +2227,22 @@ async function buildStoryLiveSceneStateDto(
     repositories.storyState.getCurrentSnapshot({ projectId, sessionId }),
     repositories.storyCodex.listEntities({ projectId }),
   ]);
-  const entityDtos = entities.map((entity) => ({ entityId: entity.id, label: entity.label }));
+  const entityDtos = entities.map((entity) => ({
+    entityId: entity.id,
+    label: entity.label,
+    kindId: entity.kind_id,
+  }));
 
   if (snapshot === null) {
     return {
       snapshotId: null,
+      location: '',
       present: [],
       positions: [],
       conditions: {},
       goals: {},
       perceptionLog: {},
+      sceneChanges: [],
       entities: entityDtos,
     };
   }
@@ -2123,6 +2251,7 @@ async function buildStoryLiveSceneStateDto(
 
   return {
     snapshotId: snapshot.id,
+    location: state.scene.location,
     // Эффективный present (как его видит рантайм): легаси-снапшот без present → все participants,
     // иначе явный список. Пульт сцены должен показывать, кто РЕАЛЬНО в кадре, а не пустой набор.
     present: resolveStoryScenePresent(state.scene),
@@ -2130,8 +2259,25 @@ async function buildStoryLiveSceneStateDto(
     conditions: state.scene.conditions ?? {},
     goals: state.scene.goals ?? {},
     perceptionLog: state.scene.perceptionLog ?? {},
+    sceneChanges: state.scene.sceneChanges ?? [],
     entities: entityDtos,
   };
+}
+
+// Текущее (живое) состояние сцены из последнего снапшота. Нужно для turn-stamp (beats.length) и
+// эффективного present при ручных правках. Бросает, если снапшота ещё нет (сцена не игралась).
+async function requireCurrentStorySceneState(
+  repositories: Repositories,
+  projectId: string,
+  sessionId: string,
+): Promise<StoryMechanicsState['scene']> {
+  const snapshot = await repositories.storyState.getCurrentSnapshot({ projectId, sessionId });
+
+  if (snapshot === null) {
+    throw new RangeError('Состояние сцены ещё не инициализировано — сыграйте первый ход.');
+  }
+
+  return storyMechanicsStateSchema.parse(snapshot.state_json).scene;
 }
 
 async function loadStoryProject(

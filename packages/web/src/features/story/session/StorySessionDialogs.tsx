@@ -111,6 +111,7 @@ export function StorySessionDialogs({
         <StorySceneControlDialog
           npcs={sceneControl.npcs}
           onClose={sceneControl.onClose}
+          playerRoleEntityId={sceneControl.playerRoleEntityId ?? null}
           projectId={sceneControl.projectId}
           sessionId={sceneControl.sessionId}
         />

@@ -18,6 +18,8 @@ export const MAX_STORY_SCENE_BEATS = 64;
 // так берут хвост (пул 16, экстракт 8, планировщик ~12), поэтому хранить 64 незачем — режем окно.
 // Схема снапшота допускает до MAX_STORY_SCENE_BEATS (back-compat для старых снапшотов с 64).
 export const STORY_SCENE_BEATS_RETAINED = 32;
+// Сколько записей журнала структурных изменений сцены (добавление персонажа / смена локации) держим.
+export const MAX_STORY_SCENE_CHANGES = 32;
 // Окно восприятия на персонажа (см. план §5: окно + сводка, компакция отложена, размер
 // инструментируем). Держим небольшим — это «что НПС подметил», а не вся история сцены.
 export const MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES = 12;
@@ -64,6 +66,22 @@ export const storySceneBeatSchema = z
     id: z.string().trim().min(1).max(80),
     text: z.string().trim().min(1).max(400),
     turnIndex: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+// Структурные изменения сцены, внесённые автором по ходу игры (пульт сцены): добавление персонажа
+// и смена локации. Хранятся turn-stamped (по `scene.beats.length` на момент правки — та же шкала
+// «ходов», что у beats/conditions/perception), чтобы стейт помнил, ЧТО и КОГДА поменялось.
+export const storySceneChangeKindValues = ['character-added', 'location-changed'] as const;
+
+export const storySceneChangeEntrySchema = z
+  .object({
+    turnIndex: z.number().int().min(0),
+    kind: z.enum(storySceneChangeKindValues),
+    // Человекочитаемая деталь («Алина присоединилась к сцене», «Локация: Лесная поляна»).
+    detail: z.string().trim().min(1).max(240),
+    // Для character-added — id добавленного персонажа; для location-changed опускаем.
+    entityId: z.string().trim().min(1).max(80).optional(),
   })
   .strict();
 
@@ -161,6 +179,8 @@ export const storyMechanicsSceneStateSchema = z
       .max(MAX_STORY_SCENE_OPEN_QUESTIONS)
       .optional(),
     beats: z.array(storySceneBeatSchema).max(MAX_STORY_SCENE_BEATS).optional(),
+    // Журнал авторских структурных правок сцены (добавление персонажа / смена локации), turn-stamped.
+    sceneChanges: z.array(storySceneChangeEntrySchema).max(MAX_STORY_SCENE_CHANGES).optional(),
     // Приватный слой памяти сцены: окно восприятия на персонажа (entityId → последние наблюдения).
     // Детерминированно дописывается из NpcPrivateProposal.perceptionDeltas, не из LLM-экстракта.
     perceptionLog: z
@@ -224,6 +244,9 @@ export const storyMechanicsSceneDeltaSchema = z
     positions: z.array(storyScenePositionSchema).max(16).optional(),
     openQuestions: z.array(storySceneOpenQuestionSchema).max(12).optional(),
     beats: z.array(storySceneBeatSchema).max(8).optional(),
+    // Авторские структурные правки сцены этого хода — дописываются в `scene.sceneChanges` (append +
+    // обрезка окна в mergeStorySceneState).
+    sceneChanges: z.array(storySceneChangeEntrySchema).max(8).optional(),
     // Наблюдения НПС за этот ход, дописываемые в окно `scene.perceptionLog` (append + дедуп +
     // обрезка окна в `mergeStorySceneState`). entityId — владелец восприятия.
     perceptionDeltas: z
@@ -271,6 +294,8 @@ export type StorySceneObjectState = z.output<typeof storySceneObjectStateSchema>
 export type StoryScenePosition = z.output<typeof storyScenePositionSchema>;
 export type StorySceneOpenQuestion = z.output<typeof storySceneOpenQuestionSchema>;
 export type StorySceneBeat = z.output<typeof storySceneBeatSchema>;
+export type StorySceneChangeEntry = z.output<typeof storySceneChangeEntrySchema>;
+export type StorySceneChangeKind = (typeof storySceneChangeKindValues)[number];
 export type StoryScenePersistedPerceptionLogEntry = z.output<
   typeof storyScenePerceptionLogEntrySchema
 >;
@@ -423,6 +448,9 @@ function mergeStorySceneState(
       ? { openQuestions: scene.openQuestions.map((entry) => ({ ...entry })) }
       : {}),
     ...(scene.beats !== undefined ? { beats: scene.beats.map((entry) => ({ ...entry })) } : {}),
+    ...(scene.sceneChanges !== undefined
+      ? { sceneChanges: scene.sceneChanges.map((entry) => ({ ...entry })) }
+      : {}),
     ...(scene.perceptionLog !== undefined
       ? { perceptionLog: cloneStoryScenePerceptionLog(scene.perceptionLog) }
       : {}),
@@ -490,6 +518,17 @@ function mergeStorySceneState(
       (entry) => entry.id,
       STORY_SCENE_BEATS_RETAINED,
     );
+  }
+  if (sceneDelta.sceneChanges !== undefined && sceneDelta.sceneChanges.length > 0) {
+    // Журнал авторских правок — чистый append с обрезкой окна (хранит последние N).
+    const merged = [
+      ...(scene.sceneChanges ?? []),
+      ...sceneDelta.sceneChanges.map((entry) => ({ ...entry })),
+    ];
+    next.sceneChanges =
+      merged.length <= MAX_STORY_SCENE_CHANGES
+        ? merged
+        : merged.slice(merged.length - MAX_STORY_SCENE_CHANGES);
   }
   if (sceneDelta.perceptionDeltas !== undefined && sceneDelta.perceptionDeltas.length > 0) {
     next.perceptionLog = appendStoryScenePerceptionDeltas(

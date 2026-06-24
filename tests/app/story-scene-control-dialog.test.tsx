@@ -11,12 +11,18 @@ const timestamp = '2026-06-23T00:00:00.000Z';
 function liveSceneState() {
   return {
     snapshotId: 'snapshot-1',
+    location: 'Кухня',
     present: ['anna'],
     positions: [{ entityId: 'anna', where: 'у окна', pose: 'стоит' }],
     conditions: { anna: [{ tag: 'устала', since: 1 }] },
     goals: { anna: [{ id: 'goal-1', text: 'узнать правду', status: 'active', since: 1 }] },
     perceptionLog: { anna: [{ turnIndex: 1, text: 'Макс прячет письмо.', pinned: true }] },
-    entities: [{ entityId: 'anna', label: 'Анна' }],
+    sceneChanges: [],
+    entities: [
+      { entityId: 'anna', label: 'Анна', kindId: 'character' },
+      { entityId: 'max', label: 'Макс', kindId: 'character' },
+      { entityId: 'forest', label: 'Лес', kindId: 'location' },
+    ],
   };
 }
 

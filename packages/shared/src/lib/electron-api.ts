@@ -163,6 +163,12 @@ export type StoryScenesBridge = {
   readonly applyGmStateEdit: (
     input: IpcRequest<'storyScenes:applyGmStateEdit'>,
   ) => Promise<IpcResponse<'storyScenes:applyGmStateEdit'>>;
+  readonly changeSceneLocation: (
+    input: IpcRequest<'storyScenes:changeSceneLocation'>,
+  ) => Promise<IpcResponse<'storyScenes:changeSceneLocation'>>;
+  readonly addSceneCharacter: (
+    input: IpcRequest<'storyScenes:addSceneCharacter'>,
+  ) => Promise<IpcResponse<'storyScenes:addSceneCharacter'>>;
   readonly listSceneRevisions: (
     input: IpcRequest<'storyScenes:listSceneRevisions'>,
   ) => Promise<IpcResponse<'storyScenes:listSceneRevisions'>>;

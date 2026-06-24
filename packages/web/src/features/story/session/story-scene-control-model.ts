@@ -1,6 +1,7 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { storyInitiativeScaleValues, type StoryInitiativeScale } from '@shared/story-character-agents';
 import type {
+  StorySceneChangeEntry,
   StorySceneCondition,
   StorySceneGoal,
   StoryScenePersistedPerceptionLogEntry,
@@ -143,6 +144,42 @@ export function scenePerceptionDraftDiffers(
       (entry.pinned === true) !== (other.pinned === true)
     );
   });
+}
+
+// ── Scene stage (add character / change location / change log) ────────────────────────────────────
+
+export type SceneCodexOption = {
+  readonly entityId: string;
+  readonly label: string;
+};
+
+// Персонажи проекта, которых ещё нет в касте сцены — кандидаты на «добавить персонажа». Исключаем
+// уже добавленных (actors) и роль игрока: их передают через excludeEntityIds.
+export function selectAddableSceneCharacters(
+  live: LiveSceneState,
+  excludeEntityIds: readonly string[],
+): SceneCodexOption[] {
+  const inScene = new Set(excludeEntityIds);
+
+  return live.entities
+    .filter((entity) => entity.kindId === 'character' && !inScene.has(entity.entityId))
+    .map((entity) => ({ entityId: entity.entityId, label: entity.label }));
+}
+
+// Локации кодекса для дропдауна смены локации.
+export function selectSceneCodexLocations(live: LiveSceneState): SceneCodexOption[] {
+  return live.entities
+    .filter((entity) => entity.kindId === 'location')
+    .map((entity) => ({ entityId: entity.entityId, label: entity.label }));
+}
+
+// Журнал изменений сцены, новые сверху (для показа в пульте).
+export function selectSceneChangesNewestFirst(live: LiveSceneState): StorySceneChangeEntry[] {
+  return [...live.sceneChanges].reverse();
+}
+
+export function formatSceneChangeLabel(entry: StorySceneChangeEntry): string {
+  return `${entry.detail} · ход ${entry.turnIndex}`;
 }
 
 // ── State selectors ─────────────────────────────────────────────────────────────────────────────

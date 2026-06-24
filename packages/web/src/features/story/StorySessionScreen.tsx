@@ -868,6 +868,7 @@ export function StorySessionScreen({
           isOpen: isSceneControlDialogOpen,
           npcs: samplingNpcs,
           onClose: () => setIsSceneControlDialogOpen(false),
+          playerRoleEntityId: playerRole.playerRoleEntityId,
           projectId,
           sessionId,
         },

@@ -106,6 +106,8 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       draftInitialGoals: (input) => invokeDomain('storyScenes:draftInitialGoals', input),
       getLiveSceneState: (input) => invokeDomain('storyScenes:getLiveSceneState', input),
       applyGmStateEdit: (input) => invokeDomain('storyScenes:applyGmStateEdit', input),
+      changeSceneLocation: (input) => invokeDomain('storyScenes:changeSceneLocation', input),
+      addSceneCharacter: (input) => invokeDomain('storyScenes:addSceneCharacter', input),
       listSceneRevisions: (input) => invokeDomain('storyScenes:listSceneRevisions', input),
       revertScene: (input) => invokeDomain('storyScenes:revertScene', input),
       updatePlayerRole: (input) => invokeDomain('storyScenes:updatePlayerRole', input),

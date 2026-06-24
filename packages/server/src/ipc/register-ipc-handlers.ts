@@ -209,6 +209,18 @@ export function createHandlers(
           ipcContracts['storyScenes:applyGmStateEdit'].input.parse(payload),
         ),
       ),
+    'storyScenes:changeSceneLocation': async (payload) =>
+      ok(
+        await services.storyScenes.changeSceneLocation(
+          ipcContracts['storyScenes:changeSceneLocation'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:addSceneCharacter': async (payload) =>
+      ok(
+        await services.storyScenes.addSceneCharacter(
+          ipcContracts['storyScenes:addSceneCharacter'].input.parse(payload),
+        ),
+      ),
     'storyScenes:listSceneRevisions': async (payload) =>
       ok(
         await services.storyScenes.listSceneRevisions(

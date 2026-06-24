@@ -36,6 +36,7 @@ import {
 } from '../story-subjective';
 import {
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
+  storySceneChangeEntrySchema,
   storySceneConditionDeltaSchema,
   storySceneConditionSchema,
   storySceneGoalDeltaSchema,
@@ -752,6 +753,8 @@ export const draftStorySceneInitialGoalsResultSchema = z
 export const storyLiveSceneStateDtoSchema = z
   .object({
     snapshotId: entityIdSchema.nullable(),
+    // Текущая (живая) локация сцены — её меняет «сменить локацию» в пульте сцены.
+    location: z.string(),
     // Текущий состав «в кадре» (entityId), которым управляет тумблер присутствия в пульте сцены.
     present: z.array(z.string()),
     positions: z.array(storyScenePositionSchema),
@@ -759,8 +762,11 @@ export const storyLiveSceneStateDtoSchema = z
     goals: z.record(z.string(), z.array(storySceneGoalSchema)),
     // Приватное окно восприятия по владельцу (entityId → записи): чтение для пульта сцены.
     perceptionLog: z.record(z.string(), z.array(storyScenePerceptionLogEntrySchema)),
+    // Журнал авторских структурных правок сцены (добавление персонажа / смена локации), turn-stamped.
+    sceneChanges: z.array(storySceneChangeEntrySchema),
+    // Все сущности проекта с видом (kindId) — пульт фильтрует персонажей/локации для добавления.
     entities: z.array(
-      z.object({ entityId: entityIdSchema, label: z.string() }).strict(),
+      z.object({ entityId: entityIdSchema, label: z.string(), kindId: z.string() }).strict(),
     ),
   })
   .strict();
@@ -785,6 +791,22 @@ export const applyStoryGmStateEditInputSchema = z
     perceptionReplace: z
       .record(z.string(), z.array(storyScenePerceptionLogEntrySchema).max(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES))
       .optional(),
+  })
+  .strict();
+
+export const changeStorySceneLocationInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    location: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const addStorySceneCharacterInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    entityId: entityIdSchema,
   })
   .strict();
 
@@ -2400,6 +2422,14 @@ export const ipcContracts = {
   },
   'storyScenes:applyGmStateEdit': {
     input: applyStoryGmStateEditInputSchema,
+    output: storyLiveSceneStateDtoSchema,
+  },
+  'storyScenes:changeSceneLocation': {
+    input: changeStorySceneLocationInputSchema,
+    output: storyLiveSceneStateDtoSchema,
+  },
+  'storyScenes:addSceneCharacter': {
+    input: addStorySceneCharacterInputSchema,
     output: storyLiveSceneStateDtoSchema,
   },
   'storyScenes:listSceneRevisions': {

@@ -13,8 +13,54 @@ import {
   sceneSessionRow,
   sceneWithPreparedSetup,
   sessionRow,
+  storyEntityRow,
   timestamp,
 } from './story-scenes-service-test-utils';
+
+type CapturedGmScene = {
+  readonly location?: string;
+  readonly present?: readonly string[];
+  readonly beats?: ReadonlyArray<{ readonly turnIndex?: number }>;
+  readonly sceneChanges?: readonly unknown[];
+};
+
+function lastGmEditScene(applyGmStateEdit: { mock: { calls: unknown[][] } }): CapturedGmScene {
+  const arg = applyGmStateEdit.mock.calls.at(-1)?.[0] as { delta: { scene: CapturedGmScene } } | undefined;
+
+  if (arg === undefined) {
+    throw new Error('applyGmStateEdit was not called.');
+  }
+
+  return arg.delta.scene;
+}
+
+function sceneSnapshotRow(scene: Record<string, unknown>) {
+  return {
+    id: 'snapshot-stage-1',
+    project_id: 'story-project-1',
+    session_id: 'scene-1',
+    source_message_id: 'assistant-1',
+    revision: 4,
+    state_json: {
+      version: 1,
+      stats: [],
+      flags: {},
+      scene: {
+        location: 'Кухня',
+        participants: ['hero'],
+        timeBlock: null,
+        toneTags: [],
+        objective: null,
+        beats: [
+          { id: 'b1', text: 'Раз', turnIndex: 0 },
+          { id: 'b2', text: 'Два', turnIndex: 1 },
+        ],
+        ...scene,
+      },
+    },
+    created_at: timestamp,
+  };
+}
 
 describe('story scenes service', () => {
   it('creates a draft story scene session with default title and settings', async () => {
@@ -752,6 +798,92 @@ describe('story scenes service', () => {
     });
 
     expect(result.present).toEqual(['hero', 'character-anna']);
+  });
+
+  it('changeSceneLocation writes a location delta with a turn-stamped beat and change-log entry', async () => {
+    const { repositories, storyState } = createRepositoriesMock({ session: readySceneSessionRow() });
+    storyState.getCurrentSnapshot.mockResolvedValue(sceneSnapshotRow({}));
+    const service = createStoryScenesService(repositories);
+
+    await service.changeSceneLocation({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      location: 'Лесная поляна',
+    });
+
+    const scene = lastGmEditScene(storyState.applyGmStateEdit);
+    expect(scene.location).toBe('Лесная поляна');
+    // turnIndex = beats.length (2) — единая шкала с остальными стейт-стампами.
+    expect(scene.beats?.[0]?.turnIndex).toBe(2);
+    expect(scene.sceneChanges).toEqual([
+      { turnIndex: 2, kind: 'location-changed', detail: 'Локация: Лесная поляна' },
+    ]);
+  });
+
+  it('addSceneCharacter adds an ai-personal actor, marks present and logs the change', async () => {
+    const { repositories, storyState, sessions } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      storyEntities: [storyEntityRow({ id: 'character-bob', label: 'Боб', kind_id: 'character' })],
+    });
+    storyState.getCurrentSnapshot.mockResolvedValue(sceneSnapshotRow({ present: ['hero'] }));
+    const service = createStoryScenesService(repositories);
+
+    await service.addSceneCharacter({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      entityId: 'character-bob',
+    });
+
+    // Каст сцены (actors) обновлён в настройках сессии: персонаж стал ai-personal актёром.
+    const settings = sessions.updateSession.mock.calls.at(-1)?.[0]?.settings as
+      | { story: { sceneSetup: { actors: ReadonlyArray<{ entityId: string; controller: string }> } } }
+      | undefined;
+    expect(
+      settings?.story.sceneSetup.actors.some(
+        (actor) => actor.entityId === 'character-bob' && actor.controller === 'ai-personal',
+      ),
+    ).toBe(true);
+
+    const scene = lastGmEditScene(storyState.applyGmStateEdit);
+    expect(scene.present).toContain('character-bob');
+    expect(scene.sceneChanges).toEqual([
+      {
+        turnIndex: 2,
+        kind: 'character-added',
+        detail: 'Добавлен персонаж: Боб',
+        entityId: 'character-bob',
+      },
+    ]);
+  });
+
+  it('addSceneCharacter rejects a character already in the scene cast', async () => {
+    const session = readySceneSessionRow({
+      settings_json: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'ready',
+          preparationRequired: false,
+          readyAt: timestamp,
+          sceneSetup: {
+            ...preparedSceneSetup(),
+            actors: [{ entityId: 'character-bob', controller: 'ai-personal' }],
+          },
+        },
+      },
+    });
+    const { repositories } = createRepositoriesMock({
+      session,
+      storyEntities: [storyEntityRow({ id: 'character-bob', label: 'Боб', kind_id: 'character' })],
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.addSceneCharacter({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        entityId: 'character-bob',
+      }),
+    ).rejects.toThrow('уже в сцене');
   });
 
   it('maps present and perceptionReplace into the GM state-edit delta', async () => {

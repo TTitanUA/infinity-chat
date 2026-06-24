@@ -85,6 +85,28 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+.stageSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-muted, rgb(255 255 255 / 3%));
+}
+
+.stageSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface, rgb(20 24 31));
+  color: inherit;
+  font: inherit;
+}
+
 .section:last-child {
   border-bottom: none;
   padding-bottom: 0;

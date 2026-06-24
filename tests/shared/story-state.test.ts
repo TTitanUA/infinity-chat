@@ -10,6 +10,7 @@ import {
   MAX_STORY_ESTABLISHED_FACTS,
   MAX_STORY_SCENE_CONDITIONS_PER_ENTITY,
   MAX_STORY_SCENE_GOALS_PER_ENTITY,
+  MAX_STORY_SCENE_CHANGES,
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
   resolveStoryScenePresent,
   STORY_SCENE_BEATS_RETAINED,
@@ -947,6 +948,67 @@ describe('story mechanics state', () => {
     });
 
     expect(cleared.state.scene.conditions?.hero).toBeUndefined();
+  });
+
+  it('appends scene-change log entries across deltas and trims to the most recent window', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          sceneChanges: [{ turnIndex: 2, kind: 'location-changed', detail: 'Локация: Лес' }],
+        },
+        debug: { mechanicsUsed: ['gm-edit'], rationale: 'Location.' },
+      },
+    });
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          sceneChanges: [
+            { turnIndex: 4, kind: 'character-added', detail: 'Добавлен персонаж: Сашка', entityId: 'sasha' },
+          ],
+        },
+        debug: { mechanicsUsed: ['gm-edit'], rationale: 'Character.' },
+      },
+    });
+
+    // Чистый append — обе записи на месте, в порядке внесения.
+    expect(second.state.scene.sceneChanges).toEqual([
+      { turnIndex: 2, kind: 'location-changed', detail: 'Локация: Лес' },
+      { turnIndex: 4, kind: 'character-added', detail: 'Добавлен персонаж: Сашка', entityId: 'sasha' },
+    ]);
+
+    let current = second.state;
+    for (let index = 0; index < MAX_STORY_SCENE_CHANGES + 3; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            sceneChanges: [{ turnIndex: index, kind: 'location-changed', detail: `Локация-${index}` }],
+          },
+          debug: { mechanicsUsed: ['gm-edit'], rationale: 'Spam.' },
+        },
+      }).state;
+    }
+
+    const changes = current.scene.sceneChanges ?? [];
+    expect(changes).toHaveLength(MAX_STORY_SCENE_CHANGES);
+    // Окно держит самые свежие — последняя запись соответствует последней итерации.
+    expect(changes.at(-1)?.detail).toBe(`Локация-${MAX_STORY_SCENE_CHANGES + 2}`);
   });
 
   it('adds a scene goal and keeps it across turns until an explicit close', () => {
