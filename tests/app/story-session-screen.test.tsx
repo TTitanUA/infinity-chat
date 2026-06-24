@@ -440,6 +440,34 @@ describe('StorySessionScreen', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('regenerates without instructions when the reason field is left empty', async () => {
+    renderStory();
+
+    const assistantRows = await screen.findAllByRole('article');
+    const latestAssistantRow = assistantRows.at(-1);
+
+    fireEvent.click(
+      within(latestAssistantRow as HTMLElement).getByRole('button', {
+        name: 'Перегенерировать ответ',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Перегенерировать ответ' });
+    const submit = within(dialog).getByRole('button', { name: 'Перегенерировать' });
+
+    // Кнопка активна без причины — регенерация одним кликом.
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.regenerateAssistantMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'assistant-1',
+      });
+    });
+  });
+
   it('only exposes choice generation on the latest completed narrator turn', async () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([

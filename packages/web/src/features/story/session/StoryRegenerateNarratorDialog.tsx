@@ -23,7 +23,6 @@ export function StoryRegenerateNarratorDialog({
   readonly onSubmit: (instructions: string) => void;
 }): JSX.Element {
   const [instructions, setInstructions] = useState('');
-  const trimmedInstructions = instructions.trim();
   const titleId = 'story-regenerate-narrator-title';
 
   return (
@@ -38,11 +37,12 @@ export function StoryRegenerateNarratorDialog({
         <ModalBody>
           <div className={styles.roleForm}>
             <label className={styles.roleField}>
-              <span>Указания</span>
+              <span>Указания (необязательно)</span>
               <textarea
                 aria-label="Указания"
                 disabled={isSaving}
                 onChange={(event) => setInstructions(event.currentTarget.value)}
+                placeholder="Можно оставить пустым — тогда ход просто перегенерируется заново."
                 rows={5}
                 value={instructions}
               />
@@ -59,8 +59,8 @@ export function StoryRegenerateNarratorDialog({
             Отмена
           </Button>
           <Button
-            disabled={isSaving || trimmedInstructions.length === 0}
-            onClick={() => onSubmit(trimmedInstructions)}
+            disabled={isSaving}
+            onClick={() => onSubmit(instructions.trim())}
             variant="primary"
           >
             <RefreshCw

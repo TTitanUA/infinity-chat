@@ -146,4 +146,79 @@ describe('story runtime branching setup', () => {
       await fixture.cleanup();
     }
   });
+
+  it('deletes the discarded branch psyche proposals on regenerate instead of orphaning them', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+
+      const holder = await fixture.backend.services.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Макс',
+        summary: 'Лидер деревенской компании.',
+        visibility: 'assistant-visible',
+        attributes: { name: 'Макс' },
+      });
+
+      const userMessage = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Я зову Макса.',
+        status: 'complete',
+      });
+      const assistantMessage = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Макс лениво поворачивается.',
+        status: 'complete',
+      });
+
+      await fixture.backend.repositories.storySubjective.createProposal({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        holderEntityId: holder.id,
+        kind: 'currentThought',
+        stateKey: 'default',
+        proposedValue: {
+          summary: 'Артем сегодня дерзкий — надо приструнить.',
+          evidence: [],
+          confidence: 0.6,
+          polarity: 0,
+          band: null,
+          details: {},
+        },
+        source: 'agent',
+        assistantMessageId: assistantMessage.id,
+        userMessageId: userMessage.id,
+      });
+
+      const before = await fixture.backend.repositories.storySubjective.listPendingProposals({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+      expect(before).toHaveLength(1);
+
+      await prepareStoryRegenerateAssistantTurn({
+        repositories: fixture.backend.repositories,
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        assistantMessageId: assistantMessage.id,
+      });
+
+      const after = await fixture.backend.repositories.storySubjective.listPendingProposals({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+      // Удалены вместе с веткой, а не осиротели (source_message_id → NULL) в очереди ревью.
+      expect(after).toHaveLength(0);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

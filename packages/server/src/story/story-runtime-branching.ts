@@ -74,6 +74,12 @@ export async function prepareStoryRollbackTurn(
     throw new RangeError('Сообщение отката недоступно.');
   }
 
+  // Чистим психо-предложения выкинутой ветки ДО удаления сообщений (пока message-ссылки целы),
+  // иначе SET NULL осиротит их в очереди ревью (см. deleteProposalsForMessagesAfter).
+  await input.repositories.storySubjective.deleteProposalsForMessagesAfter({
+    sessionId: session.id,
+    anchorMessageId: updatedUserMessage.id,
+  });
   await input.repositories.messages.deleteMessagesAfter({
     sessionId: session.id,
     messageId: updatedUserMessage.id,
@@ -119,6 +125,12 @@ export async function prepareStoryRegenerateAssistantTurn(
 
   const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
 
+  // Чистим психо-предложения выкинутого ответа ДО удаления сообщений (пока message-ссылки целы),
+  // иначе SET NULL осиротит их в очереди ревью (см. deleteProposalsForMessagesAfter).
+  await input.repositories.storySubjective.deleteProposalsForMessagesAfter({
+    sessionId: session.id,
+    anchorMessageId: userMessage.id,
+  });
   await input.repositories.messages.deleteMessagesAfter({
     sessionId: session.id,
     messageId: userMessage.id,

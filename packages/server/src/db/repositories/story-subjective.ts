@@ -109,9 +109,19 @@ export type DeleteStorySubjectiveStateInput = {
   readonly stateKey: string;
 };
 
+export type DeleteStorySubjectiveProposalsAfterMessageInput = {
+  readonly sessionId: string;
+  // Якорь — последнее сохраняемое сообщение (обычно ход игрока). Удаляем предложения, привязанные
+  // к сообщениям СТРОГО ПОСЛЕ него (выкинутая ветка при регенерации/откате).
+  readonly anchorMessageId: string;
+};
+
 export type StorySubjectiveRepository = {
   upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
   deleteState(input: DeleteStorySubjectiveStateInput): Promise<void>;
+  deleteProposalsForMessagesAfter(
+    input: DeleteStorySubjectiveProposalsAfterMessageInput,
+  ): Promise<number>;
   listStatesForHolders(
     input: ListStorySubjectiveStatesForHoldersInput,
   ): Promise<StorySubjectiveStateRow[]>;
@@ -211,6 +221,46 @@ export function createStorySubjectiveRepository(
         .where('kind', '=', input.kind)
         .where('state_key', '=', input.stateKey)
         .execute();
+    },
+
+    async deleteProposalsForMessagesAfter(input) {
+      // При регенерации/откате выкинутая ветка хода удаляется из `messages`, но FK предложений
+      // психики — SET NULL, поэтому pending-предложения осиротевали и копились в очереди «Ревью
+      // психики» (а при применении впрыскивали психику из несуществующего хода — «странный»
+      // результат). Чистим их по сообщениям СТРОГО ПОСЛЕ якоря, пока ссылки ещё целы (до
+      // deleteMessagesAfter). Транзакция — атомарность резолва order_index и удаления.
+      return db.transaction().execute(async (trx) => {
+        const target = await trx
+          .selectFrom('messages')
+          .select(['order_index'])
+          .where('id', '=', input.anchorMessageId)
+          .where('session_id', '=', input.sessionId)
+          .executeTakeFirst();
+
+        if (target === undefined) {
+          return 0;
+        }
+
+        const laterMessageIds = trx
+          .selectFrom('messages')
+          .select('id')
+          .where('session_id', '=', input.sessionId)
+          .where('order_index', '>', target.order_index);
+
+        const result = await trx
+          .deleteFrom('story_subjective_proposals')
+          .where('session_id', '=', input.sessionId)
+          .where((eb) =>
+            eb.or([
+              eb('assistant_message_id', 'in', laterMessageIds),
+              eb('user_message_id', 'in', laterMessageIds),
+              eb('source_message_id', 'in', laterMessageIds),
+            ]),
+          )
+          .executeTakeFirst();
+
+        return Number(result.numDeletedRows);
+      });
     },
 
     async listStatesForHolders(input) {
