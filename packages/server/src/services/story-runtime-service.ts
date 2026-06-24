@@ -17,6 +17,11 @@ import {
 } from '@main/story/story-runtime-narrator-response';
 import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
 import {
+  createStoryTurnRegistry,
+  StoryTurnCancelledError,
+  storyTurnKey,
+} from '@main/story/story-turn-cancellation';
+import {
   applyStorySubjectiveProposal,
   approveStorySubjectiveProposal,
   listPendingStorySubjectiveProposals,
@@ -39,6 +44,9 @@ export type StoryRuntimeService = {
   approveSubjectiveProposal(
     input: IpcRequest<'storyRuntime:approveSubjectiveProposal'>,
   ): Promise<IpcResponse<'storyRuntime:approveSubjectiveProposal'>>;
+  cancelTurn(
+    input: IpcRequest<'storyRuntime:cancelTurn'>,
+  ): Promise<IpcResponse<'storyRuntime:cancelTurn'>>;
   generateChoices(
     input: IpcRequest<'storyRuntime:generateChoices'>,
   ): Promise<IpcResponse<'storyRuntime:generateChoices'>>;
@@ -71,7 +79,16 @@ export function createStoryRuntimeService(
   journal?: StoryRuntimeJournal,
   contextDependencies: StoryRuntimeServiceDependencies = {},
 ): StoryRuntimeService {
+  // По одному активному ходу на сессию; «Стоп» обрывает его (см. story-turn-cancellation).
+  const turnRegistry = createStoryTurnRegistry();
+
   return {
+    async cancelTurn(input) {
+      const parsed = ipcContracts['storyRuntime:cancelTurn'].input.parse(input);
+
+      return { cancelled: turnRegistry.cancel(storyTurnKey(parsed.projectId, parsed.sessionId)) };
+    },
+
     async applySubjectiveProposal(input) {
       const parsed = ipcContracts['storyRuntime:applySubjectiveProposal'].input.parse(input);
       const result = await applyStorySubjectiveProposal({
@@ -180,28 +197,46 @@ export function createStoryRuntimeService(
           : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
       });
 
-      const result = await createStoryNarratorResponse({
-        repositories,
-        adapterRegistry,
-        contextDependencies,
-        project: preparedTurn.project,
-        session: preparedTurn.session,
-        userMessage: preparedTurn.userMessage,
-        emit,
-        responsePlan: preparedTurn.responsePlan,
-        runId: preparedTurn.runId,
-        storyEntities: preparedTurn.storyEntities,
-        storyEntityRefs: preparedTurn.storyEntityRefs,
-        ...(journal === undefined ? {} : { journal }),
-      });
+      try {
+        const result = await turnRegistry.run(
+          storyTurnKey(parsed.projectId, parsed.sessionId),
+          (signal) =>
+            createStoryNarratorResponse({
+              repositories,
+              adapterRegistry,
+              contextDependencies,
+              project: preparedTurn.project,
+              session: preparedTurn.session,
+              userMessage: preparedTurn.userMessage,
+              emit,
+              signal,
+              responsePlan: preparedTurn.responsePlan,
+              runId: preparedTurn.runId,
+              storyEntities: preparedTurn.storyEntities,
+              storyEntityRefs: preparedTurn.storyEntityRefs,
+              ...(journal === undefined ? {} : { journal }),
+            }),
+        );
 
-      await enqueueStorySceneCheckpointSafely(contextDependencies.storySceneCheckpoints, journal, {
-        projectId: parsed.projectId,
-        sessionId: parsed.sessionId,
-        runId: result.runId,
-      });
+        await enqueueStorySceneCheckpointSafely(contextDependencies.storySceneCheckpoints, journal, {
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId,
+          runId: result.runId,
+        });
 
-      return result;
+        return result;
+      } catch (error) {
+        if (error instanceof StoryTurnCancelledError) {
+          // Полный откат: недописанный ответ уже удалён в createStoryNarratorResponse, убираем и
+          // только что созданный ход игрока — он вернётся в поле ввода на клиенте.
+          await repositories.messages.deleteMessage({
+            id: preparedTurn.userMessage.id,
+            sessionId: parsed.sessionId,
+          });
+        }
+
+        throw error;
+      }
     },
 
     async rollbackToMessage(input, emit) {
@@ -217,17 +252,20 @@ export function createStoryRuntimeService(
           : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
       });
 
-      return createStoryNarratorResponse({
-        repositories,
-        adapterRegistry,
-        contextDependencies,
-        project: preparedTurn.project,
-        session: preparedTurn.session,
-        userMessage: preparedTurn.userMessage,
-        emit,
-        responsePlan: preparedTurn.responsePlan,
-        ...(journal === undefined ? {} : { journal }),
-      });
+      return turnRegistry.run(storyTurnKey(parsed.projectId, parsed.sessionId), (signal) =>
+        createStoryNarratorResponse({
+          repositories,
+          adapterRegistry,
+          contextDependencies,
+          project: preparedTurn.project,
+          session: preparedTurn.session,
+          userMessage: preparedTurn.userMessage,
+          emit,
+          signal,
+          responsePlan: preparedTurn.responsePlan,
+          ...(journal === undefined ? {} : { journal }),
+        }),
+      );
     },
 
     async regenerateAssistantMessage(input, emit) {
@@ -239,20 +277,23 @@ export function createStoryRuntimeService(
         assistantMessageId: parsed.assistantMessageId,
       });
 
-      return createStoryNarratorResponse({
-        repositories,
-        adapterRegistry,
-        contextDependencies,
-        project: preparedTurn.project,
-        session: preparedTurn.session,
-        userMessage: preparedTurn.userMessage,
-        emit,
-        responsePlan: preparedTurn.responsePlan,
-        ...(journal === undefined ? {} : { journal }),
-        ...(parsed.instructions === undefined || parsed.instructions.length === 0
-          ? {}
-          : { transientInstruction: parsed.instructions }),
-      });
+      return turnRegistry.run(storyTurnKey(parsed.projectId, parsed.sessionId), (signal) =>
+        createStoryNarratorResponse({
+          repositories,
+          adapterRegistry,
+          contextDependencies,
+          project: preparedTurn.project,
+          session: preparedTurn.session,
+          userMessage: preparedTurn.userMessage,
+          emit,
+          signal,
+          responsePlan: preparedTurn.responsePlan,
+          ...(journal === undefined ? {} : { journal }),
+          ...(parsed.instructions === undefined || parsed.instructions.length === 0
+            ? {}
+            : { transientInstruction: parsed.instructions }),
+        }),
+      );
     },
   };
 }

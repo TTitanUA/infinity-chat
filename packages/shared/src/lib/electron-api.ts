@@ -386,6 +386,9 @@ export type StoryRuntimeBridge = {
   readonly approveSubjectiveProposal: (
     input: IpcRequest<'storyRuntime:approveSubjectiveProposal'>,
   ) => Promise<IpcResponse<'storyRuntime:approveSubjectiveProposal'>>;
+  readonly cancelTurn: (
+    input: IpcRequest<'storyRuntime:cancelTurn'>,
+  ) => Promise<IpcResponse<'storyRuntime:cancelTurn'>>;
   readonly generateChoices: (
     input: IpcRequest<'storyRuntime:generateChoices'>,
   ) => Promise<IpcResponse<'storyRuntime:generateChoices'>>;

@@ -499,6 +499,45 @@ describe('StorySessionScreen', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('stops an in-flight turn and returns the action to the composer', async () => {
+    let rejectSend!: (reason: unknown) => void;
+    vi.mocked(window.infinity.storyRuntime.sendTurn).mockImplementationOnce(
+      () =>
+        new Promise<IpcResponse<'storyRuntime:sendTurn'>>((_resolve, reject) => {
+          rejectSend = reject;
+        }),
+    );
+
+    renderStory();
+
+    const composer = await screen.findByRole('textbox', { name: 'Действие игрока' });
+    fireEvent.change(composer, { target: { value: 'Я открываю дверь.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить действие' }));
+
+    // While the turn streams, «Отправить» becomes «Стоп».
+    const stopButton = await screen.findByRole('button', { name: 'Остановить генерацию' });
+    fireEvent.click(stopButton);
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.cancelTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+      });
+    });
+
+    // Server rejects the aborted turn → the action returns to the composer, no error surfaced.
+    act(() => {
+      rejectSend(new Error('aborted'));
+    });
+
+    await waitFor(() => {
+      expect((screen.getByRole('textbox', { name: 'Действие игрока' }) as HTMLTextAreaElement).value).toBe(
+        'Я открываю дверь.',
+      );
+    });
+    expect(screen.queryByText('Не удалось отправить действие.')).not.toBeInTheDocument();
+  });
+
   it('only exposes choice generation on the latest completed narrator turn', async () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([

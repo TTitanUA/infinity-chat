@@ -104,6 +104,9 @@ export type RunProviderConversationInput = {
   readonly tokenizerRuntime: TokenizerRuntime;
   readonly tokenizerProfile: TokenizerProfile;
   readonly emit: (event: ConversationStreamEvent) => void;
+  // Сигнал отмены: прокидывается в streamChat → fetch к модели. При обрыве стрим прозы прерывается;
+  // вызывающий код решает, как откатить (история истории — полный откат хода).
+  readonly signal?: AbortSignal;
   readonly emitStarted?: boolean;
   readonly onProviderResponse?: (input: {
     readonly content: string;
@@ -154,7 +157,7 @@ export async function runProviderConversation(
   try {
     for await (const event of adapter.streamChat({
       ...providerInput,
-      signal: new AbortController().signal,
+      signal: input.signal ?? new AbortController().signal,
     })) {
       if (event.type !== 'delta') {
         continue;
@@ -204,6 +207,12 @@ export async function runProviderConversation(
       assistantMessage: mapMessage(assistantMessage),
     };
   } catch (error) {
+    // Отмена хода (signal оборван): это не ошибка модели — не помечаем сообщение failed и не шлём
+    // 'failed'. Вызывающий код (история истории) сам откатит недописанный ход.
+    if (input.signal?.aborted === true) {
+      throw error;
+    }
+
     const streamError = conversationErrorToStreamError(error);
 
     await repositories.messages.updateMessage({

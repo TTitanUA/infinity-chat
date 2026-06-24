@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useUiStore } from '@app/state';
 import { formatContextPercent } from '@features/chat/chat-context-state-model';
 import {
@@ -73,6 +73,9 @@ export function StorySessionScreen({
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [sessionOverride, setSessionOverride] = useState<StorySession | null>(null);
   const [draft, setDraft] = useState('');
+  // «Стоп»: помечаем, что текущий ход остановлен пользователем, чтобы его reject трактовать как
+  // отмену (вернуть действие в поле ввода, не показывать ошибку), а не как сбой.
+  const cancelRequestedRef = useRef(false);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
@@ -253,13 +256,25 @@ export function StorySessionScreen({
       return window.infinity.storyRuntime.sendTurn(payload);
     },
     onMutate: () => {
+      cancelRequestedRef.current = false;
       setRuntimeError(null);
       setDraft('');
     },
-    onError: (error) => {
+    onError: (error, variables) => {
+      if (cancelRequestedRef.current) {
+        // «Стоп»: сервер откатил ход целиком — возвращаем действие в поле ввода и подтягиваем
+        // актуальную историю (удалённые сообщения исчезнут), без сообщения об ошибке.
+        cancelRequestedRef.current = false;
+        setDraft(variables.content);
+        void queryClient.invalidateQueries({ queryKey });
+        invalidateContextState();
+        return;
+      }
+
       setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось отправить действие.'));
     },
     onSuccess: (result) => {
+      cancelRequestedRef.current = false;
       setRuntimeError(null);
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
@@ -268,6 +283,9 @@ export function StorySessionScreen({
         upsertStoryRuntimeTurnMessages(current, result),
       );
     },
+  });
+  const cancelTurnMutation = useMutation({
+    mutationFn: () => window.infinity.storyRuntime.cancelTurn({ projectId, sessionId }),
   });
   const choicesMutation = useMutation({
     mutationFn: (message: ChatMessage) =>
@@ -545,6 +563,17 @@ export function StorySessionScreen({
     });
   }
 
+  function handleCancelTurn(): void {
+    // «Стоп» в композере — для активного хода игрока (sendTurn). Сервер обрывает модель и полностью
+    // откатывает ход; reject обработается как отмена в sendMutation.onError.
+    if (!sendMutation.isPending || cancelTurnMutation.isPending) {
+      return;
+    }
+
+    cancelRequestedRef.current = true;
+    cancelTurnMutation.mutate();
+  }
+
   function handleDebugOpen(message: ChatMessage): void {
     subjectiveProposalReviewMutation.reset();
     setSubjectiveProposalError(null);
@@ -720,11 +749,13 @@ export function StorySessionScreen({
       composer={{
         draft,
         errorMessage: runtimeError?.message ?? null,
+        isCancelling: cancelTurnMutation.isPending,
         isReadOnly,
         isSending:
           sendMutation.isPending ||
           regenerateNarratorMutation.isPending ||
           editTurnMutation.isPending,
+        onCancel: handleCancelTurn,
         onDraftChange: setDraft,
         onSubmit: handleSubmit,
         playerRole,

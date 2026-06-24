@@ -87,6 +87,7 @@ import {
   buildStoryV2PerceptionDeltas,
   withStoryV2PerceptionDeltas,
 } from './story-v2-perception-log';
+import { isStoryTurnAbort, StoryTurnCancelledError } from './story-turn-cancellation';
 import {
   toStoryPublicPlayerStimulus,
   type StoryPublicPlayerStimulus,
@@ -143,6 +144,9 @@ export async function createStoryNarratorResponse(input: {
   readonly session: SessionRow;
   readonly userMessage: MessageRow;
   readonly emit: StoryRuntimeEventEmitter;
+  // Сигнал отмены хода («Стоп»): прокидывается в стрим прозы и v2-пайплайн; при обрыве ход
+  // откатывается (см. story-turn-cancellation).
+  readonly signal?: AbortSignal;
   readonly responsePlan?: StoryResponsePlan;
   readonly runId?: string;
   readonly journal?: StoryRuntimeJournal;
@@ -290,6 +294,7 @@ export async function createStoryNarratorResponse(input: {
             publicRecentMessages,
             currentAssistantMessageId: assistantStreamingMessage.id,
             recentTranscript: recentTranscriptDigest,
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
           })
         : null;
     if (v2Result !== null) {
@@ -409,6 +414,13 @@ export async function createStoryNarratorResponse(input: {
       });
     }
   } catch (error) {
+    // «Стоп» во время подготовки хода (RAG/планировщик/НПС): это не ошибка, а отмена — откатываем
+    // недописанный ответ и не помечаем его failed, чтобы клиент сделал чистый rollback.
+    if (isStoryTurnAbort(input.signal, error)) {
+      await discardStoryCancelledAssistantMessage(input.repositories, assistantStreamingMessage);
+      throw new StoryTurnCancelledError();
+    }
+
     const streamError = conversationErrorToStreamError(error);
     const currentAssistantMessage =
       (await input.repositories.messages.getMessage(assistantStreamingMessage.id)) ??
@@ -478,6 +490,7 @@ export async function createStoryNarratorResponse(input: {
     tokenizerRuntime,
     tokenizerProfile,
     emit: input.emit,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
     emitStarted: false,
     onProviderResponse: async ({ content }) => {
       if (useV2) {
@@ -503,6 +516,15 @@ export async function createStoryNarratorResponse(input: {
       await persistStoryTraceSafely(input.repositories, traceRecorder);
     },
     validateCompletedContent: validateCompletedStoryNarratorContent,
+  }).catch(async (error: unknown) => {
+    // «Стоп» во время стрима прозы: откатываем недописанный ответ и не помечаем его failed —
+    // клиент сделает чистый rollback хода.
+    if (isStoryTurnAbort(input.signal, error)) {
+      await discardStoryCancelledAssistantMessage(input.repositories, assistantStreamingMessage);
+      throw new StoryTurnCancelledError();
+    }
+
+    throw error;
   });
   let completedAssistantMessage =
     (await input.repositories.messages.getMessage(result.assistantMessage.id)) ??
@@ -636,6 +658,22 @@ export async function createStoryNarratorResponse(input: {
     ...result,
     assistantMessage: mapMessage(assistantMessage),
   };
+}
+
+// «Стоп»: недописанный ответ нарратора удаляется из истории (best-effort). Снапшот/дельта ещё не
+// записаны (извлечение не дошло), а ход игрока убирает вызывающий код (sendTurn).
+async function discardStoryCancelledAssistantMessage(
+  repositories: Repositories,
+  assistantMessage: MessageRow,
+): Promise<void> {
+  try {
+    await repositories.messages.deleteMessage({
+      id: assistantMessage.id,
+      sessionId: assistantMessage.session_id,
+    });
+  } catch {
+    // best-effort: даже если удалить не удалось, ход не должен падать с другой ошибкой.
+  }
 }
 
 // Активные цели на сцену на холдера из снапшота (до хода) → тексты, для подсказки 9a-экстракту.

@@ -1,4 +1,4 @@
-import { Send } from 'lucide-react';
+import { Send, Square } from 'lucide-react';
 import type { JSX, KeyboardEvent } from 'react';
 import { ComposerBase, IconButton } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
@@ -7,8 +7,10 @@ import { getSceneComposerPlaceholder, type ScenePlayerRoleDraft } from './story-
 type StorySessionComposerProps = {
   readonly draft: string;
   readonly errorMessage: string | null;
+  readonly isCancelling?: boolean;
   readonly isReadOnly: boolean;
   readonly isSending: boolean;
+  readonly onCancel?: () => void;
   readonly onDraftChange: (draft: string) => void;
   readonly onSubmit: () => void;
   readonly playerRole: ScenePlayerRoleDraft;
@@ -17,13 +19,17 @@ type StorySessionComposerProps = {
 export function StorySessionComposer({
   draft,
   errorMessage,
+  isCancelling = false,
   isReadOnly,
   isSending,
+  onCancel,
   onDraftChange,
   onSubmit,
   playerRole,
 }: StorySessionComposerProps): JSX.Element {
   const isSubmitDisabled = isReadOnly || isSending || draft.trim().length === 0;
+  // Пока ход генерируется — «Отправить» превращается в «Стоп» (полный откат хода на сервере).
+  const showStop = isSending && onCancel !== undefined;
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -43,14 +49,25 @@ export function StorySessionComposer({
         placeholder={isReadOnly ? 'Сцена завершена' : getSceneComposerPlaceholder(playerRole)}
         surfaceClassName={styles.composerSurface}
         trailingActions={
-          <IconButton
-            className={styles.composerActions}
-            disabled={isSubmitDisabled}
-            label="Отправить действие"
-            onClick={onSubmit}
-          >
-            <Send aria-hidden="true" size={18} />
-          </IconButton>
+          showStop ? (
+            <IconButton
+              className={styles.composerActions}
+              disabled={isCancelling}
+              label="Остановить генерацию"
+              onClick={onCancel}
+            >
+              <Square aria-hidden="true" size={18} />
+            </IconButton>
+          ) : (
+            <IconButton
+              className={styles.composerActions}
+              disabled={isSubmitDisabled}
+              label="Отправить действие"
+              onClick={onSubmit}
+            >
+              <Send aria-hidden="true" size={18} />
+            </IconButton>
+          )
         }
         value={draft}
       />

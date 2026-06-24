@@ -972,6 +972,7 @@ export function setupStorySessionScreenTestBridge(
             status: 'complete',
           }),
         })),
+        cancelTurn: vi.fn(async () => ({ cancelled: true })),
         rollbackToMessage: vi.fn(
           async (input: IpcRequest<'storyRuntime:rollbackToMessage'>) => ({
             runId: 'run-edit-1',

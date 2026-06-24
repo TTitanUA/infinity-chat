@@ -2662,6 +2662,10 @@ export const ipcContracts = {
     input: regenerateAssistantMessageInputSchema,
     output: sendChatMessageResultSchema,
   },
+  'storyRuntime:cancelTurn': {
+    input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
+    output: z.object({ cancelled: z.boolean() }).strict(),
+  },
   'storyRuntime:getContextState': {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: chatContextStateSchema,

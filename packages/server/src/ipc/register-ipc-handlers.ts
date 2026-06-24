@@ -599,6 +599,12 @@ export function createHandlers(
         ),
       );
     },
+    'storyRuntime:cancelTurn': async (payload) =>
+      ok(
+        await services.storyRuntime.cancelTurn(
+          ipcContracts['storyRuntime:cancelTurn'].input.parse(payload),
+        ),
+      ),
     'storyRuntime:generateChoices': async (payload) =>
       ok(
         await services.storyRuntime.generateChoices(
