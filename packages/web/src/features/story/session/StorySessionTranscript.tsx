@@ -1,4 +1,4 @@
-import { Bug, RefreshCw, RotateCcw, Route, Sparkles } from 'lucide-react';
+import { Bug, Pencil, RefreshCw, RotateCcw, Route, Sparkles } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, type JSX } from 'react';
 import { formatMessageTime, type ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
@@ -23,10 +23,14 @@ const STORY_TRANSCRIPT_STICK_THRESHOLD_PX = 96;
 
 type StorySessionTranscriptProps = {
   readonly choicePendingForMessageId: string | null;
+  readonly editPendingForMessageId?: string | null;
   readonly isLoading: boolean;
   readonly isReadOnly: boolean;
+  readonly isTurnBusy?: boolean;
   readonly latestAssistantId: string | null;
+  readonly latestUserId?: string | null;
   readonly messages: readonly ChatMessage[];
+  readonly onEditUserTurn?: (message: ChatMessage) => void;
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
   readonly onOpenTrace: (message: ChatMessage) => void;
@@ -39,10 +43,14 @@ type StorySessionTranscriptProps = {
 
 export function StorySessionTranscript({
   choicePendingForMessageId,
+  editPendingForMessageId = null,
   isLoading,
   isReadOnly,
+  isTurnBusy = false,
   latestAssistantId,
+  latestUserId = null,
   messages,
+  onEditUserTurn = () => undefined,
   onGenerateChoices,
   onOpenDebug,
   onOpenTrace,
@@ -110,11 +118,15 @@ export function StorySessionTranscript({
         messages.map((message, index) => (
           <StoryMessageItem
             choicePendingForMessageId={choicePendingForMessageId}
+            editPendingForMessageId={editPendingForMessageId}
             hasLaterMessages={index < messages.length - 1}
             isReadOnly={isReadOnly}
+            isTurnBusy={isTurnBusy}
             key={message.id}
             latestAssistantId={latestAssistantId}
+            latestUserId={latestUserId}
             message={message}
+            onEditUserTurn={onEditUserTurn}
             onGenerateChoices={onGenerateChoices}
             onOpenDebug={onOpenDebug}
             onOpenTrace={onOpenTrace}
@@ -132,10 +144,14 @@ export function StorySessionTranscript({
 
 function StoryMessageItem({
   choicePendingForMessageId,
+  editPendingForMessageId,
   hasLaterMessages,
   isReadOnly,
+  isTurnBusy,
   latestAssistantId,
+  latestUserId,
   message,
+  onEditUserTurn,
   onGenerateChoices,
   onOpenDebug,
   onOpenTrace,
@@ -146,10 +162,14 @@ function StoryMessageItem({
   retryPendingForMessageId,
 }: {
   readonly choicePendingForMessageId: string | null;
+  readonly editPendingForMessageId: string | null;
   readonly hasLaterMessages: boolean;
   readonly isReadOnly: boolean;
+  readonly isTurnBusy: boolean;
   readonly latestAssistantId: string | null;
+  readonly latestUserId: string | null;
   readonly message: ChatMessage;
+  readonly onEditUserTurn: (message: ChatMessage) => void;
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
   readonly onOpenTrace: (message: ChatMessage) => void;
@@ -160,6 +180,11 @@ function StoryMessageItem({
   readonly retryPendingForMessageId: string | null;
 }): JSX.Element {
   const isAssistant = message.role === 'assistant';
+  // Править можно только последний ход игрока: rollbackToMessage перепишет его и перегенерирует
+  // ответ. Кнопка скрыта в read-only сцене и заблокирована, пока идёт любой ход.
+  const canEditUserTurn =
+    !isAssistant && !isReadOnly && message.role === 'user' && message.id === latestUserId;
+  const isEditPending = editPendingForMessageId === message.id;
   const choices = getStoryChoicesFromMessage(message);
   const messagePresentation = getStoryMessagePresentation(message);
   const isChoicePending = choicePendingForMessageId === message.id;
@@ -302,6 +327,24 @@ function StoryMessageItem({
               {choiceActionPresentation.label}
             </Button>
           ) : null}
+        </div>
+      ) : null}
+
+      {canEditUserTurn ? (
+        <div className={styles.messageActions}>
+          <Button
+            aria-label="Изменить ход и перегенерировать"
+            disabled={isTurnBusy}
+            onClick={() => onEditUserTurn(message)}
+            variant="secondary"
+          >
+            <Pencil
+              aria-hidden="true"
+              className={isEditPending ? styles.messageActionSpinner : undefined}
+              size={16}
+            />
+            {isEditPending ? 'Перегенерирую...' : 'Изменить ход'}
+          </Button>
         </div>
       ) : null}
 

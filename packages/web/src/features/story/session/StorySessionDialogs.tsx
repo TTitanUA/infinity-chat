@@ -4,6 +4,7 @@ import { ContextUsageDialog as ContextUsageDialogComponent } from '@features/cha
 import { StorySceneCheckpointDialog } from '../StorySceneCheckpointDialog';
 import { StoryStageSamplingDialog } from '../StoryStageSamplingDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
+import { StoryEditTurnDialog } from './StoryEditTurnDialog';
 import { StorySceneControlDialog } from './StorySceneControlDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
 import { StorySceneDirectionDialog } from './StorySceneDirectionDialog';
@@ -56,6 +57,9 @@ export type StorySessionDialogsProps = {
   readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
     readonly isOpen: boolean;
   };
+  readonly editTurn: ComponentProps<typeof StoryEditTurnDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly sceneCheckpoints: ComponentProps<typeof StorySceneCheckpointDialog> & {
     readonly isOpen: boolean;
   };
@@ -71,6 +75,7 @@ export function StorySessionDialogs({
   context,
   debug,
   direction,
+  editTurn,
   model,
   npcSampling,
   regenerate,
@@ -111,6 +116,7 @@ export function StorySessionDialogs({
         />
       ) : null}
       {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}
+      {editTurn.isOpen ? <StoryEditTurnDialog {...editTurn} /> : null}
       {trace.dialog}
     </>
   );

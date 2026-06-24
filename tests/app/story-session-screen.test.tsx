@@ -468,6 +468,37 @@ describe('StorySessionScreen', () => {
     });
   });
 
+  it('edits the latest player turn and regenerates from the corrected action', async () => {
+    renderStory();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Изменить ход и перегенерировать' }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Изменить ход и перегенерировать',
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Действие игрока' }), {
+      target: { value: 'Я захожу на кухню и сажусь за стол.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить и перегенерировать' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.rollbackToMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        targetUserMessageId: 'user-1',
+        content: 'Я захожу на кухню и сажусь за стол.',
+      });
+    });
+    expect(
+      await screen.findByText('Нарратор отвечает на исправленный ход.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', { name: 'Изменить ход и перегенерировать' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('only exposes choice generation on the latest completed narrator turn', async () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([

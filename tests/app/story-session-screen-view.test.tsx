@@ -157,6 +157,14 @@ function emptyDialogs() {
       onClose: vi.fn(),
       onSubmit: vi.fn(),
     },
+    editTurn: {
+      error: null,
+      initialContent: '',
+      isOpen: false,
+      isSaving: false,
+      onClose: vi.fn(),
+      onSubmit: vi.fn(),
+    },
     sceneCheckpoints: {
       checkpoints: [],
       error: null,

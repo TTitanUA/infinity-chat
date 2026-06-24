@@ -972,6 +972,23 @@ export function setupStorySessionScreenTestBridge(
             status: 'complete',
           }),
         })),
+        rollbackToMessage: vi.fn(
+          async (input: IpcRequest<'storyRuntime:rollbackToMessage'>) => ({
+            runId: 'run-edit-1',
+            userMessage: message({
+              id: 'user-1',
+              role: 'user',
+              content: input.content,
+              orderIndex: 0,
+            }),
+            assistantMessage: message({
+              id: 'assistant-edit-1',
+              content: 'Нарратор отвечает на исправленный ход.',
+              orderIndex: 1,
+              status: 'complete',
+            }),
+          }),
+        ),
         onStreamEvent: vi.fn((listener: (event: StoryStreamEvent) => void) => {
           storySessionScreenStreamListener = listener;
           return () => undefined;

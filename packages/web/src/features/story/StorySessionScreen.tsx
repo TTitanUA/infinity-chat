@@ -83,6 +83,7 @@ export function StorySessionScreen({
   const [isSceneControlDialogOpen, setIsSceneControlDialogOpen] = useState(false);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
+  const [editingUserMessage, setEditingUserMessage] = useState<ChatMessage | null>(null);
   const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
   const [isSubjectiveProposalInboxOpen, setIsSubjectiveProposalInboxOpen] = useState(false);
   const [subjectiveProposalSourceFilter, setSubjectiveProposalSourceFilter] =
@@ -208,6 +209,11 @@ export function StorySessionScreen({
     messages
       .filter((message) => message.role === 'assistant' && message.status === 'complete')
       .at(-1)?.id ?? null;
+  // Последний завершённый ход игрока — единственный, который можно править+перегенерировать.
+  const latestUserId =
+    messages
+      .filter((message) => message.role === 'user' && message.status === 'complete')
+      .at(-1)?.id ?? null;
   const contextPercent = formatContextPercent(contextQuery.data);
   const isContextActionDisabled =
     contextQuery.isPending || contextQuery.isError || contextQuery.data === undefined;
@@ -305,6 +311,28 @@ export function StorySessionScreen({
     onSuccess: (result) => {
       setRuntimeError(null);
       setRegeneratingMessage(null);
+      invalidateContextState();
+      void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        replaceStoryRuntimeTurnBranch(current, result),
+      );
+    },
+  });
+  const editTurnMutation = useMutation({
+    mutationFn: (input: { readonly message: ChatMessage; readonly content: string }) =>
+      window.infinity.storyRuntime.rollbackToMessage({
+        projectId,
+        sessionId,
+        targetUserMessageId: input.message.id,
+        content: input.content,
+      }),
+    onError: (error) => {
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось перегенерировать ход.'));
+    },
+    onSuccess: (result) => {
+      setRuntimeError(null);
+      setEditingUserMessage(null);
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
       void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
@@ -490,9 +518,16 @@ export function StorySessionScreen({
     sessionId,
   });
 
+  // Любой ход в полёте (отправка/перегенерация/правка/варианты) — блокируем конкурентные действия.
+  const isTurnBusy =
+    sendMutation.isPending ||
+    regenerateNarratorMutation.isPending ||
+    editTurnMutation.isPending ||
+    choicesMutation.isPending;
+
   function handleSubmit(): void {
     const content = draft.trim();
-    if (!content || isReadOnly || sendMutation.isPending || regenerateNarratorMutation.isPending) {
+    if (!content || isReadOnly || isTurnBusy) {
       return;
     }
 
@@ -500,7 +535,7 @@ export function StorySessionScreen({
   }
 
   function handleChoiceSelect(choice: StoryChoice): void {
-    if (isReadOnly || sendMutation.isPending || regenerateNarratorMutation.isPending) {
+    if (isReadOnly || isTurnBusy) {
       return;
     }
 
@@ -547,6 +582,33 @@ export function StorySessionScreen({
       message: regeneratingMessage,
       instructions,
     });
+  }
+
+  function handleEditTurnOpen(message: ChatMessage): void {
+    if (isTurnBusy) {
+      return;
+    }
+
+    editTurnMutation.reset();
+    setRuntimeError(null);
+    setEditingUserMessage(message);
+  }
+
+  function handleEditTurnClose(): void {
+    if (editTurnMutation.isPending) {
+      return;
+    }
+
+    editTurnMutation.reset();
+    setEditingUserMessage(null);
+  }
+
+  function handleEditTurnSubmit(content: string): void {
+    if (editingUserMessage === null || editTurnMutation.isPending) {
+      return;
+    }
+
+    editTurnMutation.mutate({ message: editingUserMessage, content });
   }
 
   function handleSubjectiveProposalInboxOpen(): void {
@@ -659,7 +721,10 @@ export function StorySessionScreen({
         draft,
         errorMessage: runtimeError?.message ?? null,
         isReadOnly,
-        isSending: sendMutation.isPending || regenerateNarratorMutation.isPending,
+        isSending:
+          sendMutation.isPending ||
+          regenerateNarratorMutation.isPending ||
+          editTurnMutation.isPending,
         onDraftChange: setDraft,
         onSubmit: handleSubmit,
         playerRole,
@@ -762,6 +827,19 @@ export function StorySessionScreen({
           onClose: handleRegenerateDialogClose,
           onSubmit: handleRegenerateSubmit,
         },
+        editTurn: {
+          error: editTurnMutation.isError
+            ? toStorySessionUserFacingError(
+                editTurnMutation.error,
+                'Не удалось перегенерировать ход.',
+              ).message
+            : null,
+          initialContent: editingUserMessage?.content ?? '',
+          isOpen: editingUserMessage !== null,
+          isSaving: editTurnMutation.isPending,
+          onClose: handleEditTurnClose,
+          onSubmit: handleEditTurnSubmit,
+        },
         sceneCheckpoints: {
           checkpoints: sceneCheckpointsQuery.data ?? [],
           error: sceneCheckpointsQuery.isError
@@ -839,7 +917,8 @@ export function StorySessionScreen({
             ? sendMutation.isPending ||
               choicesMutation.isPending ||
               completeMutation.isPending ||
-              regenerateNarratorMutation.isPending
+              regenerateNarratorMutation.isPending ||
+              editTurnMutation.isPending
             : false,
         contextActionDisabled: isContextActionDisabled,
         contextActionLabel,
@@ -882,10 +961,16 @@ export function StorySessionScreen({
         choicePendingForMessageId: choicesMutation.isPending
           ? (choicesMutation.variables?.id ?? null)
           : null,
+        editPendingForMessageId: editTurnMutation.isPending
+          ? (editTurnMutation.variables?.message.id ?? null)
+          : null,
         isLoading: messagesQuery.isPending,
         isReadOnly,
+        isTurnBusy,
         latestAssistantId,
+        latestUserId,
         messages,
+        onEditUserTurn: handleEditTurnOpen,
         onGenerateChoices: (target) => choicesMutation.mutate(target),
         onOpenDebug: handleDebugOpen,
         onOpenTrace: setTraceMessage,
