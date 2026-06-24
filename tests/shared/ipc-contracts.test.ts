@@ -1696,6 +1696,28 @@ describe('shared IPC contracts', () => {
         settings: {},
       }).success,
     ).toBe(false);
+    // Story Hub layer extraction stores the whole draft (до 200000 символов) в системном промпте
+    // сессии — поэтому длинный промпт обязан проходить валидацию sessions:update.
+    expect(
+      ipcContracts['sessions:update'].input.safeParse({
+        id: 'session-1',
+        settings: {
+          prompts: {
+            systemPrompt: 'д'.repeat(200000),
+          },
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      ipcContracts['sessions:update'].input.safeParse({
+        id: 'session-1',
+        settings: {
+          prompts: {
+            systemPrompt: 'д'.repeat(262145),
+          },
+        },
+      }).success,
+    ).toBe(false);
     expect(
       ipcContracts['sessions:delete'].output.parse({
         id: 'session-1',

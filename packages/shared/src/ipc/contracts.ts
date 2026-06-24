@@ -612,9 +612,14 @@ export const projectPromptConfigurationSchema = z
   })
   .strict();
 
+// Story Hub layer extraction (персонажи/локации/группы/канон/линии) кладёт в системный промпт
+// сессии весь черновик истории целиком — а он разрешён до 200000 символов (см. draftMarkdown
+// выше) плюс инструкции и текст первого прохода. Прежний кап в 30000 рубил `sessions:update`
+// для длинных черновиков ещё до обращения к модели. `sessions:create` (jsonValueSchema) и путь
+// чтения промпта длину не ограничивают, так что кап здесь держим согласованным с черновиком.
 export const sessionPromptConfigurationSchema = z
   .object({
-    systemPrompt: z.string().max(30000).default(''),
+    systemPrompt: z.string().max(262144).default(''),
   })
   .strict();
 
