@@ -11,7 +11,7 @@ import type { ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
-import type { IpcRequest, UserFacingError } from '@shared/ipc';
+import type { IpcRequest, StoryStreamEvent, UserFacingError } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   getSceneLengthSignals,
@@ -76,6 +76,9 @@ export function StorySessionScreen({
   // «Стоп»: помечаем, что текущий ход остановлен пользователем, чтобы его reject трактовать как
   // отмену (вернуть действие в поле ввода, не показывать ошибку), а не как сбой.
   const cancelRequestedRef = useRef(false);
+  // Проза дострочена (stream 'completed'), но RPC хода ещё в полёте — идёт фоновое извлечение
+  // состояния/психики (9a/9b). Нужен флаг, чтобы показать это вместо «немого» блока ввода (#4).
+  const [proseStreamSettled, setProseStreamSettled] = useState(false);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
@@ -234,6 +237,17 @@ export function StorySessionScreen({
   const invalidateContextState = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: contextQueryKey });
   }, [contextQueryKey, queryClient]);
+  const handleStreamFinalEvent = useCallback(
+    (event: StoryStreamEvent): void => {
+      invalidateContextState();
+      // Проза дописана — дальше сервер ещё дожимает извлечение (RPC резолвится позже). Показываем
+      // «обновляю состояние сцены», чтобы блок ввода не выглядел беспричинным.
+      if (event.type === 'completed') {
+        setProseStreamSettled(true);
+      }
+    },
+    [invalidateContextState],
+  );
   const updateSessionCache = useCallback(
     (nextSession: StorySession): void => {
       setSessionOverride(nextSession);
@@ -257,6 +271,7 @@ export function StorySessionScreen({
     },
     onMutate: () => {
       cancelRequestedRef.current = false;
+      setProseStreamSettled(false);
       setRuntimeError(null);
       setDraft('');
     },
@@ -316,6 +331,9 @@ export function StorySessionScreen({
         ...(instructions ? { instructions } : {}),
       });
     },
+    onMutate: () => {
+      setProseStreamSettled(false);
+    },
     onError: (error, input) => {
       setRuntimeError(
         toStorySessionUserFacingError(
@@ -345,6 +363,9 @@ export function StorySessionScreen({
         targetUserMessageId: input.message.id,
         content: input.content,
       }),
+    onMutate: () => {
+      setProseStreamSettled(false);
+    },
     onError: (error) => {
       setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось перегенерировать ход.'));
     },
@@ -529,7 +550,7 @@ export function StorySessionScreen({
   });
 
   useStorySessionStreamMessages({
-    onFinalEvent: invalidateContextState,
+    onFinalEvent: handleStreamFinalEvent,
     projectId,
     queryClient,
     queryKey,
@@ -542,6 +563,13 @@ export function StorySessionScreen({
     regenerateNarratorMutation.isPending ||
     editTurnMutation.isPending ||
     choicesMutation.isPending;
+  // Фаза фонового извлечения: проза уже дописана (stream 'completed'), но RPC хода ещё дожимает
+  // 9a/9b. Показываем это в композере, а не «немой» блок (#4).
+  const isFinalizingTurn =
+    proseStreamSettled &&
+    (sendMutation.isPending ||
+      regenerateNarratorMutation.isPending ||
+      editTurnMutation.isPending);
 
   function handleSubmit(): void {
     const content = draft.trim();
@@ -750,6 +778,7 @@ export function StorySessionScreen({
         draft,
         errorMessage: runtimeError?.message ?? null,
         isCancelling: cancelTurnMutation.isPending,
+        isFinalizing: isFinalizingTurn,
         isReadOnly,
         isSending:
           sendMutation.isPending ||

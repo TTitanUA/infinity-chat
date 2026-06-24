@@ -78,6 +78,50 @@ describe('StorySessionComposer', () => {
     );
   });
 
+  it('swaps Send for a Stop button while a turn streams and emits cancel', () => {
+    const onCancel = vi.fn();
+
+    render(
+      <StorySessionComposer
+        draft="Я делаю шаг вперед."
+        errorMessage={null}
+        isReadOnly={false}
+        isSending
+        onCancel={onCancel}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Отправить действие' })).not.toBeInTheDocument();
+    const stop = screen.getByRole('button', { name: 'Остановить генерацию' });
+    fireEvent.click(stop);
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the background-extraction status (no Stop) during the finalizing phase', () => {
+    render(
+      <StorySessionComposer
+        draft=""
+        errorMessage={null}
+        isFinalizing
+        isReadOnly={false}
+        isSending
+        onCancel={() => undefined}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.getByText('Обновляю состояние сцены…')).toBeInTheDocument();
+    // Проза уже дописана — «Стоп» не предлагаем (ход дожимается), и «Отправить» не активируем.
+    expect(screen.queryByRole('button', { name: 'Остановить генерацию' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Отправить действие' })).not.toBeInTheDocument();
+  });
+
   it('disables sending blank, pending, and read-only actions while showing runtime errors', () => {
     const onDraftChange = vi.fn();
     const onSubmit = vi.fn();

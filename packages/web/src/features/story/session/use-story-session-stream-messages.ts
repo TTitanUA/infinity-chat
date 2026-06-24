@@ -9,7 +9,7 @@ import { mergeChatStreamEvent } from '@features/chat/chat-message-model';
 import type { StoryStreamEvent } from '@shared/ipc';
 
 export function useStorySessionStreamMessages(input: {
-  readonly onFinalEvent: () => void;
+  readonly onFinalEvent: (event: StoryStreamEvent) => void;
   readonly projectId: string;
   readonly queryClient: QueryClient;
   readonly queryKey: QueryKey;
@@ -41,7 +41,7 @@ export function useStorySessionStreamMessages(input: {
       );
 
       if (event.type === 'completed' || event.type === 'failed') {
-        onFinalEvent();
+        onFinalEvent(event);
       }
     });
   }, [onFinalEvent, projectId, queryClient, queryKey, sessionId]);

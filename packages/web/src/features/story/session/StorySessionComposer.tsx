@@ -1,4 +1,4 @@
-import { Send, Square } from 'lucide-react';
+import { LoaderCircle, Send, Square } from 'lucide-react';
 import type { JSX, KeyboardEvent } from 'react';
 import { ComposerBase, IconButton } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
@@ -8,6 +8,7 @@ type StorySessionComposerProps = {
   readonly draft: string;
   readonly errorMessage: string | null;
   readonly isCancelling?: boolean;
+  readonly isFinalizing?: boolean;
   readonly isReadOnly: boolean;
   readonly isSending: boolean;
   readonly onCancel?: () => void;
@@ -20,6 +21,7 @@ export function StorySessionComposer({
   draft,
   errorMessage,
   isCancelling = false,
+  isFinalizing = false,
   isReadOnly,
   isSending,
   onCancel,
@@ -28,8 +30,9 @@ export function StorySessionComposer({
   playerRole,
 }: StorySessionComposerProps): JSX.Element {
   const isSubmitDisabled = isReadOnly || isSending || draft.trim().length === 0;
-  // Пока ход генерируется — «Отправить» превращается в «Стоп» (полный откат хода на сервере).
-  const showStop = isSending && onCancel !== undefined;
+  // Пока проза генерируется — «Отправить» превращается в «Стоп» (полный откат хода на сервере).
+  // На фазе фонового извлечения (проза уже готова) «Стоп» убираем — ход дожимается, не прерываем.
+  const showStop = isSending && !isFinalizing && onCancel !== undefined;
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -41,6 +44,12 @@ export function StorySessionComposer({
   return (
     <div className={styles.composer}>
       {errorMessage ? <p className={styles.runtimeError}>{errorMessage}</p> : null}
+      {isFinalizing ? (
+        <p className={styles.composerFinalizing} role="status">
+          <LoaderCircle aria-hidden="true" className={styles.composerFinalizingSpinner} size={15} />
+          Обновляю состояние сцены…
+        </p>
+      ) : null}
       <ComposerBase
         aria-label="Действие игрока"
         disabled={isReadOnly || isSending}
@@ -58,6 +67,10 @@ export function StorySessionComposer({
             >
               <Square aria-hidden="true" size={18} />
             </IconButton>
+          ) : isFinalizing ? (
+            <span aria-hidden="true" className={styles.composerActions}>
+              <LoaderCircle className={styles.composerFinalizingSpinner} size={18} />
+            </span>
           ) : (
             <IconButton
               className={styles.composerActions}
