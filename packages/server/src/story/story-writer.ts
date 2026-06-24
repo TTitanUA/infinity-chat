@@ -43,11 +43,18 @@ export type StoryWriterTurnInput = {
 export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): string {
   const { shared } = input.sceneView;
   const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
+  // Жёстко скоупим наблюдаемое состояние на present: позиции/состояния персонажей, выведенных из
+  // кадра (тумблер «в кадре» / OOC), НЕ должны доходить до писателя — иначе он продолжает их
+  // описывать и давать им реплики, хотя их в сцене уже нет (баг пульта: present из 2 персонажей,
+  // а отключённый всё равно «участвует»). Раньше скоупились только conditions, но не positions.
+  const presentSet = new Set(shared.present);
+  const presentPositions = shared.positions.filter((entry) => presentSet.has(entry.entityId));
 
   return [
     'Ты пишешь прозу следующего бита интерактивной истории. Пиши только прозу — без списков, JSON и служебных пометок.',
     'Источник истины — актуальное состояние сцены ниже. Не сбрасывай уже установленное (локация, предметы, позы, расположение): оно сохраняется между ходами.',
     'positions и conditions — жёсткие физические ограничения. Не давай персонажу действий, несовместимых с его позой/расположением/состоянием (например: тот, кто стоит спиной, не «смотрит на» собеседника без явного поворота; связанный/удерживаемый не двигается свободно). Если поза меняется — сначала опиши само движение.',
+    'В сцене физически присутствуют ТОЛЬКО персонажи из present. Не давай реплик, действий, взглядов или внутренних состояний тем, кого нет в present — даже если они фигурировали в предыдущем фрагменте прозы или в памяти: считай, что они ушли или находятся вне сцены. Не возвращай их в кадр по своей инициативе.',
     'Не выдумывай скрытые мотивации или факты сверх данного. Реакции НПС бери только из их публичных выходов ниже — у тебя нет доступа к их приватным мыслям.',
     'Ни один персонаж не обращается к самому себе и не отвечает на собственную реплику: реплики, взгляды и реакции всегда направлены на ДРУГИХ участников. Каждую реплику приписывай ровно тому персонажу, чей это публичный выход.',
     'Не давай каждому присутствующему персонажу действие или реплику каждый ход; часть может оставаться на фоне. Избегай дословного повтора недавних жестов.',
@@ -61,7 +68,7 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     `tone: ${shared.tone ?? 'none'}`,
     `tempo: ${shared.tempo ?? 'none'}`,
     `objectStates: ${formatStoryWriterObjectStates(shared.objectStates)}`,
-    `positions: ${formatStoryWriterPositions(shared.positions, labelOf)}`,
+    `positions: ${formatStoryWriterPositions(presentPositions, labelOf)}`,
     `conditions: ${formatStoryWriterList(
       formatStorySceneConditionLines(shared.conditions ?? {}, shared.present, labelOf),
     )}`,

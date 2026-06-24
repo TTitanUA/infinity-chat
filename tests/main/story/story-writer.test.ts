@@ -74,6 +74,32 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(instruction).toContain('Каждую реплику приписывай ровно тому персонажу');
   });
 
+  it('scopes positions to present and forbids voicing absent characters', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        sceneView: {
+          shared: {
+            ...SHARED,
+            present: ['anna'],
+            positions: [
+              { entityId: 'anna', where: 'у плиты', pose: 'спиной' },
+              { entityId: 'max', where: 'в дверях', pose: 'стоит' },
+            ],
+            conditions: { anna: [{ tag: 'встревожена', since: 1 }], max: [{ tag: 'зол', since: 1 }] },
+          },
+        },
+      }),
+    );
+
+    // present теперь только Анна; позиция/состояние Макса в инструкцию не попадают.
+    expect(instruction).toContain('present: anna');
+    expect(instruction).toContain('anna: у плиты');
+    expect(instruction).not.toContain('в дверях');
+    expect(instruction).not.toContain('зол');
+    // Жёсткая директива против возврата отсутствующих в кадр.
+    expect(instruction).toContain('физически присутствуют ТОЛЬКО персонажи из present');
+  });
+
   it('has no channel for private content (firewall invariant)', () => {
     // No private layer / NpcPrivateProposal / self-report type is accepted by the builder.
     // A private phrase that is never passed must never appear.
