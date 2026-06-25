@@ -5,6 +5,13 @@ const storyIdSchema = trimmedStringSchema.min(1).max(160);
 export const storyCompletionTextMaxLength = 5000;
 const nonEmptyTextSchema = trimmedStringSchema.min(1).max(storyCompletionTextMaxLength);
 
+// Верхняя граница для коллекций плана завершения сцены (memory-promotions, reflections, canon,
+// relations, attributes, ...). Эти массивы масштабируются с длиной сцены: per-turn извлечение даёт
+// порядка двух кандидатов на ход, поэтому длинная сцена (сотни ходов) легко переваливает за сотню
+// элементов. Прежний кап в 100 ронял `storyScenes:complete` ZodError'ом на легитимных длинных
+// сценах. 1000 покрывает любую реалистичную одиночную сцену, оставаясь страховкой от мусора.
+export const storyCompletionCollectionMaxItems = 1000;
+
 export const storyCompletionDecisionSchema = z.enum(['approved', 'rejected']);
 export const storyCompletionStatusSchema = z.enum(['pending', 'applied']);
 export const storyCompletionMemoryTypeSchema = z.enum([
@@ -128,11 +135,17 @@ export const storyCompletionMemoryReflectionSchema = z
     relation: storyCompletionMemoryReflectionRelationSchema,
     action: storyCompletionMemoryReflectionActionSchema,
     existingMemory: z.array(storyCompletionExistingMemorySchema).max(100).default([]),
-    candidatePromotionIds: z.array(storyIdSchema).max(100).default([]),
+    candidatePromotionIds: z
+      .array(storyIdSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
     result: storyCompletionMemoryReflectionResultSchema,
     decision: storyCompletionDecisionSchema.default('approved'),
     appliedMemoryItemId: storyIdSchema.optional(),
-    supersededMemoryItemIds: z.array(storyIdSchema).max(100).default([]),
+    supersededMemoryItemIds: z
+      .array(storyIdSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
   })
   .strict();
 
@@ -372,15 +385,42 @@ export const storyCompletionReviewPacketSchema = z
     appliedAt: trimmedStringSchema.min(1).optional(),
     source: storyCompletionSourceSchema,
     sceneSummary: storyCompletionSceneSummarySchema,
-    memoryPromotions: z.array(storyCompletionMemoryPromotionSchema).max(100).default([]),
-    memoryReflections: z.array(storyCompletionMemoryReflectionSchema).max(100).default([]),
-    canonEvents: z.array(storyCompletionCanonEventSchema).max(100).default([]),
-    canonFacts: z.array(storyCompletionCanonFactSchema).max(100).default([]),
-    storylineUpdates: z.array(storyCompletionStorylineUpdateSchema).max(100).default([]),
-    relationChanges: z.array(storyCompletionRelationChangeSchema).max(100).default([]),
-    attributeChanges: z.array(storyCompletionAttributeChangeSchema).max(100).default([]),
-    beliefChanges: z.array(storyCompletionBeliefChangeSchema).max(100).default([]),
-    patchNotes: z.array(storyCompletionPatchNoteSchema).max(100).default([]),
+    memoryPromotions: z
+      .array(storyCompletionMemoryPromotionSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    memoryReflections: z
+      .array(storyCompletionMemoryReflectionSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    canonEvents: z
+      .array(storyCompletionCanonEventSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    canonFacts: z
+      .array(storyCompletionCanonFactSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    storylineUpdates: z
+      .array(storyCompletionStorylineUpdateSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    relationChanges: z
+      .array(storyCompletionRelationChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    attributeChanges: z
+      .array(storyCompletionAttributeChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    beliefChanges: z
+      .array(storyCompletionBeliefChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    patchNotes: z
+      .array(storyCompletionPatchNoteSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
     applied: storyCompletionAppliedSchema,
   })
   .strict()
@@ -492,18 +532,42 @@ export const storyCompletionReviewApplyInputSchema = z
     sessionId: storyIdSchema,
     reviewId: storyIdSchema,
     sceneSummary: storyCompletionReviewApplySceneSummarySchema.optional(),
-    memoryPromotions: z.array(storyCompletionReviewApplyMemoryPromotionSchema).max(100).default([]),
+    memoryPromotions: z
+      .array(storyCompletionReviewApplyMemoryPromotionSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
     memoryReflections: z
       .array(storyCompletionReviewApplyMemoryReflectionSchema)
-      .max(100)
+      .max(storyCompletionCollectionMaxItems)
       .default([]),
-    canonEvents: z.array(storyCompletionReviewApplyCanonEventSchema).max(100).default([]),
-    canonFacts: z.array(storyCompletionReviewApplyCanonFactSchema).max(100).default([]),
-    storylineUpdates: z.array(storyCompletionReviewApplyStorylineSchema).max(100).default([]),
-    relationChanges: z.array(storyCompletionReviewApplyRelationChangeSchema).max(100).default([]),
-    attributeChanges: z.array(storyCompletionReviewApplyAttributeChangeSchema).max(100).default([]),
-    beliefChanges: z.array(storyCompletionReviewApplyBeliefChangeSchema).max(100).default([]),
-    patchNotes: z.array(storyCompletionReviewApplyPatchNoteSchema).max(100).default([]),
+    canonEvents: z
+      .array(storyCompletionReviewApplyCanonEventSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    canonFacts: z
+      .array(storyCompletionReviewApplyCanonFactSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    storylineUpdates: z
+      .array(storyCompletionReviewApplyStorylineSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    relationChanges: z
+      .array(storyCompletionReviewApplyRelationChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    attributeChanges: z
+      .array(storyCompletionReviewApplyAttributeChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    beliefChanges: z
+      .array(storyCompletionReviewApplyBeliefChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    patchNotes: z
+      .array(storyCompletionReviewApplyPatchNoteSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
   })
   .strict()
   .superRefine((input, ctx) => {
