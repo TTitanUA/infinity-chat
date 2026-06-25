@@ -122,6 +122,79 @@ describe('StorySessionComposer', () => {
     expect(screen.queryByRole('button', { name: 'Отправить действие' })).not.toBeInTheDocument();
   });
 
+  it('opens the @-mention menu and inserts a character name via keyboard and click', () => {
+    const onDraftChange = vi.fn();
+    const { rerender } = render(
+      <StorySessionComposer
+        draft=""
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        mentionNames={['Сайра', 'Морвейн', 'Элидас']}
+        onDraftChange={onDraftChange}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    const input = screen.getByLabelText('Действие игрока') as HTMLTextAreaElement;
+
+    // Печатаем «@С» с кареткой в конце — меню фильтрует имена по префиксу.
+    fireEvent.change(input, { target: { value: 'Я вижу @С', selectionStart: 9 } });
+    rerender(
+      <StorySessionComposer
+        draft="Я вижу @С"
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        mentionNames={['Сайра', 'Морвейн', 'Элидас']}
+        onDraftChange={onDraftChange}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.getByRole('option', { name: 'Сайра' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Морвейн' })).not.toBeInTheDocument();
+
+    // Enter подставляет активный вариант, заменяя «@С» именем плюс пробел.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onDraftChange).toHaveBeenLastCalledWith('Я вижу Сайра ');
+
+    // Меню также закрывается выбором мышью.
+    fireEvent.change(input, { target: { value: '@мор', selectionStart: 4 } });
+    rerender(
+      <StorySessionComposer
+        draft="@мор"
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        mentionNames={['Сайра', 'Морвейн', 'Элидас']}
+        onDraftChange={onDraftChange}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Морвейн' }));
+    expect(onDraftChange).toHaveBeenLastCalledWith('Морвейн ');
+  });
+
+  it('does not render the mention menu without character names', () => {
+    render(
+      <StorySessionComposer
+        draft="@С"
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   it('disables sending blank, pending, and read-only actions while showing runtime errors', () => {
     const onDraftChange = vi.fn();
     const onSubmit = vi.fn();

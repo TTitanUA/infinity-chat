@@ -206,6 +206,21 @@ export function StorySessionScreen({
       label: labelByEntityId.get(entityId) ?? storyEntityLabelById.get(entityId) ?? entityId,
     }));
   }, [currentSession, charactersQuery.data, storyEntityLabelById]);
+  // Имена для @-автодополнения в композере: сначала каст текущей сцены (релевантнее всего), затем
+  // роль игрока, затем остальной ростер проекта. Дедуп и фильтр по регистру — в модели меншена.
+  const mentionNames = useMemo(() => {
+    const names = samplingNpcs.map((npc) => npc.label);
+
+    if (playerRole.playerRoleLabel.trim().length > 0) {
+      names.push(playerRole.playerRoleLabel);
+    }
+
+    for (const character of charactersQuery.data ?? []) {
+      names.push(character.label);
+    }
+
+    return names;
+  }, [samplingNpcs, playerRole.playerRoleLabel, charactersQuery.data]);
   const sceneDirection = useMemo(() => getSceneDirection(currentSession), [currentSession]);
   const lengthSignals = useMemo(
     () => getSceneLengthSignals(messages, currentSession),
@@ -784,6 +799,7 @@ export function StorySessionScreen({
           sendMutation.isPending ||
           regenerateNarratorMutation.isPending ||
           editTurnMutation.isPending,
+        mentionNames,
         onCancel: handleCancelTurn,
         onDraftChange: setDraft,
         onSubmit: handleSubmit,
