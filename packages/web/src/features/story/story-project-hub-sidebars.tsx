@@ -573,6 +573,7 @@ export function StoryLayerToolsSidebar({
   onCreateGroupsFromDraft,
   onCreateLocationsFromDraft,
   onCreateStorylinesFromDraft,
+  onExtractCharacterBeliefs,
   onClose,
   onModeChange,
   onProfileFieldsOpen,
@@ -603,6 +604,7 @@ export function StoryLayerToolsSidebar({
   readonly onCreateGroupsFromDraft: () => void;
   readonly onCreateLocationsFromDraft: () => void;
   readonly onCreateStorylinesFromDraft: () => void;
+  readonly onExtractCharacterBeliefs: () => void;
   readonly onClose: () => void;
   readonly onModeChange: (mode: StoryLayerSidebarMode) => void;
   readonly onProfileFieldsOpen: () => void;
@@ -700,6 +702,19 @@ export function StoryLayerToolsSidebar({
                 >
                   <WandSparkles size={16} aria-hidden="true" />
                   {isExtractingCharacters ? 'Создаю...' : 'Создать персонажей из черновика'}
+                </Button>
+              </section>
+            ) : null}
+            {canExtractCharacters ? (
+              <section className={styles.inspectorBlock}>
+                <h3>Убеждения (T3)</h3>
+                <p>
+                  AI читает черновик и предлагает устойчивые мнения персонажей друг о друге. Отметьте
+                  нужные — они запишутся как durable-убеждения.
+                </p>
+                <Button onClick={onExtractCharacterBeliefs} variant="secondary">
+                  <WandSparkles size={16} aria-hidden="true" />
+                  Извлечь убеждения из черновика
                 </Button>
               </section>
             ) : null}

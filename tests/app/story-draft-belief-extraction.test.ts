@@ -85,4 +85,15 @@ describe('buildDraftBeliefExtractionPrompt', () => {
       '(черновик пуст)',
     );
   });
+
+  it('scopes the holder when a holderLabel is given', () => {
+    const prompt = buildDraftBeliefExtractionPrompt({
+      draftMarkdown: 'x',
+      roster,
+      holderLabel: 'Артём',
+    });
+
+    expect(prompt).toContain('УБЕЖДЕНИЯ персонажа «Артём»');
+    expect(prompt).toContain('holder ВСЕГДА = «Артём»');
+  });
 });

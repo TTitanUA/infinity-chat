@@ -43,13 +43,22 @@ export function buildDraftBeliefExtractionPrompt(input: {
   readonly draftMarkdown: string;
   readonly roster: readonly DraftBeliefRosterEntry[];
   readonly instructions?: string;
+  /** When set, scope the extraction to beliefs HELD BY this one character (holder fixed). */
+  readonly holderLabel?: string;
 }): string {
   const instructions = input.instructions?.trim();
+  const holderLabel = input.holderLabel?.trim();
+  const scoped = holderLabel !== undefined && holderLabel.length > 0;
 
   return [
-    'Ты служебный помощник интерактивной истории. Извлеки из черновика устойчивые УБЕЖДЕНИЯ персонажей друг о друге — что один персонаж думает/знает о другом (в т.ч. возможно ошибочно).',
+    scoped
+      ? `Ты служебный помощник интерактивной истории. Извлеки из черновика устойчивые УБЕЖДЕНИЯ персонажа «${holderLabel}» о ДРУГИХ персонажах — что именно ОН думает/знает о них (в т.ч. возможно ошибочно).`
+      : 'Ты служебный помощник интерактивной истории. Извлеки из черновика устойчивые УБЕЖДЕНИЯ персонажей друг о друге — что один персонаж думает/знает о другом (в т.ч. возможно ошибочно).',
     'Это НЕ объективные факты о персонаже (те — атрибуты), а его субъективная трактовка другого. Бери только то, что ЯВНО следует из черновика, не выдумывай.',
-    'holder — носитель убеждения; target — о ком; имена или refSlug строго из списка ниже. aboutAttribute — ключ атрибута цели, если убеждение о конкретном атрибуте (иначе null). belief — формулировка одной-двумя фразами. confidence — 0..1. source — короткая цитата/отсылка к месту черновика.',
+    scoped
+      ? `holder ВСЕГДА = «${holderLabel}»; target — о ком его убеждение (имена или refSlug строго из списка ниже, кроме самого holder'а).`
+      : 'holder — носитель убеждения; target — о ком; имена или refSlug строго из списка ниже.',
+    'aboutAttribute — ключ атрибута цели, если убеждение о конкретном атрибуте (иначе null). belief — формулировка одной-двумя фразами. confidence — 0..1. source — короткая цитата/отсылка к месту черновика.',
     'Если устойчивых убеждений нет, верни {"beliefs":[]}.',
     'Формат строго JSON без markdown:',
     '{"beliefs":[{"holder":"имя или refSlug","target":"имя или refSlug","aboutAttribute":null,"belief":"...","confidence":0.7,"source":"цитата из черновика"}]}',

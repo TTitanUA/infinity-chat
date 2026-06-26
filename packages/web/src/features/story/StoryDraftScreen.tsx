@@ -1,10 +1,9 @@
 import { useEffect, useState, type JSX } from 'react';
-import { ArrowLeft, Bot, Check, FileText, Save, Users, X } from 'lucide-react';
+import { ArrowLeft, Bot, Check, FileText, Save, X } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryDraftAssistantDrawer } from './StoryDraftAssistantDrawer';
-import { StoryDraftBeliefExtractionDialog } from './StoryDraftBeliefExtractionDialog';
 import styles from './StoryDraftScreen.module.css';
 import {
   applyDraftProposal,
@@ -37,7 +36,6 @@ export function StoryDraftScreen({
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const [beliefDialogOpen, setBeliefDialogOpen] = useState(false);
   const assistantOpen = activeOverlay === 'storyDraftAssistant';
 
   useEffect(() => {
@@ -200,13 +198,6 @@ export function StoryDraftScreen({
             <ArrowLeft size={17} aria-hidden="true" />
           </IconButton>
           <IconButton
-            disabled={loadStatus !== 'loaded'}
-            label="Извлечь убеждения из черновика"
-            onClick={() => setBeliefDialogOpen(true)}
-          >
-            <Users size={17} aria-hidden="true" />
-          </IconButton>
-          <IconButton
             aria-expanded={assistantOpen}
             disabled={loadStatus === 'template-required' || loadStatus === 'error'}
             label="AI ассистент"
@@ -253,14 +244,6 @@ export function StoryDraftScreen({
           onDraftProposal={handleDraftProposal}
           project={project}
           projectId={projectId}
-        />
-      ) : null}
-      {beliefDialogOpen && loadStatus === 'loaded' && project !== null ? (
-        <StoryDraftBeliefExtractionDialog
-          draftMarkdown={draftMarkdown}
-          onClose={() => setBeliefDialogOpen(false)}
-          projectId={projectId}
-          projectTitle={project.title}
         />
       ) : null}
     </section>

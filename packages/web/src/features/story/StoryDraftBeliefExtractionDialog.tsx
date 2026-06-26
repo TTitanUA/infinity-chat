@@ -24,13 +24,18 @@ type ExtractionStatus = 'extracting' | 'ready' | 'empty' | 'error' | 'saving';
 const DRAFT_BELIEF_CHAT_KEY = 'story-draft-beliefs';
 
 export function StoryDraftBeliefExtractionDialog({
-  draftMarkdown,
+  holderEntityId,
+  holderLabel,
   onClose,
+  onPersisted,
   projectTitle,
   projectId,
 }: {
-  readonly draftMarkdown: string;
+  /** When set, scope extraction to beliefs HELD BY this one character. */
+  readonly holderEntityId?: string;
+  readonly holderLabel?: string;
   readonly onClose: () => void;
+  readonly onPersisted?: () => void;
   readonly projectTitle: string;
   readonly projectId: string;
 }): JSX.Element {
@@ -57,12 +62,18 @@ export function StoryDraftBeliefExtractionDialog({
     let extractionSessionId: string | null = null;
 
     try {
-      const [entities, settings] = await Promise.all([
+      const [project, entities, settings] = await Promise.all([
+        window.infinity.projects.get({ id: projectId }),
         window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
         window.infinity.projectAiChats.getSettings({ projectId, chatKey: DRAFT_BELIEF_CHAT_KEY }),
       ]);
+      const draftMarkdown = project?.storySetup?.draftMarkdown ?? '';
       const roster = entities.map(toRosterEntry);
-      const systemPrompt = buildDraftBeliefExtractionPrompt({ draftMarkdown, roster });
+      const systemPrompt = buildDraftBeliefExtractionPrompt({
+        draftMarkdown,
+        roster,
+        ...(holderLabel === undefined ? {} : { holderLabel }),
+      });
       const session = await window.infinity.sessions.create({
         projectId,
         title: 'Извлечение убеждений из черновика',
@@ -80,7 +91,10 @@ export function StoryDraftBeliefExtractionDialog({
         content: 'Извлеки устойчивые убеждения персонажей друг о друге из черновика.',
         ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
       });
-      const parsed = parseDraftBeliefCandidates(result.assistantMessage.content, roster);
+      const parsed = parseDraftBeliefCandidates(result.assistantMessage.content, roster).filter(
+        (candidate) =>
+          holderEntityId === undefined || candidate.holderEntityId === holderEntityId,
+      );
 
       setCandidates(parsed);
       setSelectedIds(new Set());
@@ -133,6 +147,7 @@ export function StoryDraftBeliefExtractionDialog({
         });
       }
 
+      onPersisted?.();
       onClose();
     } catch {
       setStatus('ready');
@@ -149,13 +164,20 @@ export function StoryDraftBeliefExtractionDialog({
         <ModalHeader
           closeLabel="Закрыть"
           onClose={onClose}
-          title="Убеждения из черновика (T3)"
+          title={
+            holderLabel === undefined
+              ? 'Убеждения из черновика (T3)'
+              : `Убеждения «${holderLabel}» из черновика (T3)`
+          }
           titleId="draft-belief-title"
         />
         <ModalBody>
           <p className={styles.intro}>
-            AI ищет в черновике «{projectTitle}» устойчивые мнения персонажей друг о друге. Отметьте
-            те, что хотите записать как durable-убеждения (T3). По умолчанию ничего не выбрано.
+            {holderLabel === undefined
+              ? `AI ищет в черновике «${projectTitle}» устойчивые мнения персонажей друг о друге.`
+              : `AI ищет в черновике «${projectTitle}», что «${holderLabel}» думает о других персонажах.`}{' '}
+            Отметьте те, что хотите записать как durable-убеждения (T3). По умолчанию ничего не
+            выбрано.
           </p>
 
           {status === 'extracting' ? (

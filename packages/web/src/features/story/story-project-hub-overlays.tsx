@@ -56,6 +56,7 @@ export function StoryProjectHubOverlays({
   onCreateLocationsFromDraft,
   onCreateRelationsFromDraft,
   onCreateStorylinesFromDraft,
+  onExtractCharacterBeliefs,
   onDraftOpen,
   onGroupOpen,
   onLayerSidebarModeChange,
@@ -109,6 +110,7 @@ export function StoryProjectHubOverlays({
   readonly onCreateLocationsFromDraft: () => void;
   readonly onCreateRelationsFromDraft: (toolId: RelationToolId) => void;
   readonly onCreateStorylinesFromDraft: () => void;
+  readonly onExtractCharacterBeliefs: () => void;
   readonly onDraftOpen: () => void;
   readonly onGroupOpen: (groupId: string) => void;
   readonly onLayerSidebarModeChange: (mode: StoryLayerSidebarMode) => void;
@@ -182,6 +184,7 @@ export function StoryProjectHubOverlays({
           onCreateGroupsFromDraft={onCreateGroupsFromDraft}
           onCreateLocationsFromDraft={onCreateLocationsFromDraft}
           onCreateStorylinesFromDraft={onCreateStorylinesFromDraft}
+          onExtractCharacterBeliefs={onExtractCharacterBeliefs}
           onClose={onCloseLayerSidebar}
           onModeChange={onLayerSidebarModeChange}
           onProfileFieldsOpen={onProfileFieldsOpen}
