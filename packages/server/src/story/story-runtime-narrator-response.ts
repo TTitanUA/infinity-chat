@@ -28,6 +28,7 @@ import {
   formatStorySceneActiveGoalTexts,
   storyMechanicsStateSchema,
   type StoryMechanicsState,
+  type StoryMechanicsStateDelta,
 } from '@shared/story-state';
 import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
@@ -68,6 +69,7 @@ import {
   recordStorySceneExtractV2FailureJournal,
   type StoryRuntimeJournal,
 } from './story-runtime-narrator-journal';
+import { consolidateStoryConditions } from './story-condition-consolidator';
 import {
   buildStorySceneContinuityDelta,
   extractStorySceneContinuity,
@@ -764,13 +766,34 @@ async function updateStoryV2SceneStateSafely(input: {
       input.context.presenceOverride,
     );
 
+    let consolidatedConditions = 0;
+
     if (delta !== null) {
-      await input.repositories.storyState.applyDelta({
+      const applied = await input.repositories.storyState.applyDelta({
         projectId: input.projectId,
         sessionId: input.sessionId,
         userMessageId: input.userMessageId,
         assistantMessageId: input.assistantMessage.id,
         delta,
+      });
+
+      // Санитар окна состояний (каждый ход): после мёржа экстракта снимаем накопившиеся синонимы,
+      // чтобы писатель/НПС не получали стопку из 5–7 вариаций одного настроения и не «топтались».
+      // Best-effort, отдельной clear-дельтой поверх только что записанного снапшота — падение LLM не
+      // валит ход (см. consolidateStoryConditions).
+      consolidatedConditions = await consolidateStoryV2ConditionsSafely({
+        repositories: input.repositories,
+        adapter: input.adapter,
+        providerId: input.providerId,
+        model: input.model,
+        settings: input.settings,
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessage.id,
+        state: applied.applyResult.state,
+        entityLabels: input.context.entityLabels,
+        entityNames: input.context.entityNames,
       });
     }
 
@@ -778,6 +801,7 @@ async function updateStoryV2SceneStateSafely(input: {
       status: 'ok',
       applied: summarizeStorySceneExtractDelta(delta),
       perceptionLogged: perceptionDeltas.length,
+      ...(consolidatedConditions > 0 ? { consolidatedConditions } : {}),
       ...(trace === null ? {} : { trace }),
     });
   } catch (error) {
@@ -795,6 +819,72 @@ async function updateStoryV2SceneStateSafely(input: {
       error: error instanceof Error ? error.message : String(error),
       ...(trace === null ? {} : { trace }),
     });
+  }
+}
+
+// Best-effort санитар окна состояний после мёржа экстракта: снимает накопившиеся синонимы отдельной
+// clear-дельтой поверх только что записанного снапшота. Никогда не валит ход — любая ошибка (включая
+// гонку повторного applyDelta) глотается, окно просто остаётся неконсолидированным на этот ход.
+async function consolidateStoryV2ConditionsSafely(input: {
+  readonly repositories: Repositories;
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly userMessageId: string;
+  readonly assistantMessageId: string;
+  readonly state: StoryMechanicsState;
+  readonly entityLabels: ReadonlyMap<string, string>;
+  readonly entityNames: ReadonlyMap<string, string>;
+}): Promise<number> {
+  try {
+    const conditions = input.state.scene.conditions ?? {};
+    const present = input.state.scene.present ?? [];
+
+    if (present.length === 0 || Object.keys(conditions).length === 0) {
+      return 0;
+    }
+
+    // Имя из прозы (attributes.name) первично — модель консолидации говорит теми же именами, что и
+    // экстракт; label/id — фолбэк.
+    const labelOf = (entityId: string): string =>
+      input.entityNames.get(entityId) || input.entityLabels.get(entityId) || entityId;
+
+    const { clears } = await consolidateStoryConditions({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      conditions,
+      presentEntityIds: present,
+      labelOf,
+    });
+
+    if (clears.length === 0) {
+      return 0;
+    }
+
+    const consolidationDelta: StoryMechanicsStateDelta = {
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: { conditionDeltas: [...clears] },
+      debug: { mechanicsUsed: ['condition-consolidation'], rationale: '' },
+    };
+
+    await input.repositories.storyState.applyDelta({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessageId,
+      delta: consolidationDelta,
+    });
+
+    return clears.length;
+  } catch {
+    return 0;
   }
 }
 
