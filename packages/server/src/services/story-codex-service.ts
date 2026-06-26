@@ -22,6 +22,10 @@ import {
   toStoryCodexDatabaseJsonValue,
 } from '@main/story/story-codex-dtos';
 
+// Ф6: стабильный ключ авторского free-text убеждения holder→target (без привязки к атрибуту).
+// Атрибут-привязанное убеждение использует ключ GM-раскрытия (`reveal:<attr>`) и дедупится с ним.
+const STORY_AUTHORED_BELIEF_STATE_KEY = 'authored-belief';
+
 export type StoryCodexService = {
   listEntityKinds(): Promise<IpcResponse<'storyCodex:listEntityKinds'>>;
   listEntities(
@@ -45,6 +49,9 @@ export type StoryCodexService = {
   authorRelationPerspective(
     input: IpcRequest<'storyCodex:authorRelationPerspective'>,
   ): Promise<IpcResponse<'storyCodex:authorRelationPerspective'>>;
+  authorCharacterBelief(
+    input: IpcRequest<'storyCodex:authorCharacterBelief'>,
+  ): Promise<IpcResponse<'storyCodex:authorCharacterBelief'>>;
   listProfileFields(
     input: IpcRequest<'storyCodex:listProfileFields'>,
   ): Promise<IpcResponse<'storyCodex:listProfileFields'>>;
@@ -375,6 +382,60 @@ export function createStoryCodexService(
         kind: 'sentiment',
         stateKey: STORY_AUTHORED_SENTIMENT_STATE_KEY,
         value: buildStoryAuthoredSentimentValue({ summary, band: parsed.band }),
+        source: 'manual',
+      });
+
+      return mapStorySubjectiveStateDto(state);
+    },
+
+    async authorCharacterBelief(input) {
+      const parsed = ipcContracts['storyCodex:authorCharacterBelief'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+      await requireActiveEntities(repositories, parsed.projectId, [
+        parsed.holderEntityId,
+        parsed.targetEntityId,
+      ]);
+
+      const summary = parsed.summary.trim();
+      const aboutAttribute =
+        parsed.aboutAttribute === null ? null : parsed.aboutAttribute.trim() || null;
+      // Attribute-pinned belief shares identity with the GM reveal (kind=belief, reveal:<attr>) so
+      // both authoring paths dedup onto one row; free-text belief gets one stable slot per holder→target.
+      const stateKey =
+        aboutAttribute === null
+          ? STORY_AUTHORED_BELIEF_STATE_KEY
+          : storyRevealStateKey(aboutAttribute);
+
+      // Empty summary clears the authored belief (the character "no longer thinks that").
+      if (summary.length === 0) {
+        await repositories.storySubjective.deleteState({
+          projectId: parsed.projectId,
+          holderEntityId: parsed.holderEntityId,
+          targetEntityId: parsed.targetEntityId,
+          kind: 'belief',
+          stateKey,
+        });
+
+        return null;
+      }
+
+      const sessionId = await resolveStoryAuthoringSessionId(repositories, parsed.projectId);
+      const state = await repositories.storySubjective.upsertState({
+        projectId: parsed.projectId,
+        sessionId,
+        holderEntityId: parsed.holderEntityId,
+        targetEntityId: parsed.targetEntityId,
+        kind: 'belief',
+        stateKey,
+        value: {
+          summary,
+          evidence: ['Задано ассистентом карточки персонажа'],
+          confidence: parsed.confidence,
+          polarity: 0,
+          band: null,
+          details: {},
+          aboutAttribute,
+        },
         source: 'manual',
       });
 

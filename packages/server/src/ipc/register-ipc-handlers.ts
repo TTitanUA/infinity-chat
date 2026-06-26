@@ -423,6 +423,12 @@ export function createHandlers(
           ipcContracts['storyCodex:authorRelationPerspective'].input.parse(payload),
         ),
       ),
+    'storyCodex:authorCharacterBelief': async (payload) =>
+      ok(
+        await services.storyCodex.authorCharacterBelief(
+          ipcContracts['storyCodex:authorCharacterBelief'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listProfileFields': async (payload) =>
       ok(
         await services.storyCodex.listProfileFields(

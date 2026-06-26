@@ -8,13 +8,22 @@ import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type {
   CharacterAgentPatchToolCall,
+  CharacterBeliefPatchToolCall,
   CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
+import {
+  createCharacterBeliefProposal,
+  type CharacterBeliefProposal,
+} from './story-character-belief-proposal-model';
 import {
   buildStoryCharacterPerspectives,
   type PerspectiveState,
 } from './story-character-perspectives-model';
-import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
+import {
+  CharacterBeliefProposalBanner,
+  DeleteCharacterDialog,
+  StoryCharacterScreenContent,
+} from './story-character-screen-ui';
 import {
   applyCharacterAgentProposalChange,
   applyCharacterProposalChange,
@@ -80,6 +89,8 @@ export function StoryCharacterScreen({
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
   const [agentProposal, setAgentProposal] = useState<CharacterAgentProposal | null>(null);
   const [profileProposal, setProfileProposal] = useState<CharacterProfileProposal | null>(null);
+  const [beliefProposal, setBeliefProposal] = useState<CharacterBeliefProposal | null>(null);
+  const [beliefError, setBeliefError] = useState('');
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
   const [perspectiveStates, setPerspectiveStates] = useState<readonly PerspectiveState[]>([]);
   const [project, setProject] = useState<StoryProject | null>(null);
@@ -214,6 +225,8 @@ export function StoryCharacterScreen({
         setProfileFields(sortProfileFields(loadedProfileFields));
         setAgentProposal(null);
         setProfileProposal(null);
+        setBeliefProposal(null);
+        setBeliefError('');
         setProject(loadedProject);
         setRelations(loadedRelations);
         setLoadStatus('loaded');
@@ -423,6 +436,76 @@ export function StoryCharacterScreen({
     return false;
   }
 
+  function handleBeliefProposal(toolCall: CharacterBeliefPatchToolCall): boolean {
+    // Holder — это редактируемая сущность кодекса. Цель резолвим среди всех сущностей проекта
+    // (любого типа), кроме самого holder'а.
+    if (entity === null) {
+      return false;
+    }
+
+    const nextProposal = createCharacterBeliefProposal(
+      toolCall,
+      allEntities
+        .filter((candidate) => candidate.id !== entity.id)
+        .map((candidate) => ({
+          id: candidate.id,
+          label: candidate.label,
+          refSlug: candidate.refSlug,
+          name: candidate.name ?? null,
+          attributes: candidate.attributes,
+        })),
+    );
+
+    if (nextProposal !== null) {
+      setBeliefError('');
+      setBeliefProposal(nextProposal);
+      return true;
+    }
+
+    return false;
+  }
+
+  async function reloadPerspectives(): Promise<void> {
+    try {
+      setPerspectiveStates(
+        await window.infinity.storyCodex.listEntityPerspectives({ projectId, entityId: characterId }),
+      );
+    } catch {
+      // Перспективы — вспомогательная панель; молча оставляем прежние при сбое перезагрузки.
+    }
+  }
+
+  async function handleApplyBelief(accepted: boolean): Promise<void> {
+    const proposal = beliefProposal;
+
+    if (proposal === null || entity === null) {
+      setBeliefProposal(null);
+      return;
+    }
+
+    if (!accepted) {
+      setBeliefProposal(null);
+      setBeliefError('');
+      return;
+    }
+
+    try {
+      await window.infinity.storyCodex.authorCharacterBelief({
+        projectId,
+        holderEntityId: entity.id,
+        targetEntityId: proposal.targetEntityId,
+        aboutAttribute: proposal.aboutAttribute,
+        summary: proposal.belief,
+        confidence: proposal.confidence,
+      });
+      setBeliefProposal(null);
+      setBeliefError('');
+      await reloadPerspectives();
+    } catch {
+      setBeliefError('Не удалось сохранить убеждение.');
+    }
+  }
+
   function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
     setProfileProposal((currentProposal) => {
       if (currentProposal === null) {
@@ -624,6 +707,14 @@ export function StoryCharacterScreen({
         </p>
       ) : null}
 
+      {beliefProposal !== null ? (
+        <CharacterBeliefProposalBanner
+          errorMessage={beliefError}
+          onResolve={(accepted) => void handleApplyBelief(accepted)}
+          proposal={beliefProposal}
+        />
+      ) : null}
+
       {renderContent()}
 
       {assistantOpen && loadStatus === 'loaded' && project !== null && assistantProfile !== null ? (
@@ -632,6 +723,9 @@ export function StoryCharacterScreen({
           chatKey={assistantChatKey}
           onClose={closeOverlay}
           onAgentProposal={(toolCall) => handleAgentProposal(toolCall)}
+          onBeliefProposal={(toolCall) =>
+            handleBeliefProposal(toolCall as CharacterBeliefPatchToolCall)
+          }
           onProfileProposal={(toolCall) =>
             handleProfileProposal(toolCall as CharacterProfilePatchToolCall)
           }

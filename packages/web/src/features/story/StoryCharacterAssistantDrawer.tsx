@@ -33,6 +33,7 @@ import {
   getLatestCompleteAssistantMessage,
   isCharacterAssistantSession,
   parseEntityAgentPatchToolCall,
+  parseEntityBeliefPatchToolCall,
   parseEntityContextRequestToolCall,
   parseEntityProfilePatchToolCall,
   replaceRegeneratedAssistantMessage,
@@ -42,6 +43,7 @@ import {
   type CharacterAssistantSession,
   type EntityAgentPatchToolCall,
   type EntityAssistantKind,
+  type EntityBeliefPatchToolCall,
   type EntityContextRequestToolCall,
   type EntityProfilePatchToolCall,
   type LoadStatus,
@@ -67,6 +69,7 @@ type StoryCharacterAssistantDrawerProps = {
   readonly chatKey: string;
   readonly onClose: () => void;
   readonly onAgentProposal?: (toolCall: EntityAgentPatchToolCall) => boolean;
+  readonly onBeliefProposal?: (toolCall: EntityBeliefPatchToolCall) => boolean;
   readonly onProfileProposal: (toolCall: EntityProfilePatchToolCall) => boolean;
   readonly profile: StoryCharacterAssistantProfile;
   readonly project: StoryProject;
@@ -79,6 +82,7 @@ export function StoryCharacterAssistantDrawer({
   chatKey,
   onClose,
   onAgentProposal,
+  onBeliefProposal,
   onProfileProposal,
   profile,
   project,
@@ -563,6 +567,13 @@ export function StoryCharacterAssistantDrawer({
 
     if (agentToolCall !== null) {
       recordProposalStatus(assistantMessage.id, onAgentProposal?.(agentToolCall) ?? false);
+      return;
+    }
+
+    const beliefToolCall = parseEntityBeliefPatchToolCall(assistantKind, assistantMessage.content);
+
+    if (beliefToolCall !== null) {
+      recordProposalStatus(assistantMessage.id, onBeliefProposal?.(beliefToolCall) ?? false);
     }
   }
 

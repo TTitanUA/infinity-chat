@@ -27,11 +27,13 @@ import {
 } from '@features/story/story-character-assistant-drawer-model';
 import {
   CHARACTER_AGENT_PATCH_TOOL_NAME,
+  CHARACTER_BELIEF_PATCH_TOOL_NAME,
   CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
   CHARACTER_PROFILE_PATCH_TOOL_NAME,
   parseCharacterAgentPatchToolCall,
   parseCharacterContextRequestToolCall,
 } from '@features/story/story-character-assistant-tools';
+import { parseEntityBeliefPatchToolCall } from '@features/story/story-character-assistant-drawer-model';
 
 const timestamp = '2026-05-29T10:00:00.000Z';
 
@@ -59,6 +61,28 @@ describe('story character assistant drawer model', () => {
     );
 
     expect(fromArrays?.patch.fieldVisibility).toEqual({ fears: 'private', age: 'public' });
+  });
+
+  it('parses a belief patch tool call only for the character assistant (Ф6)', () => {
+    const content = JSON.stringify({
+      tool: CHARACTER_BELIEF_PATCH_TOOL_NAME,
+      summary: 'Мнение о Максе.',
+      target: 'CH_MAKS_2',
+      aboutAttribute: 'age',
+      belief: 'Максу около тридцати.',
+      confidence: 0.7,
+    });
+
+    expect(parseEntityBeliefPatchToolCall('character', content)).toEqual({
+      aboutAttribute: 'age',
+      belief: 'Максу около тридцати.',
+      confidence: 0.7,
+      summary: 'Мнение о Максе.',
+      target: 'CH_MAKS_2',
+    });
+
+    // Group/location assistants don't author beliefs.
+    expect(parseEntityBeliefPatchToolCall('group', content)).toBeNull();
   });
 
   it('derives assistant copy, session labels and kind-specific markers', () => {

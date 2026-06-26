@@ -1,5 +1,6 @@
 export const CHARACTER_PROFILE_PATCH_TOOL_NAME = 'character.propose_profile_patch';
 export const CHARACTER_AGENT_PATCH_TOOL_NAME = 'character.propose_agent_patch';
+export const CHARACTER_BELIEF_PATCH_TOOL_NAME = 'character.propose_belief_patch';
 export const CHARACTER_CONTEXT_REQUEST_TOOL_NAME = 'character.request_context';
 
 const CHARACTER_PROFILE_PATCH_FIELD_KEYS = [
@@ -46,6 +47,93 @@ export type CharacterAgentPatchToolCall = {
   readonly patch: CharacterAgentPatch;
   readonly summary: string;
 };
+
+/**
+ * Ф6: a T3 belief this character (holder) holds ABOUT another entity (target). Distinct tool from
+ * the T1 profile patch so the tier is explicit. `target` is the other entity's ref/name (resolved
+ * to an id by the screen). `aboutAttribute` optionally pins the belief to a target attribute so it
+ * is verdicted vs truth; `belief` content is independent of truth (may be false). Empty belief
+ * clears it.
+ */
+export type CharacterBeliefPatchToolCall = {
+  readonly aboutAttribute: string | null;
+  readonly belief: string;
+  readonly confidence: number | null;
+  readonly summary: string;
+  readonly target: string;
+};
+
+export function parseCharacterBeliefPatchToolCall(
+  content: string,
+): CharacterBeliefPatchToolCall | null {
+  for (const candidate of getJsonCandidates(content)) {
+    const toolCall = readCharacterBeliefPatchToolCall(parseJson(candidate));
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readCharacterBeliefPatchToolCall(value: unknown): CharacterBeliefPatchToolCall | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const toolName = readString(value.tool) ?? readString(value.name);
+
+  if (toolName !== CHARACTER_BELIEF_PATCH_TOOL_NAME) {
+    return null;
+  }
+
+  const argumentsValue = isRecord(value.arguments)
+    ? value.arguments
+    : isRecord(value.input)
+      ? value.input
+      : value;
+  const patchValue = isRecord(argumentsValue.patch) ? argumentsValue.patch : argumentsValue;
+  const target =
+    readScalarString(patchValue.target) ??
+    readScalarString(patchValue.targetRef) ??
+    readScalarString(patchValue.about);
+  const belief =
+    readScalarString(patchValue.belief) ??
+    readScalarString(patchValue.summary) ??
+    readScalarString(patchValue.text);
+  const summary = readString(argumentsValue.summary) ?? readString(patchValue.summary);
+
+  if (target === null || target.trim().length === 0 || belief === null) {
+    return null;
+  }
+
+  const aboutAttribute =
+    readScalarString(patchValue.aboutAttribute) ?? readScalarString(patchValue.attributeKey);
+  const confidence = readNumber(patchValue.confidence);
+
+  return {
+    aboutAttribute: aboutAttribute === null || aboutAttribute.trim().length === 0 ? null : aboutAttribute.trim(),
+    belief,
+    confidence,
+    summary: summary ?? `Убеждение о ${target.trim()}.`,
+    target: target.trim(),
+  };
+}
+
+function readNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Number.parseFloat(value.replace(',', '.'));
+
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  return null;
+}
 
 /**
  * On-demand context request. The base character prompt stays small (good for the local model) and

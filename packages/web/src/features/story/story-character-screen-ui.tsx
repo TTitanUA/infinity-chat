@@ -9,6 +9,10 @@ import {
   type StoryPerspectiveGroup,
 } from './story-character-perspectives-model';
 import {
+  describeBeliefVerdict,
+  type CharacterBeliefProposal,
+} from './story-character-belief-proposal-model';
+import {
   Button,
   ModalBackdrop,
   ModalBody,
@@ -677,6 +681,66 @@ export function CharacterProfileProposalPreview({
             </div>
           </article>
         ))}
+      </div>
+    </section>
+  );
+}
+
+export function CharacterBeliefProposalBanner({
+  errorMessage,
+  onResolve,
+  proposal,
+}: {
+  readonly errorMessage: string;
+  readonly onResolve: (accepted: boolean) => void;
+  readonly proposal: CharacterBeliefProposal;
+}): JSX.Element {
+  const verdict = describeBeliefVerdict(proposal.verdict);
+
+  return (
+    <section
+      aria-label="Предложенное убеждение персонажа"
+      className={proposalStyles.proposal}
+      role="region"
+    >
+      <header className={proposalStyles.proposalHeader}>
+        <div>
+          <strong>
+            {proposal.summary}
+            <span className={proposalStyles.proposalTier}>убеждение · T3</span>
+          </strong>
+          <span>
+            О: {proposal.targetLabel}
+            {proposal.aboutAttribute === null ? '' : ` · атрибут «${proposal.aboutAttribute}»`}
+            {` · уверенность ${Math.round(proposal.confidence * 100)}%`}
+            {verdict === null ? '' : ` · ${verdict}`}
+          </span>
+        </div>
+        <div className={proposalStyles.proposalActions}>
+          <Button onClick={() => onResolve(false)} type="button" variant="ghost">
+            <X size={16} aria-hidden="true" />
+            Отклонить
+          </Button>
+          <Button onClick={() => onResolve(true)} type="button" variant="primary">
+            <Check size={16} aria-hidden="true" />
+            Сохранить убеждение
+          </Button>
+        </div>
+      </header>
+      <div className={proposalStyles.proposalList}>
+        <article className={proposalStyles.proposalChange}>
+          <div className={proposalStyles.proposalDiff}>
+            <p className={proposalStyles.proposalAfter}>
+              <span>Думает</span>
+              {proposal.belief || 'пусто'}
+            </p>
+          </div>
+        </article>
+        {errorMessage.length > 0 ? (
+          <p className={proposalStyles.proposalBefore} role="alert">
+            {errorMessage}
+          </p>
+        ) : null}
       </div>
     </section>
   );

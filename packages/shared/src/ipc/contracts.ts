@@ -1011,6 +1011,28 @@ export const authorRelationPerspectiveInputSchema = z
     path: ['targetEntityId'],
   });
 
+/**
+ * Ф6: author-side T3 belief from the character-assistant — what this character (holder) believes
+ * about another (target), optionally pinned to a target attribute (`aboutAttribute`) so the
+ * perspectives panel can verdict it vs the truth. Content is independent of truth (may be false).
+ * Persisted as a durable `kind=belief` subjective row; an empty summary clears it. No active scene
+ * session needed — the service anchors provenance to the project's authoring session.
+ */
+export const authorCharacterBeliefInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    holderEntityId: entityIdSchema,
+    targetEntityId: entityIdSchema,
+    aboutAttribute: z.string().trim().max(120).nullable().default(null),
+    summary: z.string().trim().max(2000),
+    confidence: z.number().min(0).max(1).default(0.6),
+  })
+  .strict()
+  .refine((input) => input.holderEntityId !== input.targetEntityId, {
+    message: 'Стороны убеждения должны различаться.',
+    path: ['targetEntityId'],
+  });
+
 export const createStoryProfileFieldInputSchema = storyProfileFieldCreateSchema
   .extend({
     projectId: entityIdSchema,
@@ -2590,6 +2612,10 @@ export const ipcContracts = {
   },
   'storyCodex:authorRelationPerspective': {
     input: authorRelationPerspectiveInputSchema,
+    output: storySubjectiveStateDtoSchema.nullable(),
+  },
+  'storyCodex:authorCharacterBelief': {
+    input: authorCharacterBeliefInputSchema,
     output: storySubjectiveStateDtoSchema.nullable(),
   },
   'storyCodex:listProfileFields': {

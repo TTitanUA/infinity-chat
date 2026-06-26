@@ -6,12 +6,15 @@ import {
 } from '@shared/story-profile-field-prompts';
 import {
   CHARACTER_AGENT_PATCH_TOOL_NAME,
+  CHARACTER_BELIEF_PATCH_TOOL_NAME,
   CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
   CHARACTER_PROFILE_PATCH_TOOL_NAME,
   parseCharacterAgentPatchToolCall,
+  parseCharacterBeliefPatchToolCall,
   parseCharacterContextRequestToolCall,
   parseCharacterProfilePatchToolCall,
   type CharacterAgentPatchToolCall,
+  type CharacterBeliefPatchToolCall,
   type CharacterContextRequestToolCall,
   type CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
@@ -39,6 +42,7 @@ export type EntityProfilePatchToolCall =
   | GroupProfilePatchToolCall
   | LocationProfilePatchToolCall;
 export type EntityAgentPatchToolCall = CharacterAgentPatchToolCall;
+export type EntityBeliefPatchToolCall = CharacterBeliefPatchToolCall;
 export type EntityContextRequestToolCall = CharacterContextRequestToolCall;
 
 /** A lightweight roster line for another project entity — name/ref/kind only, no attributes. */
@@ -292,6 +296,17 @@ export function parseEntityAgentPatchToolCall(
   return parseCharacterAgentPatchToolCall(content);
 }
 
+export function parseEntityBeliefPatchToolCall(
+  assistantKind: EntityAssistantKind,
+  content: string,
+): EntityBeliefPatchToolCall | null {
+  if (assistantKind !== 'character') {
+    return null;
+  }
+
+  return parseCharacterBeliefPatchToolCall(content);
+}
+
 export function formatProfileFieldHints(
   fields: readonly StoryCharacterAssistantProfileField[],
 ): string {
@@ -422,6 +437,8 @@ function buildCharacterAssistantPrompt(
     `Поля профиля, которые можно менять через tool: ${editableFields.map((field) => field.key).join(', ') || 'нет'}.`,
     `Не предлагай через tool поля, которых нет в этом списке. Если нужного поля нет, обсуди это текстом.`,
     'visibility — видимость карточки целиком. fieldVisibility — видимость ОТДЕЛЬНЫХ полей: {"ключ":"private|public"}. private = другие персонажи не знают это поле, пока не узнают по сюжету (секрет); public = знают все присутствующие. Помечай секреты (цели, страхи, тайны) как private, когда заполняешь или меняешь их.',
+    `Атрибуты карточки (T1) — это ОБЪЕКТИВНЫЕ факты о самом персонаже. Если же речь о том, что ЭТОТ персонаж ДУМАЕТ/ЗНАЕТ о ДРУГОМ (его мнение, в т.ч. возможно ошибочное), это убеждение (T3) — НЕ пиши его в атрибуты, предлагай отдельным tool ${CHARACTER_BELIEF_PATCH_TOOL_NAME}.`,
+    `Tool ${CHARACTER_BELIEF_PATCH_TOOL_NAME} принимает плоский JSON: ${createCharacterBeliefToolExample()}. target — имя или refSlug другого персонажа; belief — что этот персонаж о нём думает (может быть неверным); aboutAttribute — ключ атрибута цели, если убеждение о конкретном атрибуте (иначе опусти); confidence — 0..1. Пустой belief очищает убеждение.`,
     ...buildCharacterContextAccessLines(context),
     'Активные поля профиля и правила заполнения:',
     formatProfileFieldHints(profile.fields),
@@ -671,6 +688,17 @@ function createCharacterAgentToolExample(): string {
     displayName: '...',
     goals: ['...'],
     boundaries: ['...'],
+  });
+}
+
+function createCharacterBeliefToolExample(): string {
+  return JSON.stringify({
+    tool: CHARACTER_BELIEF_PATCH_TOOL_NAME,
+    summary: 'короткое описание',
+    target: 'CH_OTHER_1',
+    aboutAttribute: 'age',
+    belief: 'что этот персонаж думает о цели',
+    confidence: 0.7,
   });
 }
 
