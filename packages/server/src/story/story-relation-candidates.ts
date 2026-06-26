@@ -1,4 +1,5 @@
 import type { StoryEntityVisibility } from '@shared/story-codex';
+import { reachFromEntityVisibility } from '@shared/story-knowledge-reach';
 import type { StoryCandidateSource } from './story-candidate-pool';
 import { isStoryThemeEntityKindId } from './story-runtime-context';
 
@@ -71,7 +72,8 @@ export function buildStoryRelationCandidates(input: {
       continue;
     }
 
-    if (relation.visibility === 'private') {
+    // Видимость связи через единый reach-примитив (Ф1): не-мирознаемый reach = секрет.
+    if (!reachFromEntityVisibility(relation.visibility).all) {
       // Приватная связь — секрет: одна строка на связь, скоупленная на каждую present-сторону-
       // холдера (subjectEntityId) и помеченная secret. Так секрет оседает в пуле только своего
       // носителя и не течёт писателю в прозу. Нет present-холдера → секрет некому отдать, пропуск.
@@ -116,7 +118,8 @@ export function buildStorySceneRelationFacts(input: {
   const seen = new Set<string>();
 
   for (const relation of input.relations) {
-    if (relation.visibility === 'private') {
+    // Гарантированным фактом всем НПС идут только мирознаемые связи (Ф1: reach.all). Секреты — нет.
+    if (!reachFromEntityVisibility(relation.visibility).all) {
       continue;
     }
 
