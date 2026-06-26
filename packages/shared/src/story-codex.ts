@@ -78,6 +78,8 @@ export const storyCodexEventDtoSchema = z
     sessionId: storyIdSchema.nullable(),
     sceneKey: optionalNullableTextSchema,
     storyTime: optionalNullableTextSchema,
+    // Структурная позиция события в хронологии (= ординал его сцены), Ф0. story_time выше — in-world метка.
+    storyTimeOrdinal: z.number().int().nullable().default(null),
     status: storyEventStatusSchema,
     summary: trimmedStringSchema.min(1).max(5000),
     sourceMessageId: storyIdSchema.nullable(),

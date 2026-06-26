@@ -587,6 +587,9 @@ export const sessionDtoSchema = z
     title: nonEmptyTextSchema,
     status: projectStatusSchema,
     settings: jsonValueSchema,
+    // Хребет времени (Ф0): позиция сцены в проектной хронологии (null = в процессе) + in-world метка.
+    storyTimeOrdinal: z.number().int().nullable().default(null),
+    storyTimeLabel: z.string().nullable().default(null),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
     lastMessageAt: nullableIsoTimestampSchema,

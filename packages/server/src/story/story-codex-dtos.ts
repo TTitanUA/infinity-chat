@@ -120,6 +120,7 @@ export function mapStoryCodexEvent(
     sessionId: row.session_id,
     sceneKey: row.scene_key,
     storyTime: row.story_time,
+    storyTimeOrdinal: row.story_time_ordinal,
     status: row.status,
     summary: row.summary,
     sourceMessageId: row.source_message_id,

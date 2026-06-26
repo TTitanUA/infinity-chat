@@ -133,6 +133,95 @@ describe('story completion repository', () => {
     }
   });
 
+  it('advances the project story-time clock once per completed scene', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Хроника',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      const readClock = async (): Promise<number> =>
+        (
+          await db
+            .selectFrom('projects')
+            .select('story_time_clock')
+            .where('id', '=', project.id)
+            .executeTakeFirstOrThrow()
+        ).story_time_clock;
+      const readOrdinal = async (sessionId: string): Promise<number | null> =>
+        (
+          await db
+            .selectFrom('sessions')
+            .select('story_time_ordinal')
+            .where('id', '=', sessionId)
+            .executeTakeFirstOrThrow()
+        ).story_time_ordinal;
+
+      const completeScene = async (title: string, eventId: string): Promise<string> => {
+        const pendingReview = completionReviewPacket(project.id, eventId, 'pending');
+        const session = await repos.sessions.createSession({
+          projectId: project.id,
+          title,
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              completedAt: timestamp,
+              completionReview: pendingReview,
+            },
+          },
+        });
+        await repos.storyCompletion.applyCompletionReview({
+          projectId: project.id,
+          sessionId: session.id,
+          reviewId: pendingReview.id,
+          expectedReviewUpdatedAt: pendingReview.updatedAt,
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              completedAt: timestamp,
+              completionReview: { ...pendingReview, status: 'applied', appliedAt: timestamp },
+            },
+          },
+          memoryPromotions: [],
+          storyEvents: [{ id: eventId, summary: `Событие ${title}.`, attributes: {} }],
+        });
+
+        return session.id;
+      };
+
+      expect(await readClock()).toBe(0);
+
+      const firstSessionId = await completeScene('Сцена один', 'event-1');
+      expect(await readClock()).toBe(1);
+      expect(await readOrdinal(firstSessionId)).toBe(1);
+
+      const secondSessionId = await completeScene('Сцена два', 'event-2');
+      expect(await readClock()).toBe(2);
+      expect(await readOrdinal(secondSessionId)).toBe(2);
+
+      const events = await repos.storyCodex.listEvents({ projectId: project.id });
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'event-1', story_time_ordinal: 1 }),
+          expect.objectContaining({ id: 'event-2', story_time_ordinal: 2 }),
+        ]),
+      );
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
   it('persists reflection memory and softly supersedes selected old memory', async () => {
     const fixture = await createPostgresTestDb();
     const db = createPostgresKysely(fixture.pool);

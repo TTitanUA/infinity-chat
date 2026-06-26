@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { createId, nowIso } from '@main/db/ids';
 import { decodeJson, jsonb } from '@main/db/json';
@@ -57,6 +58,8 @@ export type ApplyStoryCompletionReviewPersistenceInput = {
   readonly memoryPromotions: readonly StoryCompletionMemoryPromotionInput[];
   readonly memoryReflections?: readonly StoryCompletionMemoryReflectionInput[];
   readonly storyEvents: readonly StoryCompletionEventInput[];
+  // In-world метка сцены (Ф0), напр. «День 3, вечер». Структурный ординал считается внутри транзакции.
+  readonly storyTimeLabel?: string | null;
 };
 
 export type ApplyStoryCompletionReviewPersistenceResult = {
@@ -80,6 +83,8 @@ export function createStoryCompletionRepository(
     applyCompletionReview(input) {
       return db.transaction().execute(async (trx) => {
         await requirePendingCompletionReview(trx, input);
+
+        const storyTimeOrdinal = await advanceStoryTimeForScene(trx, input);
 
         const memoryItems: MemoryItemRow[] = [];
         const storyEvents: StoryCodexEventWithLinks[] = [];
@@ -113,13 +118,17 @@ export function createStoryCompletionRepository(
         }
 
         for (const eventInput of input.storyEvents) {
-          storyEvents.push(await insertStoryEvent(trx, input, eventInput));
+          storyEvents.push(await insertStoryEvent(trx, input, eventInput, storyTimeOrdinal));
         }
 
         const session = await trx
           .updateTable('sessions')
           .set({
             settings_json: jsonb(input.settings),
+            story_time_ordinal: storyTimeOrdinal,
+            ...(input.storyTimeLabel === undefined
+              ? {}
+              : { story_time_label: input.storyTimeLabel }),
             updated_at: nowIso(),
           })
           .where('id', '=', input.sessionId)
@@ -135,6 +144,34 @@ export function createStoryCompletionRepository(
       });
     },
   };
+}
+
+// Хребет времени (Ф0): идемпотентно назначить сцене позицию в проектной хронологии. Если у сцены уже
+// есть ординал — переиспользуем (повторное применение не двигает клок). Иначе атомарно инкрементим
+// проектный счётчик и возвращаем новую позицию.
+async function advanceStoryTimeForScene(
+  db: StoryCompletionExecutor,
+  input: ApplyStoryCompletionReviewPersistenceInput,
+): Promise<number> {
+  const session = await db
+    .selectFrom('sessions')
+    .select('story_time_ordinal')
+    .where('id', '=', input.sessionId)
+    .where('project_id', '=', input.projectId)
+    .executeTakeFirst();
+
+  if (session?.story_time_ordinal != null) {
+    return session.story_time_ordinal;
+  }
+
+  const project = await db
+    .updateTable('projects')
+    .set({ story_time_clock: sql<number>`story_time_clock + 1`, updated_at: nowIso() })
+    .where('id', '=', input.projectId)
+    .returning('story_time_clock')
+    .executeTakeFirstOrThrow();
+
+  return project.story_time_clock;
 }
 
 async function requirePendingCompletionReview(
@@ -309,6 +346,7 @@ async function insertStoryEvent(
   db: StoryCompletionExecutor,
   scope: ApplyStoryCompletionReviewPersistenceInput,
   input: StoryCompletionEventInput,
+  storyTimeOrdinal: number,
 ): Promise<StoryCodexEventWithLinks> {
   const event = await db
     .insertInto('story_events')
@@ -318,6 +356,7 @@ async function insertStoryEvent(
       session_id: null,
       scene_key: input.sceneKey ?? null,
       story_time: input.storyTime ?? null,
+      story_time_ordinal: storyTimeOrdinal,
       status: 'canon',
       summary: input.summary,
       source_message_id: input.sourceMessageId ?? null,

@@ -775,6 +775,17 @@ export function createStoryScenesService(
         ...storySettings,
         completionReview: appliedReview,
       });
+      // In-world метка сцены для хребта времени (Ф0): берём timeBlock из последнего снапшота (без throw —
+      // сцена могла завершиться без сыгранного состояния).
+      const sceneSnapshot = await repositories.storyState.getCurrentSnapshot({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+      });
+      const storyTimeLabel =
+        sceneSnapshot === null
+          ? null
+          : (storyMechanicsStateSchema.parse(sceneSnapshot.state_json).scene.timeBlock ?? null);
+
       const persisted = await repositories.storyCompletion.applyCompletionReview({
         projectId: parsed.projectId,
         sessionId: session.id,
@@ -784,6 +795,7 @@ export function createStoryScenesService(
         memoryPromotions: applyPlan.memoryPromotions,
         memoryReflections: applyPlan.memoryReflections,
         storyEvents: applyPlan.storyEvents,
+        storyTimeLabel,
       });
 
       await upsertStoryEventsSafely(
@@ -2388,6 +2400,7 @@ function mapEvent(row: StoryCodexEventWithLinks): IpcResponse<'storyCodex:listEv
     sessionId: row.session_id,
     sceneKey: row.scene_key,
     storyTime: row.story_time,
+    storyTimeOrdinal: row.story_time_ordinal,
     status: row.status,
     summary: row.summary,
     sourceMessageId: row.source_message_id,

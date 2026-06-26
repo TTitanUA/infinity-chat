@@ -171,6 +171,8 @@ export function mapSession(row: SessionRow): SessionDto {
     title: row.title,
     status: row.status,
     settings: decodeJsonValue(row.settings_json),
+    storyTimeOrdinal: row.story_time_ordinal,
+    storyTimeLabel: row.story_time_label,
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
     lastMessageAt: mapNullableTimestamp(row.last_message_at),

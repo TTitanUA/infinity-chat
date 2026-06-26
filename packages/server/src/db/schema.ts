@@ -120,6 +120,8 @@ export interface ProjectsTable {
   embedding_model_id: string | null;
   reranker_model_id?: string | null;
   settings_json: JsonColumn;
+  // Хребет времени (Ф0): проектный монотонный счётчик завершённых сцен. Продвигается на завершении.
+  story_time_clock: ColumnType<number, number | undefined, number>;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   last_opened_at: NullableTimestampColumn;
@@ -144,6 +146,10 @@ export interface SessionsTable {
   title: string;
   status: 'active' | 'archived';
   settings_json: JsonColumn;
+  // Хребет времени (Ф0): позиция сцены в проектной хронологии (null = сцена в процессе, ещё не
+  // помещена в историю) + опциональная in-world метка для показа.
+  story_time_ordinal: ColumnType<number | null, number | null | undefined, number | null>;
+  story_time_label: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   last_message_at: NullableTimestampColumn;
@@ -392,7 +398,10 @@ export interface StoryEventsTable {
   project_id: string;
   session_id: string | null;
   scene_key: string | null;
+  // story_time — свободнотекстовая in-world метка; story_time_ordinal — структурная позиция события
+  // (= ординал его сцены), авторитетная хронология (Ф0).
   story_time: string | null;
+  story_time_ordinal: ColumnType<number | null, number | null | undefined, number | null>;
   status: 'draft' | 'canon' | 'alternate' | 'archived';
   summary: string;
   source_message_id: string | null;

@@ -115,7 +115,13 @@ export function EventList({
               <ContextStatus descriptor={describeStoryCodexEventContext(event, sessionId)} />
             </div>
             <span className={styles.meta}>
-              {[event.storyTime, event.sceneKey].filter(Boolean).join(' · ') || 'Без времени'}
+              {[
+                event.storyTimeOrdinal != null ? `#${event.storyTimeOrdinal}` : null,
+                event.storyTime,
+                event.sceneKey,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Без времени'}
             </span>
           </div>
           <div className={styles.rowActions}>
