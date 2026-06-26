@@ -365,15 +365,19 @@ function buildStoryNpcAgentMessages(input: {
     userLines.push(`Расположение: ${formatStoryPositions(sceneView.shared.positions, labelOf)}.`);
   }
 
-  // Состояния персонажей (включая своё): держатся между ходами, снимаются только явно — учитывай их.
+  // Фантом-файрвол: НПС видит ТОЛЬКО СВОИ состояния. Чужая интероцепция (эмоции, скрытые состояния
+  // других) — это знание, которое персонаж сам по сюжету не получал; телепатии нет. Что видно
+  // снаружи (поза, ранен/связан, видимая эмоция) доходит до него через позы, прозу прошлого хода и
+  // публичные выходы НПС, а не через служебное окно состояний. Писатель-нарратор (всеведущий) по-
+  // прежнему видит состояния всех — фильтруем только здесь, в per-NPC агенте.
   const conditionLines = formatStorySceneConditionLines(
     sceneView.shared.conditions ?? {},
-    sceneView.shared.present,
+    [persona.entityId],
     labelOf,
   );
 
   if (conditionLines.length > 0) {
-    userLines.push('', 'Состояния персонажей:', ...conditionLines.map((line) => `- ${line}`));
+    userLines.push('', 'Твоё состояние:', ...conditionLines.map((line) => `- ${line}`));
   }
 
   // Образ сцены (Ф4.2): твой L1 (свой полный профиль + публичные факты о других). Firewall уже

@@ -264,6 +264,40 @@ describe('runStoryNpcAgent', () => {
     expect(prompt).toContain('- Дверь приоткрыта.');
   });
 
+  it('phantom firewall: shows only own conditions, never another character internal state', async () => {
+    let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      entityLabels: new Map([
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+      ]),
+      sceneView: {
+        shared: {
+          ...SHARED,
+          conditions: {
+            anna: [{ tag: 'лёгкая рана на руке', since: 1 }],
+            max: [{ tag: 'затаённая ярость к Анне', since: 1 }],
+          },
+        },
+        self: SELF,
+      },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const prompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+    // Своё состояние — видит; заголовок личный, не «Состояния персонажей».
+    expect(prompt).toContain('Твоё состояние:');
+    expect(prompt).toContain('лёгкая рана на руке');
+    expect(prompt).not.toContain('Состояния персонажей:');
+    // Чужая интероцепция (внутреннее состояние Макса) до агента Анны не доходит — телепатии нет.
+    expect(prompt).not.toContain('затаённая ярость к Анне');
+  });
+
   it('renders live scene goals from self.goals, distinct from authored persona goals', async () => {
     let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
     const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
