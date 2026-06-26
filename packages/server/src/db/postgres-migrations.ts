@@ -32,6 +32,7 @@ import dropCharacterAgentLegacyPersonaSql from '../../../../migrations/postgres/
 import storyTimeSpineSql from '../../../../migrations/postgres/0031_story_time_spine.sql?raw';
 import storyRelationsReachSql from '../../../../migrations/postgres/0032_story_relations_reach.sql?raw';
 import storyRelationHistorySql from '../../../../migrations/postgres/0033_story_relation_history.sql?raw';
+import memoryStoryTimeOrdinalSql from '../../../../migrations/postgres/0034_memory_story_time_ordinal.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -198,5 +199,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0033_story_relation_history',
     name: 'story relation history: append-on-change snapshots stamped with the time spine',
     sql: storyRelationHistorySql,
+  },
+  {
+    id: '0034_memory_story_time_ordinal',
+    name: 'memory items: story-time ordinal stamp for chronological history',
+    sql: memoryStoryTimeOrdinalSql,
   },
 ];

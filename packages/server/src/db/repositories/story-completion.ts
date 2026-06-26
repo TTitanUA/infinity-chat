@@ -105,13 +105,13 @@ export function createStoryCompletionRepository(
         const storyEvents: StoryCodexEventWithLinks[] = [];
 
         for (const promotion of input.memoryPromotions) {
-          const memoryItem = await insertMemoryPromotion(trx, input, promotion);
+          const memoryItem = await insertMemoryPromotion(trx, input, promotion, storyTimeOrdinal);
           memoryItems.push(memoryItem);
           await insertMemoryEvent(trx, input, memoryItem);
         }
 
         for (const reflection of input.memoryReflections ?? []) {
-          const memoryItem = await insertMemoryReflection(trx, input, reflection);
+          const memoryItem = await insertMemoryReflection(trx, input, reflection, storyTimeOrdinal);
           memoryItems.push(memoryItem);
           await insertMemoryReflectionEvent(trx, input, reflection, memoryItem);
 
@@ -256,6 +256,7 @@ async function insertMemoryPromotion(
   db: StoryCompletionExecutor,
   scope: ApplyStoryCompletionReviewPersistenceInput,
   promotion: StoryCompletionMemoryPromotionInput,
+  storyTimeOrdinal: number,
 ): Promise<MemoryItemRow> {
   const timestamp = nowIso();
 
@@ -276,6 +277,7 @@ async function insertMemoryPromotion(
       pinned: promotion.pinned,
       confidence: promotion.confidence ?? null,
       metadata_json: jsonb(promotion.metadata),
+      story_time_ordinal: storyTimeOrdinal,
       created_at: timestamp,
       updated_at: timestamp,
     })
@@ -287,6 +289,7 @@ async function insertMemoryReflection(
   db: StoryCompletionExecutor,
   scope: ApplyStoryCompletionReviewPersistenceInput,
   reflection: StoryCompletionMemoryReflectionInput,
+  storyTimeOrdinal: number,
 ): Promise<MemoryItemRow> {
   const timestamp = nowIso();
 
@@ -306,6 +309,7 @@ async function insertMemoryReflection(
       source_file_id: null,
       pinned: reflection.pinned,
       confidence: reflection.confidence ?? null,
+      story_time_ordinal: storyTimeOrdinal,
       metadata_json: jsonb({
         source: 'story-scene-completion-reflection',
         reviewId: scope.reviewId,

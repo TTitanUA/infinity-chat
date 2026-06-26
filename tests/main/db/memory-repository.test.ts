@@ -5,6 +5,8 @@ import { createPostgresKysely } from '@main/db/postgres';
 import { postgresMigrations } from '@main/db/postgres-migrations';
 import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
 import { createRepositories } from '@main/db/repositories';
+import { createId, nowIso } from '@main/db/ids';
+import { jsonb } from '@main/db/json';
 import { createPostgresTestDb } from './postgres-test-db';
 
 async function createMigratedRepositories() {
@@ -1604,6 +1606,91 @@ describe('memory repository lifecycle', () => {
 
       expect(events.map((event) => event.id)).toContain(sessionEvent.id);
       expect(events.map((event) => event.id)).not.toContain(unrelatedProjectEvent.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('walks the supersession lineage as version history ordered by the story-time spine (Ф4b)', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Хроника памяти',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const currentId = createId();
+      const pastId = createId();
+      const timestamp = nowIso();
+
+      // Текущая версия факта (новее по хребту).
+      await db
+        .insertInto('memory_items')
+        .values({
+          id: currentId,
+          scope_type: 'project',
+          project_id: project.id,
+          session_id: null,
+          type: 'project-state',
+          status: 'active',
+          priority: 2,
+          content: 'Алина готова к реке и лесу.',
+          source_type: 'summary',
+          source_message_id: null,
+          source_file_id: null,
+          pinned: false,
+          confidence: null,
+          metadata_json: jsonb({}),
+          story_time_ordinal: 2,
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+      // Прошлая версия — superseded в текущую (старая строка цела, помечена ссылкой на новую).
+      await db
+        .insertInto('memory_items')
+        .values({
+          id: pastId,
+          scope_type: 'project',
+          project_id: project.id,
+          session_id: null,
+          type: 'project-state',
+          status: 'active',
+          priority: 1,
+          content: 'Алина планирует читать в саду.',
+          source_type: 'summary',
+          source_message_id: null,
+          source_file_id: null,
+          pinned: false,
+          confidence: null,
+          metadata_json: jsonb({
+            superseded: true,
+            supersededByMemoryItemId: currentId,
+            supersededInto: 'Алина готова к реке и лесу.',
+          }),
+          story_time_ordinal: 1,
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+
+      // Из текущей версии — обе версии по возрастанию ординала хребта (прошлая → текущая).
+      const fromCurrent = await repos.memory.listMemoryItemHistory({
+        projectId: project.id,
+        memoryItemId: currentId,
+      });
+
+      expect(fromCurrent.map((row) => row.id)).toEqual([pastId, currentId]);
+      expect(fromCurrent.map((row) => row.story_time_ordinal)).toEqual([1, 2]);
+
+      // Точка входа из прошлой версии даёт тот же связный lineage.
+      const fromPast = await repos.memory.listMemoryItemHistory({
+        projectId: project.id,
+        memoryItemId: pastId,
+      });
+
+      expect(fromPast.map((row) => row.id)).toEqual([pastId, currentId]);
     } finally {
       await cleanup();
     }

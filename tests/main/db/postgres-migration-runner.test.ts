@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(33);
+    expect(postgresMigrations).toHaveLength(34);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -335,9 +335,10 @@ describe('Postgres migration runner', () => {
         '0031_story_time_spine',
         '0032_story_relations_reach',
         '0033_story_relation_history',
+        '0034_memory_story_time_ordinal',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(33);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(34);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -742,6 +743,7 @@ describe('Postgres migration runner', () => {
         '0031_story_time_spine',
         '0032_story_relations_reach',
         '0033_story_relation_history',
+        '0034_memory_story_time_ordinal',
       ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
@@ -1025,6 +1027,7 @@ describe('Postgres migration runner', () => {
         '0031_story_time_spine',
         '0032_story_relations_reach',
         '0033_story_relation_history',
+        '0034_memory_story_time_ordinal',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

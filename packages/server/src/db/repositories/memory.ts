@@ -80,6 +80,11 @@ export type ListProjectMemoryInput = {
   readonly includeArchived?: boolean;
 };
 
+export type ListMemoryItemHistoryInput = {
+  readonly projectId: string;
+  readonly memoryItemId: string;
+};
+
 export type ListMemoryCandidatesInput = {
   readonly projectId: string;
   readonly sessionId?: string | null;
@@ -157,6 +162,7 @@ export type MemoryRepository = {
   getMemoryItem(id: string): Promise<MemoryItemRow | null>;
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
   listProjectMemory(input: ListProjectMemoryInput): Promise<MemoryItemRow[]>;
+  listMemoryItemHistory(input: ListMemoryItemHistoryInput): Promise<MemoryItemRow[]>;
   supersedeMemoryItems(input: SupersedeMemoryItemsInput): Promise<readonly MemoryItemRow[]>;
   updateMemoryItem(input: UpdateMemoryItemInput): Promise<MemoryItemRow>;
   updateMemoryItemWithEvents(
@@ -263,6 +269,34 @@ function asJsonObject(value: unknown): Record<string, unknown> {
   }
 
   return {};
+}
+
+// Ссылка superseded-строки на новую версию факта (Ф4b): по ней строится lineage истории памяти.
+function readSupersededByMemoryItemId(metadata: unknown): string | null {
+  const value = asJsonObject(metadata).supersededByMemoryItemId;
+
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+// Версии факта по возрастанию ординала хребта (Ф4b); NULL (память не из завершения) — в конец,
+// дальше тай-брейк по created_at.
+function compareMemoryHistoryByStoryTime(left: MemoryItemRow, right: MemoryItemRow): number {
+  const leftOrdinal = left.story_time_ordinal;
+  const rightOrdinal = right.story_time_ordinal;
+
+  if (leftOrdinal !== rightOrdinal) {
+    if (leftOrdinal === null) {
+      return 1;
+    }
+
+    if (rightOrdinal === null) {
+      return -1;
+    }
+
+    return leftOrdinal - rightOrdinal;
+  }
+
+  return new Date(left.created_at).getTime() - new Date(right.created_at).getTime();
 }
 
 type MemoryDbExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
@@ -827,6 +861,61 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .orderBy('id', 'desc');
 
       return query.execute();
+    },
+
+    async listMemoryItemHistory(input) {
+      // История версий факта (Ф4b): текущее значение живёт в memory_items, прошлые — superseded-цепочка
+      // (старая строка остаётся, помечена metadata.supersededByMemoryItemId → новая версия). Собираем
+      // весь lineage связной компоненты от заданного факта (по ребру supersededBy в обе стороны), чтобы
+      // показать «было→стало» по хребту независимо от точки входа. Память проекта ограничена — один
+      // запрос, обход в коде. Возвращаем версии по возрастанию ординала хребта (NULL — в конец).
+      const all = await db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('scope_type', '=', 'project')
+        .where('project_id', '=', input.projectId)
+        .execute();
+      const byId = new Map(all.map((row) => [row.id, row] as const));
+      const start = byId.get(input.memoryItemId);
+
+      if (start === undefined) {
+        return [];
+      }
+
+      const predecessorsByTarget = new Map<string, MemoryItemRow[]>();
+
+      for (const row of all) {
+        const supersededBy = readSupersededByMemoryItemId(row.metadata_json);
+
+        if (supersededBy !== null) {
+          const list = predecessorsByTarget.get(supersededBy) ?? [];
+          list.push(row);
+          predecessorsByTarget.set(supersededBy, list);
+        }
+      }
+
+      const lineage = new Map<string, MemoryItemRow>([[start.id, start]]);
+      const queue: string[] = [start.id];
+
+      while (queue.length > 0) {
+        const id = queue.shift()!;
+        const row = byId.get(id);
+        const successorId = row === undefined ? null : readSupersededByMemoryItemId(row.metadata_json);
+
+        if (successorId !== null && byId.has(successorId) && !lineage.has(successorId)) {
+          lineage.set(successorId, byId.get(successorId)!);
+          queue.push(successorId);
+        }
+
+        for (const predecessor of predecessorsByTarget.get(id) ?? []) {
+          if (!lineage.has(predecessor.id)) {
+            lineage.set(predecessor.id, predecessor);
+            queue.push(predecessor.id);
+          }
+        }
+      }
+
+      return [...lineage.values()].sort(compareMemoryHistoryByStoryTime);
     },
 
     supersedeMemoryItems(input) {

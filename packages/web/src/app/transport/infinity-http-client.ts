@@ -244,6 +244,7 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       listActive: (input) => invokeDomain('memory:listActive', input),
       createManual: (input) => invokeDomain('memory:createManual', input),
       listProjectMemory: (input) => invokeDomain('memory:listProjectMemory', input),
+      listItemHistory: (input) => invokeDomain('memory:listItemHistory', input),
       update: (input) => invokeDomain('memory:update', input),
       delete: (input) => invokeDomain('memory:delete', input),
       listCandidates: (input) => invokeDomain('memory:listCandidates', input),

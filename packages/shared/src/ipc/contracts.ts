@@ -2072,6 +2072,8 @@ export const memoryItemDtoSchema = z
     pinned: z.boolean(),
     confidence: z.number().min(0).max(1).nullable(),
     metadata: jsonValueSchema,
+    // Позиция версии факта в сюжетной хронологии (= ординал сцены, Ф4b). NULL — память не из завершения.
+    storyTimeOrdinal: z.number().int().nullable().default(null),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
   })
@@ -2163,6 +2165,13 @@ export const listProjectMemoryInputSchema = z
     projectId: entityIdSchema,
     sessionId: entityIdSchema.nullable().optional(),
     includeArchived: z.boolean().default(false),
+  })
+  .strict();
+
+export const listMemoryItemHistoryInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    memoryItemId: entityIdSchema,
   })
   .strict();
 
@@ -2839,6 +2848,10 @@ export const ipcContracts = {
   },
   'memory:listProjectMemory': {
     input: listProjectMemoryInputSchema,
+    output: z.array(memoryItemDtoSchema),
+  },
+  'memory:listItemHistory': {
+    input: listMemoryItemHistoryInputSchema,
     output: z.array(memoryItemDtoSchema),
   },
   'memory:update': {

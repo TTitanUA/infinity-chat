@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import {
   Archive,
+  History,
   Pin,
   PinOff,
   Plus,
@@ -198,6 +199,35 @@ function StoryMemoryNodeInspector({
   const isUnchanged = trimmedDraft === memoryItem.content.trim();
   const canSave = !memoryActionPending && trimmedDraft.length > 0 && !isUnchanged;
 
+  // История версий факта (Ф4b): текущее значение — выше, прошлые версии лежат в superseded-цепочке со
+  // штампом ординала хребта. Грузим по запросу (нужен только при открытии), это вспомогательно — сбой
+  // не ломает редактор памяти.
+  const [historyEntries, setHistoryEntries] = useState<readonly StoryHubMemoryItem[] | null>(null);
+  const [historyStatus, setHistoryStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>(
+    'idle',
+  );
+
+  async function loadMemoryHistory(): Promise<void> {
+    if (memoryItem.projectId === null || historyStatus === 'loading') {
+      return;
+    }
+
+    setHistoryStatus('loading');
+
+    try {
+      const entries = await window.infinity.memory.listItemHistory({
+        projectId: memoryItem.projectId,
+        memoryItemId: memoryItem.id,
+      });
+
+      setHistoryEntries(entries);
+      setHistoryStatus('loaded');
+    } catch {
+      setHistoryEntries(null);
+      setHistoryStatus('error');
+    }
+  }
+
   return (
     <aside aria-label="Быстрый просмотр ноды" className={styles.nodeInspector} role="complementary">
       <header className={styles.inspectorHeader}>
@@ -229,6 +259,40 @@ function StoryMemoryNodeInspector({
         <section className={styles.inspectorBlock}>
           <h3>Статус</h3>
           <p>{memoryItem.pinned ? '📌 Закреплено — не вытесняется при сжатии.' : 'Не закреплено.'}</p>
+          {memoryItem.storyTimeOrdinal !== null ? (
+            <p>Усвоено на сцене #{memoryItem.storyTimeOrdinal} (позиция в хронологии).</p>
+          ) : null}
+        </section>
+        <section className={styles.inspectorBlock}>
+          <h3>История версий</h3>
+          {historyStatus === 'idle' ? (
+            <Button disabled={memoryItem.projectId === null} onClick={() => void loadMemoryHistory()} variant="secondary">
+              <History size={16} aria-hidden="true" />
+              Показать историю
+            </Button>
+          ) : null}
+          {historyStatus === 'loading' ? <p>Загружаем историю…</p> : null}
+          {historyStatus === 'error' ? <p>Не удалось загрузить историю.</p> : null}
+          {historyStatus === 'loaded' ? (
+            (historyEntries?.length ?? 0) <= 1 ? (
+              <p>Факт ещё не менялся — версия одна.</p>
+            ) : (
+              <ol className={styles.memoryHistoryList}>
+                {(historyEntries ?? []).map((entry) => (
+                  <li
+                    key={entry.id}
+                    {...(entry.id === memoryItem.id ? { 'aria-current': 'true' } : {})}
+                  >
+                    <strong>
+                      {entry.storyTimeOrdinal === null ? '—' : `#${entry.storyTimeOrdinal}`}
+                      {entry.id === memoryItem.id ? ' · текущее' : ''}
+                    </strong>
+                    <span>{entry.content}</span>
+                  </li>
+                ))}
+              </ol>
+            )
+          ) : null}
         </section>
       </div>
       <footer className={styles.inspectorActions}>

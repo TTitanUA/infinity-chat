@@ -262,6 +262,7 @@ export function mapMemoryItem(row: MemoryItemRow): IpcResponse<'memory:listActiv
     pinned: mapDbBoolean(row.pinned),
     confidence: row.confidence,
     metadata: redactPublicMemoryMetadata(decodeJsonValue(row.metadata_json)),
+    storyTimeOrdinal: row.story_time_ordinal,
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
   };

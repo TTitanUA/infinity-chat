@@ -24,6 +24,9 @@ export type MemoryService = {
   listProjectMemory(
     input: IpcRequest<'memory:listProjectMemory'>,
   ): Promise<IpcResponse<'memory:listProjectMemory'>>;
+  listItemHistory(
+    input: IpcRequest<'memory:listItemHistory'>,
+  ): Promise<IpcResponse<'memory:listItemHistory'>>;
   update(input: IpcRequest<'memory:update'>): Promise<IpcResponse<'memory:update'>>;
   delete(input: IpcRequest<'memory:delete'>): Promise<IpcResponse<'memory:delete'>>;
   listCandidates(
@@ -161,6 +164,17 @@ export function createMemoryService(
           projectId: parsed.projectId,
           includeArchived: parsed.includeArchived,
           ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
+        })
+      ).map(mapMemoryItem);
+    },
+
+    async listItemHistory(input) {
+      const parsed = ipcContracts['memory:listItemHistory'].input.parse(input);
+
+      return (
+        await repositories.memory.listMemoryItemHistory({
+          projectId: parsed.projectId,
+          memoryItemId: parsed.memoryItemId,
         })
       ).map(mapMemoryItem);
     },

@@ -460,6 +460,9 @@ export type MemoryBridge = {
   readonly listProjectMemory: (
     input: IpcRequest<'memory:listProjectMemory'>,
   ) => Promise<IpcResponse<'memory:listProjectMemory'>>;
+  readonly listItemHistory: (
+    input: IpcRequest<'memory:listItemHistory'>,
+  ) => Promise<IpcResponse<'memory:listItemHistory'>>;
   readonly update: (input: IpcRequest<'memory:update'>) => Promise<IpcResponse<'memory:update'>>;
   readonly delete: (input: IpcRequest<'memory:delete'>) => Promise<IpcResponse<'memory:delete'>>;
   readonly listCandidates: (

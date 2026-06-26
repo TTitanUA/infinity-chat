@@ -254,6 +254,8 @@ export interface MemoryItemsTable {
   pinned: BooleanColumn;
   confidence: number | null;
   metadata_json: JsonColumn;
+  // Позиция версии факта в сюжетной хронологии (= ординал сцены, Ф4b). NULL — память не из завершения.
+  story_time_ordinal: ColumnType<number | null, number | null | undefined, number | null>;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }

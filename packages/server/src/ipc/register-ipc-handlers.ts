@@ -838,6 +838,12 @@ export function createHandlers(
           ipcContracts['memory:listProjectMemory'].input.parse(payload),
         ),
       ),
+    'memory:listItemHistory': async (payload) =>
+      ok(
+        await services.memory.listItemHistory(
+          ipcContracts['memory:listItemHistory'].input.parse(payload),
+        ),
+      ),
     'memory:update': async (payload) =>
       ok(await services.memory.update(ipcContracts['memory:update'].input.parse(payload))),
     'memory:delete': async (payload) =>

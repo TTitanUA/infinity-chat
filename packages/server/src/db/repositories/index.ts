@@ -82,6 +82,7 @@ export type {
   ListActiveMemoryInput,
   ListMemoryCandidatesInput,
   ListMemoryEventsInput,
+  ListMemoryItemHistoryInput,
   ListMemoryItemsForReindexInput,
   ListProjectMemoryInput,
   MemoryRepository,
