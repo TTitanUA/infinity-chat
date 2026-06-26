@@ -74,7 +74,11 @@ export function StoryCharacterScreenContent({
   readonly screenTitle: string;
 }): JSX.Element {
   function renderInlineProposal(field: CharacterProposalField): JSX.Element | null {
-    const change = profileProposal?.changes.find((item) => item.field === field);
+    // Только value-кандидаты ведут инлайн-индикатор у поля; visibility-кандидаты (Ф6) с тем же
+    // `field` показываются отдельной карточкой в превью, без коллизии с инлайн-значением.
+    const change = profileProposal?.changes.find(
+      (item) => item.field === field && item.kind !== 'visibility',
+    );
 
     if (change === undefined) {
       return null;
@@ -634,7 +638,12 @@ export function CharacterProfileProposalPreview({
         {proposal.changes.map((change) => (
           <article className={proposalStyles.proposalChange} key={change.id}>
             <header>
-              <strong>{change.label}</strong>
+              <strong>
+                {change.label}
+                <span className={proposalStyles.proposalTier}>
+                  {change.kind === 'visibility' ? 'видимость' : 'атрибут · T1'}
+                </span>
+              </strong>
               <div className={proposalStyles.proposalActions}>
                 <Button
                   aria-label={`Отклонить поле ${change.label}`}

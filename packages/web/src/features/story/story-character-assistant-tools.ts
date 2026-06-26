@@ -16,11 +16,16 @@ const CHARACTER_PROFILE_PATCH_FIELD_KEYS = [
   'extras',
 ] as const;
 
+export type CharacterFieldVisibility = 'public' | 'private';
+
 export type CharacterProfilePatch = {
   readonly description?: string;
   readonly importance?: string;
   readonly name?: string;
   readonly profile?: Readonly<Record<string, string>>;
+  // Ф6: per-attribute видимость, которую ассистент может предложить вместе со значениями (T1).
+  // Раньше ассистент управлял только видимостью сущности целиком — свежий секрет оставался public.
+  readonly fieldVisibility?: Readonly<Record<string, CharacterFieldVisibility>>;
   readonly status?: string;
   readonly visibility?: string;
 };
@@ -232,11 +237,13 @@ function readCharacterProfilePatchToolCall(value: unknown): CharacterProfilePatc
   const name = readString(patchValue.name);
   const status = readString(patchValue.status) ?? readString(patchValue.profileStatus);
   const visibility = readString(patchValue.visibility);
+  const fieldVisibility = readFieldVisibilityMap(patchValue);
   const patch: CharacterProfilePatch = {
     ...(description === null ? {} : { description }),
     ...(importance === null ? {} : { importance }),
     ...(name === null ? {} : { name }),
     ...(Object.keys(profileRecord).length === 0 ? {} : { profile: profileRecord }),
+    ...(fieldVisibility === null ? {} : { fieldVisibility }),
     ...(status === null ? {} : { status }),
     ...(visibility === null ? {} : { visibility }),
   };
@@ -246,6 +253,7 @@ function readCharacterProfilePatchToolCall(value: unknown): CharacterProfilePatc
     patch.importance === undefined &&
     patch.name === undefined &&
     patch.profile === undefined &&
+    patch.fieldVisibility === undefined &&
     patch.status === undefined &&
     patch.visibility === undefined
   ) {
@@ -313,6 +321,62 @@ function readCharacterAgentPatchToolCall(value: unknown): CharacterAgentPatchToo
   };
 }
 
+// Ф6: читаем карту per-field видимости из патча. Принимаем `fieldVisibility`/`visibilityByField`/
+// `field_visibility` (nested-объект ключ→public|private) ИЛИ массив ключей под `privateFields`/
+// `publicFields` как удобный для модели альтернативный формат. Неузнанные значения отбрасываем.
+function readFieldVisibilityMap(
+  patchValue: Record<string, unknown>,
+): Record<string, CharacterFieldVisibility> | null {
+  const result: Record<string, CharacterFieldVisibility> = {};
+  const mapSource =
+    (isRecord(patchValue.fieldVisibility) && patchValue.fieldVisibility) ||
+    (isRecord(patchValue.visibilityByField) && patchValue.visibilityByField) ||
+    (isRecord(patchValue.field_visibility) && patchValue.field_visibility) ||
+    null;
+
+  if (mapSource !== null) {
+    for (const [key, value] of Object.entries(mapSource)) {
+      const normalized = normalizeFieldVisibility(value);
+
+      if (normalized !== null && isProfileFieldKeyLike(key)) {
+        result[key] = normalized;
+      }
+    }
+  }
+
+  for (const key of readEntityRefList(patchValue.privateFields)) {
+    if (isProfileFieldKeyLike(key)) {
+      result[key] = 'private';
+    }
+  }
+
+  for (const key of readEntityRefList(patchValue.publicFields)) {
+    if (isProfileFieldKeyLike(key)) {
+      result[key] = 'public';
+    }
+  }
+
+  return Object.keys(result).length === 0 ? null : result;
+}
+
+function normalizeFieldVisibility(value: unknown): CharacterFieldVisibility | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const normalized = value.trim().toLocaleLowerCase('ru-RU');
+
+  if (['private', 'приватно', 'скрыто', 'секрет', 'hidden'].includes(normalized)) {
+    return 'private';
+  }
+
+  if (['public', 'публично', 'видно', 'открыто', 'visible'].includes(normalized)) {
+    return 'public';
+  }
+
+  return null;
+}
+
 function readProfileRecordFromPatch(patchValue: Record<string, unknown>): Record<string, string> {
   const profile: Record<string, string> = {};
   const nestedSources = [
@@ -338,18 +402,23 @@ function readDirectProfileFields(record: Record<string, unknown>): Record<string
     'characterSummary',
     'description',
     'fields',
+    'fieldVisibility',
+    'field_visibility',
     'importance',
     'input',
     'name',
     'patch',
+    'privateFields',
     'profile',
     'profilePatch',
     'profileStatus',
+    'publicFields',
     'status',
     'summary',
     'summaryText',
     'tool',
     'visibility',
+    'visibilityByField',
   ]);
 
   CHARACTER_PROFILE_PATCH_FIELD_KEYS.forEach((key) => {

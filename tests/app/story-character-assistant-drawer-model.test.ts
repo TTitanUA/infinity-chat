@@ -28,6 +28,7 @@ import {
 import {
   CHARACTER_AGENT_PATCH_TOOL_NAME,
   CHARACTER_CONTEXT_REQUEST_TOOL_NAME,
+  CHARACTER_PROFILE_PATCH_TOOL_NAME,
   parseCharacterAgentPatchToolCall,
   parseCharacterContextRequestToolCall,
 } from '@features/story/story-character-assistant-tools';
@@ -35,6 +36,31 @@ import {
 const timestamp = '2026-05-29T10:00:00.000Z';
 
 describe('story character assistant drawer model', () => {
+  it('parses per-field visibility from a profile patch tool call (Ф6)', () => {
+    const fromMap = parseEntityProfilePatchToolCall(
+      'character',
+      JSON.stringify({
+        tool: CHARACTER_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Скрыть цели.',
+        fieldVisibility: { goals: 'приватно', role: 'public' },
+      }),
+    );
+
+    expect(fromMap?.patch.fieldVisibility).toEqual({ goals: 'private', role: 'public' });
+
+    const fromArrays = parseEntityProfilePatchToolCall(
+      'character',
+      JSON.stringify({
+        tool: CHARACTER_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Пометить секреты.',
+        privateFields: ['fears'],
+        publicFields: ['age'],
+      }),
+    );
+
+    expect(fromArrays?.patch.fieldVisibility).toEqual({ fears: 'private', age: 'public' });
+  });
+
   it('derives assistant copy, session labels and kind-specific markers', () => {
     expect(getAssistantCopy('character')).toEqual({
       kicker: 'Story character',

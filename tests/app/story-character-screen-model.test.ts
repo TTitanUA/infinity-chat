@@ -107,6 +107,51 @@ describe('story character screen model', () => {
     expect(nextForm.attributes.appearance).toBe('темные волосы; шрам на щеке');
   });
 
+  it('proposes per-field visibility changes (Ф6) and applies them to the visibility map', () => {
+    const form = createCharacterForm(
+      characterEntity({ attributes: { name: 'Анна', appearance: 'темные волосы' } }),
+      null,
+    );
+
+    const proposal = createCharacterProfileProposal(
+      {
+        patch: { fieldVisibility: { appearance: 'private' } },
+        summary: 'Скрыть внешность как секрет.',
+      },
+      form,
+      profileFieldDefinitions,
+    );
+
+    expect(proposal?.changes).toEqual([
+      expect.objectContaining({
+        field: 'appearance',
+        id: 'appearance:visibility',
+        kind: 'visibility',
+        nextValue: 'private',
+        previousValue: 'public',
+      }),
+    ]);
+
+    const nextForm = proposal!.changes.reduce(applyCharacterProposalChange, form);
+
+    expect(nextForm.attributeVisibility.appearance).toBe('private');
+    // Значение поля не тронуто — менялась только видимость.
+    expect(nextForm.attributes.appearance).toBe('темные волосы');
+  });
+
+  it('drops a per-field visibility patch that matches the current resolved visibility', () => {
+    const form = createCharacterForm(characterEntity({ attributes: { name: 'Анна' } }), null);
+
+    // goals по умолчанию private → предложение private не создаёт изменения.
+    const proposal = createCharacterProfileProposal(
+      { patch: { fieldVisibility: { goals: 'private' } }, summary: 'Без изменений.' },
+      form,
+      profileFieldDefinitions,
+    );
+
+    expect(proposal).toBeNull();
+  });
+
   it('uses narrative names in the character assistant profile identity', () => {
     const form = createCharacterForm(
       characterEntity({

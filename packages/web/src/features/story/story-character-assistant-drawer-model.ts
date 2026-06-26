@@ -421,6 +421,7 @@ function buildCharacterAssistantPrompt(
     'Не используй вложенные arguments, patch, profile, attributes или fields. Неизмененные поля просто не включай в JSON.',
     `Поля профиля, которые можно менять через tool: ${editableFields.map((field) => field.key).join(', ') || 'нет'}.`,
     `Не предлагай через tool поля, которых нет в этом списке. Если нужного поля нет, обсуди это текстом.`,
+    'visibility — видимость карточки целиком. fieldVisibility — видимость ОТДЕЛЬНЫХ полей: {"ключ":"private|public"}. private = другие персонажи не знают это поле, пока не узнают по сюжету (секрет); public = знают все присутствующие. Помечай секреты (цели, страхи, тайны) как private, когда заполняешь или меняешь их.',
     ...buildCharacterContextAccessLines(context),
     'Активные поля профиля и правила заполнения:',
     formatProfileFieldHints(profile.fields),
@@ -657,6 +658,7 @@ function createCharacterToolExample(
     status: 'draft|candidate|confirmed',
     importance: '0-5',
     visibility: 'assistant-visible|user-visible|private',
+    fieldVisibility: { goals: 'private' },
     ...editableFieldExample,
   });
 }

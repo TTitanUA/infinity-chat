@@ -1,5 +1,7 @@
-import type { StoryEntityVisibility } from '@shared/story-codex';
+import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
+import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
 import type {
+  CharacterFieldVisibility,
   CharacterAgentPatchToolCall,
   CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
@@ -21,9 +23,15 @@ export type CharacterProfileProposal = {
   readonly summary: string;
 };
 
+// Ф6: тир/маршрут правки на каждом кандидате. 'value' — значение атрибута (T1), 'visibility' —
+// per-field видимость того же атрибута (тоже T1, но отдельная ось). Дискриминатор разводит
+// коллизию id (значение и видимость одного поля) и даёт автору явный ярлык маршрута в превью.
+export type CharacterProposalKind = 'value' | 'visibility';
+
 export type CharacterProfileProposalChange = {
   readonly field: CharacterProposalField;
   readonly id: string;
+  readonly kind: CharacterProposalKind;
   readonly label: string;
   readonly nextValue: string;
   readonly previousValue: string;
@@ -134,6 +142,8 @@ export function createCharacterProfileProposal(
     });
   });
 
+  addFieldVisibilityChanges(changes, patch.fieldVisibility, form, profileDefinitions);
+
   if (changes.length === 0) {
     return null;
   }
@@ -148,6 +158,16 @@ export function applyCharacterProposalChange(
   form: CharacterForm,
   change: CharacterProfileProposalChange,
 ): CharacterForm {
+  if (change.kind === 'visibility') {
+    const visibility: StoryAttributeVisibility =
+      change.nextValue === 'private' ? 'private' : 'public';
+
+    return {
+      ...form,
+      attributeVisibility: { ...form.attributeVisibility, [change.field]: visibility },
+    };
+  }
+
   if (change.field === 'name') {
     return { ...form, name: change.nextValue };
   }
@@ -261,6 +281,48 @@ export function applyCharacterAgentProposalChange(
   };
 }
 
+// Ф6: per-field видимость как отдельные кандидаты (kind='visibility'). Сравниваем предложенную
+// видимость с ТЕКУЩЕЙ резолвнутой (карта + defaultVisibility поля) и предлагаем только реальные
+// изменения активных полей. id с суффиксом `:visibility`, чтобы не коллизить со значением поля.
+function addFieldVisibilityChanges(
+  changes: CharacterProfileProposalChange[],
+  fieldVisibility: Readonly<Record<string, CharacterFieldVisibility>> | undefined,
+  form: CharacterForm,
+  profileDefinitions: readonly CharacterProfileFieldDefinition[],
+): void {
+  if (fieldVisibility === undefined) {
+    return;
+  }
+
+  const definitionByKey = new Map(profileDefinitions.map((definition) => [definition.key, definition]));
+
+  for (const [key, nextVisibility] of Object.entries(fieldVisibility)) {
+    const definition = definitionByKey.get(key as CharacterProfileFieldKey);
+
+    if (definition === undefined) {
+      continue;
+    }
+
+    const currentVisibility = resolveAttributeVisibility(
+      { key, defaultVisibility: definition.defaultVisibility },
+      { attributeVisibility: form.attributeVisibility },
+    );
+
+    if (currentVisibility === nextVisibility) {
+      continue;
+    }
+
+    changes.push({
+      field: key as CharacterProfileFieldKey,
+      id: `${key}:visibility`,
+      kind: 'visibility',
+      label: `видимость · ${key}`,
+      nextValue: nextVisibility,
+      previousValue: currentVisibility,
+    });
+  }
+}
+
 function addProposalChange(
   changes: CharacterProfileProposalChange[],
   {
@@ -288,6 +350,7 @@ function addProposalChange(
   changes.push({
     field,
     id: field,
+    kind: 'value',
     label,
     nextValue: normalizedNextValue,
     previousValue,
