@@ -109,6 +109,10 @@ export function buildStoryRuntimeProfileContext(input: {
         // L1 чужих — кратко: длинные поведенческие тексты других present обрезаем (свой/всеведущий —
         // полностью). См. STORY_OTHER_PROFILE_VALUE_MAX.
         ...(isOther ? { maxValueLength: STORY_OTHER_PROFILE_VALUE_MAX } : {}),
+        // Читаемая раскладка только для per-NPC блока (без «Схемы:»): заголовок-персонаж + по строке
+        // на поле с человеческим лейблом, без служебных slug/kind. Всеведущий путь (нарратор/экстракт)
+        // держит компактный `key=value`, т.к. его ключи завязаны на блок «Схема:».
+        readable: !includeSchema,
       });
     })
     .filter((line): line is string => line !== null);
@@ -230,6 +234,7 @@ function formatEntityProfileValues(
     readonly includePrivate: boolean;
     readonly excludeVisualTags?: boolean;
     readonly maxValueLength?: number;
+    readonly readable?: boolean;
   },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
@@ -238,7 +243,7 @@ function formatEntityProfileValues(
     : normalizeStoryAttributeVisibilityMap(
         decodeJson<JsonValue>(entity.attribute_visibility_json),
       );
-  const values = fields
+  const visibleFields = fields
     .filter((field) => isProfileFieldApplicableToAttributes(field, entity.kind_id, attributes))
     .filter((field) => options.excludeVisualTags !== true || field.value_format !== 'sd_visual_tags')
     .filter(
@@ -250,17 +255,33 @@ function formatEntityProfileValues(
         ) === 'public',
     )
     .map((field) => {
-      const value = truncateProfileValue(formatAttributeValue(attributes[field.key]), options.maxValueLength);
+      const value = truncateProfileValue(
+        formatAttributeValue(attributes[field.key]),
+        options.maxValueLength,
+      );
 
-      return value.length === 0 ? null : `${field.key}=${value}`;
+      return value.length === 0 ? null : { field, value };
     })
-    .filter((value): value is string => value !== null);
+    .filter((entry): entry is { field: StoryEntityProfileFieldRow; value: string } => entry !== null);
 
-  if (values.length === 0) {
+  if (visibleFields.length === 0) {
     return null;
   }
 
-  return `- ${entity.label} (${entity.ref_slug}) [${entity.kind_id}]: ${values.join('; ')}`;
+  // Per-NPC: читаемая раскладка — заголовок-персонаж и по строке на поле с человеческим лейблом, без
+  // служебных `(slug) [kind]` и без неоднозначного `key=value; key=value` (где `; ` внутри значения
+  // сливался с разделителем полей). Лейбл поля свой → внутренний `; ` тегов уже не двусмысленен.
+  if (options.readable === true) {
+    const lines = visibleFields.map(
+      ({ field, value }) => `  ${field.label.trim() || field.key}: ${value}`,
+    );
+
+    return [`- ${entity.label}:`, ...lines].join('\n');
+  }
+
+  return `- ${entity.label} (${entity.ref_slug}) [${entity.kind_id}]: ${visibleFields
+    .map(({ field, value }) => `${field.key}=${value}`)
+    .join('; ')}`;
 }
 
 function isProfileFieldApplicableToEntity(
@@ -304,11 +325,25 @@ function normalizeInlineText(value: string): string {
 }
 
 // Обрезка значения профиля до краткой длины (только для L1 чужих). Без maxLength или для коротких
-// значений — без изменений; длинные сворачиваются с многоточием.
+// значений — без изменений; длинные сворачиваются с многоточием. Режем по ГРАНИЦЕ тега/слова
+// (последний `; `, `, ` или пробел), а не посреди символа — иначе последний тег превращался в
+// бессмыслицу («…непредска…», «…защи…»). Если внятной границы у конца нет — жёсткий срез как фолбэк.
 function truncateProfileValue(value: string, maxLength: number | undefined): string {
   if (maxLength === undefined || value.length <= maxLength) {
     return value;
   }
 
-  return `${value.slice(0, maxLength - 1).trimEnd()}…`;
+  const slice = value.slice(0, maxLength - 1);
+  const minKeep = Math.floor((maxLength - 1) / 2);
+  // Предпочитаем границу СПИСКА тегов (`; ` / `, `) — режем ровно между тегами, без огрызка и без
+  // висящего разделителя. Только если внятного разделителя у конца нет (сплошной free-text абзац) —
+  // падаем на границу слова. Пробел из самого `; ` сюда не годится (дал бы «скрытный;»), поэтому
+  // разделитель тегов проверяем первым. Если и слова нет — жёсткий срез как фолбэк.
+  const tagBoundary = Math.max(slice.lastIndexOf('; '), slice.lastIndexOf(', '));
+  const wordBoundary = slice.lastIndexOf(' ');
+  const boundary =
+    tagBoundary >= minKeep ? tagBoundary : wordBoundary >= minKeep ? wordBoundary : -1;
+  const kept = boundary >= 0 ? slice.slice(0, boundary) : slice;
+
+  return `${kept.trimEnd()}…`;
 }

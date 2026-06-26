@@ -260,15 +260,19 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     const blockA = byHolder.get('character-a') ?? '';
     const blockB = byHolder.get('character-b') ?? '';
 
+    // Читаемая раскладка: человеческий лейбл поля, без служебных slug/kind.
+    expect(blockA).toContain('Страхи: высоты');
+    expect(blockA).not.toContain('CH_A_1');
+    expect(blockA).not.toContain('[character]');
+
     // A sees own private fear, not B's; both public roles visible.
-    expect(blockA).toContain('fears=высоты');
-    expect(blockA).not.toContain('fears=крови');
-    expect(blockA).toContain('role=врач');
+    expect(blockA).not.toContain('Страхи: крови');
+    expect(blockA).toContain('Роль: врач');
 
     // B sees own private fear, not A's.
-    expect(blockB).toContain('fears=крови');
-    expect(blockB).not.toContain('fears=высоты');
-    expect(blockB).toContain('role=капитан');
+    expect(blockB).toContain('Страхи: крови');
+    expect(blockB).not.toContain('Страхи: высоты');
+    expect(blockB).toContain('Роль: капитан');
   });
 
   it('drops other characters SD visual-tag fields but keeps the viewer own (context compression)', () => {
@@ -310,9 +314,9 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     const blockA = byHolder.get('character-a') ?? '';
 
     // Свою внешность viewer видит, чужую (SD-теги) — нет; роль другого остаётся.
-    expect(blockA).toContain('appearance=высокий; шрам');
-    expect(blockA).not.toContain('appearance=низкая; рыжая');
-    expect(blockA).toContain('role=врач');
+    expect(blockA).toContain('Внешность: высокий; шрам');
+    expect(blockA).not.toContain('низкая; рыжая');
+    expect(blockA).toContain('Роль: врач');
   });
 
   it('truncates other characters long public values but keeps the viewer own full (L1 brevity, #C)', () => {
@@ -350,12 +354,66 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     const blockA = byHolder.get('character-a') ?? '';
 
     // Свой полный характер не урезан; чужой — обрезан до окна с многоточием.
-    expect(blockA).toContain(`personality=${longSelf}`);
-    expect(blockA).not.toContain(`personality=${longOther}`);
+    expect(blockA).toContain(`Характер: ${longSelf}`);
+    expect(blockA).not.toContain(`Характер: ${longOther}`);
     expect(blockA).toContain('…');
-    const otherLine = blockA.split('\n').find((line) => line.includes('CH_B_1')) ?? '';
-    const otherValue = otherLine.split('personality=')[1] ?? '';
+    const otherLine =
+      blockA.split('\n').find((line) => line.trim().startsWith('Характер:') && line.includes('B')) ??
+      '';
+    const otherValue = otherLine.split('Характер: ')[1] ?? '';
     expect(otherValue.length).toBeLessThanOrEqual(STORY_OTHER_PROFILE_VALUE_MAX);
+  });
+
+  it('truncates other characters tag lists at whole-tag boundaries, never mid-word', () => {
+    const tags = [
+      'меланхоличный',
+      'глубоко усталый',
+      'сдержанный',
+      'мудрый',
+      'склонный к иронии',
+      'наблюдательный',
+      'расчётливый',
+      'скрытный',
+      'непредсказуемо милосердный',
+    ];
+    const tagEntities = [
+      storyEntity({ attributes_json: {}, id: 'character-a', label: 'Alpha', ref_slug: 'CH_A_1' }),
+      storyEntity({
+        attributes_json: { personality: tags.join('; ') },
+        id: 'character-b',
+        label: 'Beta',
+        ref_slug: 'CH_B_1',
+      }),
+    ];
+    const tagFields = [
+      profileField({
+        default_visibility: 'public',
+        key: 'personality',
+        label: 'Характер',
+        storage_path: 'attributes.personality',
+        value_format: 'compact_tags',
+      }),
+    ];
+
+    const byHolder = buildStoryNpcProfileContextByHolder({
+      entities: tagEntities,
+      profileFields: tagFields,
+      sceneEntityIds: ['character-a', 'character-b'],
+      holderEntityIds: ['character-a'],
+    });
+    const blockA = byHolder.get('character-a') ?? '';
+    const otherLine =
+      blockA.split('\n').find((line) => line.trim().startsWith('Характер:')) ?? '';
+    const otherValue = otherLine.split('Характер: ')[1] ?? '';
+
+    // Обрезано (есть многоточие) и КАЖДЫЙ оставшийся тег — целый из исходного списка, без огрызков.
+    expect(otherValue.endsWith('…')).toBe(true);
+    const keptTags = otherValue.replace(/…$/u, '').trim().split('; ').filter(Boolean);
+    expect(keptTags.length).toBeGreaterThan(0);
+
+    for (const keptTag of keptTags) {
+      expect(tags).toContain(keptTag);
+    }
   });
 
   it('omits the field schema block from per-NPC blocks (authoring metadata noise, #2a)', () => {
@@ -372,7 +430,7 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     expect(blockA).toContain('Значения профилей сущностей сцены:');
     expect(blockA).not.toContain('Схема:');
     expect(blockA).not.toContain('type=');
-    expect(blockA).toContain('role=врач');
+    expect(blockA).toContain('Роль: врач');
   });
 
   it('omits holders when there is no in-context profile schema at all', () => {
