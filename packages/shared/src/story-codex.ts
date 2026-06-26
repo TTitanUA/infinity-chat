@@ -89,16 +89,24 @@ export const storyCodexEventDtoSchema = z
   })
   .strict();
 
+// Модель знания связи (Ф2): кто её знает. all=true → мирознаемое (канон); иначе только holders.
+export const storyReachSchema = z
+  .object({
+    all: z.boolean(),
+    holders: z.array(storyIdSchema).default([]),
+  })
+  .strict();
+
 export const storyCodexRelationDtoSchema = z
   .object({
     id: storyIdSchema,
     projectId: storyIdSchema,
+    // source = holder: связь односторонняя, от лица holder'а (Ф2).
     sourceEntityId: storyIdSchema,
     targetEntityId: storyIdSchema,
     relationType: trimmedStringSchema.min(1).max(160),
-    strength: z.number().int().min(-100).max(100),
     status: storyRelationStatusSchema,
-    visibility: storyEntityVisibilitySchema,
+    reachJson: storyReachSchema,
     attributes: jsonValueSchema,
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,

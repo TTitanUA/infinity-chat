@@ -775,16 +775,20 @@ export function createStoryScenesService(
         ...storySettings,
         completionReview: appliedReview,
       });
-      // In-world метка сцены для хребта времени (Ф0): берём timeBlock из последнего снапшота (без throw —
-      // сцена могла завершиться без сыгранного состояния).
+      // In-world метка сцены для хребта времени (Ф0): берём timeBlock из последнего снапшота. Без throw
+      // и без strict-парса — метка косметическая, не должна ронять завершение сцены на неполном снапшоте.
       const sceneSnapshot = await repositories.storyState.getCurrentSnapshot({
         projectId: parsed.projectId,
         sessionId: session.id,
       });
-      const storyTimeLabel =
+      const sceneSnapshotState =
         sceneSnapshot === null
           ? null
-          : (storyMechanicsStateSchema.parse(sceneSnapshot.state_json).scene.timeBlock ?? null);
+          : storyMechanicsStateSchema.safeParse(sceneSnapshot.state_json);
+      const storyTimeLabel =
+        sceneSnapshotState !== null && sceneSnapshotState.success
+          ? (sceneSnapshotState.data.scene.timeBlock ?? null)
+          : null;
 
       const persisted = await repositories.storyCompletion.applyCompletionReview({
         projectId: parsed.projectId,

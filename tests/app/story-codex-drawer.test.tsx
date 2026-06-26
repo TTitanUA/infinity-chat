@@ -55,9 +55,8 @@ function relation(overrides: Partial<Relation> = {}): Relation {
     sourceEntityId: 'character-anna',
     targetEntityId: 'character-player',
     relationType: 'neighbor',
-    strength: 1,
     status: 'active',
-    visibility: 'assistant-visible',
+    reachJson: { all: true, holders: [] },
     attributes: {},
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -134,7 +133,9 @@ describe('StoryCodexDrawer', () => {
             .fn()
             .mockResolvedValue(entity({ summary: 'Соседка, которая замечает детали.' })),
           updateEvent: vi.fn().mockResolvedValue(event({ storyTime: 'вечер' })),
-          updateRelation: vi.fn().mockResolvedValue(relation({ strength: 2 })),
+          updateRelation: vi
+            .fn()
+            .mockResolvedValue(relation({ reachJson: { all: false, holders: [] } })),
         },
       } satisfies Partial<ElectronBridge>,
     });
@@ -212,8 +213,7 @@ describe('StoryCodexDrawer', () => {
         sourceEntityId: 'character-anna',
         targetEntityId: 'character-player',
         relationType: 'trust',
-        strength: 0,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
       });
     });
   });

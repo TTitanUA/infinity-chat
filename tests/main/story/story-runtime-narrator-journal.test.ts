@@ -23,7 +23,6 @@ describe('story runtime narrator journal diagnostics', () => {
         message: { role: 'system', content: 'Story canon context:\nVisible canon.' },
         entityCount: 2,
         eventCount: 3,
-        relationCount: 4,
       },
     });
 
@@ -44,7 +43,6 @@ describe('story runtime narrator journal diagnostics', () => {
           storyCanon: {
             entityCount: 2,
             eventCount: 3,
-            relationCount: 4,
             included: true,
           },
           totalInputTokens: 42,

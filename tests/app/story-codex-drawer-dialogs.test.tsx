@@ -140,25 +140,20 @@ describe('story codex drawer dialogs', () => {
       />,
     );
 
-    const visibilitySelect = screen.getByLabelText('Видимость');
-    expect(
-      within(visibilitySelect).getByRole('option', {
-        name: 'user-visible - narrator and player see this',
-      }),
-    ).toHaveValue('user-visible');
+    // The 3-way relation visibility select and strength input are gone.
+    expect(screen.queryByLabelText('Видимость')).toBeNull();
+    expect(screen.queryByLabelText('Сила')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Источник'), { target: { value: 'player' } });
     fireEvent.change(screen.getByLabelText('Цель'), { target: { value: 'character-anna' } });
     fireEvent.change(screen.getByLabelText('Тип связи'), { target: { value: 'trust' } });
-    fireEvent.change(screen.getByLabelText('Сила'), { target: { value: '7' } });
-    fireEvent.change(screen.getByLabelText('Видимость'), { target: { value: 'user-visible' } });
+    fireEvent.click(screen.getByLabelText('Приватная (секрет)'));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     expect(onChange).toHaveBeenCalledWith({ sourceEntityId: 'player' });
     expect(onChange).toHaveBeenCalledWith({ targetEntityId: 'character-anna' });
     expect(onChange).toHaveBeenCalledWith({ relationType: 'trust' });
-    expect(onChange).toHaveBeenCalledWith({ strength: '7' });
-    expect(onChange).toHaveBeenCalledWith({ visibility: 'user-visible' });
+    expect(onChange).toHaveBeenCalledWith({ secret: true });
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
@@ -206,10 +201,9 @@ function relationDraft(overrides: Partial<StoryCodexRelationDraft> = {}): StoryC
   return {
     id: null,
     relationType: 'neighbor',
+    secret: false,
     sourceEntityId: 'character-anna',
-    strength: '1',
     targetEntityId: 'player',
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

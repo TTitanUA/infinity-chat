@@ -252,14 +252,14 @@ describe('story entity revisions repository', () => {
         sourceEntityId: anna.id,
         targetEntityId: player.id,
         relationType: 'ally',
-        strength: 1,
+        reachJson: { all: true, holders: [] },
       });
       const beforeRelation = buildStoryRelationRevisionSlice(relation);
       const updatedRelation = await repos.storyCodex.updateRelation({
         projectId: project.id,
         id: relation.id,
         relationType: 'rival',
-        strength: 5,
+        reachJson: { all: false, holders: [] },
       });
       await repos.storyEntityRevisions.recordRevision({
         projectId: project.id,
@@ -293,7 +293,10 @@ describe('story entity revisions repository', () => {
         removedRevisions: 2,
       });
       expect(beliefs.filter((row) => row.state_key === 'reveal:role')).toEqual([]);
-      expect(restoredRelation).toMatchObject({ relation_type: 'ally', strength: 1 });
+      expect(restoredRelation).toMatchObject({
+        relation_type: 'ally',
+        reach_json: { all: true, holders: [] },
+      });
       expect(secondRevert).toMatchObject({ removedRevisions: 0, restoredTargets: 0 });
     } finally {
       await cleanup();

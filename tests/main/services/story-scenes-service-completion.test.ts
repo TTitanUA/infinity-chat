@@ -1118,8 +1118,7 @@ describe('story scenes service completion', () => {
         sourceLabel: 'Анна',
         targetLabel: 'Бен',
         relationType: 'союзник',
-        strength: 3,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
         note: 'Старый контекст.',
       },
       decision: 'approved',
@@ -1135,8 +1134,7 @@ describe('story scenes service completion', () => {
         sourceLabel: 'Бен',
         targetLabel: 'Анна',
         relationType: 'должник',
-        strength: 1,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
         note: '',
       },
       decision: 'approved',
@@ -1146,7 +1144,11 @@ describe('story scenes service completion', () => {
     const storySceneRelationExtractor = {
       extract: vi.fn(),
       regenerate: vi.fn(async () => ({
-        result: { ...change1.result, relationType: 'соперник', strength: 7 },
+        result: {
+          ...change1.result,
+          relationType: 'соперник',
+          reachJson: { all: false, holders: [] },
+        },
         relation: 'new' as const,
         action: 'create' as const,
       })),
@@ -1170,7 +1172,7 @@ describe('story scenes service completion', () => {
     expect(result.review.relationChanges[0]).toMatchObject({
       id: 'rel-1',
       decision: 'approved',
-      result: { relationType: 'соперник', strength: 7 },
+      result: { relationType: 'соперник', reachJson: { all: false, holders: [] } },
     });
     expect(result.review.relationChanges[1]).toEqual(change2);
   });
@@ -1187,8 +1189,7 @@ describe('story scenes service completion', () => {
         sourceLabel: 'Анна',
         targetLabel: 'Бен',
         relationType: 'союзник',
-        strength: 3,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
         note: '',
       },
       decision: 'approved',

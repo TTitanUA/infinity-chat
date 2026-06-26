@@ -32,11 +32,10 @@ export async function persistStoryHubRelationProfiles({
       const created = await createRelation({
         attributes: profile.attributes,
         projectId,
+        reachJson: profile.secret ? { all: false, holders: [] } : { all: true, holders: [] },
         relationType: profile.relationType,
         sourceEntityId: profile.sourceEntityId,
-        strength: profile.strength,
         targetEntityId: profile.targetEntityId,
-        visibility: profile.visibility,
       });
 
       // Seed each side's durable L2 attitude (holder→target) when the extractor proposed one.

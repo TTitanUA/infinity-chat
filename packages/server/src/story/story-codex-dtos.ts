@@ -15,6 +15,7 @@ import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
 import { storyEntityKindIdSchema } from '@shared/story-codex';
 import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
+import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 import { storySubjectiveValueSchema } from '@shared/story-subjective';
 
 export function mapStoryCodexEntityKind(
@@ -143,15 +144,16 @@ function mapStoryCodexEventLink(
 export function mapStoryCodexRelation(
   row: StoryRelationRow,
 ): IpcResponse<'storyCodex:listRelations'>[number] {
+  const reach = normalizeStoryReach(decodeJson<JsonValue>(row.reach_json));
+
   return {
     id: row.id,
     projectId: row.project_id,
     sourceEntityId: row.source_entity_id,
     targetEntityId: row.target_entity_id,
     relationType: row.relation_type,
-    strength: row.strength,
     status: row.status,
-    visibility: row.visibility,
+    reachJson: { all: reach.all, holders: [...reach.holders] },
     attributes: decodeJson<JsonValue>(row.attributes_json),
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),

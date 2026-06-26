@@ -14,6 +14,7 @@ import type {
 } from '@main/db/schema';
 import type { ProviderAdapter } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
+import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import { formatStorySceneActiveGoalTexts, type StoryMechanicsState } from '@shared/story-state';
@@ -339,9 +340,8 @@ function toStoryObjectiveRelation(row: StoryRelationRow): StoryObjectiveRelation
     sourceEntityId: row.source_entity_id,
     targetEntityId: row.target_entity_id,
     relationType: row.relation_type,
-    strength: row.strength,
     summary: readStoryRelationSummary(row.attributes_json),
-    visibility: row.visibility,
+    reach: normalizeStoryReach(decodeJson<JsonValue>(row.reach_json)),
   };
 }
 

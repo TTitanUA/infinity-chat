@@ -100,8 +100,7 @@ export type CreateStoryCodexRelationInput = {
   readonly sourceEntityId: string;
   readonly targetEntityId: string;
   readonly relationType: string;
-  readonly strength?: number;
-  readonly visibility?: StoryRelationRow['visibility'];
+  readonly reachJson?: unknown;
   readonly attributes?: unknown;
 };
 
@@ -109,8 +108,7 @@ export type UpdateStoryCodexRelationInput = {
   readonly projectId: string;
   readonly id: string;
   readonly relationType?: string;
-  readonly strength?: number;
-  readonly visibility?: StoryRelationRow['visibility'];
+  readonly reachJson?: unknown;
   readonly status?: Exclude<StoryRelationRow['status'], 'deleted'>;
   readonly attributes?: unknown;
 };
@@ -334,9 +332,8 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
           source_entity_id: input.sourceEntityId,
           target_entity_id: input.targetEntityId,
           relation_type: input.relationType,
-          strength: input.strength ?? 0,
           status: 'active',
-          visibility: input.visibility ?? 'assistant-visible',
+          reach_json: jsonb(input.reachJson ?? { all: true, holders: [] }),
           attributes_json: jsonb(input.attributes ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
@@ -350,8 +347,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
         .updateTable('story_relations')
         .set({
           ...(input.relationType === undefined ? {} : { relation_type: input.relationType }),
-          ...(input.strength === undefined ? {} : { strength: input.strength }),
-          ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
+          ...(input.reachJson === undefined ? {} : { reach_json: jsonb(input.reachJson) }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.attributes === undefined ? {} : { attributes_json: jsonb(input.attributes) }),
           updated_at: nowIso(),

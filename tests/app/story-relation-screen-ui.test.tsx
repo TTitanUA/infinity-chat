@@ -49,8 +49,7 @@ describe('story relation screen UI', () => {
           summary: 'Анна доверяет дому.',
         },
         relationType: 'живет рядом',
-        strength: 12,
-        visibility: 'user-visible',
+        reachJson: { all: true, holders: [] },
       }),
     );
 
@@ -77,16 +76,17 @@ describe('story relation screen UI', () => {
     expect(screen.getAllByText('Дом (LC_DOM_1)').length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText('Тип связи'), { target: { value: 'старшие друзья' } });
-    fireEvent.change(screen.getByLabelText('Сила связи'), { target: { value: '42' } });
+    fireEvent.click(screen.getByLabelText('Приватная (секрет)'));
     fireEvent.change(screen.getByLabelText('Сводка'), {
       target: { value: 'Анна прячет письмо в доме.' },
     });
     fireEvent.submit(screen.getByLabelText('Тип связи').closest('form') as HTMLFormElement);
 
     expect(onFormChange).toHaveBeenCalledWith({ relationType: 'старшие друзья' });
-    expect(onFormChange).toHaveBeenCalledWith({ strength: '42' });
+    expect(onFormChange).toHaveBeenCalledWith({ secret: true });
     expect(onAttributesChange).toHaveBeenCalledWith({ summary: 'Анна прячет письмо в доме.' });
-    // Dead authoring fields and the visibility select are gone from the editor.
+    // Dead authoring fields and the old strength/visibility controls are gone from the editor.
+    expect(screen.queryByLabelText('Сила связи')).toBeNull();
     expect(screen.queryByLabelText('Видимость')).toBeNull();
     expect(screen.queryByLabelText('Динамика')).toBeNull();
     expect(screen.queryByLabelText('Заметки')).toBeNull();
@@ -228,8 +228,7 @@ function relation(overrides: Partial<StoryRelation> = {}): StoryRelation {
     targetEntityId: 'location-house',
     relationType: 'живет рядом',
     summary: '',
-    strength: 0,
-    visibility: 'assistant-visible',
+    reachJson: { all: true, holders: [] },
     attributes: {},
     createdAt: timestamp,
     updatedAt: timestamp,

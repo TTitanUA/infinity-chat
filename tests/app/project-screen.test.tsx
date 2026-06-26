@@ -348,12 +348,11 @@ function storyCodexRelation(overrides: Partial<StoryCodexRelation> = {}): StoryC
     id: 'relation-1',
     projectId: 'project-1',
     relationType: 'связь',
+    reachJson: { all: true, holders: [] },
     sourceEntityId: 'character-maxim',
     status: 'active',
-    strength: 30,
     targetEntityId: 'location-house',
     updatedAt: '2026-05-18T07:52:00.000Z',
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }
@@ -1102,11 +1101,10 @@ function renderProjectRoute({
           attributes: input.attributes ?? {},
           id: `relation-${currentStoryRelations.length + 1}`,
           projectId: input.projectId,
+          reachJson: input.reachJson ?? { all: true, holders: [] },
           relationType: input.relationType,
           sourceEntityId: input.sourceEntityId,
-          strength: input.strength ?? 0,
           targetEntityId: input.targetEntityId,
-          visibility: input.visibility ?? 'assistant-visible',
         });
 
         currentStoryRelations = [created, ...currentStoryRelations];
@@ -1129,11 +1127,8 @@ function renderProjectRoute({
             ? { relationType: input.relationType }
             : {}),
           ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
-          ...('strength' in input && input.strength !== undefined
-            ? { strength: input.strength }
-            : {}),
-          ...('visibility' in input && input.visibility !== undefined
-            ? { visibility: input.visibility }
+          ...('reachJson' in input && input.reachJson !== undefined
+            ? { reachJson: input.reachJson }
             : {}),
           updatedAt: '2026-05-18T08:00:00.000Z',
         } satisfies StoryCodexRelation;
@@ -4647,28 +4642,21 @@ describe('ProjectScreen', () => {
     fireEvent.change(screen.getByLabelText('Тип связи'), {
       target: { value: 'старший конфликт' },
     });
-    fireEvent.change(screen.getByLabelText('Сила связи'), {
-      target: { value: '62' },
-    });
+    fireEvent.click(screen.getByLabelText('Приватная (секрет)'));
     fireEvent.change(screen.getByLabelText('Сводка'), {
       target: { value: 'Максим обижен, Алина пытается сохранить тепло.' },
-    });
-    fireEvent.change(screen.getByLabelText('Динамика'), {
-      target: { value: 'ревность; забота; дистанция' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить связь' }));
 
     await waitFor(() => {
       expect(storyCodexUpdateRelation).toHaveBeenCalledWith({
         attributes: expect.objectContaining({
-          dynamics: 'ревность; забота; дистанция',
           summary: 'Максим обижен, Алина пытается сохранить тепло.',
         }),
         id: 'relation-siblings',
         projectId: 'project-1',
         relationType: 'старший конфликт',
-        strength: 62,
-        visibility: 'assistant-visible',
+        reachJson: { all: false, holders: [] },
       });
     });
 
@@ -4940,11 +4928,10 @@ describe('ProjectScreen', () => {
           attributes: input.attributes ?? {},
           id: `generated-relation-${createdRelationIndex}`,
           projectId: input.projectId,
+          reachJson: input.reachJson ?? { all: true, holders: [] },
           relationType: input.relationType,
           sourceEntityId: input.sourceEntityId,
-          strength: input.strength ?? 0,
           targetEntityId: input.targetEntityId,
-          visibility: input.visibility ?? 'assistant-visible',
         });
       },
     );
@@ -5309,7 +5296,7 @@ describe('ProjectScreen', () => {
           sourceNodeId: expect.stringMatching(/^relation-candidate-\d+-/u),
           storyRelationProfileVersion: 1,
         }),
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
       }),
     );
     expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
@@ -5471,11 +5458,10 @@ describe('ProjectScreen', () => {
           attributes: input.attributes ?? {},
           id: `generated-group-relation-${createdRelationIndex}`,
           projectId: input.projectId,
+          reachJson: input.reachJson ?? { all: true, holders: [] },
           relationType: input.relationType,
           sourceEntityId: input.sourceEntityId,
-          strength: input.strength ?? 0,
           targetEntityId: input.targetEntityId,
-          visibility: input.visibility ?? 'assistant-visible',
         });
       },
     );
@@ -5845,11 +5831,10 @@ describe('ProjectScreen', () => {
           attributes: input.attributes ?? {},
           id: `generated-location-relation-${createdRelationIndex}`,
           projectId: input.projectId,
+          reachJson: input.reachJson ?? { all: true, holders: [] },
           relationType: input.relationType,
           sourceEntityId: input.sourceEntityId,
-          strength: input.strength ?? 0,
           targetEntityId: input.targetEntityId,
-          visibility: input.visibility ?? 'assistant-visible',
         });
       },
     );
@@ -6171,11 +6156,10 @@ describe('ProjectScreen', () => {
           attributes: input.attributes ?? {},
           id: `generated-location-topology-relation-${createdRelationIndex}`,
           projectId: input.projectId,
+          reachJson: input.reachJson ?? { all: true, holders: [] },
           relationType: input.relationType,
           sourceEntityId: input.sourceEntityId,
-          strength: input.strength ?? 0,
           targetEntityId: input.targetEntityId,
-          visibility: input.visibility ?? 'assistant-visible',
         });
       },
     );
@@ -6484,11 +6468,10 @@ describe('ProjectScreen', () => {
           attributes: input.attributes ?? {},
           id: `generated-canon-relation-${createdRelationIndex}`,
           projectId: input.projectId,
+          reachJson: input.reachJson ?? { all: true, holders: [] },
           relationType: input.relationType,
           sourceEntityId: input.sourceEntityId,
-          strength: input.strength ?? 0,
           targetEntityId: input.targetEntityId,
-          visibility: input.visibility ?? 'assistant-visible',
         });
       },
     );

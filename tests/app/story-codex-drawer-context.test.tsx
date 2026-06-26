@@ -191,12 +191,11 @@ function relation(overrides: Partial<StoryCodexRelation> = {}): StoryCodexRelati
     id: 'relation-1',
     projectId: 'project-1',
     relationType: 'доверяет',
+    reachJson: { all: true, holders: [] },
     sourceEntityId: 'anna',
     status: 'active',
-    strength: 1,
     targetEntityId: 'anna',
     updatedAt: timestamp,
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

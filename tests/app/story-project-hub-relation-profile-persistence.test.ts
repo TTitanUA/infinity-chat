@@ -13,13 +13,12 @@ const profile = (overrides: Partial<StoryHubRelationProfile> = {}): StoryHubRela
   label: 'Бабушка и дедушка',
   profileProse: 'Их связь держится на быте, привычке и старой недосказанности.',
   relationType: 'супруги',
+  secret: false,
   sourceEntityId: 'character-grandma',
   sourcePerspective: null,
-  strength: 75,
   summary: 'Бабушка и дедушка давно вместе, но спорят о прошлом.',
   targetEntityId: 'character-grandpa',
   targetPerspective: null,
-  visibility: 'assistant-visible',
   ...overrides,
 });
 
@@ -31,12 +30,11 @@ const storyRelation = (
   id: 'relation-grandma-grandpa',
   projectId: 'project-1',
   relationType: 'супруги',
+  reachJson: { all: true, holders: [] },
   sourceEntityId: 'character-grandma',
   status: 'active',
-  strength: 75,
   targetEntityId: 'character-grandpa',
   updatedAt: '2026-06-07T00:00:00.000Z',
-  visibility: 'assistant-visible',
   ...overrides,
 });
 
@@ -51,7 +49,6 @@ describe('story-project-hub-relation-profile-persistence', () => {
         profileProse: 'Брат и сестра спорят, но прикрывают друг друга.',
         relationType: 'брат и сестра',
         sourceEntityId: 'character-maxim',
-        strength: 65,
         summary: 'Максим и Алина действуют как семейная команда.',
         targetEntityId: 'character-alina',
       }),
@@ -67,7 +64,6 @@ describe('story-project-hub-relation-profile-persistence', () => {
           id: 'relation-maxim-alina',
           relationType: 'брат и сестра',
           sourceEntityId: 'character-maxim',
-          strength: 65,
           targetEntityId: 'character-alina',
         }),
       );
@@ -92,22 +88,20 @@ describe('story-project-hub-relation-profile-persistence', () => {
         tension: 'семейные тайны не проговариваются',
       },
       projectId: 'project-1',
+      reachJson: { all: true, holders: [] },
       relationType: 'супруги',
       sourceEntityId: 'character-grandma',
-      strength: 75,
       targetEntityId: 'character-grandpa',
-      visibility: 'assistant-visible',
     });
     expect(createRelation).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
         attributes: { dynamics: 'детская команда', profileStatus: 'candidate' },
         projectId: 'project-1',
+        reachJson: { all: true, holders: [] },
         relationType: 'брат и сестра',
         sourceEntityId: 'character-maxim',
-        strength: 65,
         targetEntityId: 'character-alina',
-        visibility: 'assistant-visible',
       }),
     );
     expect(JSON.stringify(createRelation.mock.calls.map(([input]) => input))).not.toMatch(
@@ -115,8 +109,10 @@ describe('story-project-hub-relation-profile-persistence', () => {
     );
   });
 
-  it('passes proposed visibility and seeds both per-side perspectives into L2', async () => {
-    const createRelation = vi.fn(async () => storyRelation({ visibility: 'private' }));
+  it('passes the secret reach and seeds both per-side perspectives into L2', async () => {
+    const createRelation = vi.fn(async () =>
+      storyRelation({ reachJson: { all: false, holders: [] } }),
+    );
     const authorPerspective = vi.fn(async (input: IpcRequest<'storyCodex:authorRelationPerspective'>) => ({
       ...input,
       band: input.band ?? null,
@@ -127,7 +123,7 @@ describe('story-project-hub-relation-profile-persistence', () => {
       createRelation,
       profiles: [
         profile({
-          visibility: 'private',
+          secret: true,
           sourcePerspective: { band: 2, summary: 'Бабушка опекает деда.' },
           targetPerspective: { band: -1, summary: 'Дед ворчит на опеку.' },
         }),
@@ -136,7 +132,7 @@ describe('story-project-hub-relation-profile-persistence', () => {
     });
 
     expect(createRelation).toHaveBeenCalledWith(
-      expect.objectContaining({ visibility: 'private' }),
+      expect.objectContaining({ reachJson: { all: false, holders: [] } }),
     );
     expect(authorPerspective).toHaveBeenCalledTimes(2);
     expect(authorPerspective).toHaveBeenCalledWith({

@@ -62,8 +62,7 @@ describe('Story repositories', () => {
         sourceEntityId: alice.id,
         targetEntityId: order.id,
         relationType: 'owes-favor',
-        strength: 2,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
         attributes: { reason: 'saved-archive' },
       });
 
@@ -111,7 +110,7 @@ describe('Story repositories', () => {
           source_entity_id: alice.id,
           target_entity_id: order.id,
           relation_type: 'owes-favor',
-          strength: 2,
+          reach_json: { all: true, holders: [] },
           attributes_json: { reason: 'saved-archive' },
         }),
       ]);

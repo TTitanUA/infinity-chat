@@ -262,13 +262,20 @@ export const storyCompletionVisibilitySchema = z.enum([
   'user-visible',
 ]);
 
+// Модель знания связи в плане завершения (Ф2): кто её знает. all=true → мирознаемое; иначе holders.
+const storyCompletionReachSchema = z
+  .object({
+    all: z.boolean(),
+    holders: z.array(storyIdSchema).default([]),
+  })
+  .strict();
+
 export const storyCompletionExistingRelationSchema = z
   .object({
     id: storyIdSchema,
     sourceEntityId: storyIdSchema,
     targetEntityId: storyIdSchema,
     relationType: trimmedStringSchema.min(1).max(120),
-    strength: z.number().int().min(0).max(10).default(0),
   })
   .strict();
 
@@ -279,8 +286,7 @@ export const storyCompletionRelationChangeResultSchema = z
     sourceLabel: trimmedStringSchema.min(1).max(200),
     targetLabel: trimmedStringSchema.min(1).max(200),
     relationType: trimmedStringSchema.min(1).max(120),
-    strength: z.number().int().min(0).max(10).default(0),
-    visibility: storyCompletionVisibilitySchema.default('assistant-visible'),
+    reachJson: storyCompletionReachSchema.default({ all: true, holders: [] }),
     note: codexFieldTextSchema.default(''),
   })
   .strict();

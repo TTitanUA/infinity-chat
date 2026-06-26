@@ -30,13 +30,12 @@ function relation(overrides: Partial<StoryRelationRow> = {}): StoryRelationRow {
     created_at: timestamp,
     id: 'rel',
     project_id: 'project-1',
+    reach_json: { all: true, holders: [] },
     relation_type: 'союзник',
     source_entity_id: 'anna',
     status: 'active',
-    strength: 3,
     target_entity_id: 'max',
     updated_at: timestamp,
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }
@@ -54,26 +53,14 @@ function repositoriesWith(input: {
   } as never;
 }
 
-describe('buildStoryCanonContext relation theme-entity guard', () => {
-  it('excludes relations whose endpoint is a rule/quest theme entity, keeps actor relations', async () => {
+describe('buildStoryCanonContext', () => {
+  it('keeps relations out of the canon block (Ф2: relations are per-holder, off-canon)', async () => {
     const entities = [
       storyEntity({ id: 'anna', label: 'Анна', ref_slug: 'CH_ANNA_1' }),
       storyEntity({ id: 'max', label: 'Макс', ref_slug: 'CH_MAX_1' }),
-      storyEntity({
-        id: 'rule-1',
-        kind_id: 'rule',
-        label: 'Жанр истории — психологический реализм',
-        ref_slug: 'CN_GENRE_1',
-      }),
     ];
     const relations = [
       relation({ id: 'r-ok', source_entity_id: 'anna', target_entity_id: 'max' }),
-      relation({
-        id: 'r-leak',
-        source_entity_id: 'rule-1',
-        target_entity_id: 'max',
-        relation_type: 'определение природы',
-      }),
     ];
 
     const context = await buildStoryCanonContext({
@@ -83,12 +70,12 @@ describe('buildStoryCanonContext relation theme-entity guard', () => {
       entities,
     });
 
-    expect(context.relationCount).toBe(1);
     const content = context.message?.content ?? '';
+    // Сущности в каноне есть...
     expect(content).toContain('Анна');
-    expect(content).toContain('союзник');
-    // The rule-targeted relation never reaches the writer's "Связи:" block.
-    expect(content).not.toContain('определение природы');
-    expect(content).not.toContain('психологический реализм → ');
+    // ...а связи — нет: канон = плоские мирознаемые факты, связи живут per-holder (Ф2/П5).
+    expect(content).not.toContain('Связи:');
+    expect(content).not.toContain('союзник');
+    expect(content).not.toContain('->');
   });
 });

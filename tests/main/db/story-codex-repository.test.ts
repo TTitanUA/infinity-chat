@@ -51,8 +51,7 @@ describe('story codex repository', () => {
         sourceEntityId: anna.id,
         targetEntityId: player.id,
         relationType: 'neighbor',
-        strength: 2,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
       });
 
       const updatedEntity = await repos.storyCodex.updateEntity({
@@ -73,7 +72,7 @@ describe('story codex repository', () => {
       const updatedRelation = await repos.storyCodex.updateRelation({
         projectId: project.id,
         id: relation.id,
-        strength: 3,
+        reachJson: { all: false, holders: [] },
         attributes: { tension: 'low' },
       });
 
@@ -91,7 +90,7 @@ describe('story codex repository', () => {
       );
       expect(updatedRelation).toMatchObject({
         id: relation.id,
-        strength: 3,
+        reach_json: { all: false, holders: [] },
         attributes_json: { tension: 'low' },
       });
 

@@ -11,7 +11,6 @@ import {
 } from './story-relation-screen-ui';
 import {
   canHoldStoryRelationPerspective,
-  clampRelationStrength,
   createRelationAttributes,
   createRelationForm,
   createRelationPerspectiveDraft,
@@ -200,7 +199,7 @@ export function StoryRelationScreen({
         id: relation.id,
         projectId,
         relationType,
-        strength: clampRelationStrength(Number.parseInt(form.strength, 10)),
+        reachJson: form.secret ? { all: false, holders: [] } : { all: true, holders: [] },
       });
 
       // Persist per-side starting attitudes (durable L2) only when the author edited them, and only

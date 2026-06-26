@@ -17,7 +17,6 @@ const candidate = (
   sourceEntityId: 'character-nika',
   sourceLabel: 'Ника (CH_NIKA_1)',
   sourceRefSlug: 'CH_NIKA_1',
-  strength: 45,
   targetEntityId: 'location-house',
   targetLabel: 'Дом (LOC_HOUSE_1)',
   targetRefSlug: 'LOC_HOUSE_1',
@@ -36,7 +35,6 @@ describe('story-project-hub-relation-profile-parser', () => {
               evidence: 'Она живет в доме у маяка.',
               relationType: 'летняя база',
               sourceEntityId: 'wrong-source',
-              strength: '200',
               summary: '',
               targetEntityId: 'wrong-target',
               tension: 'Дом связан с запретом на подпол.',
@@ -57,25 +55,23 @@ describe('story-project-hub-relation-profile-parser', () => {
       },
       label: 'Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): летняя база',
       relationType: 'летняя база',
+      secret: false,
       sourceEntityId: 'character-nika',
       sourcePerspective: null,
-      strength: 100,
       summary: 'Дом задает летнюю базу Ники.',
       targetEntityId: 'location-house',
       targetPerspective: null,
-      visibility: 'assistant-visible',
     } satisfies NormalizedRelationProfile);
   });
 
-  it('reads relation visibility and both per-side perspectives', () => {
+  it('reads the secret flag and both per-side perspectives', () => {
     const normalized = parseRelationProfileNormalizationToolCall(
       JSON.stringify({
         tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
         relation: {
           relationType: 'тайный союз',
-          strength: 70,
+          secret: true,
           summary: 'Ника и дом связаны тайным укрытием.',
-          visibility: 'private',
           sourcePerspective: { summary: 'Ника считает дом единственным убежищем.', band: 3 },
           targetPerspective: 'Дом — нейтральная декорация.',
         },
@@ -84,20 +80,35 @@ describe('story-project-hub-relation-profile-parser', () => {
     );
 
     expect(normalized).toMatchObject({
-      visibility: 'private',
+      secret: true,
       sourcePerspective: { band: 3, summary: 'Ника считает дом единственным убежищем.' },
       // A bare string perspective is accepted (lenient), band defaults to null.
       targetPerspective: { band: null, summary: 'Дом — нейтральная декорация.' },
     });
   });
 
-  it('defaults to assistant-visible and null perspectives for unknown/missing values', () => {
+  it('treats a legacy "private" visibility string as secret', () => {
+    const normalized = parseRelationProfileNormalizationToolCall(
+      JSON.stringify({
+        tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
+        relation: {
+          relationType: 'тайный союз',
+          summary: 'Ника и дом связаны тайным укрытием.',
+          visibility: 'private',
+        },
+      }),
+      candidate(),
+    );
+
+    expect(normalized).toMatchObject({ secret: true });
+  });
+
+  it('defaults to a non-secret relation and null perspectives for unknown/missing values', () => {
     const normalized = parseRelationProfileNormalizationToolCall(
       JSON.stringify({
         tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
         relation: {
           relationType: 'сосед',
-          strength: 10,
           summary: 'Соседи по двору.',
           visibility: 'totally-bogus',
           sourcePerspective: { summary: '' },
@@ -107,26 +118,24 @@ describe('story-project-hub-relation-profile-parser', () => {
     );
 
     expect(normalized).toMatchObject({
-      visibility: 'assistant-visible',
+      secret: false,
       sourcePerspective: null,
       targetPerspective: null,
     });
   });
 
-  it('falls back to candidate relation type, evidence and strength when profile is sparse', () => {
+  it('falls back to candidate relation type and evidence when profile is sparse', () => {
     const normalized = parseRelationProfileNormalizationToolCall(
       JSON.stringify({
         tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
         relation: {
           dynamics: '',
-          strength: '-250',
           summary: '',
         },
       }),
       candidate({
         evidence: 'Текст прямо связывает Нику и дом.',
         relationType: 'место жизни',
-        strength: -15,
       }),
     );
 
@@ -140,7 +149,6 @@ describe('story-project-hub-relation-profile-parser', () => {
       label: 'Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): место жизни',
       relationType: 'место жизни',
       sourceEntityId: 'character-nika',
-      strength: -100,
       summary: 'Текст прямо связывает Нику и дом.',
       targetEntityId: 'location-house',
     });

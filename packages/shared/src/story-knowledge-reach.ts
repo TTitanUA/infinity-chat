@@ -59,3 +59,25 @@ export function reachFromAttributeVisibility(visibility: StoryAttributeVisibilit
 export function reachFromEntityVisibility(visibility: StoryEntityVisibility): StoryReach {
   return visibility === 'private' ? reachPrivate() : reachWorldKnown();
 }
+
+/**
+ * Прочитать reach из персистентного JSON (`reach_json` связи и т.п.). Снисходительно: объект с
+ * `all === true` → мирознаемое; иначе приватный reach с holders-массивом строк (дедуп, пустые
+ * отброшены). Любой мусор/`null` → мирознаемое (консервативно для связей: дефолт виден, как раньше
+ * не-private). Не теряем данные при кривом JSON.
+ */
+export function normalizeStoryReach(value: unknown): StoryReach {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+
+    if (record.all === false) {
+      const holders = Array.isArray(record.holders)
+        ? record.holders.filter((id): id is string => typeof id === 'string')
+        : [];
+
+      return reachSharedWith(holders);
+    }
+  }
+
+  return reachWorldKnown();
+}

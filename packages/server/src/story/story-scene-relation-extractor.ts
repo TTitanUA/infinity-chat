@@ -29,7 +29,7 @@ import { isStoryThemeEntityKindId } from './story-runtime-context';
  * relation directories, and proposes new / refined objective-layer relations as
  * `StoryCompletionRelationChange` candidates. Source/target are resolved to entity ids
  * deterministically (refSlug or name); existing relations are matched by the resolved
- * source→target→type triple. The model writes only the type/strength/note prose.
+ * source→target→type triple. The model writes only the type/note prose.
  */
 
 export type StorySceneRelationExtractorResult = {
@@ -57,15 +57,11 @@ export type StorySceneRelationExtractor = {
   ) => Promise<StorySceneRelationRegenerateResult>;
 };
 
-const relationVisibilityValues = ['private', 'assistant-visible', 'user-visible'] as const;
-
 const relationExtractionItemSchema = z
   .object({
     source: z.string().trim().min(1).max(200),
     target: z.string().trim().min(1).max(200),
     relationType: z.string().trim().min(1).max(120),
-    strength: z.coerce.number().int().min(0).max(10).optional(),
-    visibility: z.string().trim().optional(),
     note: z.string().trim().max(2000).optional(),
     relation: z.string().trim().optional(),
   })
@@ -164,15 +160,14 @@ export function buildStorySceneRelationExtractionPrompt(input: {
 
   return [
     'Извлеки из завершённой сцены новые и изменившиеся объективные связи между сущностями.',
-    'source и target — это имена или refSlug сущностей строго из справочника. relationType — короткий тип связи.',
-    'strength — целое 0..10 (насколько сильна связь). visibility: private, assistant-visible или user-visible.',
+    'source = holder (от чьего лица связь), target — о ком. И то и другое — имена или refSlug строго из справочника. relationType — короткий тип связи.',
     'note — короткая ОБЪЕКТИВНАЯ сводка связи: кто кому кто, суть и как она влияет на поведение. Это единственный текст связи, который попадёт в контекст сцены к персонажам, поэтому делай его самодостаточным и нейтральным (без чувств одной стороны).',
     'Если связь уже существует и сцена её уточняет/усиливает — relation "refinement" или "evolution".',
     'Если связь уже полностью отражена — relation "duplicate". Если противоречит или ты не уверен — relation "conflict".',
     'Для новых связей используй relation "new". Допустимые relation: new, refinement, evolution, duplicate, conflict.',
     'Если новых или изменившихся связей нет, верни {"relations":[]}.',
     'Формат строго JSON:',
-    '{"relations":[{"source":"имя или refSlug","target":"имя или refSlug","relationType":"союзник","strength":3,"visibility":"assistant-visible","note":"объективная суть связи: кто кому кто и как влияет на поведение","relation":"new"}]}',
+    '{"relations":[{"source":"имя или refSlug","target":"имя или refSlug","relationType":"союзник","note":"объективная суть связи: кто кому кто и как влияет на поведение","relation":"new"}]}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -249,11 +244,11 @@ export function buildStorySceneRelationRegeneratePrompt(
   return [
     'Перегенерируй одну объективную связь на основе сцены и текущего черновика.',
     `Стороны связи зафиксированы: source = ${result.sourceLabel}, target = ${result.targetLabel}. Не меняй их.`,
-    'relationType — короткий тип связи. strength — целое 0..10. visibility: private, assistant-visible или user-visible.',
+    'relationType — короткий тип связи.',
     'note — короткая объективная сводка связи (кто кому кто, суть и как влияет на поведение): единственный текст связи, который уходит персонажам в контекст. Нейтрально и самодостаточно.',
     'relation выбирай из: new, refinement, evolution, duplicate, conflict.',
     'Формат строго JSON:',
-    '{"change":{"relationType":"союзник","strength":3,"visibility":"assistant-visible","note":"объективная суть связи: кто кому кто и как влияет на поведение","relation":"refinement"}}',
+    '{"change":{"relationType":"союзник","note":"объективная суть связи: кто кому кто и как влияет на поведение","relation":"refinement"}}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -299,11 +294,6 @@ export function parseStorySceneRelationRegeneration(
     result: {
       ...candidate.result,
       relationType: (data.relationType ?? '').trim() || candidate.result.relationType,
-      strength: data.strength ?? candidate.result.strength,
-      visibility:
-        data.visibility === undefined
-          ? candidate.result.visibility
-          : normalizeRelationVisibility(data.visibility),
       note: data.note ?? candidate.result.note,
     },
   });
@@ -340,7 +330,6 @@ function buildRelationChangeCandidate(
 
   const existing = existingByTriple.get(relationTripleKey(source.id, target.id, data.relationType));
   const { relation, action } = classifyRelationChange(data.relation, existing !== undefined);
-  const visibility = normalizeRelationVisibility(data.visibility);
 
   return storyCompletionRelationChangeSchema.parse({
     id: createId(),
@@ -354,7 +343,6 @@ function buildRelationChangeCandidate(
             sourceEntityId: existing.source_entity_id,
             targetEntityId: existing.target_entity_id,
             relationType: existing.relation_type,
-            strength: existing.strength,
           },
     result: {
       sourceEntityId: source.id,
@@ -362,8 +350,8 @@ function buildRelationChangeCandidate(
       sourceLabel: source.name.trim() || source.label,
       targetLabel: target.name.trim() || target.label,
       relationType: data.relationType,
-      strength: data.strength ?? existing?.strength ?? 0,
-      visibility,
+      // reachJson не извлекаем: новые связи по умолчанию мирознаемы; секретность — осознанный акт
+      // автора/игры (фаза reach-уточнений), а не авто-вывод экстрактора.
       note: data.note ?? '',
     },
     decision: 'approved',
@@ -391,23 +379,6 @@ function classifyRelationChange(
   const action = relation === 'duplicate' || relation === 'conflict' ? 'skip' : 'update';
 
   return { relation, action };
-}
-
-function normalizeRelationVisibility(
-  value: string | undefined,
-): StoryCompletionRelationChange['result']['visibility'] {
-  const lowered = value?.trim().toLocaleLowerCase('en');
-  const matched = relationVisibilityValues.find((entry) => entry === lowered);
-
-  if (matched !== undefined) {
-    return matched;
-  }
-
-  if (lowered === 'public' || lowered === 'user') {
-    return 'user-visible';
-  }
-
-  return 'assistant-visible';
 }
 
 function indexRelationsByTriple(

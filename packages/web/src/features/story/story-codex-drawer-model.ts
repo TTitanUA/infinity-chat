@@ -39,10 +39,9 @@ export type StoryCodexEventDraft = {
 export type StoryCodexRelationDraft = {
   readonly id: string | null;
   readonly relationType: string;
+  readonly secret: boolean;
   readonly sourceEntityId: string;
-  readonly strength: string;
   readonly targetEntityId: string;
-  readonly visibility: StoryEntityVisibility;
 };
 
 export type StoryCodexEntitySaveInput =
@@ -122,10 +121,9 @@ export function createStoryCodexRelationDraft(
   return {
     id: null,
     relationType: '',
+    secret: false,
     sourceEntityId: characters[0]?.id ?? '',
-    strength: '0',
     targetEntityId: characters[1]?.id ?? characters[0]?.id ?? '',
-    visibility: 'assistant-visible',
   };
 }
 
@@ -135,10 +133,9 @@ export function createStoryCodexRelationEditDraft(
   return {
     id: relation.id,
     relationType: relation.relationType,
+    secret: relation.reachJson.all === false,
     sourceEntityId: relation.sourceEntityId,
-    strength: String(relation.strength),
     targetEntityId: relation.targetEntityId,
-    visibility: relation.visibility,
   };
 }
 
@@ -226,7 +223,9 @@ export function buildStoryCodexRelationSaveInput(
   draft: StoryCodexRelationDraft,
 ): StoryCodexRelationSaveInput | null {
   const relationType = draft.relationType.trim();
-  const strength = toStoryCodexStrength(draft.strength);
+  const reachJson = draft.secret
+    ? { all: false, holders: [] }
+    : { all: true, holders: [] };
 
   if (
     relationType.length === 0 ||
@@ -244,8 +243,7 @@ export function buildStoryCodexRelationSaveInput(
         sourceEntityId: draft.sourceEntityId,
         targetEntityId: draft.targetEntityId,
         relationType,
-        strength,
-        visibility: draft.visibility,
+        reachJson,
       },
     };
   }
@@ -256,8 +254,7 @@ export function buildStoryCodexRelationSaveInput(
       projectId,
       id: draft.id,
       relationType,
-      strength,
-      visibility: draft.visibility,
+      reachJson,
     },
   };
 }
@@ -371,7 +368,7 @@ export function describeStoryCodexRelationContext(
   relation: StoryCodexRelation,
   entitiesById: ReadonlyMap<string, StoryCodexEntity>,
 ): StoryCodexContextDescriptor {
-  if (relation.status !== 'active' || relation.visibility === 'private') {
+  if (relation.status !== 'active' || relation.reachJson.all === false) {
     return {
       description: 'Приватная или архивная связь остается в Codex, но скрыта от нарратора.',
       label: 'Не входит в контекст',
@@ -441,16 +438,6 @@ export function normalizeStoryCodexEventLinks(
     entityId: link.entityId,
     role: link.role.trim() || 'participant',
   }));
-}
-
-function toStoryCodexStrength(value: string): number {
-  const parsed = Number.parseInt(value, 10);
-
-  if (!Number.isFinite(parsed)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, parsed));
 }
 
 function isStoryCodexEntityIncludedInNarratorContext(entity: StoryCodexEntity): boolean {

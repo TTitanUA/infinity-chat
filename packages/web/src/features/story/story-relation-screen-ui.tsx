@@ -135,16 +135,14 @@ export function StoryRelationScreenContent({
               value={form.relationType}
             />
           </label>
-          <label className={styles.field}>
-            <span>Сила связи</span>
-            <TextInput
-              aria-label="Сила связи"
-              max={100}
-              min={-100}
-              onChange={(event) => onFormChange({ strength: event.currentTarget.value })}
-              type="number"
-              value={form.strength}
+          <label className={styles.checkField}>
+            <input
+              aria-label="Приватная (секрет)"
+              checked={form.secret}
+              onChange={(event) => onFormChange({ secret: event.currentTarget.checked })}
+              type="checkbox"
             />
+            <span>Приватная (секрет)</span>
           </label>
         </div>
         <label className={styles.field}>

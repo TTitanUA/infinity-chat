@@ -66,12 +66,11 @@ function relation(overrides: Partial<StoryCodexRelation> = {}): StoryCodexRelati
     id: 'relation-1',
     projectId: 'story-project-1',
     relationType: 'neighbor',
+    reachJson: { all: true, holders: [] },
     sourceEntityId: 'character-anna',
     status: 'active',
-    strength: 1,
     targetEntityId: 'character-player',
     updatedAt: timestamp,
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }
@@ -111,15 +110,19 @@ describe('story codex drawer model', () => {
     expect(createStoryCodexRelationDraft([anna, player])).toEqual({
       id: null,
       relationType: '',
+      secret: false,
       sourceEntityId: 'character-anna',
-      strength: '0',
       targetEntityId: 'character-player',
-      visibility: 'assistant-visible',
     });
     expect(createStoryCodexRelationEditDraft(relation())).toMatchObject({
       id: 'relation-1',
       relationType: 'neighbor',
-      strength: '1',
+      secret: false,
+    });
+    expect(
+      createStoryCodexRelationEditDraft(relation({ reachJson: { all: false, holders: [] } })),
+    ).toMatchObject({
+      secret: true,
     });
   });
 
@@ -177,7 +180,7 @@ describe('story codex drawer model', () => {
     });
   });
 
-  it('builds event and relation save inputs with trimming, defaults and strength clamping', () => {
+  it('builds event and relation save inputs with trimming, defaults and reach mapping', () => {
     expect(
       buildStoryCodexEventSaveInput('story-project-1', 'scene-1', {
         entityLinks: [
@@ -230,39 +233,35 @@ describe('story codex drawer model', () => {
       buildStoryCodexRelationSaveInput('story-project-1', {
         id: null,
         relationType: ' trust ',
+        secret: false,
         sourceEntityId: 'character-anna',
-        strength: '500',
         targetEntityId: 'character-player',
-        visibility: 'assistant-visible',
       }),
     ).toEqual({
       action: 'create',
       input: {
         projectId: 'story-project-1',
+        reachJson: { all: true, holders: [] },
         relationType: 'trust',
         sourceEntityId: 'character-anna',
-        strength: 100,
         targetEntityId: 'character-player',
-        visibility: 'assistant-visible',
       },
     });
     expect(
       buildStoryCodexRelationSaveInput('story-project-1', {
         id: 'relation-1',
         relationType: ' neighbor ',
+        secret: true,
         sourceEntityId: 'character-anna',
-        strength: 'bad',
         targetEntityId: 'character-player',
-        visibility: 'private',
       }),
     ).toEqual({
       action: 'update',
       input: {
         id: 'relation-1',
         projectId: 'story-project-1',
+        reachJson: { all: false, holders: [] },
         relationType: 'neighbor',
-        strength: 0,
-        visibility: 'private',
       },
     });
   });
@@ -359,7 +358,10 @@ describe('story codex drawer model', () => {
       tone: 'success',
     });
     expect(
-      describeStoryCodexRelationContext(relation({ visibility: 'private' }), entitiesById),
+      describeStoryCodexRelationContext(
+        relation({ reachJson: { all: false, holders: [] } }),
+        entitiesById,
+      ),
     ).toEqual({
       description: 'Приватная или архивная связь остается в Codex, но скрыта от нарратора.',
       label: 'Не входит в контекст',

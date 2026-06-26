@@ -129,24 +129,21 @@ describe('story runtime service canon context', () => {
         sourceEntityId: anna.id,
         targetEntityId: courtyard.id,
         relationType: 'CANON_RELATION_GUARDS',
-        strength: 2,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
       });
       await fixture.backend.repositories.storyCodex.createRelation({
         projectId: project.project.id,
         sourceEntityId: anna.id,
         targetEntityId: courtyard.id,
         relationType: 'PRIVATE_RELATION_SECRET',
-        strength: 5,
-        visibility: 'private',
+        reachJson: { all: false, holders: [] },
       });
       await fixture.backend.repositories.storyCodex.createRelation({
         projectId: project.project.id,
         sourceEntityId: anna.id,
         targetEntityId: privateEntity.id,
         relationType: 'RELATION_TO_PRIVATE_ENTITY_SECRET',
-        strength: 4,
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
       });
 
       const result = await fixture.backend.services.storyRuntime.sendTurn(
@@ -185,10 +182,10 @@ describe('story runtime service canon context', () => {
         expect(text).toContain('CANON_CURRENT_EVENT');
         expect(text).toContain(`place=CANON_COURTYARD (${courtyard.ref_slug})`);
         expect(text).toContain(`witness=CANON_ANNA (${anna.ref_slug})`);
-        expect(text).toContain(
-          `CANON_ANNA (${anna.ref_slug}) -> CANON_COURTYARD (${courtyard.ref_slug})`,
-        );
-        expect(text).toContain('CANON_RELATION_GUARDS');
+        // Связи в канон-контекст больше не входят (Ф2/П5): канон = плоские мирознаемые факты,
+        // связи живут per-holder и в общий канон-блок не попадают ни в каком виде.
+        expect(text).not.toContain('Связи:');
+        expect(text).not.toContain('CANON_RELATION_GUARDS');
         expect(text).not.toContain(anna.id);
         expect(text).not.toContain(courtyard.id);
         expect(text).not.toContain('PRIVATE_ENTITY_SECRET');

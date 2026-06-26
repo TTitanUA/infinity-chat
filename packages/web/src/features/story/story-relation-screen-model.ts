@@ -7,11 +7,10 @@ import {
 
 /**
  * Экран связи редактирует **объективный/нейтральный слой** `story_relations` (живая модель мира,
- * решение 4): тип связи, `strength` (объективная авторская база — другая ось, чем живое sentiment),
+ * решение 4): тип связи, `reach` (кто знает связь: общеизвестно/канон vs приватный секрет),
  * и summary (единственный текст, что доходит до модели — в пул ретрива каждого NPC). Прежние
  * dynamics/tension/evidence/notes модель не читала — убраны из редактора (старые значения в json
- * сохраняются). Видимость убрана: связь всегда видна модели (приватность — на атрибутах персонажа,
- * не на связи). Перспектива сторон (как один воспринимает другого) здесь НЕ хранится — это субъектив
+ * сохраняются). Перспектива сторон (как один воспринимает другого) здесь НЕ хранится — это субъектив
  * L2 (holder→target), он копится по ходу игры и виден на экране персонажа (панель «перспективы»).
  * Рантайм-форматтер объективного слоя для ретрива — `@main/story/story-relation-candidates`.
  */
@@ -24,8 +23,8 @@ export type RelationForm = {
     readonly summary: string;
   };
   readonly relationType: string;
+  readonly secret: boolean;
   readonly sourceEntityId: string;
-  readonly strength: string;
   readonly targetEntityId: string;
 };
 
@@ -49,8 +48,8 @@ export function createRelationForm(relation: StoryRelation): RelationForm {
       summary: getRecordString(attributes, 'summary'),
     },
     relationType: relation.relationType,
+    secret: relation.reachJson.all === false,
     sourceEntityId: relation.sourceEntityId,
-    strength: String(relation.strength),
     targetEntityId: relation.targetEntityId,
   };
 }
@@ -146,14 +145,6 @@ export function createRelationAttributes(
   setStringAttribute(attributes, 'summary', form.attributes.summary);
 
   return attributes;
-}
-
-export function clampRelationStrength(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, value));
 }
 
 export function getRelationSaveErrorMessage(error: unknown): string {

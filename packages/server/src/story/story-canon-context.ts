@@ -1,22 +1,19 @@
 import type { Repositories } from '@main/db/repositories';
 import { decodeJson } from '@main/db/json';
-import type { ProjectRow, SessionRow, StoryEntityRow, StoryRelationRow } from '@main/db/schema';
+import type { ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex';
 import type { ProviderChatMessage } from '@main/providers/types';
 import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
-import { isStoryThemeEntityKindId } from './story-runtime-context';
 
 export type StoryCanonContext = {
   readonly message: ProviderChatMessage | null;
   readonly entityCount: number;
   readonly eventCount: number;
-  readonly relationCount: number;
 };
 
 const MAX_CANON_ENTITIES = 80;
 const MAX_CANON_EVENTS = 60;
-const MAX_CANON_RELATIONS = 80;
 
 export async function buildStoryCanonContext(input: {
   readonly repositories: Repositories;
@@ -26,7 +23,7 @@ export async function buildStoryCanonContext(input: {
   readonly semanticQuery?: string;
   readonly semanticRetriever?: StoryCanonSemanticRetriever;
 }): Promise<StoryCanonContext> {
-  const [entities, projectEvents, sessionEvents, relations] = await Promise.all([
+  const [entities, projectEvents, sessionEvents] = await Promise.all([
     input.entities === undefined
       ? input.repositories.storyCodex.listEntities({ projectId: input.project.id })
       : Promise.resolve(input.entities),
@@ -38,7 +35,6 @@ export async function buildStoryCanonContext(input: {
       projectId: input.project.id,
       sessionId: input.session.id,
     }),
-    input.repositories.storyCodex.listRelations({ projectId: input.project.id }),
   ]);
   const semantic = await retrieveSemanticCanon(input);
   const visibleEntities = orderBySemanticIds(
@@ -50,13 +46,11 @@ export async function buildStoryCanonContext(input: {
     [...sessionEvents, ...projectEvents].filter(isCanonEvent),
     semantic?.eventIds,
   ).slice(0, MAX_CANON_EVENTS);
-  const visibleRelations = relations
-    .filter((relation) => isProviderVisibleRelation(relation, entityMap))
-    .slice(0, MAX_CANON_RELATIONS);
+  // Связи в канон НЕ входят (Ф2/П5): канон = плоские мирознаемые факты; связи живут per-holder
+  // (story_relations с reach) и инъектятся как кандидаты/факты per-NPC, не в общий канон-блок.
   const content = formatStoryCanonContext({
     entities: visibleEntities,
     events: visibleEvents,
-    relations: visibleRelations,
     entityMap,
     sessionId: input.session.id,
   });
@@ -65,7 +59,6 @@ export async function buildStoryCanonContext(input: {
     message: content === null ? null : { role: 'system', content },
     entityCount: visibleEntities.length,
     eventCount: visibleEvents.length,
-    relationCount: visibleRelations.length,
   };
 }
 
@@ -132,33 +125,13 @@ function isCanonEvent(event: StoryCodexEventWithLinks): boolean {
   return event.status === 'canon';
 }
 
-function isProviderVisibleRelation(
-  relation: StoryRelationRow,
-  entityMap: ReadonlyMap<string, StoryEntityRow>,
-): boolean {
-  const source = entityMap.get(relation.source_entity_id);
-  const target = entityMap.get(relation.target_entity_id);
-
-  // Лик Rule/Quest: связь с тематической стороной (правило/квест) — «бред», не отдаём её писателю в
-  // канон-контекст «Связи:» (см. [[story-codex-rule-quest-leak]]).
-  return (
-    relation.status === 'active' &&
-    relation.visibility !== 'private' &&
-    source !== undefined &&
-    target !== undefined &&
-    !isStoryThemeEntityKindId(source.kind_id) &&
-    !isStoryThemeEntityKindId(target.kind_id)
-  );
-}
-
 function formatStoryCanonContext(input: {
   readonly entities: readonly StoryEntityRow[];
   readonly events: readonly StoryCodexEventWithLinks[];
-  readonly relations: readonly StoryRelationRow[];
   readonly entityMap: ReadonlyMap<string, StoryEntityRow>;
   readonly sessionId: string;
 }): string | null {
-  if (input.entities.length === 0 && input.events.length === 0 && input.relations.length === 0) {
+  if (input.entities.length === 0 && input.events.length === 0) {
     return null;
   }
 
@@ -168,7 +141,6 @@ function formatStoryCanonContext(input: {
     '',
     ...formatEntities(input.entities),
     ...formatEvents(input.events, input.entityMap, input.sessionId),
-    ...formatRelations(input.relations, input.entityMap),
   ].join('\n');
 }
 
@@ -230,36 +202,6 @@ function requireStoryEntityRefSlug(entity: StoryEntityRow): string {
   }
 
   return refSlug;
-}
-
-function formatRelations(
-  relations: readonly StoryRelationRow[],
-  entityMap: ReadonlyMap<string, StoryEntityRow>,
-): string[] {
-  if (relations.length === 0) {
-    return [];
-  }
-
-  const relationLines = relations
-    .map((relation) => {
-      const source = entityMap.get(relation.source_entity_id);
-      const target = entityMap.get(relation.target_entity_id);
-
-      if (source === undefined || target === undefined) {
-        return null;
-      }
-
-      return `- ${formatCanonEntityRef(source)} -> ${formatCanonEntityRef(
-        target,
-      )}: ${normalizeInlineText(relation.relation_type)} (strength ${relation.strength})`;
-    })
-    .filter((line): line is string => line !== null);
-
-  if (relationLines.length === 0) {
-    return [];
-  }
-
-  return ['Связи:', ...relationLines, ''];
 }
 
 function formatEventLinks(

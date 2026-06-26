@@ -36,13 +36,12 @@ export type RelationExtractionProfile = {
   readonly label: string;
   readonly profileProse: string;
   readonly relationType: string;
+  readonly secret: boolean;
   readonly sourceEntityId: string;
   readonly sourcePerspective: ExtractedRelationPerspective | null;
-  readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
   readonly targetPerspective: ExtractedRelationPerspective | null;
-  readonly visibility: 'assistant-visible' | 'user-visible' | 'private';
 };
 
 export type CharacterExtractionPipelineState =

@@ -51,7 +51,6 @@ export async function recordStoryContextAssemblyJournal(
       storyCanon: {
         entityCount: input.storyCanonContext.entityCount,
         eventCount: input.storyCanonContext.eventCount,
-        relationCount: input.storyCanonContext.relationCount,
         included: input.storyCanonContext.message !== null,
       },
       totalInputTokens: input.report.totalInputTokens,

@@ -306,7 +306,7 @@ export function createStoryMapEdges({
       id: relation.id,
       label: relation.relationType,
       to: relation.targetEntityId,
-      tone: getStoryRelationTone(relation),
+      tone: getStoryRelationTone(),
     }));
 }
 
@@ -552,12 +552,8 @@ function getStoryEntityTypeLabel(kindId: StoryCodexEntity['kindId']): string {
   }
 }
 
-function getStoryRelationTone(relation: StoryCodexRelation): StoryMapEdge['tone'] {
-  if (relation.strength < 0) {
-    return 'warning';
-  }
-
-  return relation.strength === 0 ? 'muted' : 'accent';
+function getStoryRelationTone(): StoryMapEdge['tone'] {
+  return 'accent';
 }
 
 export function createStoryMapSignature(nodes: readonly StoryMapNode[]): string {

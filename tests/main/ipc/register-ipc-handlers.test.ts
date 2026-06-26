@@ -1588,8 +1588,7 @@ describe('registerIpcHandlers', () => {
     expect(services.storyCodex.createRelation).toHaveBeenCalledWith({
       ...relationPayload,
       attributes: {},
-      strength: 0,
-      visibility: 'assistant-visible',
+      reachJson: { all: true, holders: [] },
     });
   });
 
@@ -3971,9 +3970,8 @@ function createServicesMock(): ServicesMock {
         sourceEntityId: 'character-anna',
         targetEntityId: 'character-player',
         relationType: 'neighbor',
-        strength: 0,
         status: 'archived',
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
         attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
@@ -4010,9 +4008,8 @@ function createServicesMock(): ServicesMock {
         sourceEntityId: 'character-anna',
         targetEntityId: 'character-player',
         relationType: 'neighbor',
-        strength: 0,
         status: 'active',
-        visibility: 'assistant-visible',
+        reachJson: { all: true, holders: [] },
         attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
@@ -4099,9 +4096,8 @@ function createServicesMock(): ServicesMock {
         sourceEntityId: 'character-anna',
         targetEntityId: 'character-player',
         relationType: 'neighbor',
-        strength: 2,
         status: 'active',
-        visibility: 'assistant-visible',
+        reachJson: { all: false, holders: [] },
         attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',

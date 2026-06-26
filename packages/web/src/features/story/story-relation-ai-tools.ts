@@ -41,7 +41,6 @@ export type RelationToolCandidate = {
   readonly evidence: string;
   readonly relationType: string;
   readonly sourceRefSlug: string;
-  readonly strength: number;
   readonly targetRefSlug: string;
 };
 
@@ -54,7 +53,6 @@ export type RelationExtractionCandidate = {
   readonly sourceEntityId: string;
   readonly sourceLabel: string;
   readonly sourceRefSlug: string;
-  readonly strength: number;
   readonly targetEntityId: string;
   readonly targetLabel: string;
   readonly targetRefSlug: string;
@@ -195,7 +193,6 @@ export function createRelationCandidatesFromToolCall({
       sourceEntityId: source.id,
       sourceLabel,
       sourceRefSlug: source.refSlug,
-      strength: clampRelationStrengthValue(candidate.strength),
       targetEntityId: target.id,
       targetLabel,
       targetRefSlug: target.refSlug,
@@ -278,7 +275,6 @@ function readRelationToolCandidate(value: unknown): RelationToolCandidate | null
     evidence,
     relationType,
     sourceRefSlug,
-    strength: clampRelationStrengthValue(value.strength),
     targetRefSlug,
   };
 }
@@ -585,17 +581,6 @@ function normalizeInlineText(value: string): string {
 
 function normalizeComparableText(value: string): string {
   return normalizeInlineText(value).toLocaleLowerCase('ru-RU');
-}
-
-function clampRelationStrengthValue(value: unknown): number {
-  const parsed =
-    typeof value === 'number' ? value : typeof value === 'string' ? Number.parseInt(value, 10) : 0;
-
-  if (!Number.isFinite(parsed)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, Math.round(parsed)));
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {

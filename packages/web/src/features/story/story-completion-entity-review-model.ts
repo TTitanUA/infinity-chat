@@ -102,7 +102,7 @@ function relationItem(change: StoryCompletionRelationChange): StoryEntityReviewI
     channel: 'relation',
     id: change.id,
     title: `Связь → ${change.result.targetLabel}`,
-    detail: `${change.result.relationType} (сила ${change.result.strength})`,
+    detail: change.result.relationType,
     decision: change.decision,
     applied: change.appliedRelationId !== undefined,
     skipped: change.action === 'skip',

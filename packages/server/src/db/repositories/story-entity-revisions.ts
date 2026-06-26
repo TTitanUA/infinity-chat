@@ -112,8 +112,7 @@ const ENTITY_SLICE_COLUMNS = [
 
 const RELATION_SLICE_COLUMNS = [
   'relation_type',
-  'strength',
-  'visibility',
+  'reach_json',
   'status',
   'attributes_json',
 ] as const;
@@ -146,15 +145,13 @@ export function buildStoryEntityRevisionSlice(row: {
 
 export function buildStoryRelationRevisionSlice(row: {
   readonly relation_type: string;
-  readonly strength: number;
-  readonly visibility: string;
+  readonly reach_json: unknown;
   readonly status: string;
   readonly attributes_json: unknown;
 }): StoryRevisionSlice {
   return {
     relation_type: row.relation_type,
-    strength: row.strength,
-    visibility: row.visibility,
+    reach_json: decodeJson<JsonValue>(row.reach_json),
     status: row.status,
     attributes_json: decodeJson<JsonValue>(row.attributes_json),
   };
@@ -431,8 +428,7 @@ async function revertRelationRevision(
     .updateTable('story_relations')
     .set({
       relation_type: sliceText(delta.before, 'relation_type'),
-      strength: sliceNumber(delta.before, 'strength'),
-      visibility: sliceText(delta.before, 'visibility') as StoryRelationRow['visibility'],
+      reach_json: jsonb(delta.before.reach_json ?? { all: true, holders: [] }),
       status: sliceText(delta.before, 'status') as Exclude<StoryRelationRow['status'], 'deleted'>,
       attributes_json: jsonb(delta.before.attributes_json ?? {}),
       updated_at: nowIso(),

@@ -53,8 +53,7 @@ export type CreateStoryRelationInput = {
   readonly sourceEntityId: string;
   readonly targetEntityId: string;
   readonly relationType: string;
-  readonly strength?: number;
-  readonly visibility?: StoryRelationRow['visibility'];
+  readonly reachJson?: unknown;
   readonly status?: StoryRelationRow['status'];
   readonly attributes?: unknown;
 };
@@ -252,9 +251,8 @@ function createStoryRelationsRepository(db: Kysely<InfinityDatabase>): StoryRela
           source_entity_id: input.sourceEntityId,
           target_entity_id: input.targetEntityId,
           relation_type: input.relationType,
-          strength: input.strength ?? 0,
           status: input.status ?? 'active',
-          visibility: input.visibility ?? 'private',
+          reach_json: jsonb(input.reachJson ?? { all: true, holders: [] }),
           attributes_json: jsonb(input.attributes ?? {}),
           created_at: timestamp,
           updated_at: timestamp,

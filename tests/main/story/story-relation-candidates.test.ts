@@ -6,6 +6,7 @@ import {
   selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
 } from '@main/story/story-relation-candidates';
+import { reachPrivate, reachWorldKnown } from '@shared/story-knowledge-reach';
 
 const LABELS: Record<string, string> = {
   anna: 'Анна',
@@ -21,9 +22,8 @@ function relation(overrides: Partial<StoryObjectiveRelation> = {}): StoryObjecti
     sourceEntityId: 'anna',
     targetEntityId: 'max',
     relationType: 'бывшие',
-    strength: 40,
     summary: null,
-    visibility: 'assistant-visible',
+    reach: reachWorldKnown(),
     ...overrides,
   };
 }
@@ -70,7 +70,7 @@ describe('buildStoryRelationCandidates', () => {
 
   it('emits a private relation as a secret candidate to each present holder party', () => {
     const candidates = buildStoryRelationCandidates({
-      relations: [relation({ visibility: 'private' })],
+      relations: [relation({ reach: reachPrivate() })],
       holderEntityIds: ['anna', 'max'],
       labelOf,
     });
@@ -85,7 +85,7 @@ describe('buildStoryRelationCandidates', () => {
     // Тайная влюблённость Макса: секрет доходит только до Макса (его сторона present-холдер).
     const candidates = buildStoryRelationCandidates({
       relations: [
-        relation({ visibility: 'private', sourceEntityId: 'max', targetEntityId: 'ghost' }),
+        relation({ reach: reachPrivate(), sourceEntityId: 'max', targetEntityId: 'ghost' }),
       ],
       holderEntityIds: ['max'],
       labelOf,
@@ -100,7 +100,7 @@ describe('buildStoryRelationCandidates', () => {
     expect(
       buildStoryRelationCandidates({
         relations: [
-          relation({ visibility: 'private', sourceEntityId: 'anna', targetEntityId: 'ghost' }),
+          relation({ reach: reachPrivate(), sourceEntityId: 'anna', targetEntityId: 'ghost' }),
         ],
         holderEntityIds: ['max'],
         labelOf,
@@ -111,7 +111,7 @@ describe('buildStoryRelationCandidates', () => {
   it('collapses a private self-relation to a single secret holder candidate', () => {
     const candidates = buildStoryRelationCandidates({
       relations: [
-        relation({ visibility: 'private', sourceEntityId: 'anna', targetEntityId: 'anna' }),
+        relation({ reach: reachPrivate(), sourceEntityId: 'anna', targetEntityId: 'anna' }),
       ],
       holderEntityIds: ['anna'],
       labelOf,
@@ -155,7 +155,7 @@ describe('buildStorySceneRelationFacts', () => {
   it('excludes private (secret) relations from the common-knowledge fact block', () => {
     expect(
       buildStorySceneRelationFacts({
-        relations: [relation({ visibility: 'private' })],
+        relations: [relation({ reach: reachPrivate() })],
         sceneEntityIds,
         labelOf,
       }),

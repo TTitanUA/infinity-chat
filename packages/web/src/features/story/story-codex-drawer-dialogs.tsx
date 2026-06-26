@@ -274,23 +274,16 @@ export function RelationDraftDialog({
             value={draft.relationType}
           />
         </label>
-        <label className={styles.field}>
-          <span>Сила</span>
+        <label className={styles.checkField}>
           <input
-            aria-label="Сила"
+            aria-label="Приватная (секрет)"
+            checked={draft.secret}
             disabled={disabled}
-            max={100}
-            min={-100}
-            onChange={(event) => onChange({ strength: event.currentTarget.value })}
-            type="number"
-            value={draft.strength}
+            onChange={(event) => onChange({ secret: event.currentTarget.checked })}
+            type="checkbox"
           />
+          <span>Приватная (секрет)</span>
         </label>
-        <VisibilityField
-          disabled={disabled}
-          onChange={(visibility) => onChange({ visibility })}
-          value={draft.visibility}
-        />
       </form>
     </CodexModal>
   );

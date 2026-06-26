@@ -38,7 +38,7 @@ describe('story scene completion relation apply', () => {
         sourceEntityId: 'anna',
         targetEntityId: 'ben',
         relationType: 'союзник',
-        strength: 3,
+        reachJson: { all: true, holders: [] },
         // The model's relation prose is stored as `summary` so the runtime feeds it to NPCs.
         attributes: expect.objectContaining({ summary: 'Анна и Бен сражались бок о бок.' }),
       }),
@@ -58,8 +58,8 @@ describe('story scene completion relation apply', () => {
   });
 
   it('updates an existing relation and logs an update revision with the prior slice', async () => {
-    const existing = relationRow({ id: 'rel-1', relation_type: 'союзник', strength: 2 });
-    const updateRelation = vi.fn().mockResolvedValue(relationRow({ id: 'rel-1', strength: 5 }));
+    const existing = relationRow({ id: 'rel-1', relation_type: 'союзник' });
+    const updateRelation = vi.fn().mockResolvedValue(relationRow({ id: 'rel-1' }));
     const deps = stubDeps({
       listRelations: vi.fn().mockResolvedValue([existing]),
       updateRelation,
@@ -74,9 +74,8 @@ describe('story scene completion relation apply', () => {
             sourceEntityId: 'anna',
             targetEntityId: 'ben',
             relationType: 'союзник',
-            strength: 2,
           },
-          result: relationResult({ strength: 5 }),
+          result: relationResult(),
         }),
       ],
     });
@@ -90,13 +89,18 @@ describe('story scene completion relation apply', () => {
     });
 
     expect(deps.createRelation).not.toHaveBeenCalled();
-    expect(updateRelation).toHaveBeenCalledWith(expect.objectContaining({ id: 'rel-1', strength: 5 }));
+    expect(updateRelation).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'rel-1', reachJson: { all: true, holders: [] } }),
+    );
     expect(deps.recordRevision).toHaveBeenCalledWith(
       expect.objectContaining({
         targetKind: 'relation',
         targetId: 'rel-1',
         op: 'update',
-        before: expect.objectContaining({ relation_type: 'союзник', strength: 2 }),
+        before: expect.objectContaining({
+          relation_type: 'союзник',
+          reach_json: { all: true, holders: [] },
+        }),
       }),
     );
   });
@@ -158,8 +162,7 @@ function relationResult(
     sourceLabel: 'Анна',
     targetLabel: 'Бен',
     relationType: 'союзник',
-    strength: 3,
-    visibility: 'assistant-visible',
+    reachJson: { all: true, holders: [] },
     note: '',
     ...overrides,
   };
@@ -204,9 +207,8 @@ function relationRow(overrides: Partial<StoryRelationRow>): StoryRelationRow {
     source_entity_id: 'anna',
     target_entity_id: 'ben',
     relation_type: 'союзник',
-    strength: 0,
     status: 'active',
-    visibility: 'assistant-visible',
+    reach_json: { all: true, holders: [] },
     attributes_json: {},
     created_at: timestamp,
     updated_at: timestamp,

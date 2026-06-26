@@ -418,12 +418,13 @@ export interface StoryEventEntitiesTable {
 export interface StoryRelationsTable {
   id: string;
   project_id: string;
+  // source = holder: связь односторонняя, от лица holder'а (Ф2). target — о ком.
   source_entity_id: string;
   target_entity_id: string;
   relation_type: string;
-  strength: number;
   status: 'active' | 'archived' | 'deleted';
-  visibility: 'private' | 'assistant-visible' | 'user-visible';
+  // Модель знания связи (Ф2): {all, holders[]} — кто её знает. Заменил enum visibility; strength выпилен.
+  reach_json: JsonColumn;
   attributes_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;

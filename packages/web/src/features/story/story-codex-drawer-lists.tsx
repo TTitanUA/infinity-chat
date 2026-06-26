@@ -182,7 +182,6 @@ export function RelationList({
           <div className={styles.rowBody}>
             <div className={styles.rowTitleLine}>
               <h3>{relation.relationType}</h3>
-              <Badge tone="info">{relation.strength}</Badge>
               <ContextStatus
                 descriptor={describeStoryCodexRelationContext(relation, entitiesById)}
               />

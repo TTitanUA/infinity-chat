@@ -54,6 +54,7 @@ import {
   storyEntityVisibilitySchema,
   storyWritableEntityStatusSchema,
   storyWritableEventStatusSchema,
+  storyReachSchema,
   storyWritableRelationStatusSchema,
 } from '../story-codex';
 import {
@@ -1201,8 +1202,7 @@ export const createStoryCodexRelationInputSchema = z
     sourceEntityId: entityIdSchema,
     targetEntityId: entityIdSchema,
     relationType: nonEmptyTextSchema.max(160),
-    strength: z.number().int().min(-100).max(100).default(0),
-    visibility: storyEntityVisibilitySchema.default('assistant-visible'),
+    reachJson: storyReachSchema.default({ all: true, holders: [] }),
     attributes: jsonValueSchema.default({}),
   })
   .strict();
@@ -1212,8 +1212,7 @@ export const updateStoryCodexRelationInputSchema = z
     projectId: entityIdSchema,
     id: entityIdSchema,
     relationType: nonEmptyTextSchema.max(160).optional(),
-    strength: z.number().int().min(-100).max(100).optional(),
-    visibility: storyEntityVisibilitySchema.optional(),
+    reachJson: storyReachSchema.optional(),
     status: storyWritableRelationStatusSchema.optional(),
     attributes: jsonValueSchema.optional(),
   })
@@ -1221,8 +1220,7 @@ export const updateStoryCodexRelationInputSchema = z
   .superRefine((input, ctx) => {
     if (
       input.relationType !== undefined ||
-      input.strength !== undefined ||
-      input.visibility !== undefined ||
+      input.reachJson !== undefined ||
       input.status !== undefined ||
       input.attributes !== undefined
     ) {

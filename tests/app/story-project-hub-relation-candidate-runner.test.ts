@@ -44,13 +44,12 @@ const storyRelation = (overrides: Partial<StoryCodexRelation> = {}): StoryCodexR
   id: 'relation-existing',
   projectId: 'project-1',
   relationType: 'старый конфликт',
+  reachJson: { all: true, holders: [] },
   sourceEntityId: 'character-maxim',
   status: 'active',
-  strength: -20,
   summary: '',
   targetEntityId: 'character-alina',
   updatedAt: '2026-06-07T00:00:00.000Z',
-  visibility: 'assistant-visible',
   ...overrides,
 });
 
@@ -128,7 +127,6 @@ describe('story-project-hub-relation-candidate-runner', () => {
           relationType: 'брат/сестра',
           sourceEntityId: 'character-maxim',
           sourceRefSlug: 'CH_MAKSIM_1',
-          strength: -25,
           targetEntityId: 'character-alina',
           targetRefSlug: 'CH_ALINA_1',
         },

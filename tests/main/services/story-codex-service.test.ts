@@ -161,9 +161,9 @@ describe('story codex service', () => {
         fixture.backend.services.storyCodex.updateRelation({
           projectId: project.id,
           id: relation.id,
-          strength: 2,
+          reachJson: { all: false, holders: [] },
         }),
-      ).resolves.toMatchObject({ id: relation.id, strength: 2 });
+      ).resolves.toMatchObject({ id: relation.id, reachJson: { all: false, holders: [] } });
 
       await fixture.backend.services.storyCodex.archiveRelation({
         projectId: project.id,

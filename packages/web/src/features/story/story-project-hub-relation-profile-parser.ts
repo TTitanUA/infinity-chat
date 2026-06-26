@@ -22,31 +22,26 @@ export type ExtractedRelationPerspective = {
   readonly summary: string;
 };
 
-const RELATION_VISIBILITY_VALUES = ['assistant-visible', 'user-visible', 'private'] as const;
-type RelationVisibility = (typeof RELATION_VISIBILITY_VALUES)[number];
-
 export type NormalizedRelationProfile = {
   readonly attributes: Record<string, JsonValue>;
   readonly label: string;
   readonly relationType: string;
+  readonly secret: boolean;
   readonly sourceEntityId: string;
   readonly sourcePerspective: ExtractedRelationPerspective | null;
-  readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
   readonly targetPerspective: ExtractedRelationPerspective | null;
-  readonly visibility: RelationVisibility;
 };
 
 type ExtractedRelationProfile = {
   readonly relationType: string;
+  readonly secret: boolean;
   readonly sourceEntityId: string;
   readonly sourcePerspective: ExtractedRelationPerspective | null;
-  readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
   readonly targetPerspective: ExtractedRelationPerspective | null;
-  readonly visibility: RelationVisibility;
 };
 
 export function parseRelationProfileNormalizationToolCall(
@@ -95,16 +90,15 @@ function readRelationProfileNormalizationToolCall(
       relation.relationType
     }`,
     relationType: relation.relationType,
+    secret: relation.secret,
     sourceEntityId: relation.sourceEntityId,
     sourcePerspective: relation.sourcePerspective,
-    strength: relation.strength,
     summary:
       normalizeInlineText(relation.summary) ||
       fallbackCandidate.evidence ||
       'Связь из черновика.',
     targetEntityId: relation.targetEntityId,
     targetPerspective: relation.targetPerspective,
-    visibility: relation.visibility,
   };
 }
 
@@ -129,9 +123,9 @@ function readExtractedRelationProfile(
 
   return {
     relationType,
+    secret: readExtractedRelationSecret(value.secret ?? value.visibility),
     sourceEntityId: fallbackCandidate.sourceEntityId,
     sourcePerspective: readExtractedRelationPerspective(value.sourcePerspective),
-    strength: clampRelationStrengthValue(value.strength ?? fallbackCandidate.strength),
     // Summary is the only stored/used text; salvage a model's stray dynamics/description into it.
     // Use falsy fallthrough (||) so an empty-string summary still drops to the next source.
     summary:
@@ -141,14 +135,18 @@ function readExtractedRelationProfile(
       '',
     targetEntityId: fallbackCandidate.targetEntityId,
     targetPerspective: readExtractedRelationPerspective(value.targetPerspective),
-    visibility: readExtractedRelationVisibility(value.visibility),
   };
 }
 
-function readExtractedRelationVisibility(value: unknown): RelationVisibility {
+function readExtractedRelationSecret(value: unknown): boolean {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+
+  // Tolerate the legacy "visibility" string ("private" means secret) the model may still emit.
   const normalized = normalizeInlineText(readScalarString(value) ?? '').toLocaleLowerCase('ru-RU');
 
-  return RELATION_VISIBILITY_VALUES.find((candidate) => candidate === normalized) ?? 'assistant-visible';
+  return normalized === 'private' || normalized === 'true';
 }
 
 function readExtractedRelationPerspective(value: unknown): ExtractedRelationPerspective | null {
@@ -245,15 +243,4 @@ function createExtractedRelationAttributes(
   addStringAttribute(attributes, 'summary', relation.summary);
 
   return attributes;
-}
-
-function clampRelationStrengthValue(value: unknown): number {
-  const parsed =
-    typeof value === 'number' ? value : typeof value === 'string' ? Number.parseInt(value, 10) : 0;
-
-  if (!Number.isFinite(parsed)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, Math.round(parsed)));
 }

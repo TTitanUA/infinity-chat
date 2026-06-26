@@ -35,12 +35,11 @@ const relation = (overrides: Partial<StoryCodexRelation> = {}): StoryCodexRelati
   id: 'relation-1',
   projectId: 'project-1',
   relationType: 'место каникул',
+  reachJson: { all: true, holders: [] },
   sourceEntityId: 'character-nika',
   status: 'active',
-  strength: 45,
   targetEntityId: 'location-house',
   updatedAt: '2026-05-18T07:52:00.000Z',
-  visibility: 'assistant-visible',
   ...overrides,
 });
 
@@ -55,7 +54,6 @@ const candidate = (
   sourceEntityId: 'character-nika',
   sourceLabel: 'Ника (CH_NIKA_1)',
   sourceRefSlug: 'CH_NIKA_1',
-  strength: 45,
   targetEntityId: 'location-house',
   targetLabel: 'Дом (LOC_HOUSE_1)',
   targetRefSlug: 'LOC_HOUSE_1',
@@ -155,11 +153,11 @@ describe('story-project-hub-relation-prompts', () => {
     expect(normalizationPrompt).toContain('ЕДИНСТВЕННОЕ объективное текстовое поле связи');
     expect(normalizationPrompt).not.toContain('"dynamics"');
     expect(normalizationPrompt).not.toContain('"tension"');
-    // New extractable fields: relation visibility + per-side perspectives.
-    expect(normalizationPrompt).toContain('"visibility": "assistant-visible"');
+    // New extractable fields: relation secret flag + per-side perspectives.
+    expect(normalizationPrompt).toContain('"secret": false');
     expect(normalizationPrompt).toContain('"sourcePerspective"');
     expect(normalizationPrompt).toContain('"targetPerspective"');
-    expect(normalizationPrompt).toContain('"private" — ТАЙНАЯ/скрытая связь');
+    expect(normalizationPrompt).toContain('true — ТАЙНАЯ/скрытая связь');
   });
 
   it('formats only active existing relations with known endpoints', () => {

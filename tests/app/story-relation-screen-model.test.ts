@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   canHoldStoryRelationPerspective,
-  clampRelationStrength,
   createRelationAttributes,
   createRelationForm,
   createRelationPerspectiveDraft,
@@ -30,8 +29,7 @@ describe('story relation screen model', () => {
           summary: 'Соседи по старому дому.',
         },
         relationType: 'союзники',
-        strength: 130,
-        visibility: 'private',
+        reachJson: { all: false, holders: [] },
       }),
     );
 
@@ -40,8 +38,8 @@ describe('story relation screen model', () => {
         summary: 'Соседи по старому дому.',
       },
       relationType: 'союзники',
+      secret: true,
       sourceEntityId: 'character-anna',
-      strength: '130',
       targetEntityId: 'location-house',
     });
   });
@@ -69,13 +67,6 @@ describe('story relation screen model', () => {
       notes: 'remove me',
       summary: 'доверяют ключу',
     });
-  });
-
-  it('clamps relation strength to the allowed editor range', () => {
-    expect(clampRelationStrength(-150)).toBe(-100);
-    expect(clampRelationStrength(42)).toBe(42);
-    expect(clampRelationStrength(150)).toBe(100);
-    expect(clampRelationStrength(Number.NaN)).toBe(0);
   });
 
   it('formats story entity references with ref slugs', () => {
@@ -204,7 +195,7 @@ function relation(overrides: Partial<StoryRelation> = {}): StoryRelation {
     targetEntityId: 'location-house',
     relationType: 'живет рядом',
     summary: '',
-    visibility: 'assistant-visible',
+    reachJson: { all: true, holders: [] },
     attributes: {},
     createdAt: timestamp,
     updatedAt: timestamp,

@@ -51,7 +51,6 @@ const relationCandidate = (
   sourceEntityId: 'character-maxim',
   sourceLabel: 'Максим (CH_MAKSIM_1)',
   sourceRefSlug: 'CH_MAKSIM_1',
-  strength: -25,
   targetEntityId: 'character-alina',
   targetLabel: 'Алина (CH_ALINA_1)',
   targetRefSlug: 'CH_ALINA_1',
@@ -126,8 +125,8 @@ describe('story-project-hub-relation-profile-runner', () => {
           profileProse:
             'Максим и Алина остаются близкими, но обида превращает связь в открытый конфликт.',
           relationType: 'брат/сестра',
+          secret: false,
           sourceEntityId: 'character-maxim',
-          strength: -30,
           summary: 'Брат и сестра близки, но сейчас конфликтуют.',
           targetEntityId: 'character-alina',
         },

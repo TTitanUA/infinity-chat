@@ -39,8 +39,9 @@ describe('parseStorySceneRelationExtraction', () => {
         sourceEntityId: 'anna',
         targetEntityId: 'ben',
         relationType: 'союзник',
-        strength: 3,
-        visibility: 'assistant-visible',
+        // Экстрактор не извлекает reach: новые связи мирознаемы по умолчанию (strength/visibility из
+        // вывода модели игнорируются).
+        reachJson: { all: true, holders: [] },
         note: 'Сражались бок о бок.',
       },
     });
@@ -65,8 +66,8 @@ describe('parseStorySceneRelationExtraction', () => {
     expect(changes[0]).toMatchObject({
       relation: 'refinement',
       action: 'update',
-      existingRelation: { id: 'rel-1', relationType: 'союзник', strength: 2 },
-      result: { sourceEntityId: 'anna', targetEntityId: 'ben', strength: 5 },
+      existingRelation: { id: 'rel-1', relationType: 'союзник' },
+      result: { sourceEntityId: 'anna', targetEntityId: 'ben' },
     });
   });
 
@@ -103,8 +104,6 @@ describe('parseStorySceneRelationRegeneration', () => {
         sourceEntityId: 'anna',
         targetEntityId: 'ben',
         relationType: 'соперник',
-        strength: 7,
-        visibility: 'user-visible',
         note: 'Поссорились из-за наследства.',
       },
     });
@@ -114,7 +113,7 @@ describe('parseStorySceneRelationRegeneration', () => {
     const regenerated = parseStorySceneRelationRegeneration('not json {', relationCandidate());
 
     expect(regenerated.result.relationType).toBe('союзник');
-    expect(regenerated.result.strength).toBe(3);
+    expect(regenerated.result.reachJson).toEqual({ all: true, holders: [] });
     expect(regenerated.action).toBe('create');
   });
 });
@@ -131,8 +130,7 @@ function relationCandidate(): StoryCompletionRelationChange {
       sourceLabel: 'Анна',
       targetLabel: 'Бен',
       relationType: 'союзник',
-      strength: 3,
-      visibility: 'assistant-visible',
+      reachJson: { all: true, holders: [] },
       note: 'Сражались бок о бок.',
     },
     decision: 'approved',
@@ -146,9 +144,8 @@ function relationRow(overrides: Partial<StoryRelationRow>): StoryRelationRow {
     source_entity_id: 'anna',
     target_entity_id: 'ben',
     relation_type: 'союзник',
-    strength: 0,
     status: 'active',
-    visibility: 'assistant-visible',
+    reach_json: { all: true, holders: [] },
     attributes_json: {},
     created_at: '2026-06-18T10:00:00.000Z',
     updated_at: '2026-06-18T10:00:00.000Z',

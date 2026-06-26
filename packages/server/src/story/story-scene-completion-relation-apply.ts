@@ -20,8 +20,6 @@ import {
  * the entity codex apply because relations are their own rows.
  */
 
-const appliedRelationVisibility = 'assistant-visible';
-
 export type StoryCompletionRelationApplyDependencies = {
   readonly listRelations: (input: {
     readonly projectId: string;
@@ -96,8 +94,7 @@ async function applyRelationChange(
       projectId: revision.projectId,
       id: target.id,
       relationType: change.result.relationType,
-      strength: change.result.strength,
-      visibility: change.result.visibility,
+      reachJson: change.result.reachJson,
       attributes: buildRelationAttributes(change),
     });
 
@@ -111,8 +108,7 @@ async function applyRelationChange(
     sourceEntityId: change.result.sourceEntityId,
     targetEntityId: change.result.targetEntityId,
     relationType: change.result.relationType,
-    strength: change.result.strength,
-    visibility: change.result.visibility ?? appliedRelationVisibility,
+    reachJson: change.result.reachJson,
     attributes: buildRelationAttributes(change),
   });
 
