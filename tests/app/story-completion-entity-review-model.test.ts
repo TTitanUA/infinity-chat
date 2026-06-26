@@ -93,6 +93,40 @@ describe('buildStoryEntityReviewGroups', () => {
     expect(countStoryEntityReviewApproved(input())).toBe(0);
   });
 
+  it('groups a phantom under its holder and badges a false phantom against the truth', () => {
+    const groups = buildStoryEntityReviewGroups(
+      input({
+        phantomChanges: [
+          {
+            id: 'p1',
+            action: 'create',
+            result: {
+              holderEntityId: 'anna',
+              holderLabel: 'Анна',
+              targetEntityId: 'ben',
+              targetLabel: 'Бен',
+              attributeKey: 'роль',
+              attributeLabel: '',
+              summary: 'Анна уверена, что Бен — простой матрос.',
+              confidence: 0.7,
+              note: '',
+              truthValue: 'капитан',
+            },
+            decision: 'approved',
+          },
+        ],
+      }),
+    );
+
+    const anna = groups.find((group) => group.entityId === 'anna');
+    expect(anna?.items[0]).toMatchObject({
+      channel: 'phantom',
+      title: 'Узнал: Бен · роль',
+    });
+    expect(anna?.items[0]?.detail).toContain('неверно');
+    expect(anna?.items[0]?.detail).toContain('капитан');
+  });
+
   it('does not count skipped or rejected items as approved', () => {
     const groups = buildStoryEntityReviewGroups(
       input({

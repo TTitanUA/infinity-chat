@@ -101,6 +101,8 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
         invokeDomain('storyScenes:regenerateCompletionAttributeChange', input),
       regenerateCompletionBeliefChange: (input) =>
         invokeDomain('storyScenes:regenerateCompletionBeliefChange', input),
+      regenerateCompletionPhantomChange: (input) =>
+        invokeDomain('storyScenes:regenerateCompletionPhantomChange', input),
       resetGenerated: (input) => invokeDomain('storyScenes:resetGenerated', input),
       updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
       draftInitialGoals: (input) => invokeDomain('storyScenes:draftInitialGoals', input),

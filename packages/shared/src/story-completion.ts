@@ -363,6 +363,39 @@ export const storyCompletionBeliefChangeSchema = z
   })
   .strict();
 
+// Что свидетель УЗНАЛ/составил впечатление о конкретном АТРИБУТЕ цели в сыгранной сцене (Ф5,
+// рефлексия→фантом). В отличие от belief (свободное мнение), фантом привязан к реальному атрибуту
+// цели через `attributeKey` → пишется как durable L2 `kind=phantom` с `aboutAttribute`. Контент
+// `summary` НЕЗАВИСИМ от правды (решение 2b): может расходиться с L1 → панель перспектив пометит
+// «неверно». `attributeKey` детерминированно гейтится экстрактором по реальным атрибутам цели.
+export const storyCompletionPhantomChangeResultSchema = z
+  .object({
+    holderEntityId: storyIdSchema,
+    holderLabel: trimmedStringSchema.min(1).max(200),
+    targetEntityId: storyIdSchema,
+    targetLabel: trimmedStringSchema.min(1).max(200),
+    attributeKey: trimmedStringSchema.min(1).max(120),
+    attributeLabel: trimmedStringSchema.max(200).default(''),
+    summary: trimmedStringSchema.min(1).max(storyCompletionTextMaxLength),
+    confidence: z.number().min(0).max(1).default(0.6),
+    note: codexFieldTextSchema.default(''),
+    // Текущее L1-значение атрибута цели на момент извлечения — снимок ПРАВДЫ, по которому ревью
+    // показывает вердикт (верно/неверно/частично) фантома, не загружая сущности. Пустая строка =
+    // у цели нет значения. Не мутируется при regenerate (правда не меняется от переписи впечатления).
+    truthValue: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
+export const storyCompletionPhantomChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    action: storyCompletionCodexActionSchema,
+    result: storyCompletionPhantomChangeResultSchema,
+    decision: storyCompletionDecisionSchema.default('approved'),
+    appliedStateId: storyIdSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionAppliedSchema = z
   .object({
     memoryItemIds: z.array(storyIdSchema).default([]),
@@ -421,6 +454,10 @@ export const storyCompletionReviewPacketSchema = z
       .default([]),
     beliefChanges: z
       .array(storyCompletionBeliefChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    phantomChanges: z
+      .array(storyCompletionPhantomChangeSchema)
       .max(storyCompletionCollectionMaxItems)
       .default([]),
     patchNotes: z
@@ -532,6 +569,15 @@ export const storyCompletionReviewApplyBeliefChangeSchema = z
   })
   .strict();
 
+export const storyCompletionReviewApplyPhantomChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    decision: storyCompletionDecisionSchema,
+    action: storyCompletionCodexActionSchema.optional(),
+    result: storyCompletionPhantomChangeResultSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionReviewApplyInputSchema = z
   .object({
     projectId: storyIdSchema,
@@ -568,6 +614,10 @@ export const storyCompletionReviewApplyInputSchema = z
       .default([]),
     beliefChanges: z
       .array(storyCompletionReviewApplyBeliefChangeSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    phantomChanges: z
+      .array(storyCompletionReviewApplyPhantomChangeSchema)
       .max(storyCompletionCollectionMaxItems)
       .default([]),
     patchNotes: z
@@ -616,6 +666,11 @@ export const storyCompletionReviewApplyInputSchema = z
       input.beliefChanges.map((item) => item.id),
       ctx,
       ['beliefChanges'],
+    );
+    addDuplicateIdIssues(
+      input.phantomChanges.map((item) => item.id),
+      ctx,
+      ['phantomChanges'],
     );
     addDuplicateIdIssues(
       input.patchNotes.map((item) => item.id),
@@ -720,6 +775,16 @@ export const storyCompletionReviewRegenerateBeliefChangeInputSchema = z
   })
   .strict();
 
+export const storyCompletionReviewRegeneratePhantomChangeInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+    phantomChangeId: storyIdSchema,
+    instructions: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
 function addDuplicateIdIssues(
   ids: readonly string[],
   ctx: z.RefinementCtx,
@@ -772,6 +837,9 @@ export type StoryCompletionReviewRegenerateAttributeChangeInput = z.output<
 export type StoryCompletionReviewRegenerateBeliefChangeInput = z.output<
   typeof storyCompletionReviewRegenerateBeliefChangeInputSchema
 >;
+export type StoryCompletionReviewRegeneratePhantomChangeInput = z.output<
+  typeof storyCompletionReviewRegeneratePhantomChangeInputSchema
+>;
 export type StoryCompletionReviewStep = z.output<typeof storyCompletionReviewStepSchema>;
 export type StoryCompletionMemorySubject = z.output<typeof storyCompletionMemorySubjectSchema>;
 export type StoryCompletionMemoryPromotion = z.output<typeof storyCompletionMemoryPromotionSchema>;
@@ -796,5 +864,9 @@ export type StoryCompletionAttributeChangeResult = z.output<
 export type StoryCompletionBeliefChange = z.output<typeof storyCompletionBeliefChangeSchema>;
 export type StoryCompletionBeliefChangeResult = z.output<
   typeof storyCompletionBeliefChangeResultSchema
+>;
+export type StoryCompletionPhantomChange = z.output<typeof storyCompletionPhantomChangeSchema>;
+export type StoryCompletionPhantomChangeResult = z.output<
+  typeof storyCompletionPhantomChangeResultSchema
 >;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;

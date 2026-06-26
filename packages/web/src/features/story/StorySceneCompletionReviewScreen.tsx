@@ -45,6 +45,7 @@ type StorySceneCompletionReviewApplyPayload = Pick<
   IpcRequest<'storyScenes:applyCompletionReviewStep'>,
   | 'attributeChanges'
   | 'beliefChanges'
+  | 'phantomChanges'
   | 'canonEvents'
   | 'canonFacts'
   | 'memoryPromotions'
@@ -89,10 +90,15 @@ type CompletionReviewDraft = {
   readonly relationChanges: CompletionReviewDurableDecision[];
   readonly attributeChanges: CompletionReviewDurableDecision[];
   readonly beliefChanges: CompletionReviewDurableDecision[];
+  readonly phantomChanges: CompletionReviewDurableDecision[];
   readonly patchNotes: CompletionReviewDraftPatchNotes;
 };
 
-type CompletionReviewDurableChannel = 'relationChanges' | 'attributeChanges' | 'beliefChanges';
+type CompletionReviewDurableChannel =
+  | 'relationChanges'
+  | 'attributeChanges'
+  | 'beliefChanges'
+  | 'phantomChanges';
 type CheckpointDraft = {
   readonly content: string;
   readonly instructions: string;
@@ -391,9 +397,16 @@ export function StorySceneCompletionReviewScreen({
         });
       }
 
-      return window.infinity.storyScenes.regenerateCompletionBeliefChange({
+      if (action.channel === 'belief') {
+        return window.infinity.storyScenes.regenerateCompletionBeliefChange({
+          ...base,
+          beliefChangeId: action.id,
+        });
+      }
+
+      return window.infinity.storyScenes.regenerateCompletionPhantomChange({
         ...base,
-        beliefChangeId: action.id,
+        phantomChangeId: action.id,
       });
     },
     onError: (error) => {
@@ -1047,6 +1060,7 @@ function StorySceneCompletionReviewStepEditor({
                 relationChanges: draft.relationChanges,
                 attributeChanges: draft.attributeChanges,
                 beliefChanges: draft.beliefChanges,
+                phantomChanges: draft.phantomChanges,
               })
             }
             statusLabel={getDurableStatus(review, draft)}
@@ -1708,6 +1722,10 @@ function durableChannelKey(channel: StoryDurableReviewChannel): CompletionReview
     return 'relationChanges';
   }
 
+  if (channel === 'phantom') {
+    return 'phantomChanges';
+  }
+
   return 'beliefChanges';
 }
 
@@ -1737,8 +1755,14 @@ function countDurablePending(review: CompletionReview, draft: CompletionReviewDr
       item.appliedStateId === undefined &&
       findDurableDecision(draft.beliefChanges, item.id) === 'approved',
   ).length;
+  const phantom = (review.phantomChanges ?? []).filter(
+    (item) =>
+      item.action !== 'skip' &&
+      item.appliedStateId === undefined &&
+      findDurableDecision(draft.phantomChanges, item.id) === 'approved',
+  ).length;
 
-  return relation + attribute + belief;
+  return relation + attribute + belief + phantom;
 }
 
 function isDurableComplete(review: CompletionReview, draft: CompletionReviewDraft): boolean {
@@ -1806,6 +1830,10 @@ function createCompletionReviewDraft(review: CompletionReview): CompletionReview
       id: item.id,
       decision: item.decision,
     })),
+    phantomChanges: (review.phantomChanges ?? []).map((item) => ({
+      id: item.id,
+      decision: item.decision,
+    })),
     patchNotes: review.patchNotes.map((item) => ({
       id: item.id,
       decision: item.decision,
@@ -1862,6 +1890,11 @@ function getCompletionReviewDraftKey(review: CompletionReview): string {
       item.decision,
     ]),
     beliefChanges: (review.beliefChanges ?? []).map((item) => [
+      item.id,
+      item.appliedStateId ?? null,
+      item.decision,
+    ]),
+    phantomChanges: (review.phantomChanges ?? []).map((item) => [
       item.id,
       item.appliedStateId ?? null,
       item.decision,
@@ -2022,6 +2055,10 @@ function hasIncompleteApprovedItems(review: CompletionReview): boolean {
         item.decision === 'approved' && item.action !== 'skip' && item.appliedEntityId === undefined,
     ) ||
     (review.beliefChanges ?? []).some(
+      (item) =>
+        item.decision === 'approved' && item.action !== 'skip' && item.appliedStateId === undefined,
+    ) ||
+    (review.phantomChanges ?? []).some(
       (item) =>
         item.decision === 'approved' && item.action !== 'skip' && item.appliedStateId === undefined,
     ) ||

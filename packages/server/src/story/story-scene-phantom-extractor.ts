@@ -1,0 +1,450 @@
+import { z } from 'zod';
+import { createId } from '@main/db/ids';
+import { decodeJson } from '@main/db/json';
+import type { Repositories } from '@main/db/repositories';
+import type { JsonValue, StoryEntityRow } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderChatMessage } from '@main/providers/types';
+import {
+  storyCompletionPhantomChangeSchema,
+  type StoryCompletionPhantomChange,
+} from '@shared/story-completion';
+import {
+  completeStoryCodexExtractionText,
+  formatStorySceneExtractionContext,
+  matchStoryCodexDirectoryEntry,
+  parseStoryCodexExtractionJson,
+  pickExtractionArray,
+  pickExtractionRecord,
+  projectStoryCodexDirectory,
+  safeParseStoryCodexExtractionJson,
+  type StorySceneCodexDirectoryEntry,
+  type StorySceneCodexExtractorInput,
+} from './story-scene-codex-extraction';
+import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
+
+/**
+ * Scene-completion PHANTOM extractor (Ф5, рефлексия→фантом). Reads the played scene plus each
+ * character's current attributes and proposes what a witness (holder) now KNOWS/PERCEIVES about a
+ * target's specific ATTRIBUTE, as `StoryCompletionPhantomChange` candidates. Holder/target resolve
+ * deterministically; the model writes the perceived value. `attributeKey` is grounded against the
+ * target's REAL attributes — invented keys are dropped (anti-spam guard for the local model). The
+ * perceived value may DIVERGE from truth (decision 2b) — a false phantom is allowed and surfaced as
+ * «неверно» in the perspectives panel. Review-gated, distinct from per-turn 9b proposals.
+ */
+
+export type StoryScenePhantomExtractorResult = {
+  readonly phantomChanges: readonly StoryCompletionPhantomChange[];
+  readonly rawText?: string;
+};
+
+export type StoryScenePhantomRegenerateInput = StorySceneCodexExtractorInput & {
+  readonly candidate: StoryCompletionPhantomChange;
+};
+
+export type StoryScenePhantomRegenerateResult = {
+  readonly result: StoryCompletionPhantomChange['result'];
+  readonly action: StoryCompletionPhantomChange['action'];
+  readonly rawText?: string;
+};
+
+export type StoryScenePhantomExtractor = {
+  readonly extract: (
+    input: StorySceneCodexExtractorInput,
+  ) => Promise<StoryScenePhantomExtractorResult>;
+  readonly regenerate: (
+    input: StoryScenePhantomRegenerateInput,
+  ) => Promise<StoryScenePhantomRegenerateResult>;
+};
+
+const phantomExtractionItemSchema = z
+  .object({
+    holder: z.string().trim().min(1).max(200),
+    target: z.string().trim().min(1).max(200),
+    attributeKey: z.string().trim().min(1).max(120),
+    summary: z.string().trim().min(1).max(5000),
+    confidence: z.coerce.number().min(0).max(1).optional(),
+    note: z.string().trim().max(2000).optional(),
+    relation: z.string().trim().optional(),
+  })
+  .passthrough();
+
+const attributeValuePreviewMaxLength = 160;
+
+export function createStoryScenePhantomExtractor(input: {
+  readonly repositories: Repositories;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+}): StoryScenePhantomExtractor {
+  return {
+    async extract(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const entities = await input.repositories.storyCodex.listEntities({
+        projectId: request.projectId,
+        kindId: 'character',
+      });
+      const directory = projectStoryCodexDirectory(entities, 'summary');
+      const attributesById = indexEntityAttributes(entities);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStoryScenePhantomExtractionMessages({ request, directory, attributesById }),
+      });
+
+      return {
+        phantomChanges: parseStoryScenePhantomExtraction(rawText, directory, attributesById),
+        rawText,
+      };
+    },
+
+    async regenerate(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStoryScenePhantomRegenerateMessages(request),
+      });
+
+      return {
+        ...parseStoryScenePhantomRegeneration(rawText, request.candidate),
+        rawText,
+      };
+    },
+  };
+}
+
+export function buildStoryScenePhantomExtractionMessages(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+  readonly attributesById: ReadonlyMap<string, Record<string, JsonValue>>;
+}): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и извлекаешь, что персонажи УЗНАЛИ или какое впечатление СОСТАВИЛИ о конкретных атрибутах других персонажей в завершённой сцене.',
+        'Фантом — это знание/впечатление носителя (holder) о конкретном атрибуте цели (target). Оно может оказаться ВЕРНЫМ или ОШИБОЧНЫМ — это нормально, не подгоняй под правду.',
+        'Используй ТОЛЬКО персонажей из справочника и ТОЛЬКО ключи атрибутов из их списка ниже. Не выдумывай персонажей и атрибуты.',
+        'Бери только то, что в сцене ЯВНО узнано/воспринято про конкретный атрибут, а не мимолётные реакции и не общие мнения. Если ничего такого нет — верни пустой список.',
+        'confidence — 0..1. Качество важнее экономии токенов. Только по-русски. Строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStoryScenePhantomExtractionPrompt(input),
+    },
+  ];
+}
+
+export function buildStoryScenePhantomExtractionPrompt(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+  readonly attributesById: ReadonlyMap<string, Record<string, JsonValue>>;
+}): string {
+  const instructions = input.request.instructions?.trim();
+
+  return [
+    'Извлеки из завершённой сцены, что персонажи узнали/восприняли о конкретных атрибутах других.',
+    'holder — кто узнал/воспринял; target — о ком; attributeKey — КЛЮЧ атрибута цели строго из её списка ниже.',
+    'summary — что holder теперь думает об этом атрибуте цели (одной-двумя фразами). Может расходиться с реальным значением — так и пиши, если в сцене он понял неверно.',
+    'confidence — 0..1 (насколько твёрдо holder в это поверил).',
+    'Если ничего конкретного про атрибуты не узнано, верни {"phantoms":[]}.',
+    'Формат строго JSON:',
+    '{"phantoms":[{"holder":"имя или refSlug","target":"имя или refSlug","attributeKey":"ключ_атрибута_из_списка","summary":"что holder теперь думает","confidence":0.7,"note":"что в сцене дало это знание"}]}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.request.sessionTitle,
+      storySettings: input.request.storySettings,
+      checkpointSummaries: input.request.checkpointSummaries,
+      sceneSummary: input.request.sceneSummary,
+    }),
+    '',
+    'Персонажи и их атрибуты (target и attributeKey бери только отсюда):',
+    formatStoryPhantomDirectory(input.directory, input.attributesById),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStoryScenePhantomExtraction(
+  rawText: string,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+  attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
+): StoryCompletionPhantomChange[] {
+  const rawItems = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
+    'phantoms',
+    'phantomChanges',
+    'beliefs',
+    'candidates',
+  ]);
+  const result: StoryCompletionPhantomChange[] = [];
+
+  for (const rawItem of rawItems) {
+    const parsed = phantomExtractionItemSchema.safeParse(rawItem);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    const change = buildPhantomChangeCandidate(parsed.data, directory, attributesById);
+
+    if (change !== null) {
+      result.push(change);
+    }
+  }
+
+  return result;
+}
+
+export function buildStoryScenePhantomRegenerateMessages(
+  input: StoryScenePhantomRegenerateInput,
+): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и переписываешь одно знание/впечатление персонажа о конкретном атрибуте другого по сцене.',
+        'Носитель (holder), цель (target) и ключ атрибута зафиксированы — НЕ меняй их. Меняется только формулировка впечатления, уверенность и пояснение.',
+        'Впечатление может быть верным или ошибочным — не подгоняй под правду. Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStoryScenePhantomRegeneratePrompt(input),
+    },
+  ];
+}
+
+export function buildStoryScenePhantomRegeneratePrompt(
+  input: StoryScenePhantomRegenerateInput,
+): string {
+  const instructions = input.instructions?.trim();
+  const { result } = input.candidate;
+
+  return [
+    'Перегенерируй одно знание/впечатление о конкретном атрибуте на основе сцены и текущего черновика.',
+    `Стороны зафиксированы: holder = ${result.holderLabel}, target = ${result.targetLabel}, attributeKey = ${result.attributeKey}. Не меняй их.`,
+    'summary — что holder теперь думает об этом атрибуте цели (одной-двумя фразами). confidence — 0..1.',
+    'Формат строго JSON:',
+    '{"change":{"summary":"что holder теперь думает","confidence":0.7,"note":"что в сцене дало это знание"}}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    `Текущий черновик фантома: ${JSON.stringify(result)}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    }),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStoryScenePhantomRegeneration(
+  rawText: string,
+  candidate: StoryCompletionPhantomChange,
+): {
+  readonly result: StoryCompletionPhantomChange['result'];
+  readonly action: StoryCompletionPhantomChange['action'];
+} {
+  const record = pickExtractionRecord(safeParseStoryCodexExtractionJson(rawText), [
+    'change',
+    'phantomChange',
+    'phantom',
+    'result',
+  ]);
+  const parsed = phantomExtractionItemSchema
+    .partial({ holder: true, target: true, attributeKey: true, summary: true })
+    .safeParse(record ?? {});
+  const data = parsed.success ? parsed.data : {};
+  const lowered = data.relation?.trim().toLocaleLowerCase('en');
+  const action = lowered === 'duplicate' || lowered === 'conflict' ? 'skip' : candidate.action;
+  const validated = storyCompletionPhantomChangeSchema.parse({
+    ...candidate,
+    action,
+    result: {
+      ...candidate.result,
+      summary: (data.summary ?? '').trim() || candidate.result.summary,
+      confidence: data.confidence ?? candidate.result.confidence,
+      note: data.note ?? candidate.result.note,
+    },
+  });
+
+  return {
+    action: validated.action,
+    result: validated.result,
+  };
+}
+
+function buildPhantomChangeCandidate(
+  data: z.output<typeof phantomExtractionItemSchema>,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+  attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
+): StoryCompletionPhantomChange | null {
+  const holder = matchStoryCodexDirectoryEntry({
+    directory,
+    refSlugHint: data.holder,
+    nameHint: data.holder,
+    candidateName: data.holder,
+  });
+  const target = matchStoryCodexDirectoryEntry({
+    directory,
+    refSlugHint: data.target,
+    nameHint: data.target,
+    candidateName: data.target,
+  });
+
+  if (holder === null || target === null || holder.id === target.id) {
+    return null;
+  }
+
+  // Anti-spam guard: attributeKey must be a REAL attribute of the target. The model invents keys on
+  // a weak local model — an invented key would create an unassessable phantom that pollutes whoKnows.
+  const targetAttributes = attributesById.get(target.id) ?? {};
+  const attributeKey = resolveTargetAttributeKey(data.attributeKey, targetAttributes);
+
+  if (attributeKey === null) {
+    return null;
+  }
+
+  return storyCompletionPhantomChangeSchema.parse({
+    id: createId(),
+    action: 'create',
+    result: {
+      holderEntityId: holder.id,
+      holderLabel: holder.name.trim() || holder.label,
+      targetEntityId: target.id,
+      targetLabel: target.name.trim() || target.label,
+      attributeKey,
+      attributeLabel: '',
+      summary: data.summary,
+      confidence: data.confidence ?? 0.6,
+      note: data.note ?? '',
+      truthValue: readAttributeString(targetAttributes[attributeKey]),
+    },
+    decision: 'approved',
+  });
+}
+
+function readAttributeString(value: JsonValue | undefined): string {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => readAttributeString(entry))
+      .filter((entry) => entry.length > 0)
+      .join('; ');
+  }
+
+  return '';
+}
+
+// Сопоставление ключа атрибута с реальными ключами цели (точное → регистронезависимое). Возвращает
+// канонический ключ цели или null, если такого атрибута у цели нет.
+function resolveTargetAttributeKey(
+  candidateKey: string,
+  targetAttributes: Record<string, JsonValue>,
+): string | null {
+  const trimmed = candidateKey.trim();
+
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const keys = Object.keys(targetAttributes);
+
+  if (keys.includes(trimmed)) {
+    return trimmed;
+  }
+
+  const lowered = trimmed.toLocaleLowerCase('ru');
+  const matched = keys.find((key) => key.toLocaleLowerCase('ru') === lowered);
+
+  return matched ?? null;
+}
+
+function indexEntityAttributes(
+  entities: readonly StoryEntityRow[],
+): Map<string, Record<string, JsonValue>> {
+  const map = new Map<string, Record<string, JsonValue>>();
+
+  for (const entity of entities) {
+    map.set(entity.id, asRecord(decodeJson<JsonValue>(entity.attributes_json)));
+  }
+
+  return map;
+}
+
+function formatStoryPhantomDirectory(
+  directory: readonly StorySceneCodexDirectoryEntry[],
+  attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
+): string {
+  if (directory.length === 0) {
+    return 'нет';
+  }
+
+  return directory
+    .map((entry) => {
+      const ref = entry.refSlug ?? 'без refSlug';
+      const name = entry.name.trim() || entry.label.trim();
+      const attributes = attributesById.get(entry.id) ?? {};
+      const pairs = Object.entries(attributes)
+        .map(([key, value]) => `${key}=${previewAttributeValue(value)}`)
+        .filter((pair) => pair.length > 0)
+        .slice(0, 12)
+        .join('; ');
+
+      return `- ${name} (${ref})${pairs.length === 0 ? ': нет атрибутов' : `: ${pairs}`}`;
+    })
+    .join('\n');
+}
+
+function previewAttributeValue(value: JsonValue): string {
+  const text =
+    typeof value === 'string'
+      ? value
+      : typeof value === 'number' || typeof value === 'boolean'
+        ? String(value)
+        : '';
+  const trimmed = text.trim().replace(/\s+/gu, ' ');
+
+  if (trimmed.length <= attributeValuePreviewMaxLength) {
+    return trimmed;
+  }
+
+  return `${trimmed.slice(0, attributeValuePreviewMaxLength).trimEnd()}...`;
+}
+
+function asRecord(value: JsonValue): Record<string, JsonValue> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {};
+}

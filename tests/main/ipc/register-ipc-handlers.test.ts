@@ -1453,6 +1453,7 @@ describe('registerIpcHandlers', () => {
       relationChanges: [],
       attributeChanges: [],
       beliefChanges: [],
+      phantomChanges: [],
     });
   });
 

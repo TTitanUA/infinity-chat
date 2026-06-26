@@ -148,6 +148,9 @@ export type StoryScenesBridge = {
   readonly regenerateCompletionBeliefChange: (
     input: IpcRequest<'storyScenes:regenerateCompletionBeliefChange'>,
   ) => Promise<IpcResponse<'storyScenes:regenerateCompletionBeliefChange'>>;
+  readonly regenerateCompletionPhantomChange: (
+    input: IpcRequest<'storyScenes:regenerateCompletionPhantomChange'>,
+  ) => Promise<IpcResponse<'storyScenes:regenerateCompletionPhantomChange'>>;
   readonly resetGenerated: (
     input: IpcRequest<'storyScenes:resetGenerated'>,
   ) => Promise<IpcResponse<'storyScenes:resetGenerated'>>;

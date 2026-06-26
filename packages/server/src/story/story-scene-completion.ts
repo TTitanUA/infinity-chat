@@ -143,6 +143,7 @@ export async function buildStorySceneCompletionReview(
     relationChanges: [],
     attributeChanges: [],
     beliefChanges: [],
+    phantomChanges: [],
     patchNotes: [],
     applied: {
       memoryItemIds: [],

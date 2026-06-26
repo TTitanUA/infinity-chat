@@ -64,9 +64,17 @@ import {
   listIncompleteCompletionBeliefItems,
   type StoryCompletionBeliefApplyDependencies,
 } from '@main/story/story-scene-completion-belief-apply';
+import {
+  applyCompletionPhantomMergeUpdates,
+  applyStoryCompletionPhantomChanges,
+  assertNoAppliedCompletionPhantomEdits,
+  listIncompleteCompletionPhantomItems,
+  type StoryCompletionPhantomApplyDependencies,
+} from '@main/story/story-scene-completion-phantom-apply';
 import type { StorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
 import type { StorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
 import type { StorySceneBeliefExtractor } from '@main/story/story-scene-belief-extractor';
+import type { StoryScenePhantomExtractor } from '@main/story/story-scene-phantom-extractor';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
@@ -79,6 +87,7 @@ import {
   type StoryCompletionReviewPacket,
   type StoryCompletionAttributeChange,
   type StoryCompletionBeliefChange,
+  type StoryCompletionPhantomChange,
   type StoryCompletionRelationChange,
   type StoryCompletionReviewStep,
   type StoryCompletionStorylineUpdate,
@@ -174,6 +183,9 @@ export type StoryScenesService = {
   regenerateCompletionBeliefChange(
     input: IpcRequest<'storyScenes:regenerateCompletionBeliefChange'>,
   ): Promise<IpcResponse<'storyScenes:regenerateCompletionBeliefChange'>>;
+  regenerateCompletionPhantomChange(
+    input: IpcRequest<'storyScenes:regenerateCompletionPhantomChange'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionPhantomChange'>>;
   finalizeCompletionReview(
     input: IpcRequest<'storyScenes:finalizeCompletionReview'>,
   ): Promise<IpcResponse<'storyScenes:finalizeCompletionReview'>>;
@@ -189,6 +201,7 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneRelationExtractor?: StorySceneRelationExtractor;
   readonly storySceneAttributeExtractor?: StorySceneAttributeExtractor;
   readonly storySceneBeliefExtractor?: StorySceneBeliefExtractor;
+  readonly storyScenePhantomExtractor?: StoryScenePhantomExtractor;
   readonly storySceneGoalDraftGenerator?: StorySceneGoalDraftGenerator;
 };
 
@@ -214,6 +227,11 @@ export function createStoryScenesService(
     recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
   };
   const storyBeliefApplyDependencies: StoryCompletionBeliefApplyDependencies = {
+    listStatesForHolders: (input) => repositories.storySubjective.listStatesForHolders(input),
+    upsertState: (input) => repositories.storySubjective.upsertState(input),
+    recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
+  };
+  const storyPhantomApplyDependencies: StoryCompletionPhantomApplyDependencies = {
     listStatesForHolders: (input) => repositories.storySubjective.listStatesForHolders(input),
     upsertState: (input) => repositories.storySubjective.upsertState(input),
     recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
@@ -684,6 +702,7 @@ export function createStoryScenesService(
           relationChanges: codexCandidates.relationChanges,
           attributeChanges: codexCandidates.attributeChanges,
           beliefChanges: codexCandidates.beliefChanges,
+          phantomChanges: codexCandidates.phantomChanges,
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -762,10 +781,17 @@ export function createStoryScenesService(
         review: attributeApply.review,
         step: 'all',
       });
+      const phantomApply = await applyStoryCompletionPhantomChanges({
+        deps: storyPhantomApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: beliefApply.review,
+        step: 'all',
+      });
       const appliedAt = new Date().toISOString();
-      const appliedIds = collectCompletionReviewAppliedIds(beliefApply.review);
+      const appliedIds = collectCompletionReviewAppliedIds(phantomApply.review);
       const appliedReview = storyCompletionReviewPacketSchema.parse({
-        ...beliefApply.review,
+        ...phantomApply.review,
         status: 'applied',
         updatedAt: appliedAt,
         appliedAt,
@@ -866,9 +892,16 @@ export function createStoryScenesService(
         review: attributeApply.review,
         step: parsed.step,
       });
+      const phantomApply = await applyStoryCompletionPhantomChanges({
+        deps: storyPhantomApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: beliefApply.review,
+        step: parsed.step,
+      });
       const plannedReview = storyCompletionReviewPacketSchema.parse({
-        ...beliefApply.review,
-        applied: collectCompletionReviewAppliedIds(beliefApply.review),
+        ...phantomApply.review,
+        applied: collectCompletionReviewAppliedIds(phantomApply.review),
       });
       const nextReview = areCompletionReviewsEqual(plannedReview, review)
         ? plannedReview
@@ -1405,6 +1438,68 @@ export function createStoryScenesService(
       });
     },
 
+    async regenerateCompletionPhantomChange(input) {
+      const parsed =
+        ipcContracts['storyScenes:regenerateCompletionPhantomChange'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const candidate = review.phantomChanges.find((item) => item.id === parsed.phantomChangeId);
+
+      if (candidate === undefined) {
+        throw new RangeError(`Unknown completion phantom change: ${parsed.phantomChangeId}.`);
+      }
+
+      if (candidate.appliedStateId !== undefined || candidate.decision === 'rejected') {
+        throw new RangeError('Фантом уже применён и не может быть перегенерирован.');
+      }
+
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+        await repositories.summaries.listStorySceneCheckpoints({
+          projectId: parsed.projectId,
+          sessionId: session.id,
+        }),
+      );
+      const generated =
+        dependencies.storyScenePhantomExtractor === undefined
+          ? { result: candidate.result, action: candidate.action }
+          : await dependencies.storyScenePhantomExtractor.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              sceneSummary: review.sceneSummary.text,
+              instructions: parsed.instructions,
+              candidate,
+            });
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt: new Date().toISOString(),
+        phantomChanges: review.phantomChanges.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: 'approved',
+                action: generated.action,
+                result: generated.result,
+              }
+            : item,
+        ),
+      });
+
+      return persistRegeneratedCompletionReview(repositories, {
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        review,
+        nextReview,
+      });
+    },
+
     async finalizeCompletionReview(input) {
       const parsed = ipcContracts['storyScenes:finalizeCompletionReview'].input.parse(input);
       const { review, session, storySettings } = await loadPendingCompletionReviewContext(
@@ -1467,37 +1562,56 @@ async function extractCompletionCodexCandidates(
   readonly relationChanges: readonly StoryCompletionRelationChange[];
   readonly attributeChanges: readonly StoryCompletionAttributeChange[];
   readonly beliefChanges: readonly StoryCompletionBeliefChange[];
+  readonly phantomChanges: readonly StoryCompletionPhantomChange[];
 }> {
-  const [canonFacts, storylineUpdates, relationChanges, attributeChanges, beliefChanges] =
-    await Promise.all([
-      safeExtractCompletionCodex(
-        () => dependencies.storySceneCanonExtractor?.extract(request),
-        (result) => result.canonFacts,
-        'canon facts',
-      ),
-      safeExtractCompletionCodex(
-        () => dependencies.storySceneStorylineExtractor?.extract(request),
-        (result) => result.storylineUpdates,
-        'storylines',
-      ),
-      safeExtractCompletionCodex(
-        () => dependencies.storySceneRelationExtractor?.extract(request),
-        (result) => result.relationChanges,
-        'relations',
-      ),
-      safeExtractCompletionCodex(
-        () => dependencies.storySceneAttributeExtractor?.extract(request),
-        (result) => result.attributeChanges,
-        'attributes',
-      ),
-      safeExtractCompletionCodex(
-        () => dependencies.storySceneBeliefExtractor?.extract(request),
-        (result) => result.beliefChanges,
-        'beliefs',
-      ),
-    ]);
+  const [
+    canonFacts,
+    storylineUpdates,
+    relationChanges,
+    attributeChanges,
+    beliefChanges,
+    phantomChanges,
+  ] = await Promise.all([
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneCanonExtractor?.extract(request),
+      (result) => result.canonFacts,
+      'canon facts',
+    ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneStorylineExtractor?.extract(request),
+      (result) => result.storylineUpdates,
+      'storylines',
+    ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneRelationExtractor?.extract(request),
+      (result) => result.relationChanges,
+      'relations',
+    ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneAttributeExtractor?.extract(request),
+      (result) => result.attributeChanges,
+      'attributes',
+    ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneBeliefExtractor?.extract(request),
+      (result) => result.beliefChanges,
+      'beliefs',
+    ),
+    safeExtractCompletionCodex(
+      () => dependencies.storyScenePhantomExtractor?.extract(request),
+      (result) => result.phantomChanges,
+      'phantoms',
+    ),
+  ]);
 
-  return { canonFacts, storylineUpdates, relationChanges, attributeChanges, beliefChanges };
+  return {
+    canonFacts,
+    storylineUpdates,
+    relationChanges,
+    attributeChanges,
+    beliefChanges,
+    phantomChanges,
+  };
 }
 
 async function safeExtractCompletionCodex<TResult, TItem>(
@@ -1894,6 +2008,7 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
     ...listIncompleteCompletionRelationItems(review),
     ...listIncompleteCompletionAttributeItems(review),
     ...listIncompleteCompletionBeliefItems(review),
+    ...listIncompleteCompletionPhantomItems(review),
     ...review.patchNotes
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `patch:${item.id}`),
@@ -1909,12 +2024,16 @@ function mergeCompletionReviewApplyInput(
   assertNoAppliedCompletionRelationEdits(review, input);
   assertNoAppliedCompletionAttributeEdits(review, input);
   assertNoAppliedCompletionBeliefEdits(review, input);
+  assertNoAppliedCompletionPhantomEdits(review, input);
 
-  return applyCompletionBeliefMergeUpdates(
-    applyCompletionAttributeMergeUpdates(
-      applyCompletionRelationMergeUpdates(
-        applyCompletionCodexMergeUpdates(
-          mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+  return applyCompletionPhantomMergeUpdates(
+    applyCompletionBeliefMergeUpdates(
+      applyCompletionAttributeMergeUpdates(
+        applyCompletionRelationMergeUpdates(
+          applyCompletionCodexMergeUpdates(
+            mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+            input,
+          ),
           input,
         ),
         input,

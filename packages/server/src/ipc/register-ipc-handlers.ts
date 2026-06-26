@@ -323,6 +323,12 @@ export function createHandlers(
           ipcContracts['storyScenes:regenerateCompletionBeliefChange'].input.parse(payload),
         ),
       ),
+    'storyScenes:regenerateCompletionPhantomChange': async (payload) =>
+      ok(
+        await services.storyScenes.regenerateCompletionPhantomChange(
+          ipcContracts['storyScenes:regenerateCompletionPhantomChange'].input.parse(payload),
+        ),
+      ),
     'storyScenes:finalizeCompletionReview': async (payload) =>
       ok(
         await services.storyScenes.finalizeCompletionReview(

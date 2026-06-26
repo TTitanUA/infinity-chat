@@ -67,6 +67,7 @@ import { createStorySceneStorylineExtractor } from '@main/story/story-scene-stor
 import { createStorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
 import { createStorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
 import { createStorySceneBeliefExtractor } from '@main/story/story-scene-belief-extractor';
+import { createStoryScenePhantomExtractor } from '@main/story/story-scene-phantom-extractor';
 import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
@@ -404,6 +405,10 @@ export function createBackendServices(
     repositories,
     adapterRegistry: providerAdapters,
   });
+  const storyScenePhantomExtractor = createStoryScenePhantomExtractor({
+    repositories,
+    adapterRegistry: providerAdapters,
+  });
   const storySceneGoalDraftGenerator = createStorySceneGoalDraftGenerator({
     repositories,
     adapterRegistry: providerAdapters,
@@ -475,6 +480,7 @@ export function createBackendServices(
       storySceneRelationExtractor,
       storySceneAttributeExtractor,
       storySceneBeliefExtractor,
+      storyScenePhantomExtractor,
       storySceneGoalDraftGenerator,
     }),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {

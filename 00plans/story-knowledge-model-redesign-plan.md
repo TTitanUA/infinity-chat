@@ -258,8 +258,33 @@
     памяти в хабе — бейдж «Усвоено на сцене #N» + секция «История версий» (грузит по запросу через
     `memoryItem.projectId`, рендерит цепочку с пометкой «текущее»). Тесты: DB-обход lineage + порядок
     по хребту; зелёные typecheck(3)/lint/main 1165/app (кроме 1 pre-existing «Память»).
-- **Ф5 — Фантомы: рефлексия→фантом + ложь.** Провести запись выученного в фантомы свидетелей;
-  разрешить ложные убеждения; UI ручной набивки фантома.
+- **Ф5 — Фантомы: рефлексия→фантом + ложь. ✅ (полный, решение пользователя «Полный Ф5»).** Аудит
+  показал, что 3 из 4 целей Ф5 **уже построены** (living-world Ф4.4/Ф5.2), §3.3 плана устарел:
+  (1) **ручная набивка фантома** — канал `storyCodex:revealAttribute` (`reveal`/`hide`) +
+  `story-gm-reveal.ts` + GM-панель (правдивый дефолт из L1, но текст редактируем → можно подбросить
+  ложь); (2) **ложные убеждения** — структурно уже разрешены: контент фантома независим от L1,
+  `classifyBeliefVsTruth` метит расхождение `wrong`, `whoKnows` считает только `correct`;
+  (3) **per-attribute файрвол** — `resolveAttributeVisibility` (свой полный L1 + только public чужих),
+  а «кто знает атрибут» моделируется фантомом с `aboutAttribute` и reach ВЫВОДИТСЯ из L2 через
+  `whoKnows` (L1-reach дублировал бы L2 — это и есть сошедшийся дизайн §1.1); read-side фантома уже
+  доходит до НПС (`story-subjective-context.ts` секция «Фантомы / воспринимаемые образы»). **Реально
+  не сделана была только АВТОМАТИЧЕСКАЯ рефлексия→фантом** — её и построили: отдельный экстрактор
+  `story-scene-phantom-extractor.ts` (каталог атрибутов целей в промпт, консервативная инструкция,
+  **детерминированный guard**: `attributeKey` обязан быть реальным атрибутом цели иначе кандидат
+  дропается — анти-спам для локалки; снимок правды `truthValue` для вердикта в ревью; дроп self/
+  unresolved); apply `story-scene-completion-phantom-apply.ts` (upsert `kind=phantom`,
+  `aboutAttribute=attributeKey`, `stateKey=phantom:<attr>` + subjective-revision, revert по
+  `source_scene_key`, складывается в шаг `durable`); контракт `phantomChanges` в пакете завершения +
+  apply-input + dedup; шов сбора/применения в scenes-service (после belief); IPC
+  `storyScenes:regenerateCompletionPhantomChange` + http/bridge; web — отдельный канал `phantom` в
+  durable-секции ревью с **verdict-превью** (верно/частично/неверно vs L1) через `classifyBeliefVsTruth`.
+  **БЕЗ миграции** (subjective-таблица уже держит phantom + aboutAttribute). Зелёные: typecheck(3)/
+  lint/tests/main 1174/shared+app (кроме 1 pre-existing «Память»). Live: канал по RPC (структурная
+  ошибка, не unknown-channel), фантом-строка засеяна → дошла DTO'м через `listEntityPerspectives` →
+  отрендерилась в панели перспектив персонажа с бейджем `PHANTOM`+вердиктом, консоль чистая, строка
+  убрана. **Отложено** (мелкие follow-ups): GM-«hide» чистит только `kind=belief`-reveal, не
+  `kind=phantom` авто-строки; brand-new атрибут (которого ещё нет у цели) фантомом пока не выучивается
+  (guard требует существующий ключ).
 - **Ф6 — Редактор-ассистенты: тир-маршрутизация.** Сузить до тира; draft T1+canon-флаг+opt-in
   T3-кандидаты; character assistant split-инструменты + пер-полевая видимость + preview; `tier`+
   провенанс на кандидатах.

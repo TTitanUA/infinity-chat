@@ -1,19 +1,21 @@
 import type {
   StoryCompletionAttributeChange,
   StoryCompletionBeliefChange,
+  StoryCompletionPhantomChange,
   StoryCompletionRelationChange,
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
+import { classifyBeliefVsTruth } from '@shared/story-belief-truth';
 
 /**
  * Per-entity regrouping of the durable scene-completion candidates (Ф5.3). A pure view layer over
  * the existing typed candidate arrays: one group per subject entity, gathering its attribute,
- * relation and L2 (belief/sentiment) changes so the durable channels (Ф5.2) can be reviewed as
- * "what changed about this character" rather than per-channel. The backend candidate format is
- * unchanged; this only reshapes for the UI.
+ * relation, L2 (belief/sentiment) and phantom (Ф5: что узнал об атрибуте) changes so the durable
+ * channels can be reviewed as "what changed about this character" rather than per-channel. The
+ * backend candidate format is unchanged; this only reshapes for the UI.
  */
 
-export type StoryDurableReviewChannel = 'attribute' | 'relation' | 'belief';
+export type StoryDurableReviewChannel = 'attribute' | 'relation' | 'belief' | 'phantom';
 
 export type StoryEntityReviewItem = {
   readonly channel: StoryDurableReviewChannel;
@@ -37,12 +39,14 @@ export type StoryEntityReviewInput = {
   readonly attributeChanges?: StoryCompletionReviewPacket['attributeChanges'];
   readonly relationChanges?: StoryCompletionReviewPacket['relationChanges'];
   readonly beliefChanges?: StoryCompletionReviewPacket['beliefChanges'];
+  readonly phantomChanges?: StoryCompletionReviewPacket['phantomChanges'];
 };
 
 const channelOrder: Record<StoryDurableReviewChannel, number> = {
   attribute: 0,
   relation: 1,
   belief: 2,
+  phantom: 3,
 };
 
 type MutableGroup = {
@@ -64,6 +68,9 @@ export function buildStoryEntityReviewGroups(
   }
   for (const change of review.beliefChanges ?? []) {
     pushItem(groups, change.result.holderEntityId, change.result.holderLabel, beliefItem(change));
+  }
+  for (const change of review.phantomChanges ?? []) {
+    pushItem(groups, change.result.holderEntityId, change.result.holderLabel, phantomItem(change));
   }
 
   return [...groups.values()]
@@ -121,6 +128,57 @@ function beliefItem(change: StoryCompletionBeliefChange): StoryEntityReviewItem 
     applied: change.appliedStateId !== undefined,
     skipped: change.action === 'skip',
   };
+}
+
+function phantomItem(change: StoryCompletionPhantomChange): StoryEntityReviewItem {
+  const attribute =
+    change.result.attributeLabel.trim().length > 0
+      ? change.result.attributeLabel.trim()
+      : change.result.attributeKey;
+  const verdict = describePhantomVerdict(change);
+
+  return {
+    channel: 'phantom',
+    id: change.id,
+    title: `Узнал: ${change.result.targetLabel} · ${attribute}`,
+    detail: `${change.result.summary}${verdict}`,
+    decision: change.decision,
+    applied: change.appliedStateId !== undefined,
+    skipped: change.action === 'skip',
+  };
+}
+
+// Вердикт фантома против снимка правды (truthValue), не загружая сущности: фантом может быть ложным
+// (решение 2b) — автор сразу видит «(неверно)» и решает, оставить интригу или поправить.
+function describePhantomVerdict(change: StoryCompletionPhantomChange): string {
+  const truth = change.result.truthValue.trim();
+
+  if (truth.length === 0) {
+    return '';
+  }
+
+  const verdict = classifyBeliefVsTruth(
+    {
+      aboutAttribute: change.result.attributeKey,
+      summary: change.result.summary,
+      confidence: change.result.confidence,
+    },
+    { attributes: { [change.result.attributeKey]: truth } },
+  );
+
+  if (verdict === 'correct') {
+    return ' · верно';
+  }
+
+  if (verdict === 'wrong') {
+    return ` · неверно (правда: ${truth})`;
+  }
+
+  if (verdict === 'partial') {
+    return ` · частично (правда: ${truth})`;
+  }
+
+  return '';
 }
 
 function pushItem(
