@@ -232,9 +232,8 @@ type EditorProps = {
 function GmPositionsEditor({ busy, entities, labelOf, live, onApply }: EditorProps): JSX.Element {
   const { t } = useTranslation();
   const [entityId, setEntityId] = useState('');
-  const [where, setWhere] = useState('');
   const [pose, setPose] = useState('');
-  const canSubmit = entityId.length > 0 && where.trim().length > 0 && !busy;
+  const canSubmit = entityId.length > 0 && pose.trim().length > 0 && !busy;
 
   return (
     <section className={styles.gmSection}>
@@ -242,8 +241,7 @@ function GmPositionsEditor({ busy, entities, labelOf, live, onApply }: EditorPro
       <ul className={styles.gmList}>
         {live.positions.map((position) => (
           <li key={position.entityId}>
-            {labelOf(position.entityId)}: {position.where}
-            {position.pose ? ` (${position.pose})` : ''}
+            {labelOf(position.entityId)}: {position.pose}
           </li>
         ))}
         {live.positions.length === 0 ? <li>{t('storySession.gmPanel.empty')}</li> : null}
@@ -256,12 +254,6 @@ function GmPositionsEditor({ busy, entities, labelOf, live, onApply }: EditorPro
           value={entityId}
         />
         <TextInput
-          aria-label={t('storySession.gmPanel.positionWhere')}
-          onChange={(event) => setWhere(event.target.value)}
-          placeholder={t('storySession.gmPanel.positionWhere')}
-          value={where}
-        />
-        <TextInput
           aria-label={t('storySession.gmPanel.positionPose')}
           onChange={(event) => setPose(event.target.value)}
           placeholder={t('storySession.gmPanel.positionPose')}
@@ -270,8 +262,7 @@ function GmPositionsEditor({ busy, entities, labelOf, live, onApply }: EditorPro
         <Button
           disabled={!canSubmit}
           onClick={() => {
-            onApply(gmSetPositionEdit(entityId, where, pose));
-            setWhere('');
+            onApply(gmSetPositionEdit(entityId, pose));
             setPose('');
           }}
         >

@@ -679,7 +679,7 @@ export function StorySceneScreen({
           onClose={() => setConfiguringActorId(null)}
           onSave={(values) => handleActorSetupSave(configuringActor.id, values)}
           openingSituation={form.openingSituation}
-          position={form.scenePositionByEntityId[configuringActor.id] ?? { pose: '', where: '' }}
+          position={form.scenePositionByEntityId[configuringActor.id] ?? { pose: '' }}
           project={project}
           projectId={projectId}
           sceneId={sceneId}
@@ -709,7 +709,7 @@ function withSceneTextEntry(
   return next;
 }
 
-// Записываем/удаляем позицию по entityId: пустое `where` → позиция не задана, ключ убираем.
+// Записываем/удаляем позицию по entityId: пустая `pose` → позиция не задана, ключ убираем.
 function withScenePositionEntry(
   map: Readonly<Record<string, StoryScenePreparationPositionDraft>>,
   entityId: string,
@@ -717,10 +717,10 @@ function withScenePositionEntry(
 ): Record<string, StoryScenePreparationPositionDraft> {
   const next = { ...map };
 
-  if (position.where.trim().length === 0) {
+  if (position.pose.trim().length === 0) {
     delete next[entityId];
   } else {
-    next[entityId] = { pose: position.pose, where: position.where };
+    next[entityId] = { pose: position.pose };
   }
 
   return next;

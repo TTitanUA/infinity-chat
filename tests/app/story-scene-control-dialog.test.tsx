@@ -13,7 +13,7 @@ function liveSceneState() {
     snapshotId: 'snapshot-1',
     location: 'Кухня',
     present: ['anna'],
-    positions: [{ entityId: 'anna', where: 'у окна', pose: 'стоит' }],
+    positions: [{ entityId: 'anna', pose: 'стоит у окна' }],
     conditions: { anna: [{ tag: 'устала', since: 1 }] },
     goals: { anna: [{ id: 'goal-1', text: 'узнать правду', status: 'active', since: 1 }] },
     perceptionLog: { anna: [{ turnIndex: 1, text: 'Макс прячет письмо.', pinned: true }] },
@@ -123,7 +123,7 @@ describe('StorySceneControlDialog', () => {
 
     expect(await screen.findByText('Присутствие')).toBeInTheDocument();
     expect(screen.getByText('Инициатива в диалоге')).toBeInTheDocument();
-    expect(screen.getByText('Позиция и поза')).toBeInTheDocument();
+    expect(screen.getByText('Поза / расположение')).toBeInTheDocument();
     expect(screen.getByText('Состояние')).toBeInTheDocument();
     expect(screen.getByText('Цели в сцене')).toBeInTheDocument();
     expect(screen.getByText('Память сцены (восприятие)')).toBeInTheDocument();

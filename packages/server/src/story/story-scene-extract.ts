@@ -48,8 +48,7 @@ export type StorySceneExtractionDraft = {
 
 export type StorySceneExtractionPositionDraft = {
   readonly who: string;
-  readonly where: string;
-  readonly pose: string | null;
+  readonly pose: string;
 };
 
 export type StorySceneExtractionObjectStateDraft = {
@@ -329,15 +328,14 @@ function buildStoryScenePositionsDelta(
 
   for (const draftPosition of draft.positions) {
     const entityId = resolveStoryEntityIdByName(draftPosition.who, idByName);
-    const where = draftPosition.where.trim();
+    const pose = draftPosition.pose.trim();
 
-    if (entityId === null || where.length === 0 || seen.has(entityId)) {
+    if (entityId === null || pose.length === 0 || seen.has(entityId)) {
       continue;
     }
 
     seen.add(entityId);
-    const pose = draftPosition.pose?.trim() ?? '';
-    positions.push({ entityId, where, ...(pose.length > 0 ? { pose } : {}) });
+    positions.push({ entityId, pose });
   }
 
   // Дельта-схема снапшота ограничивает positions 16 за ход.
@@ -485,7 +483,7 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '- beats: 1-3 коротких факта-события этого хода (что случилось, что решено, что важного сказано).',
     '- newQuestions: новые открытые вопросы или интриги, поднятые в этом ходе.',
     '- resolvedQuestionIds: id из списка открытых вопросов ниже, на которые в этом ходе дан ответ.',
-    '- positions: где сейчас находятся персонажи, {"who":"имя","where":"где","pose":"поза или null"}.',
+    '- positions: поза или расположение персонажей в этот момент — НЕ повторяй название локации, {"who":"имя","pose":"поза"}.',
     '- objectStates: заметные изменения предметов или обстановки, {"label":"что","state":"состояние"}.',
     '- conditions: появившиеся или снятые состояния персонажей (отравлен, ранен, связан, испуган, без сознания…), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null"}. op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
     'conditions — это ТЕКУЩИЙ список состояний персонажа, а не журнал. Не плоди дубли и не противоречь сам себе:',
@@ -616,13 +614,18 @@ function coercePositionDrafts(value: unknown): StorySceneExtractionPositionDraft
     }
 
     const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
-    const where = coerceNullableString(entry.where ?? entry.position ?? entry.place, 200);
+    // `where` оставлено в fallback на случай, если локалка по привычке кладёт расположение туда,
+    // хотя поле выпилено в Ф7 (промпт просит только pose). Берём как позу, чтобы не терять позицию.
+    const pose = coerceNullableString(
+      entry.pose ?? entry.posture ?? entry.where ?? entry.position ?? entry.place,
+      200,
+    );
 
-    if (who === null || where === null) {
+    if (who === null || pose === null) {
       continue;
     }
 
-    drafts.push({ who, where, pose: coerceNullableString(entry.pose ?? entry.posture, 200) });
+    drafts.push({ who, pose });
 
     if (drafts.length >= 16) {
       break;

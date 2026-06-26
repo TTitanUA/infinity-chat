@@ -82,7 +82,7 @@ describe('parseStorySceneExtraction', () => {
     expect(draft?.location).toBe('Сад');
     expect(draft?.beats).toEqual(['Анна призналась, что записку оставила она.']);
     expect(draft?.resolvedQuestionIds).toEqual(['q-old']);
-    expect(draft?.positions).toEqual([{ who: 'Анна', where: 'у окна', pose: 'стоит' }]);
+    expect(draft?.positions).toEqual([{ who: 'Анна', pose: 'стоит' }]);
     expect(draft?.objectStates).toEqual([{ label: 'окно', state: 'открыто' }]);
   });
 
@@ -94,13 +94,14 @@ describe('parseStorySceneExtraction', () => {
     const draft = parseStorySceneExtraction(
       JSON.stringify({
         beats: ['ок', 42, '', null],
-        positions: [{ who: 'Анна' }, { where: 'без имени' }, { who: 'Макс', where: 'у двери' }],
+        positions: [{ who: 'Анна' }, { pose: 'без имени' }, { who: 'Макс', where: 'у двери' }],
         objectStates: [{ label: 'дверь' }, { label: 'дверь', state: 'заперта' }],
       }),
     );
 
     expect(draft?.beats).toEqual(['ок']);
-    expect(draft?.positions).toEqual([{ who: 'Макс', where: 'у двери', pose: null }]);
+    // `who` без позы отброшен, поза без `who` отброшена; устаревший `where` подхвачен как поза.
+    expect(draft?.positions).toEqual([{ who: 'Макс', pose: 'у двери' }]);
     expect(draft?.objectStates).toEqual([{ label: 'дверь', state: 'заперта' }]);
   });
 
@@ -209,17 +210,15 @@ describe('buildStorySceneStateDelta', () => {
       draft: {
         ...EMPTY_DRAFT,
         positions: [
-          { who: 'Анна', where: 'у окна', pose: 'стоит' },
-          { who: 'Незнакомец', where: 'в дверях', pose: null },
+          { who: 'Анна', pose: 'стоит у окна' },
+          { who: 'Незнакомец', pose: 'в дверях' },
         ],
       },
       turnIndex: 1,
       entityLabels: ENTITY_LABELS,
     });
 
-    expect(delta?.scene?.positions).toEqual([
-      { entityId: 'anna', where: 'у окна', pose: 'стоит' },
-    ]);
+    expect(delta?.scene?.positions).toEqual([{ entityId: 'anna', pose: 'стоит у окна' }]);
   });
 
   it('resolves a position by proper name, not a same-prefixed off-scene rule entity', () => {
@@ -237,16 +236,14 @@ describe('buildStorySceneStateDelta', () => {
       shared: { ...SHARED, present },
       draft: {
         ...EMPTY_DRAFT,
-        positions: [{ who: 'Артём', where: 'над Максом', pose: 'стоит' }],
+        positions: [{ who: 'Артём', pose: 'стоит над Максом' }],
       },
       turnIndex: 1,
       entityLabels: labels,
       entityNames: names,
     });
 
-    expect(delta?.scene?.positions).toEqual([
-      { entityId: 'prot', where: 'над Максом', pose: 'стоит' },
-    ]);
+    expect(delta?.scene?.positions).toEqual([{ entityId: 'prot', pose: 'стоит над Максом' }]);
   });
 
   it('collapses the same holder named by both role and proper name into one position', () => {
@@ -267,8 +264,8 @@ describe('buildStorySceneStateDelta', () => {
       draft: {
         ...EMPTY_DRAFT,
         positions: [
-          { who: 'Протагонист', where: 'речка', pose: null },
-          { who: 'Артём', where: 'над Максом', pose: 'стоит, смотрит сквозь Макса' },
+          { who: 'Протагонист', pose: 'у речки' },
+          { who: 'Артём', pose: 'стоит, смотрит сквозь Макса' },
         ],
       },
       turnIndex: 1,
@@ -277,7 +274,7 @@ describe('buildStorySceneStateDelta', () => {
     });
 
     // Первая запись побеждает (дедуп по entityId), фантомной второй позиции на правило не возникает.
-    expect(delta?.scene?.positions).toEqual([{ entityId: 'prot', where: 'речка' }]);
+    expect(delta?.scene?.positions).toEqual([{ entityId: 'prot', pose: 'у речки' }]);
   });
 
   it('derives stable object-state ids from the label', () => {
@@ -429,7 +426,7 @@ describe('buildStorySceneStateDelta', () => {
         beats: ['Анна вышла в сад.'],
         newQuestions: ['Что в саду?'],
         resolvedQuestionIds: ['q-old'],
-        positions: [{ who: 'Анна', where: 'у клумбы', pose: null }],
+        positions: [{ who: 'Анна', pose: 'у клумбы' }],
         objectStates: [{ label: 'калитка', state: 'приоткрыта' }],
       },
       turnIndex: 1,

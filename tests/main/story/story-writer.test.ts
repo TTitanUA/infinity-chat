@@ -14,7 +14,7 @@ const SHARED: StorySceneSharedMemory = {
   tone: 'напряжённый',
   tempo: 'steady',
   objectStates: [{ id: 'door', label: 'дверь', state: 'приоткрыта' }],
-  positions: [{ entityId: 'anna', where: 'у плиты', pose: 'спиной' }],
+  positions: [{ entityId: 'anna', pose: 'спиной у плиты' }],
   openQuestions: [
     { id: 'note', text: 'кто оставил записку?', status: 'open' },
     { id: 'past', text: 'почему расстались?', status: 'resolved' },
@@ -82,8 +82,8 @@ describe('buildStoryWriterTurnInstruction', () => {
             ...SHARED,
             present: ['anna'],
             positions: [
-              { entityId: 'anna', where: 'у плиты', pose: 'спиной' },
-              { entityId: 'max', where: 'в дверях', pose: 'стоит' },
+              { entityId: 'anna', pose: 'спиной у плиты' },
+              { entityId: 'max', pose: 'стоит в дверях' },
             ],
             conditions: { anna: [{ tag: 'встревожена', since: 1 }], max: [{ tag: 'зол', since: 1 }] },
           },
@@ -93,7 +93,7 @@ describe('buildStoryWriterTurnInstruction', () => {
 
     // present теперь только Анна; позиция/состояние Макса в инструкцию не попадают.
     expect(instruction).toContain('present: anna');
-    expect(instruction).toContain('anna: у плиты');
+    expect(instruction).toContain('anna: спиной у плиты');
     expect(instruction).not.toContain('в дверях');
     expect(instruction).not.toContain('зол');
     // Жёсткая директива против возврата отсутствующих в кадр.

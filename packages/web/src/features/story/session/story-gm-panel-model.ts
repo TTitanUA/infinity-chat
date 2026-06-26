@@ -27,18 +27,9 @@ export type GmSceneEdit = {
   >;
 };
 
-export function gmSetPositionEdit(entityId: string, where: string, pose: string): GmSceneEdit {
-  const trimmedWhere = where.trim();
-  const trimmedPose = pose.trim();
-
+export function gmSetPositionEdit(entityId: string, pose: string): GmSceneEdit {
   return {
-    positions: [
-      {
-        entityId,
-        where: trimmedWhere,
-        ...(trimmedPose.length > 0 ? { pose: trimmedPose } : {}),
-      },
-    ],
+    positions: [{ entityId, pose: pose.trim() }],
   };
 }
 

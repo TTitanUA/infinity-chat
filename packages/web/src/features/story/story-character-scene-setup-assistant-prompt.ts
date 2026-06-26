@@ -16,7 +16,6 @@ export type StoryCharacterSceneSetupProfile = {
   readonly location: string;
   readonly openingSituation: string;
   readonly positionPose: string;
-  readonly positionWhere: string;
   readonly projectTitle: string;
 };
 
@@ -48,7 +47,7 @@ function buildEditorPrompt(project: StoryProject, profile: StoryCharacterSceneSe
     `Tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterSceneSetupToolExample()}.`,
     'Возвращая правку через tool, выдавай только этот JSON без Markdown-заборов и без пояснений.',
     'goals — КОРОТКИЕ сценовые цели (чего персонаж хочет добиться именно в этой сцене), по 1–3 штуки.',
-    'positionWhere — где персонаж находится на старте; positionPose — его поза/осанка (опционально).',
+    'positionPose — поза/расположение персонажа на старте (НЕ повторяй название локации).',
     'conditions — наблюдаемые теги на старте: настроение, одежда, физическое состояние (по короткому тегу).',
     'Опирайся на стартовую ситуацию сцены и природу персонажа. Не выдумывай фактов, которых нет в данных.',
     'Пиши только по-русски.',
@@ -78,7 +77,7 @@ function buildInCharacterPrompt(
     ].join('\n'),
     `Когда автор просит заполнить/обновить твою подготовку к сцене (цели, позицию, состояние) — опиши СЕБЯ и предложи правку через tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME}. В остальных случаях просто отвечай репликой в характере и НЕ вызывай tool.`,
     `Tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterSceneSetupToolExample()}.`,
-    'goals — твои КОРОТКИЕ цели на эту сцену (1–3), от твоего лица. positionWhere — где ты находишься на старте; positionPose — твоя поза. conditions — наблюдаемые теги твоего состояния: настроение, одежда, физическое состояние.',
+    'goals — твои КОРОТКИЕ цели на эту сцену (1–3), от твоего лица. positionPose — твоя поза/расположение на старте (НЕ повторяй название локации). conditions — наблюдаемые теги твоего состояния: настроение, одежда, физическое состояние.',
     'Возвращая правку через tool, выдавай только этот JSON без Markdown-заборов и без пояснений.',
     'Пиши только по-русски.',
     `Кто ты: ${name} (роль: ${profile.characterLabel}, ref: ${profile.characterRefSlug}).`,
@@ -86,7 +85,6 @@ function buildInCharacterPrompt(
     [
       'Твоя текущая подготовка (черновик, можешь предложить новую):',
       `- Цели: ${profile.goalsText.trim() || 'не заданы'}`,
-      `- Где: ${profile.positionWhere.trim() || 'не указано'}`,
       `- Поза: ${profile.positionPose.trim() || 'не указана'}`,
       `- Состояние: ${profile.conditionsText.trim() || 'не задано'}`,
     ].join('\n'),
@@ -159,7 +157,6 @@ function toScenePromptView(profile: StoryCharacterSceneSetupProfile): {
   readonly location: string;
   readonly openingSituation: string;
   readonly goalsText: string;
-  readonly positionWhere: string;
   readonly positionPose: string;
   readonly conditionsText: string;
 } {
@@ -167,7 +164,6 @@ function toScenePromptView(profile: StoryCharacterSceneSetupProfile): {
     location: profile.location,
     openingSituation: profile.openingSituation,
     goalsText: profile.goalsText,
-    positionWhere: profile.positionWhere,
     positionPose: profile.positionPose,
     conditionsText: profile.conditionsText,
   };
@@ -178,8 +174,7 @@ function createCharacterSceneSetupToolExample(): string {
     tool: CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME,
     summary: 'короткое описание',
     goals: ['разговорить героя', 'скрыть пропажу денег'],
-    positionWhere: 'у окна',
-    positionPose: 'сидит, скрестив руки',
+    positionPose: 'сидит у окна, скрестив руки',
     conditions: ['встревожен', 'в деловом костюме'],
   });
 }

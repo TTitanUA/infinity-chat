@@ -84,8 +84,8 @@ export const storySceneActorControllerSchema = z.enum(['player', 'ai-personal'])
 
 export const storySceneActorPositionSchema = z
   .object({
-    where: trimmedStringSchema.min(1).max(200),
-    pose: trimmedStringSchema.min(1).max(200).optional(),
+    // Стартовая поза/якорь актора. Прежнее `where` (дубль локации) выпилено в Ф7.
+    pose: trimmedStringSchema.min(1).max(200),
   })
   .strict();
 

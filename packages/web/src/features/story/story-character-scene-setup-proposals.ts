@@ -4,7 +4,6 @@ export type CharacterSceneSetupFields = {
   readonly conditionsText: string;
   readonly goalsText: string;
   readonly pose: string;
-  readonly where: string;
 };
 
 const TAG_SEPARATOR = '; ';
@@ -47,7 +46,7 @@ export function appendUniqueTags(text: string, additions: readonly string[]): st
 }
 
 // Применяем patch ассистента к полям окна подготовки: списки (цели/состояние) дописываем без дублей,
-// позицию (где/поза) перезаписываем, когда поле присутствует в patch.
+// позу перезаписываем, когда поле присутствует в patch.
 export function applyCharacterSceneSetupPatch(
   fields: CharacterSceneSetupFields,
   patch: CharacterSceneSetupPatchToolCall['patch'],
@@ -60,6 +59,5 @@ export function applyCharacterSceneSetupPatch(
     goalsText:
       patch.goals === undefined ? fields.goalsText : appendUniqueLines(fields.goalsText, patch.goals),
     pose: patch.positionPose === undefined ? fields.pose : patch.positionPose,
-    where: patch.positionWhere === undefined ? fields.where : patch.positionWhere,
   };
 }

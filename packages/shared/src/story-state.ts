@@ -48,8 +48,10 @@ export const storySceneObjectStateSchema = z
 export const storyScenePositionSchema = z
   .object({
     entityId: z.string().trim().min(1).max(80),
-    where: z.string().trim().min(1).max(200),
-    pose: z.string().trim().min(1).max(200).optional(),
+    // Поза/якорь персонажа в сцене («сидит у окна», «стоит спиной к двери»). Прежнее поле `where`
+    // дублировало scene.location (всегда = имя локации → шум для модели) и выпилено в Ф7 —
+    // позиция несёт только не-избыточную стойку.
+    pose: z.string().trim().min(1).max(200),
   })
   .strict();
 
@@ -833,32 +835,27 @@ export function buildInitialStorySceneGoals(
 }
 
 /**
- * Посев стартовых позиций сцены из подготовки: акторы с непустым `position.where` → `scene.positions`
- * (entityId, where, опц. pose). Дедуп по entityId (первый выигрывает), лимит окна. Пустые опускаются.
+ * Посев стартовых позиций сцены из подготовки: акторы с непустой `position.pose` → `scene.positions`
+ * (entityId, pose). Дедуп по entityId (первый выигрывает), лимит окна. Пустые опускаются.
  */
 export function buildInitialStoryScenePositions(
   actors: ReadonlyArray<{
     readonly entityId: string;
-    readonly position?: { readonly where: string; readonly pose?: string | undefined } | undefined;
+    readonly position?: { readonly pose?: string | undefined } | undefined;
   }>,
 ): StoryScenePosition[] {
   const seen = new Set<string>();
   const positions: StoryScenePosition[] = [];
 
   for (const actor of actors) {
-    const where = actor.position?.where?.trim() ?? '';
+    const pose = actor.position?.pose?.trim() ?? '';
 
-    if (where.length === 0 || seen.has(actor.entityId)) {
+    if (pose.length === 0 || seen.has(actor.entityId)) {
       continue;
     }
 
     seen.add(actor.entityId);
-    const pose = actor.position?.pose?.trim();
-    positions.push({
-      entityId: actor.entityId,
-      where,
-      ...(pose !== undefined && pose.length > 0 ? { pose } : {}),
-    });
+    positions.push({ entityId: actor.entityId, pose });
 
     if (positions.length >= MAX_STORY_SCENE_POSITIONS) {
       break;

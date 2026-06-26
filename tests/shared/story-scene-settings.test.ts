@@ -134,7 +134,7 @@ describe('story scene settings contracts', () => {
           controller: 'ai-personal',
           entityId: 'max',
           conditions: ['  встревожен  ', 'встревожен', 'в костюме', ''],
-          position: { where: '  у окна  ', pose: 'сидит' },
+          position: { pose: '  сидит у окна  ' },
         },
         { controller: 'player', entityId: 'hero' },
       ],
@@ -146,7 +146,7 @@ describe('story scene settings contracts', () => {
     const max = preparation.actors.find((actor) => actor.entityId === 'max');
     const hero = preparation.actors.find((actor) => actor.entityId === 'hero');
     expect(max?.conditions).toEqual(['встревожен', 'в костюме']);
-    expect(max?.position).toEqual({ where: 'у окна', pose: 'сидит' });
+    expect(max?.position).toEqual({ pose: 'сидит у окна' });
     expect(hero?.conditions).toEqual([]);
     expect(hero?.position).toBeUndefined();
   });

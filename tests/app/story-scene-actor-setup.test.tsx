@@ -35,11 +35,8 @@ describe('StorySceneScreen per-character setup dialog', () => {
     fireEvent.change(screen.getByLabelText('Цели на сцену Мила (CH_MILA_1)'), {
       target: { value: 'разговорить героя' },
     });
-    fireEvent.change(screen.getByLabelText('Где находится Мила (CH_MILA_1)'), {
-      target: { value: 'у окна' },
-    });
     fireEvent.change(screen.getByLabelText('Поза Мила (CH_MILA_1)'), {
-      target: { value: 'сидит' },
+      target: { value: 'сидит у окна' },
     });
     fireEvent.change(screen.getByLabelText('Состояние Мила (CH_MILA_1)'), {
       target: { value: 'встревожена\nв халате' },
@@ -57,7 +54,7 @@ describe('StorySceneScreen per-character setup dialog', () => {
               entityId: 'mila',
               goals: ['разговорить героя'],
               conditions: ['встревожена', 'в халате'],
-              position: { where: 'у окна', pose: 'сидит' },
+              position: { pose: 'сидит у окна' },
             }),
           ],
         }),

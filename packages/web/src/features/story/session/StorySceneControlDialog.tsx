@@ -517,27 +517,20 @@ function PositionSection({
 }): JSX.Element {
   const positions = selectSceneEntityPositions(live, entityId);
   const current = positions[0];
-  const [where, setWhere] = useState(current?.where ?? '');
   const [pose, setPose] = useState(current?.pose ?? '');
-  const canSubmit = where.trim().length > 0 && !busy;
+  const canSubmit = pose.trim().length > 0 && !busy;
 
   return (
     <section className={styles.section}>
-      <h4 className={styles.sectionTitle}>Позиция и поза</h4>
+      <h4 className={styles.sectionTitle}>Поза / расположение</h4>
       <div className={styles.form}>
-        <TextInput
-          aria-label="Где находится"
-          onChange={(event) => setWhere(event.target.value)}
-          placeholder="Где (например, у окна)"
-          value={where}
-        />
         <TextInput
           aria-label="Поза"
           onChange={(event) => setPose(event.target.value)}
-          placeholder="Поза (необязательно)"
+          placeholder="Поза (например, сидит у окна)"
           value={pose}
         />
-        <Button disabled={!canSubmit} onClick={() => onApply(gmSetPositionEdit(entityId, where, pose))}>
+        <Button disabled={!canSubmit} onClick={() => onApply(gmSetPositionEdit(entityId, pose))}>
           Задать
         </Button>
       </div>

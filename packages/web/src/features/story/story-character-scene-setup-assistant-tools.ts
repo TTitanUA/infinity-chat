@@ -6,7 +6,6 @@ export type CharacterSceneSetupPatchToolCall = {
     readonly conditions?: readonly string[];
     readonly goals?: readonly string[];
     readonly positionPose?: string;
-    readonly positionWhere?: string;
   };
 };
 
@@ -37,11 +36,6 @@ export function parseCharacterSceneSetupPatchToolCall(
     const conditions = readStringArray(parsed.conditions);
     if (conditions !== null) {
       patch.conditions = conditions;
-    }
-
-    const positionWhere = readString(parsed.positionWhere);
-    if (positionWhere !== null) {
-      patch.positionWhere = positionWhere;
     }
 
     const positionPose = readString(parsed.positionPose);

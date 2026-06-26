@@ -535,8 +535,6 @@ function formatStoryPositions(
   labelOf: (entityId: string) => string,
 ): string {
   return positions
-    .map(
-      (entry) => `${labelOf(entry.entityId)} — ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`,
-    )
+    .map((entry) => `${labelOf(entry.entityId)} — ${entry.pose}`)
     .join('; ');
 }

@@ -46,7 +46,6 @@ function setupProfile(
     location: 'Мостки у реки',
     openingSituation: 'Первый вечер Артёма в деревне.',
     positionPose: '',
-    positionWhere: '',
     projectTitle: 'Деревня',
     ...overrides,
   };
@@ -99,13 +98,13 @@ describe('character scene-setup assistant tool', () => {
       }),
     );
 
+    // Устаревший positionWhere (Ф7) парсер молча игнорирует — в patch его нет.
     expect(toolCall).toEqual({
       summary: 'Подготовка Милы',
       patch: {
         conditions: ['встревожена', 'в халате'],
         goals: ['разговорить героя'],
         positionPose: 'сидит',
-        positionWhere: 'у окна',
       },
     });
   });
@@ -126,15 +125,14 @@ describe('character scene-setup assistant tool', () => {
 describe('applyCharacterSceneSetupPatch', () => {
   it('appends goals per line and condition tags via "; " without duplicates', () => {
     const next = applyCharacterSceneSetupPatch(
-      { conditionsText: 'устал', goalsText: 'выспаться', pose: 'стоит', where: 'у двери' },
-      { goals: ['выспаться', 'поесть'], conditions: ['голоден'], positionWhere: 'у окна' },
+      { conditionsText: 'устал', goalsText: 'выспаться', pose: 'стоит' },
+      { goals: ['выспаться', 'поесть'], conditions: ['голоден'], positionPose: 'сидит у двери' },
     );
 
     expect(next).toEqual({
       conditionsText: 'устал; голоден',
       goalsText: 'выспаться\nпоесть',
-      pose: 'стоит',
-      where: 'у окна',
+      pose: 'сидит у двери',
     });
   });
 
@@ -146,7 +144,7 @@ describe('applyCharacterSceneSetupPatch', () => {
   });
 
   it('leaves fields untouched when patch omits them', () => {
-    const fields = { conditionsText: 'a', goalsText: 'b', pose: 'c', where: 'd' };
+    const fields = { conditionsText: 'a', goalsText: 'b', pose: 'c' };
 
     expect(applyCharacterSceneSetupPatch(fields, {})).toEqual(fields);
   });

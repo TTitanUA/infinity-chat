@@ -24,8 +24,8 @@ export type StoryScenePreparationDraft = {
   // Начальные цели на сцену на персонажа (Ф4.3): entityId → текст целей построчно. Посеваются в
   // scene.goals на старте сцены; дальше эволюционируют 9a. Отдельно от авторских persona.goals.
   readonly sceneGoalsByEntityId: Readonly<Record<string, string>>;
-  // Стартовая позиция на персонажа: entityId → {где, поза}. Посевается в наблюдаемый scene.positions
-  // на старте; дальше эволюционирует 9a. Пустое `where` → позиция не задана (в payload опускается).
+  // Стартовая поза на персонажа: entityId → {поза}. Посевается в наблюдаемый scene.positions на
+  // старте; дальше эволюционирует 9a. Пустая `pose` → позиция не задана (в payload опускается).
   readonly scenePositionByEntityId: Readonly<Record<string, StoryScenePreparationPositionDraft>>;
   // Стартовые теги-состояния на персонажа: entityId → теги построчно (настроение/одежда/состояние).
   // Посеваются в наблюдаемый scene.conditions на старте; дальше эволюционируют 9a.
@@ -33,7 +33,6 @@ export type StoryScenePreparationDraft = {
 };
 
 export type StoryScenePreparationPositionDraft = {
-  readonly where: string;
   readonly pose: string;
 };
 
@@ -293,15 +292,13 @@ function buildStorySceneActors(input: {
 function buildStorySceneActorPosition(
   draft: StoryScenePreparationPositionDraft | undefined,
 ): NonNullable<NonNullable<PreparationPayload['actors']>[number]['position']> | null {
-  const where = draft?.where.trim() ?? '';
+  const pose = draft?.pose.trim() ?? '';
 
-  if (where.length === 0) {
+  if (pose.length === 0) {
     return null;
   }
 
-  const pose = draft?.pose.trim() ?? '';
-
-  return { where, ...(pose.length > 0 ? { pose } : {}) };
+  return { pose };
 }
 
 function createStoryEntityReferenceIdMap(
@@ -492,15 +489,13 @@ function getActorPositions(value: unknown): Record<string, StoryScenePreparation
     }
 
     const position = isRecord(item.position) ? item.position : null;
-    const where = position !== null && typeof position.where === 'string' ? position.where : '';
+    const pose = position !== null && typeof position.pose === 'string' ? position.pose : '';
 
-    if (where.trim().length === 0) {
+    if (pose.trim().length === 0) {
       continue;
     }
 
-    const pose = position !== null && typeof position.pose === 'string' ? position.pose : '';
-
-    result[item.entityId] = { where, pose };
+    result[item.entityId] = { pose };
   }
 
   return result;

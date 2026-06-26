@@ -31,8 +31,8 @@ function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
     location: 'Кухня',
     present: ['anna'],
     positions: [
-      { entityId: 'anna', where: 'у окна', pose: 'стоит' },
-      { entityId: 'max', where: 'в дверях' },
+      { entityId: 'anna', pose: 'стоит у окна' },
+      { entityId: 'max', pose: 'в дверях' },
     ],
     conditions: { anna: [{ tag: 'устала', since: 1 }] },
     goals: { anna: [{ id: 'goal-1', text: 'узнать правду', status: 'active', since: 1 }] },
@@ -201,7 +201,7 @@ describe('story scene control model', () => {
     const state = live();
 
     expect(selectSceneEntityPositions(state, 'anna')).toEqual([
-      { entityId: 'anna', where: 'у окна', pose: 'стоит' },
+      { entityId: 'anna', pose: 'стоит у окна' },
     ]);
     expect(selectSceneEntityConditions(state, 'anna')).toEqual([{ tag: 'устала', since: 1 }]);
     expect(selectSceneEntityConditions(state, 'max')).toEqual([]);

@@ -574,7 +574,7 @@ describe('story mechanics state', () => {
         flags: [],
         scene: {
           objectStates: [{ id: 'door', label: 'Front door', state: 'closed' }],
-          positions: [{ entityId: 'hero', where: 'by the stove' }],
+          positions: [{ entityId: 'hero', pose: 'by the stove' }],
         },
         debug: { mechanicsUsed: ['scene'], rationale: 'Establish.' },
       },
@@ -593,8 +593,8 @@ describe('story mechanics state', () => {
         scene: {
           objectStates: [{ id: 'door', label: 'Front door', state: 'open' }],
           positions: [
-            { entityId: 'hero', where: 'in the hallway', pose: 'standing' },
-            { entityId: 'roommate', where: 'on the stairs' },
+            { entityId: 'hero', pose: 'standing in the hallway' },
+            { entityId: 'roommate', pose: 'on the stairs' },
           ],
         },
         debug: { mechanicsUsed: ['scene'], rationale: 'Door opened.' },
@@ -605,8 +605,8 @@ describe('story mechanics state', () => {
       { id: 'door', label: 'Front door', state: 'open' },
     ]);
     expect(second.state.scene.positions).toEqual([
-      { entityId: 'hero', where: 'in the hallway', pose: 'standing' },
-      { entityId: 'roommate', where: 'on the stairs' },
+      { entityId: 'hero', pose: 'standing in the hallway' },
+      { entityId: 'roommate', pose: 'on the stairs' },
     ]);
   });
 
@@ -1327,7 +1327,7 @@ describe('story mechanics state', () => {
             entityId: 'hero',
             goals: [],
             conditions: ['встревожен', 'в костюме'],
-            position: { where: 'у окна', pose: 'стоит' },
+            position: { pose: 'стоит у окна' },
             instructions: '',
             roleLabel: '',
           },
@@ -1343,7 +1343,7 @@ describe('story mechanics state', () => {
       } as unknown as StoryScenePreparation,
     });
 
-    expect(state.scene.positions).toEqual([{ entityId: 'hero', where: 'у окна', pose: 'стоит' }]);
+    expect(state.scene.positions).toEqual([{ entityId: 'hero', pose: 'стоит у окна' }]);
     expect(state.scene.conditions).toEqual({
       hero: [
         { tag: 'встревожен', since: 0 },
@@ -1357,13 +1357,13 @@ describe('story mechanics state', () => {
 
   it('buildInitialStoryScenePositions and Conditions seed observable state and cap windows', () => {
     const positions = buildInitialStoryScenePositions([
-      { entityId: 'a', position: { where: '  у окна  ', pose: '' } },
-      { entityId: 'b', position: { where: '', pose: 'сидит' } },
+      { entityId: 'a', position: { pose: '  сидит у окна  ' } },
+      { entityId: 'b', position: { pose: '' } },
       { entityId: 'c' },
     ]);
 
-    // Empty `where` and missing position are skipped; pose trimmed-away is omitted.
-    expect(positions).toEqual([{ entityId: 'a', where: 'у окна' }]);
+    // Empty pose and missing position are skipped; pose is trimmed.
+    expect(positions).toEqual([{ entityId: 'a', pose: 'сидит у окна' }]);
 
     const manyTags = Array.from(
       { length: MAX_STORY_SCENE_CONDITIONS_PER_ENTITY + 2 },

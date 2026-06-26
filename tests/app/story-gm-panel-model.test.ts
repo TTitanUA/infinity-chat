@@ -10,12 +10,9 @@ import {
 import { deriveStorySceneGoalId } from '@shared/story-state';
 
 describe('story GM panel model', () => {
-  it('builds a position upsert, omitting an empty pose', () => {
-    expect(gmSetPositionEdit('anna', '  у окна  ', '  стоит  ')).toEqual({
-      positions: [{ entityId: 'anna', where: 'у окна', pose: 'стоит' }],
-    });
-    expect(gmSetPositionEdit('anna', 'у окна', '   ')).toEqual({
-      positions: [{ entityId: 'anna', where: 'у окна' }],
+  it('builds a position upsert from a trimmed pose', () => {
+    expect(gmSetPositionEdit('anna', '  стоит у окна  ')).toEqual({
+      positions: [{ entityId: 'anna', pose: 'стоит у окна' }],
     });
   });
 

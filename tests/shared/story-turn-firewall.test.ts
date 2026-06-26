@@ -120,7 +120,7 @@ function sharedMemory(): StorySceneSharedMemory {
     tone: 'тёплый',
     tempo: 'размеренный',
     objectStates: [{ id: 'door', label: 'дверь', state: 'закрыта' }],
-    positions: [{ entityId: 'anna', where: 'у плиты' }],
+    positions: [{ entityId: 'anna', pose: 'у плиты' }],
     openQuestions: [
       { id: 'note', text: 'кто оставил записку?', status: 'open' },
       { id: 'past', text: 'почему расстались?', status: 'resolved' },

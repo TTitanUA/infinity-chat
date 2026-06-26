@@ -66,7 +66,6 @@ export function StorySceneActorSetupDialog({
   sceneId,
 }: StorySceneActorSetupDialogProps): JSX.Element {
   const [goals, setGoals] = useState(goalsText);
-  const [where, setWhere] = useState(position.where);
   const [pose, setPose] = useState(position.pose);
   const [conditions, setConditions] = useState(conditionsText);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
@@ -87,7 +86,6 @@ export function StorySceneActorSetupDialog({
     location,
     openingSituation,
     positionPose: pose,
-    positionWhere: where,
     projectTitle: project.title,
   };
 
@@ -121,13 +119,12 @@ export function StorySceneActorSetupDialog({
 
   function handleAssistantProposal(toolCall: CharacterSceneSetupPatchToolCall): void {
     const next = applyCharacterSceneSetupPatch(
-      { conditionsText: conditions, goalsText: goals, pose, where },
+      { conditionsText: conditions, goalsText: goals, pose },
       toolCall.patch,
     );
 
     setGoals(next.goalsText);
     setConditions(next.conditionsText);
-    setWhere(next.where);
     setPose(next.pose);
   }
 
@@ -135,7 +132,7 @@ export function StorySceneActorSetupDialog({
     onSave({
       conditionsText: conditions,
       goalsText: goals,
-      position: { where, pose },
+      position: { pose },
     });
     onClose();
   }
@@ -193,26 +190,15 @@ export function StorySceneActorSetupDialog({
             </div>
           </label>
 
-          <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Позиция: где</span>
-              <TextInput
-                aria-label={`Где находится ${formattedRef}`}
-                onChange={(event) => setWhere(event.currentTarget.value)}
-                placeholder="напр.: у окна"
-                value={where}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Позиция: поза</span>
-              <TextInput
-                aria-label={`Поза ${formattedRef}`}
-                onChange={(event) => setPose(event.currentTarget.value)}
-                placeholder="напр.: сидит, скрестив руки"
-                value={pose}
-              />
-            </label>
-          </div>
+          <label className={styles.field}>
+            <span>Поза / расположение в сцене</span>
+            <TextInput
+              aria-label={`Поза ${formattedRef}`}
+              onChange={(event) => setPose(event.currentTarget.value)}
+              placeholder="напр.: сидит у окна, скрестив руки"
+              value={pose}
+            />
+          </label>
 
           <label className={styles.field}>
             <span>Состояние (теги)</span>

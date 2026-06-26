@@ -460,7 +460,7 @@ describe('story scene preparation model', () => {
                   roleLabel: '',
                   goals: [],
                   conditions: ['встревожена', 'в халате'],
-                  position: { where: 'у плиты', pose: 'стоит' },
+                  position: { pose: 'стоит у плиты' },
                 },
               ],
               openingSituation: 'Чайник свистит.',
@@ -474,7 +474,7 @@ describe('story scene preparation model', () => {
       [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
     );
 
-    expect(draft.scenePositionByEntityId).toEqual({ mila: { where: 'у плиты', pose: 'стоит' } });
+    expect(draft.scenePositionByEntityId).toEqual({ mila: { pose: 'стоит у плиты' } });
     // Теги-состояния показываем через «; » (общий формат компактных тегов в проекте).
     expect(draft.sceneConditionsByEntityId).toEqual({ mila: 'встревожена; в халате' });
   });
@@ -486,15 +486,15 @@ describe('story scene preparation model', () => {
         location: 'Кухня',
         participantsText: 'CH_MILA_1',
         openingSituation: 'Чайник свистит.',
-        scenePositionByEntityId: { mila: { where: '  у плиты  ', pose: '' } },
+        scenePositionByEntityId: { mila: { pose: '  стоит у плиты  ' } },
         sceneConditionsByEntityId: { mila: 'встревожена\n\n  встревожена \nв халате' },
       },
       [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
     );
 
     const mila = payload.actors?.find((actor) => actor.entityId === 'mila');
-    // Position trimmed, empty pose omitted.
-    expect(mila?.position).toEqual({ where: 'у плиты' });
+    // Pose trimmed.
+    expect(mila?.position).toEqual({ pose: 'стоит у плиты' });
     // Condition tags deduped and blank lines dropped.
     expect(mila?.conditions).toEqual(['встревожена', 'в халате']);
   });

@@ -132,9 +132,7 @@ function formatStoryWriterPositions(
   return positions.length === 0
     ? 'none'
     : positions
-        .map(
-          (entry) => `${labelOf(entry.entityId)}: ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`,
-        )
+        .map((entry) => `${labelOf(entry.entityId)}: ${entry.pose}`)
         .join(' | ');
 }
 
