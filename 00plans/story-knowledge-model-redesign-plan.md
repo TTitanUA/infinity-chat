@@ -300,7 +300,7 @@
     `storyCodex:authorCharacterBelief` (резолвит authoring-сессию как `authorRelationPerspective`,
     upsert kind=belief; attribute-pinned дедупится с GM-reveal по `reveal:<attr>`; пустой summary чистит)
     + reload перспектив. Промпт развёл T1-атрибут vs T3-убеждение.
-  - **Ф6c** `85c8e7e2`+`fae84d30` — bulk opt-in T3 из черновика: чистая модель `story-draft-belief-extraction`
+  - **Ф6c** `160240dc`+`fae84d30` — bulk opt-in T3 из черновика: чистая модель `story-draft-belief-extraction`
     (промпт+парсер, резолв holder/target, вердикт, провенанс-цитата, дедуп, дроп self/unresolved; опц.
     **holder-scope**) + диалог (чат-проход через временную сессию, default-OFF чеклист с tier-чипом/вердиктом/
     источником, персист через `authorCharacterBelief`). Точки входа (после фидбэка пользователя — изначально
