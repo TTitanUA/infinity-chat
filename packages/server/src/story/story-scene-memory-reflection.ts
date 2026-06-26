@@ -157,7 +157,7 @@ export function buildStorySceneMemoryReflections(input: {
       group,
       existing: bestRelated,
       relation: isEvolution ? 'evolution' : 'refinement',
-      resultContent: mergeMemoryContent(bestRelated.item.content, promotion.content, isEvolution),
+      resultContent: mergeMemoryContent(bestRelated.item.content, promotion.content),
     });
   });
 }
@@ -405,11 +405,11 @@ function isSpecificTopicRoot(root: string): boolean {
   return !evolutionCueRoots.has(root) && !genericTopicRoots.has(root);
 }
 
-function mergeMemoryContent(
-  existingContent: string,
-  candidateContent: string,
-  isEvolution: boolean,
-): string {
+// Слияние памяти (Ф4/П4): текущее = ПОСЛЕДНЕЕ авторитетное значение (кандидат), БЕЗ растущей клейки
+// «${existing} Уточнение/Новое состояние: ${candidate}» — та самая «каша». Прежнее содержимое не
+// теряется: старая строка памяти супердизится (status active, metadata.superseded) и остаётся как
+// история (её ординал хребта проштампует Ф4b). Идентичный кандидат значение не двигает.
+function mergeMemoryContent(existingContent: string, candidateContent: string): string {
   const existing = compactText(existingContent);
   const candidate = compactText(candidateContent);
 
@@ -417,9 +417,7 @@ function mergeMemoryContent(
     return existing;
   }
 
-  return isEvolution
-    ? `${existing} Новое состояние: ${candidate}`
-    : `${existing} Уточнение: ${candidate}`;
+  return candidate;
 }
 
 function inferExistingMemorySubject(
