@@ -7,6 +7,7 @@ import type {
   StoryEntityProfileFieldRow,
   StoryEntityRow,
   StoryEventEntityRow,
+  StoryRelationHistoryRow,
   StoryRelationRow,
   StorySubjectiveStateRow,
   TimestampValue,
@@ -157,6 +158,26 @@ export function mapStoryCodexRelation(
     attributes: decodeJson<JsonValue>(row.attributes_json),
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+export function mapStoryRelationHistoryEntry(
+  row: StoryRelationHistoryRow,
+): IpcResponse<'storyCodex:listRelationHistory'>[number] {
+  const reach = normalizeStoryReach(decodeJson<JsonValue>(row.reach_json));
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    relationId: row.relation_id,
+    storyTimeOrdinal: row.story_time_ordinal,
+    sourceSessionId: row.source_session_id,
+    sourceSceneKey: row.source_scene_key,
+    op: row.op,
+    relationType: row.relation_type,
+    reachJson: { all: reach.all, holders: [...reach.holders] },
+    summary: row.summary,
+    createdAt: timestampToIso(row.created_at),
   };
 }
 

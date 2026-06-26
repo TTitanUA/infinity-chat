@@ -17,6 +17,32 @@ import {
 
 export type StoryEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
+export type StoryRelationHistoryEntry = IpcResponse<'storyCodex:listRelationHistory'>[number];
+
+/**
+ * Хронологический показ истории связи (Ф2b): новейшее сверху. Каждый пункт — снимок состояния связи в
+ * сцене, что её изменила, со штампом ординала хребта времени (`#N`). Текущее значение — в форме выше;
+ * это его прошлые версии вместо клееного блоба.
+ */
+export function orderRelationHistoryForDisplay(
+  entries: readonly StoryRelationHistoryEntry[],
+): readonly StoryRelationHistoryEntry[] {
+  return [...entries].sort((left, right) => {
+    if (left.storyTimeOrdinal !== right.storyTimeOrdinal) {
+      return right.storyTimeOrdinal - left.storyTimeOrdinal;
+    }
+
+    return right.createdAt.localeCompare(left.createdAt);
+  });
+}
+
+export function formatRelationHistoryOp(op: StoryRelationHistoryEntry['op']): string {
+  return op === 'create' ? 'Создана' : 'Изменена';
+}
+
+export function formatRelationHistoryReach(reach: StoryRelationHistoryEntry['reachJson']): string {
+  return reach.all ? 'Общеизвестно' : 'Секрет';
+}
 
 export type RelationForm = {
   readonly attributes: {

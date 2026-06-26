@@ -5,6 +5,7 @@ import { Button, IconButton, StatusChip } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
 import {
   DeleteRelationDialog,
+  RelationHistoryList,
   StoryRelationScreenContent,
   type RelationAttributesPatch,
   type RelationFormPatch,
@@ -23,6 +24,7 @@ import {
   type RelationPerspectiveDraft,
   type StoryEntity,
   type StoryRelation,
+  type StoryRelationHistoryEntry,
 } from './story-relation-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
@@ -49,6 +51,7 @@ export function StoryRelationScreen({
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
   const [relation, setRelation] = useState<StoryRelation | null>(null);
+  const [history, setHistory] = useState<readonly StoryRelationHistoryEntry[]>([]);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [sourcePerspective, setSourcePerspective] = useState<RelationPerspectiveDraft>(
@@ -131,6 +134,24 @@ export function StoryRelationScreen({
           return;
         }
 
+        // История связи вспомогательна — её сбой не должен ронять редактор. Деградируем до пустой.
+        let loadedHistory: readonly StoryRelationHistoryEntry[] = [];
+
+        if (loadedRelation !== null) {
+          try {
+            loadedHistory = await window.infinity.storyCodex.listRelationHistory({
+              projectId,
+              relationId: loadedRelation.id,
+            });
+          } catch {
+            loadedHistory = [];
+          }
+        }
+
+        if (cancelled) {
+          return;
+        }
+
         const loadedSourcePerspective =
           loadedRelation === null
             ? emptyRelationPerspectiveDraft
@@ -151,6 +172,7 @@ export function StoryRelationScreen({
         setEntities(loadedEntities);
         setProject(loadedProject);
         setRelation(loadedRelation);
+        setHistory(loadedHistory);
         setForm(loadedRelation === null ? null : createRelationForm(loadedRelation));
         setSourcePerspective(loadedSourcePerspective);
         setTargetPerspective(loadedTargetPerspective);
@@ -413,17 +435,20 @@ export function StoryRelationScreen({
     }
 
     return (
-      <StoryRelationScreenContent
-        entityOptions={entityOptions}
-        form={form}
-        onAttributesChange={updateAttributes}
-        onFormChange={updateForm}
-        onSourcePerspectiveChange={updateSourcePerspective}
-        onSubmit={handleSubmit}
-        onTargetPerspectiveChange={updateTargetPerspective}
-        sourcePerspective={sourcePerspective}
-        targetPerspective={targetPerspective}
-      />
+      <>
+        <StoryRelationScreenContent
+          entityOptions={entityOptions}
+          form={form}
+          onAttributesChange={updateAttributes}
+          onFormChange={updateForm}
+          onSourcePerspectiveChange={updateSourcePerspective}
+          onSubmit={handleSubmit}
+          onTargetPerspectiveChange={updateTargetPerspective}
+          sourcePerspective={sourcePerspective}
+          targetPerspective={targetPerspective}
+        />
+        <RelationHistoryList entries={history} />
+      </>
     );
   }
 }

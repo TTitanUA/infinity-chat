@@ -222,6 +222,117 @@ describe('story completion repository', () => {
     }
   });
 
+  it('writes relation history stamped with the story-time ordinal and clears it on scene revert', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Родословная',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const father = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Отец',
+      });
+      const son = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Сын',
+      });
+      const relation = await repos.storyCodex.createRelation({
+        projectId: project.id,
+        sourceEntityId: son.id,
+        targetEntityId: father.id,
+        relationType: 'не знает родства',
+        reachJson: { all: true, holders: [] },
+      });
+
+      const pendingReview = completionReviewPacket(project.id, 'scene-родства', 'pending');
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Откровение',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: pendingReview,
+          },
+        },
+      });
+
+      await repos.storyCompletion.applyCompletionReview({
+        projectId: project.id,
+        sessionId: session.id,
+        reviewId: pendingReview.id,
+        expectedReviewUpdatedAt: pendingReview.updatedAt,
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: { ...pendingReview, status: 'applied', appliedAt: timestamp },
+          },
+        },
+        memoryPromotions: [],
+        storyEvents: [],
+        relationHistory: [
+          {
+            relationId: relation.id,
+            sourceSessionId: session.id,
+            sourceSceneKey: session.title,
+            op: 'update',
+            relationType: 'отец',
+            reachJson: { all: false, holders: [son.id] },
+            summary: 'Отец — родитель Сына (секрет, знает только Сын).',
+          },
+        ],
+      });
+
+      const history = await repos.storyRelationHistory.listRelationHistory({
+        projectId: project.id,
+        relationId: relation.id,
+      });
+
+      expect(history).toEqual([
+        expect.objectContaining({
+          relation_id: relation.id,
+          // Сцена продвинула хребет с 0 на 1 — её правка связи штампуется этим ординалом.
+          story_time_ordinal: 1,
+          source_session_id: session.id,
+          source_scene_key: 'Откровение',
+          op: 'update',
+          relation_type: 'отец',
+          reach_json: { all: false, holders: [son.id] },
+          summary: 'Отец — родитель Сына (секрет, знает только Сын).',
+        }),
+      ]);
+
+      // Откат сцены инвертирует её durable-вклад — историю правок связей этой сцены тоже снимаем.
+      await repos.storyEntityRevisions.revertScene({
+        projectId: project.id,
+        sourceSceneKey: session.title,
+      });
+
+      await expect(
+        repos.storyRelationHistory.listRelationHistory({
+          projectId: project.id,
+          relationId: relation.id,
+        }),
+      ).resolves.toEqual([]);
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
   it('persists reflection memory and softly supersedes selected old memory', async () => {
     const fixture = await createPostgresTestDb();
     const db = createPostgresKysely(fixture.pool);

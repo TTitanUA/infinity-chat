@@ -55,6 +55,18 @@ describe('story scene completion relation apply', () => {
     expect(result.review.relationChanges[0]?.appliedRelationId).toBe('rel-new');
     expect(result.indexedRelations).toEqual([created]);
     expect(collectCompletionRelationAppliedIds(result.review)).toEqual(['rel-new']);
+    // Снимок для истории связи (Ф2b): op + summary + reach, без ординала (его добавит транзакция).
+    expect(result.relationHistory).toEqual([
+      expect.objectContaining({
+        relationId: 'rel-new',
+        sourceSessionId: 'session-1',
+        sourceSceneKey: 'Деревня',
+        op: 'create',
+        relationType: 'союзник',
+        reachJson: { all: true, holders: [] },
+        summary: 'Анна и Бен сражались бок о бок.',
+      }),
+    ]);
   });
 
   it('updates an existing relation and logs an update revision with the prior slice', async () => {
@@ -80,7 +92,7 @@ describe('story scene completion relation apply', () => {
       ],
     });
 
-    await applyStoryCompletionRelationChanges({
+    const result = await applyStoryCompletionRelationChanges({
       deps,
       projectId: 'project-1',
       sceneKey: 'Деревня',
@@ -92,6 +104,10 @@ describe('story scene completion relation apply', () => {
     expect(updateRelation).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'rel-1', reachJson: { all: true, holders: [] } }),
     );
+    // История для апдейта: op=update, summary пустой note → null.
+    expect(result.relationHistory).toEqual([
+      expect.objectContaining({ relationId: 'rel-1', op: 'update', summary: null }),
+    ]);
     expect(deps.recordRevision).toHaveBeenCalledWith(
       expect.objectContaining({
         targetKind: 'relation',

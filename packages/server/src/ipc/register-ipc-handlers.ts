@@ -513,6 +513,12 @@ export function createHandlers(
           ipcContracts['storyCodex:archiveRelation'].input.parse(payload),
         ),
       ),
+    'storyCodex:listRelationHistory': async (payload) =>
+      ok(
+        await services.storyCodex.listRelationHistory(
+          ipcContracts['storyCodex:listRelationHistory'].input.parse(payload),
+        ),
+      ),
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(

@@ -12,6 +12,7 @@ import type {
 import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import type { StoryCompletionMemoryReflection } from '@shared/story-completion';
 import { supersedeMemoryItemsInExecutor } from './memory';
+import { appendStoryRelationHistoryInExecutor } from './story-relation-history';
 import type { StoryCodexEventLinkInput, StoryCodexEventWithLinks } from './story-codex';
 
 export type StoryCompletionMemoryPromotionInput = {
@@ -49,6 +50,18 @@ export type StoryCompletionEventInput = {
   readonly entityLinks?: readonly StoryCodexEventLinkInput[];
 };
 
+// Снимок правки связи, который сцена применила (Ф2b). Создаётся relation-apply (он знает sourceSceneKey
+// и sourceSessionId); ординал хребта добавляет уже транзакция завершения, где он резолвлен.
+export type StoryCompletionRelationHistoryInput = {
+  readonly relationId: string;
+  readonly sourceSessionId: string;
+  readonly sourceSceneKey: string;
+  readonly op: 'create' | 'update';
+  readonly relationType: string;
+  readonly reachJson: unknown;
+  readonly summary: string | null;
+};
+
 export type ApplyStoryCompletionReviewPersistenceInput = {
   readonly projectId: string;
   readonly sessionId: string;
@@ -60,6 +73,8 @@ export type ApplyStoryCompletionReviewPersistenceInput = {
   readonly storyEvents: readonly StoryCompletionEventInput[];
   // In-world метка сцены (Ф0), напр. «День 3, вечер». Структурный ординал считается внутри транзакции.
   readonly storyTimeLabel?: string | null;
+  // Снимки правок связей этой сцены (Ф2b) — пишутся в историю со штампом ординала хребта.
+  readonly relationHistory?: readonly StoryCompletionRelationHistoryInput[];
 };
 
 export type ApplyStoryCompletionReviewPersistenceResult = {
@@ -119,6 +134,20 @@ export function createStoryCompletionRepository(
 
         for (const eventInput of input.storyEvents) {
           storyEvents.push(await insertStoryEvent(trx, input, eventInput, storyTimeOrdinal));
+        }
+
+        for (const historyInput of input.relationHistory ?? []) {
+          await appendStoryRelationHistoryInExecutor(trx, {
+            projectId: input.projectId,
+            relationId: historyInput.relationId,
+            storyTimeOrdinal,
+            sourceSessionId: historyInput.sourceSessionId,
+            sourceSceneKey: historyInput.sourceSceneKey,
+            op: historyInput.op,
+            relationType: historyInput.relationType,
+            reachJson: historyInput.reachJson,
+            summary: historyInput.summary,
+          });
         }
 
         const session = await trx

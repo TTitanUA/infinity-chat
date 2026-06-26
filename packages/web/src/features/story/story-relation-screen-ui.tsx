@@ -11,10 +11,14 @@ import {
 import styles from './StoryCharacterScreen.module.css';
 import {
   canHoldStoryRelationPerspective,
+  formatRelationHistoryOp,
+  formatRelationHistoryReach,
+  orderRelationHistoryForDisplay,
   parseRelationPerspectiveBand,
   relationPerspectiveBandOptions,
   type RelationForm,
   type RelationPerspectiveDraft,
+  type StoryRelationHistoryEntry,
 } from './story-relation-screen-model';
 
 export type RelationEntityOption = {
@@ -224,6 +228,42 @@ function RelationPerspectiveEditor({
         ))}
       </select>
     </div>
+  );
+}
+
+export function RelationHistoryList({
+  entries,
+}: {
+  readonly entries: readonly StoryRelationHistoryEntry[];
+}): JSX.Element {
+  const ordered = orderRelationHistoryForDisplay(entries);
+
+  return (
+    <section className={styles.block}>
+      <h2>История связи</h2>
+      <p className={styles.fieldHint}>
+        Как связь менялась по ходу истории — снимки со штампом времени (#N — позиция сцены в
+        хронологии), новейшее сверху. Текущее значение — в профиле выше.
+      </p>
+      {ordered.length === 0 ? (
+        <p className={styles.fieldHint}>Связь ещё не менялась в сценах.</p>
+      ) : (
+        <ul className={styles.relationList}>
+          {ordered.map((entry) => (
+            <li key={entry.id}>
+              <strong>
+                #{entry.storyTimeOrdinal} · {formatRelationHistoryOp(entry.op)} ·{' '}
+                {formatRelationHistoryReach(entry.reachJson)}
+              </strong>
+              <span>
+                {entry.relationType}
+                {entry.summary === null ? '' : ` — ${entry.summary}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

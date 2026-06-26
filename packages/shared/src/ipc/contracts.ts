@@ -50,6 +50,7 @@ import {
   storyCodexEntityKindDtoSchema,
   storyCodexEventDtoSchema,
   storyCodexRelationDtoSchema,
+  storyRelationHistoryEntryDtoSchema,
   storyEntityKindIdSchema,
   storyEntityVisibilitySchema,
   storyWritableEntityStatusSchema,
@@ -1193,6 +1194,13 @@ export const listStoryCodexRelationsInputSchema = z
   .object({
     projectId: entityIdSchema,
     includeArchived: z.boolean().default(false),
+  })
+  .strict();
+
+export const listStoryRelationHistoryInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    relationId: entityIdSchema,
   })
   .strict();
 
@@ -2633,6 +2641,10 @@ export const ipcContracts = {
   'storyCodex:archiveRelation': {
     input: archiveStoryCodexRecordInputSchema,
     output: storyCodexRelationDtoSchema,
+  },
+  'storyCodex:listRelationHistory': {
+    input: listStoryRelationHistoryInputSchema,
+    output: z.array(storyRelationHistoryEntryDtoSchema),
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,

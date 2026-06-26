@@ -52,6 +52,7 @@ export interface InfinityDatabase {
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
+  story_relation_history: StoryRelationHistoryTable;
   story_state_snapshots: StoryStateSnapshotsTable;
   story_state_deltas: StoryStateDeltasTable;
   story_entity_revisions: StoryEntityRevisionsTable;
@@ -430,6 +431,22 @@ export interface StoryRelationsTable {
   updated_at: TimestampColumn;
 }
 
+// История связи (Ф2b): снапшот состояния связи в точке, где сцена её изменила, со штампом ординала
+// хребта времени. story_relations держит текущее значение; эта таблица — цепочку прошлых состояний.
+export interface StoryRelationHistoryTable {
+  id: string;
+  project_id: string;
+  relation_id: string;
+  story_time_ordinal: number;
+  source_session_id: string;
+  source_scene_key: string;
+  op: 'create' | 'update';
+  relation_type: string;
+  reach_json: JsonColumn;
+  summary: string | null;
+  created_at: TimestampColumn;
+}
+
 export interface StoryStateSnapshotsTable {
   id: string;
   project_id: string;
@@ -623,6 +640,8 @@ export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;
 export type NewStoryEventEntityRow = Insertable<StoryEventEntitiesTable>;
 export type StoryRelationRow = Selectable<StoryRelationsTable>;
 export type NewStoryRelationRow = Insertable<StoryRelationsTable>;
+export type StoryRelationHistoryRow = Selectable<StoryRelationHistoryTable>;
+export type NewStoryRelationHistoryRow = Insertable<StoryRelationHistoryTable>;
 export type StoryStateSnapshotRow = Selectable<StoryStateSnapshotsTable>;
 export type NewStoryStateSnapshotRow = Insertable<StoryStateSnapshotsTable>;
 export type StoryStateDeltaRow = Selectable<StoryStateDeltasTable>;

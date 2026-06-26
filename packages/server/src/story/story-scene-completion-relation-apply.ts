@@ -2,6 +2,7 @@ import type { StoryRelationRow } from '@main/db/schema';
 import type {
   CreateStoryCodexRelationInput,
   RecordStoryRevisionInput,
+  StoryCompletionRelationHistoryInput,
   UpdateStoryCodexRelationInput,
 } from '@main/db/repositories';
 import { buildStoryRelationRevisionSlice } from '@main/db/repositories/story-entity-revisions';
@@ -43,13 +44,15 @@ export async function applyStoryCompletionRelationChanges(input: {
   readonly step: StoryCompletionReviewStep | 'all';
 }): Promise<{
   readonly indexedRelations: readonly StoryRelationRow[];
+  // Снимки изменённых связей для истории (Ф2b) — ординал хребта добавит транзакция завершения.
+  readonly relationHistory: readonly StoryCompletionRelationHistoryInput[];
   readonly review: StoryCompletionReviewPacket;
 }> {
   const apply =
     input.step === 'all' || input.step === 'relations' || input.step === 'durable';
 
   if (!apply) {
-    return { indexedRelations: [], review: input.review };
+    return { indexedRelations: [], relationHistory: [], review: input.review };
   }
 
   const revision: RelationRevisionContext = {
@@ -58,6 +61,7 @@ export async function applyStoryCompletionRelationChanges(input: {
     sceneKey: input.sceneKey,
   };
   const indexedRelations: StoryRelationRow[] = [];
+  const relationHistory: StoryCompletionRelationHistoryInput[] = [];
   const nextRelationChanges: StoryCompletionRelationChange[] = [];
   let existing: readonly StoryRelationRow[] | null = null;
 
@@ -68,8 +72,9 @@ export async function applyStoryCompletionRelationChanges(input: {
     }
 
     existing ??= await input.deps.listRelations({ projectId: input.projectId });
-    const relation = await applyRelationChange(input.deps, revision, change, existing);
+    const { relation, op } = await applyRelationChange(input.deps, revision, change, existing);
     indexedRelations.push(relation);
+    relationHistory.push(buildRelationHistoryEntry(revision, change, relation, op));
     nextRelationChanges.push({ ...change, appliedRelationId: relation.id });
   }
 
@@ -78,7 +83,7 @@ export async function applyStoryCompletionRelationChanges(input: {
     relationChanges: nextRelationChanges,
   });
 
-  return { indexedRelations, review };
+  return { indexedRelations, relationHistory, review };
 }
 
 async function applyRelationChange(
@@ -86,7 +91,7 @@ async function applyRelationChange(
   revision: RelationRevisionContext,
   change: StoryCompletionRelationChange,
   existing: readonly StoryRelationRow[],
-): Promise<StoryRelationRow> {
+): Promise<{ readonly relation: StoryRelationRow; readonly op: 'create' | 'update' }> {
   const target = resolveRelationTarget(change, existing);
 
   if (target !== null) {
@@ -100,7 +105,7 @@ async function applyRelationChange(
 
     await recordRelationRevision(deps, revision, 'update', target, updated);
 
-    return updated;
+    return { relation: updated, op: 'update' };
   }
 
   const created = await deps.createRelation({
@@ -114,7 +119,28 @@ async function applyRelationChange(
 
   await recordRelationRevision(deps, revision, 'create', null, created);
 
-  return created;
+  return { relation: created, op: 'create' };
+}
+
+// Снимок состояния связи на момент правки сценой (Ф2b). Берём ровно то, что только что записали в
+// `story_relations` (reach/тип/summary из change.result), чтобы не зависеть от формата вернувшегося json.
+function buildRelationHistoryEntry(
+  revision: RelationRevisionContext,
+  change: StoryCompletionRelationChange,
+  relation: StoryRelationRow,
+  op: 'create' | 'update',
+): StoryCompletionRelationHistoryInput {
+  const summary = change.result.note.trim();
+
+  return {
+    relationId: relation.id,
+    sourceSessionId: revision.sessionId,
+    sourceSceneKey: revision.sceneKey,
+    op,
+    relationType: change.result.relationType,
+    reachJson: change.result.reachJson,
+    summary: summary.length > 0 ? summary : null,
+  };
 }
 
 function buildRelationAttributes(change: StoryCompletionRelationChange): Record<string, unknown> {

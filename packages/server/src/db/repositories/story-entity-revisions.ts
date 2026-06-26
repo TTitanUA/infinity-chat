@@ -1,6 +1,7 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
+import { deleteStoryRelationHistoryForSceneInExecutor } from './story-relation-history';
 import type {
   InfinityDatabase,
   JsonValue,
@@ -285,6 +286,12 @@ export function createStoryEntityRevisionsRepository(
           .executeTakeFirst();
 
         result.removedRevisions = Number(deleted.numDeletedRows ?? 0n);
+
+        // Снимаем историю правок связей этой сцены (Ф2b) — её durable-вклад только что инвертирован.
+        await deleteStoryRelationHistoryForSceneInExecutor(trx, {
+          projectId: input.projectId,
+          sourceSceneKey: input.sourceSceneKey,
+        });
 
         return result;
       });

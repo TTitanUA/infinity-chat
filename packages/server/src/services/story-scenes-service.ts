@@ -800,6 +800,7 @@ export function createStoryScenesService(
         memoryReflections: applyPlan.memoryReflections,
         storyEvents: applyPlan.storyEvents,
         storyTimeLabel,
+        relationHistory: relationApply.relationHistory,
       });
 
       await upsertStoryEventsSafely(
@@ -900,6 +901,7 @@ export function createStoryScenesService(
         memoryPromotions: stepPlan.memoryPromotions,
         memoryReflections: stepPlan.memoryReflections,
         storyEvents: stepPlan.storyEvents,
+        relationHistory: relationApply.relationHistory,
       });
 
       await upsertStoryEventsSafely(

@@ -14,6 +14,7 @@ import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryCodexRepository } from './story-codex';
 import { createStoryCompletionRepository } from './story-completion';
 import { createStoryEntityRevisionsRepository } from './story-entity-revisions';
+import { createStoryRelationHistoryRepository } from './story-relation-history';
 import { createStoryProfileFieldsRepository } from './story-profile-fields';
 import { createStorySceneResetRepository } from './story-scene-reset';
 import { createStorySubjectiveRepository } from './story-subjective';
@@ -39,6 +40,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     storyCodex: createStoryCodexRepository(db),
     storyCompletion: createStoryCompletionRepository(db),
     storyEntityRevisions: createStoryEntityRevisionsRepository(db),
+    storyRelationHistory: createStoryRelationHistoryRepository(db),
     storyProfileFields: createStoryProfileFieldsRepository(db),
     storySceneReset: createStorySceneResetRepository(db),
     storySubjective: createStorySubjectiveRepository(db),
@@ -165,6 +167,7 @@ export type {
   ApplyStoryCompletionReviewPersistenceResult,
   StoryCompletionEventInput,
   StoryCompletionMemoryPromotionInput,
+  StoryCompletionRelationHistoryInput,
   StoryCompletionRepository,
 } from './story-completion';
 export type {
@@ -180,6 +183,12 @@ export type {
   StoryRevisionSlice,
   StoryRevisionTargetKind,
 } from './story-entity-revisions';
+export type {
+  AppendStoryRelationHistoryInput,
+  DeleteStoryRelationHistoryForSceneInput,
+  ListStoryRelationHistoryInput,
+  StoryRelationHistoryRepository,
+} from './story-relation-history';
 export type {
   ResetStorySceneGeneratedDataInput,
   StorySceneResetRepository,

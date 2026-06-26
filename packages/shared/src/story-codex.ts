@@ -113,6 +113,26 @@ export const storyCodexRelationDtoSchema = z
   })
   .strict();
 
+// История связи (Ф2b): снимок состояния связи в точке хронологии, где сцена её изменила.
+export const storyRelationHistoryOpSchema = z.enum(['create', 'update']);
+
+export const storyRelationHistoryEntryDtoSchema = z
+  .object({
+    id: storyIdSchema,
+    projectId: storyIdSchema,
+    relationId: storyIdSchema,
+    // Структурная позиция правки в хронологии (= ординал сцены, Ф0).
+    storyTimeOrdinal: z.number().int(),
+    sourceSessionId: storyIdSchema,
+    sourceSceneKey: trimmedStringSchema.max(500),
+    op: storyRelationHistoryOpSchema,
+    relationType: trimmedStringSchema.min(1).max(160),
+    reachJson: storyReachSchema,
+    summary: trimmedStringSchema.max(5000).nullable().default(null),
+    createdAt: isoTimestampSchema,
+  })
+  .strict();
+
 export type StoryEntityKindId = z.output<typeof storyEntityKindIdSchema>;
 export type StoryEntityVisibility = z.output<typeof storyEntityVisibilitySchema>;
 export type StoryAttributeVisibility = z.output<typeof storyAttributeVisibilitySchema>;
@@ -125,3 +145,5 @@ export type StoryCodexEntityDto = z.output<typeof storyCodexEntityDtoSchema>;
 export type StoryCodexEventEntityLinkDto = z.output<typeof storyCodexEventEntityLinkDtoSchema>;
 export type StoryCodexEventDto = z.output<typeof storyCodexEventDtoSchema>;
 export type StoryCodexRelationDto = z.output<typeof storyCodexRelationDtoSchema>;
+export type StoryRelationHistoryOp = z.output<typeof storyRelationHistoryOpSchema>;
+export type StoryRelationHistoryEntryDto = z.output<typeof storyRelationHistoryEntryDtoSchema>;

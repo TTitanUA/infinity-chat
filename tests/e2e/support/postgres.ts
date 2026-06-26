@@ -40,7 +40,7 @@ const QDRANT_COLLECTIONS = [
 ] as const;
 
 async function purgeRunQdrantPoints(pool: pg.Pool): Promise<void> {
-  let projectIds: string[] = [];
+  let projectIds: string[];
 
   try {
     const { rows } = await pool.query<{ id: string }>('SELECT id FROM projects');

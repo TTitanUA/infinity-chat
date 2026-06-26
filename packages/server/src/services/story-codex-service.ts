@@ -17,6 +17,7 @@ import {
   mapStoryCodexEvent,
   mapStoryCodexProfileField,
   mapStoryCodexRelation,
+  mapStoryRelationHistoryEntry,
   mapStorySubjectiveStateDto,
   toStoryCodexDatabaseJsonValue,
 } from '@main/story/story-codex-dtos';
@@ -77,6 +78,9 @@ export type StoryCodexService = {
   archiveRelation(
     input: IpcRequest<'storyCodex:archiveRelation'>,
   ): Promise<IpcResponse<'storyCodex:archiveRelation'>>;
+  listRelationHistory(
+    input: IpcRequest<'storyCodex:listRelationHistory'>,
+  ): Promise<IpcResponse<'storyCodex:listRelationHistory'>>;
 };
 
 export type StoryCodexServiceDependencies = {
@@ -543,6 +547,18 @@ export function createStoryCodexService(
       await requireStoryProject(repositories, parsed.projectId);
 
       return mapStoryCodexRelation(await repositories.storyCodex.archiveRelation(parsed));
+    },
+
+    async listRelationHistory(input) {
+      const parsed = ipcContracts['storyCodex:listRelationHistory'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      return (
+        await repositories.storyRelationHistory.listRelationHistory({
+          projectId: parsed.projectId,
+          relationId: parsed.relationId,
+        })
+      ).map(mapStoryRelationHistoryEntry);
     },
   };
 }

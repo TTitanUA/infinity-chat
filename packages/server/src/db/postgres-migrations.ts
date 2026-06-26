@@ -31,6 +31,7 @@ import dropProfileFieldAiEditableSql from '../../../../migrations/postgres/0029_
 import dropCharacterAgentLegacyPersonaSql from '../../../../migrations/postgres/0030_drop_character_agent_legacy_persona.sql?raw';
 import storyTimeSpineSql from '../../../../migrations/postgres/0031_story_time_spine.sql?raw';
 import storyRelationsReachSql from '../../../../migrations/postgres/0032_story_relations_reach.sql?raw';
+import storyRelationHistorySql from '../../../../migrations/postgres/0033_story_relation_history.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -192,5 +193,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0032_story_relations_reach',
     name: 'story relations: reach replaces visibility, drop strength',
     sql: storyRelationsReachSql,
+  },
+  {
+    id: '0033_story_relation_history',
+    name: 'story relation history: append-on-change snapshots stamped with the time spine',
+    sql: storyRelationHistorySql,
   },
 ];
