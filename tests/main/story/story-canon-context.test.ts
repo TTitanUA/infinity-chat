@@ -78,4 +78,24 @@ describe('buildStoryCanonContext', () => {
     expect(content).not.toContain('союзник');
     expect(content).not.toContain('->');
   });
+
+  it('excludes private (non-world-known) entities — canon is the reach=all slice (Ф3)', async () => {
+    const entities = [
+      storyEntity({ id: 'anna', label: 'Анна', ref_slug: 'CH_ANNA_1', visibility: 'user-visible' }),
+      // Приватная сущность = reach НЕ «все» → не канон, в мирознаемый блок не попадает.
+      storyEntity({ id: 'ghost', label: 'Призрак', ref_slug: 'CH_GHOST_1', visibility: 'private' }),
+    ];
+
+    const context = await buildStoryCanonContext({
+      repositories: repositoriesWith({ entities, relations: [] }),
+      project: { id: 'project-1' } as ProjectRow,
+      session: { id: 'session-1' } as SessionRow,
+      entities,
+    });
+
+    const content = context.message?.content ?? '';
+    expect(content).toContain('Анна');
+    expect(content).not.toContain('Призрак');
+    expect(context.entityCount).toBe(1);
+  });
 });

@@ -4,6 +4,7 @@ import type { ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex';
 import type { ProviderChatMessage } from '@main/providers/types';
 import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
+import { reachFromEntityVisibility } from '@shared/story-knowledge-reach';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 
 export type StoryCanonContext = {
@@ -117,8 +118,13 @@ function orderBySemanticIds<T extends { readonly id: string }>(
   return ordered;
 }
 
+// Канон (Ф3) = срез ПРАВДЫ с reach=все (мирознаемые факты), не отдельный kind/таблица. Членство
+// сущности в каноне выражаем через тот же reach-примитив, что и relation-файрвол (Ф1): её видимость
+// маппится в reach, и в канон попадает лишь мирознаемая (reach.all). Поведение тождественно прежнему
+// `visibility !== 'private'`, но «что считается каноном» теперь живёт в одном примитиве, а не в ad-hoc
+// строковой проверке (централизация файрволов, §1.3 плана). status — отдельная ось жизненного цикла.
 function isProviderVisibleEntity(entity: StoryEntityRow): boolean {
-  return entity.status === 'active' && entity.visibility !== 'private';
+  return entity.status === 'active' && reachFromEntityVisibility(entity.visibility).all;
 }
 
 function isCanonEvent(event: StoryCodexEventWithLinks): boolean {
