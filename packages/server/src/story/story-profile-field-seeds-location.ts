@@ -172,6 +172,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isSystem: false,
       isEnabled: true,
       isRequired: false,      includeInContext: true,
+      defaultVisibility: 'private',
       sortOrder: 180,
       promptHint: 'Скрытые факты через точку с запятой, без длинного пересказа.',
       settings: { separator: '; ' },

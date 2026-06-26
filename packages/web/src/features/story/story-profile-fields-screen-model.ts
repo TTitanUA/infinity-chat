@@ -88,7 +88,8 @@ export function getProfileFieldsKindLabel(kindId: StoryEntityKindId | null): str
 
 export function createEmptyProfileFieldForm(): NewProfileFieldForm {
   return {
-    defaultVisibility: 'public',
+    // Privacy-by-default (Ф7): новое поле создаётся приватным, автор открывает явно.
+    defaultVisibility: 'private',
     description: '',
     fieldType: 'tag_list',
     genderScope: 'all',

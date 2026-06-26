@@ -36,10 +36,10 @@ describe('resolveAttributeVisibility', () => {
     ).toBe('public');
   });
 
-  it('defaults to public when the field default is missing', () => {
-    expect(resolveAttributeVisibility({ key: 'role' }, {})).toBe('public');
+  it('defaults to private when the field default is missing (privacy-by-default, Ф7)', () => {
+    expect(resolveAttributeVisibility({ key: 'role' }, {})).toBe('private');
     expect(resolveAttributeVisibility({ key: 'role', defaultVisibility: null }, {})).toBe(
-      'public',
+      'private',
     );
   });
 

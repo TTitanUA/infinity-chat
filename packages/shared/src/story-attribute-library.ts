@@ -53,7 +53,8 @@ export const storyAttributeLibraryCreateSchema = z
     fieldType: storyProfileFieldTypeSchema.default('tag_list'),
     valueFormat: storyProfileFieldValueFormatSchema.default('compact_tags'),
     genderScope: storyProfileFieldGenderScopeSchema.default('all'),
-    defaultVisibility: storyAttributeVisibilitySchema.default('public'),
+    // Privacy-by-default (Ф7): новый шаблон библиотеки приватен, пока автор явно не откроет.
+    defaultVisibility: storyAttributeVisibilitySchema.default('private'),
     includeInContext: z.boolean().default(true),
     isRequired: z.boolean().default(false),
     isNsfw: z.boolean().default(false),

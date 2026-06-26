@@ -63,7 +63,8 @@ export const storyProfileFieldCreateSchema = z
     isRequired: z.boolean().default(false),
     includeInContext: z.boolean().default(true),
     genderScope: storyProfileFieldGenderScopeSchema.default('all'),
-    defaultVisibility: storyAttributeVisibilitySchema.default('public'),
+    // Privacy-by-default (Ф7): новый кастомный атрибут приватен, пока автор явно не откроет.
+    defaultVisibility: storyAttributeVisibilitySchema.default('private'),
     sortOrder: z.number().int().min(0).max(100000).optional(),
     promptHint: trimmedStringSchema.max(4000).default(''),
     settings: jsonValueSchema.default({}),

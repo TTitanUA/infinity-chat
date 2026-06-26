@@ -33,6 +33,7 @@ import storyTimeSpineSql from '../../../../migrations/postgres/0031_story_time_s
 import storyRelationsReachSql from '../../../../migrations/postgres/0032_story_relations_reach.sql?raw';
 import storyRelationHistorySql from '../../../../migrations/postgres/0033_story_relation_history.sql?raw';
 import memoryStoryTimeOrdinalSql from '../../../../migrations/postgres/0034_memory_story_time_ordinal.sql?raw';
+import storyAttributeDefaultPrivateSql from '../../../../migrations/postgres/0035_story_attribute_default_private.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -204,5 +205,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0034_memory_story_time_ordinal',
     name: 'memory items: story-time ordinal stamp for chronological history',
     sql: memoryStoryTimeOrdinalSql,
+  },
+  {
+    id: '0035_story_attribute_default_private',
+    name: 'story attributes: privacy-by-default flip (observable character fields stay public)',
+    sql: storyAttributeDefaultPrivateSql,
   },
 ];

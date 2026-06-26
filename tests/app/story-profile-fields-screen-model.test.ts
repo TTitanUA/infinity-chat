@@ -37,7 +37,7 @@ describe('story profile fields screen model', () => {
 
   it('builds a default custom profile field draft', () => {
     expect(createEmptyProfileFieldForm()).toEqual({
-      defaultVisibility: 'public',
+      defaultVisibility: 'private',
       description: '',
       fieldType: 'tag_list',
       includeInContext: true,

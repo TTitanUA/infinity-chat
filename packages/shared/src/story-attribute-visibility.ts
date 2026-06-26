@@ -37,7 +37,10 @@ export function normalizeStoryAttributeVisibilityMap(value: unknown): StoryAttri
 /**
  * Resolve the effective visibility of one attribute on one entity:
  * per-value override (if set) wins over the field-definition default, which defaults to
- * `public` when unspecified. Pure — this is the single source of truth for the L1 firewall.
+ * `private` when unspecified (privacy-by-default, Ф7). Pure — this is the single source of
+ * truth for the L1 firewall. In practice DB rows always carry a concrete `default_visibility`,
+ * so this fallback only governs synthetic fields built without one; making it `private` keeps
+ * the "secret unless declared public" intent intact even for those.
  */
 export function resolveAttributeVisibility(
   field: AttributeVisibilityField,
@@ -49,7 +52,7 @@ export function resolveAttributeVisibility(
     return override;
   }
 
-  return field.defaultVisibility ?? 'public';
+  return field.defaultVisibility ?? 'private';
 }
 
 /** Convenience predicate: is this attribute hidden from other characters? */
