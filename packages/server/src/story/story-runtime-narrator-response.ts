@@ -29,6 +29,8 @@ import {
   storyMechanicsStateSchema,
   type StoryMechanicsState,
   type StoryMechanicsStateDelta,
+  type StorySceneCondition,
+  type StorySceneConditionDelta,
 } from '@shared/story-state';
 import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
@@ -759,41 +761,39 @@ async function updateStoryV2SceneStateSafely(input: {
       input.context.npcPrivateProposals,
       input.context.turnIndex,
     );
+    // Санитар окна состояний (каждый ход): по ПРЕД-ходовым состояниям считаем clear-дельты для
+    // накопившихся синонимов и вкладываем их в ТУ ЖЕ дельту экстракта — один снапшот за ход. Второй
+    // applyDelta для того же сообщения невозможен: `source_message_id` UNIQUE. Best-effort: падение
+    // LLM не валит ход (см. consolidateStoryConditions). Клиры идут ПЕРЕД add-дельтами экстракта,
+    // чтобы текущий ход мог заново подтвердить состояние, которое санитар снял как дубль.
+    const consolidationClears = await collectStoryV2ConditionConsolidationClears({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      conditions: input.context.shared.conditions ?? {},
+      presentEntityIds: input.context.shared.present,
+      entityLabels: input.context.entityLabels,
+      entityNames: input.context.entityNames,
+    });
+
     // #B: OOC-переопределение присутствия/локации — авторитетный новый состав хода; вкладываем его в
     // дельту (present = full replace в mergeStorySceneState), чтобы изоляция держалась дальше.
-    const delta = mergeStoryPresenceOverrideIntoDelta(
-      withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
-      input.context.presenceOverride,
+    const delta = foldStoryConditionClearsIntoDelta(
+      mergeStoryPresenceOverrideIntoDelta(
+        withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
+        input.context.presenceOverride,
+      ),
+      consolidationClears,
     );
 
-    let consolidatedConditions = 0;
-
     if (delta !== null) {
-      const applied = await input.repositories.storyState.applyDelta({
+      await input.repositories.storyState.applyDelta({
         projectId: input.projectId,
         sessionId: input.sessionId,
         userMessageId: input.userMessageId,
         assistantMessageId: input.assistantMessage.id,
         delta,
-      });
-
-      // Санитар окна состояний (каждый ход): после мёржа экстракта снимаем накопившиеся синонимы,
-      // чтобы писатель/НПС не получали стопку из 5–7 вариаций одного настроения и не «топтались».
-      // Best-effort, отдельной clear-дельтой поверх только что записанного снапшота — падение LLM не
-      // валит ход (см. consolidateStoryConditions).
-      consolidatedConditions = await consolidateStoryV2ConditionsSafely({
-        repositories: input.repositories,
-        adapter: input.adapter,
-        providerId: input.providerId,
-        model: input.model,
-        settings: input.settings,
-        projectId: input.projectId,
-        sessionId: input.sessionId,
-        userMessageId: input.userMessageId,
-        assistantMessageId: input.assistantMessage.id,
-        state: applied.applyResult.state,
-        entityLabels: input.context.entityLabels,
-        entityNames: input.context.entityNames,
       });
     }
 
@@ -801,7 +801,7 @@ async function updateStoryV2SceneStateSafely(input: {
       status: 'ok',
       applied: summarizeStorySceneExtractDelta(delta),
       perceptionLogged: perceptionDeltas.length,
-      ...(consolidatedConditions > 0 ? { consolidatedConditions } : {}),
+      ...(consolidationClears.length > 0 ? { consolidatedConditions: consolidationClears.length } : {}),
       ...(trace === null ? {} : { trace }),
     });
   } catch (error) {
@@ -822,29 +822,22 @@ async function updateStoryV2SceneStateSafely(input: {
   }
 }
 
-// Best-effort санитар окна состояний после мёржа экстракта: снимает накопившиеся синонимы отдельной
-// clear-дельтой поверх только что записанного снапшота. Никогда не валит ход — любая ошибка (включая
-// гонку повторного applyDelta) глотается, окно просто остаётся неконсолидированным на этот ход.
-async function consolidateStoryV2ConditionsSafely(input: {
-  readonly repositories: Repositories;
+// Best-effort сбор clear-дельт санитара по ПРЕД-ходовым состояниям. Никогда не валит ход — любая
+// ошибка глотается, возвращаем пусто, окно просто не консолидируется на этот ход. Применение —
+// фолдом в дельту экстракта (foldStoryConditionClearsIntoDelta), один снапшот за ход.
+async function collectStoryV2ConditionConsolidationClears(input: {
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
   readonly model: string;
   readonly settings: JsonValue;
-  readonly projectId: string;
-  readonly sessionId: string;
-  readonly userMessageId: string;
-  readonly assistantMessageId: string;
-  readonly state: StoryMechanicsState;
+  readonly conditions: Readonly<Record<string, readonly StorySceneCondition[]>>;
+  readonly presentEntityIds: readonly string[];
   readonly entityLabels: ReadonlyMap<string, string>;
   readonly entityNames: ReadonlyMap<string, string>;
-}): Promise<number> {
+}): Promise<StorySceneConditionDelta[]> {
   try {
-    const conditions = input.state.scene.conditions ?? {};
-    const present = input.state.scene.present ?? [];
-
-    if (present.length === 0 || Object.keys(conditions).length === 0) {
-      return 0;
+    if (input.presentEntityIds.length === 0 || Object.keys(input.conditions).length === 0) {
+      return [];
     }
 
     // Имя из прозы (attributes.name) первично — модель консолидации говорит теми же именами, что и
@@ -857,35 +850,50 @@ async function consolidateStoryV2ConditionsSafely(input: {
       providerId: input.providerId,
       model: input.model,
       settings: input.settings,
-      conditions,
-      presentEntityIds: present,
+      conditions: input.conditions,
+      presentEntityIds: input.presentEntityIds,
       labelOf,
     });
 
-    if (clears.length === 0) {
-      return 0;
-    }
+    return [...clears];
+  } catch {
+    return [];
+  }
+}
 
-    const consolidationDelta: StoryMechanicsStateDelta = {
+// Вкладываем clear-дельты санитара в дельту экстракта: один снапшот за ход (повторный applyDelta для
+// того же сообщения невозможен — `source_message_id` UNIQUE). Клиры идут ПЕРЕД add-дельтами
+// экстракта, чтобы текущий ход мог заново подтвердить снятый как дубль тег. Если дельты экстракта
+// нет, а клиры есть — собираем минимальную дельту только из клиров (source_message_id ещё свободен).
+export function foldStoryConditionClearsIntoDelta(
+  delta: StoryMechanicsStateDelta | null,
+  clears: readonly StorySceneConditionDelta[],
+): StoryMechanicsStateDelta | null {
+  if (clears.length === 0) {
+    return delta;
+  }
+
+  // Дельта-схема ограничивает conditionDeltas 32 за ход.
+  if (delta === null) {
+    return {
       version: 1,
       stats: [],
       flags: [],
-      scene: { conditionDeltas: [...clears] },
+      scene: { conditionDeltas: [...clears].slice(0, 32) },
       debug: { mechanicsUsed: ['condition-consolidation'], rationale: '' },
     };
-
-    await input.repositories.storyState.applyDelta({
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      userMessageId: input.userMessageId,
-      assistantMessageId: input.assistantMessageId,
-      delta: consolidationDelta,
-    });
-
-    return clears.length;
-  } catch {
-    return 0;
   }
+
+  const conditionDeltas = [...clears, ...(delta.scene?.conditionDeltas ?? [])].slice(0, 32);
+
+  return {
+    ...delta,
+    scene: { ...delta.scene, conditionDeltas },
+    debug: {
+      mechanicsUsed: [...delta.debug.mechanicsUsed, 'condition-consolidation'],
+      rationale: delta.debug.rationale,
+    },
+  };
 }
 
 function summarizeStorySceneExtractDelta(
