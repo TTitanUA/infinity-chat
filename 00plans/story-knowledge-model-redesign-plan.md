@@ -285,9 +285,30 @@
   убрана. **Отложено** (мелкие follow-ups): GM-«hide» чистит только `kind=belief`-reveal, не
   `kind=phantom` авто-строки; brand-new атрибут (которого ещё нет у цели) фантомом пока не выучивается
   (guard требует существующий ключ).
-- **Ф6 — Редактор-ассистенты: тир-маршрутизация.** Сузить до тира; draft T1+canon-флаг+opt-in
-  T3-кандидаты; character assistant split-инструменты + пер-полевая видимость + preview; `tier`+
-  провенанс на кандидатах.
+- **Ф6 — Редактор-ассистенты: тир-маршрутизация. ✅ (полный, решение пользователя «Полный Ф6»).**
+  Аудит (как Ф3/Ф5): §3.6 устарел — у character-assistant УЖЕ есть proposal/preview-флоу (before/after),
+  per-field видимость есть на экране (`attribute_visibility_json` + defaultVisibility), канон — отдельный
+  layer-слой, T3-авторинг уже доступен (GM-reveal + Перспективы + Ф5 авто). Реальные gap'ы — в чат-
+  ассистенте: per-field видимость в патче, belief_patch (T3), tier. Сделано:
+  - **Ф6a** `7843e7a1` — character_profile_patch принимает `fieldVisibility` (+`privateFields`/
+    `publicFields`-массивы) → proposal с дискриминатором `kind: value|visibility` (id `<key>:visibility`,
+    эмиссия только при реальном отличии от резолвнутой видимости) → apply пишет `attributeVisibility[key]`;
+    в превью tier-чип «атрибут · T1 / видимость». Промпт+пример.
+  - **Ф6b** `956b9672` — новый tool `character.propose_belief_patch` (T3): что ЭТОТ персонаж думает о
+    ДРУГОМ (target ref + опц. aboutAttribute + belief + confidence) → belief-proposal (резолв цели,
+    вердикт против правды) → T3-баннер (Save/Reject) → персист новым authoring-каналом
+    `storyCodex:authorCharacterBelief` (резолвит authoring-сессию как `authorRelationPerspective`,
+    upsert kind=belief; attribute-pinned дедупится с GM-reveal по `reveal:<attr>`; пустой summary чистит)
+    + reload перспектив. Промпт развёл T1-атрибут vs T3-убеждение.
+  - **Ф6c** `85c8e7e2`+`fae84d30` — bulk opt-in T3 из черновика: чистая модель `story-draft-belief-extraction`
+    (промпт+парсер, резолв holder/target, вердикт, провенанс-цитата, дедуп, дроп self/unresolved; опц.
+    **holder-scope**) + диалог (чат-проход через временную сессию, default-OFF чеклист с tier-чипом/вердиктом/
+    источником, персист через `authorCharacterBelief`). Точки входа (после фидбэка пользователя — изначально
+    ошибочно на экране черновика): **тул «Убеждения (T3)» в слое персонажей хаба** (проектный) + **кнопка на
+    экране персонажа** (scoped на holder=персонаж, reload перспектив). БЕЗ миграции. Зелёные: typecheck(3)/lint/
+    tests/app (кроме 1 pre-existing «Память»). Live: per-field видимость+belief через RPC/браузер; bulk-извлечение
+    из черновика выдало 7 качественных кандидатов→персист kind=belief, holder-scope Алины пуст-граце+фильтр без
+    утечки чужих, консоль чистая.
 - **Ф7 — Default-private флип + чистка.** Флип дефолта атрибутов на private (миграция); ретайр
   костылей эфемерного трека (консолидация `4628ebc7`/`dc7f2170`), мёртвых полей (`where`, остатки
   strength).
