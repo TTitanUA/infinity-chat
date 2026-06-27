@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type JSX } from 'react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
+  collectStorySceneCastEntityIds,
   emptyStoryScenePreparationDraft,
   validateStoryScenePreparationDraft,
   type StoryScenePreparationPositionDraft,
@@ -682,6 +683,7 @@ export function StorySceneScreen({
           position={form.scenePositionByEntityId[configuringActor.id] ?? { pose: '' }}
           project={project}
           projectId={projectId}
+          sceneEntityIds={collectStorySceneCastEntityIds(form, characters)}
           sceneId={sceneId}
         />
       ) : null}

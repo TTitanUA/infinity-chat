@@ -43,6 +43,7 @@ export type StorySceneActorSetupDialogProps = {
   readonly position: StoryScenePreparationPositionDraft;
   readonly project: StoryProject;
   readonly projectId: string;
+  readonly sceneEntityIds: readonly string[];
   readonly sceneId: string;
 };
 
@@ -57,6 +58,7 @@ export function StorySceneActorSetupDialog({
   position,
   project,
   projectId,
+  sceneEntityIds,
   sceneId,
 }: StorySceneActorSetupDialogProps): JSX.Element {
   const [goals, setGoals] = useState(goalsText);
@@ -182,6 +184,7 @@ export function StorySceneActorSetupDialog({
             profile={assistantProfile}
             project={project}
             projectId={projectId}
+            sceneEntityIds={sceneEntityIds}
             sceneId={sceneId}
           />
         </div>

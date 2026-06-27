@@ -62,6 +62,8 @@ type StoryCharacterSceneSetupDrawerProps = {
   readonly project: StoryProject;
   readonly projectId: string;
   readonly sceneId: string;
+  // Состав сцены из живого черновика: viewer видит свой полный профиль + публичные атрибуты остальных.
+  readonly sceneEntityIds: readonly string[];
 };
 
 const toolSummaryOf = (content: string): string | null =>
@@ -120,8 +122,10 @@ export function StoryCharacterSceneSetupDrawer({
   project,
   projectId,
   sceneId,
+  sceneEntityIds,
 }: StoryCharacterSceneSetupDrawerProps): JSX.Element {
   const profileRef = useRef(profile);
+  const sceneEntityIdsRef = useRef(sceneEntityIds);
   const knowledgeRef = useRef<StoryCharacterSceneKnowledge | null>(null);
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<SceneAssistantSession | null>(null);
@@ -163,6 +167,10 @@ export function StoryCharacterSceneSetupDrawer({
   }, [profile]);
 
   useEffect(() => {
+    sceneEntityIdsRef.current = sceneEntityIds;
+  }, [sceneEntityIds]);
+
+  useEffect(() => {
     let cancelled = false;
 
     async function loadAssistant(): Promise<void> {
@@ -194,8 +202,9 @@ export function StoryCharacterSceneSetupDrawer({
               projectId,
               sessionId: sceneId,
               entityId,
-              sceneEntityIds: [entityId],
-              presentEntityIds: [entityId],
+              // Состав сцены: viewer видит свой полный профиль + публичные атрибуты остальных present.
+              sceneEntityIds: [...new Set([entityId, ...sceneEntityIdsRef.current])],
+              presentEntityIds: [...new Set([entityId, ...sceneEntityIdsRef.current])],
               seedQuery: buildCharacterKnowledgeSeedQuery(profileRef.current),
             })
             .catch(() => null),

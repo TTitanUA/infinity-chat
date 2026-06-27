@@ -254,6 +254,25 @@ export function buildStoryScenePreparationPayload(
   };
 }
 
+/**
+ * Состав сцены из живого черновика: участники + акторы + роль игрока, уникально. Нужен агенту
+ * подготовки персонажа, чтобы viewer видел свой полный профиль И публичные атрибуты остальных present
+ * (firewall-срез на сервере). Опирается на тот же payload-резолвер, что и сохранение сцены.
+ */
+export function collectStorySceneCastEntityIds(
+  draft: StoryScenePreparationDraft,
+  entityReferences: readonly StoryEntityRefLike[] = [],
+): string[] {
+  const payload = buildStoryScenePreparationPayload(draft, entityReferences);
+  const ids = [
+    ...(payload.participants ?? []),
+    ...(payload.actors ?? []).map((actor) => actor.entityId),
+    payload.playerRoleEntityId,
+  ];
+
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+}
+
 function buildStorySceneActors(input: {
   readonly conditionsByEntityId: Readonly<Record<string, readonly string[]>>;
   readonly goalsByEntityId: Readonly<Record<string, readonly string[]>>;

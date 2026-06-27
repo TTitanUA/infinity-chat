@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStoryScenePreparationPayload,
+  collectStorySceneCastEntityIds,
   deriveStoryScenePreparationDraft,
   parseStorySceneTextList,
   resolveStoryScenePresentEntities,
@@ -177,6 +178,23 @@ describe('story scene preparation model', () => {
     });
     expect(payload).not.toHaveProperty('confirmed');
     expect(payload).not.toHaveProperty('confirmedAt');
+  });
+
+  it('collects the unique scene cast (participants + actors + player role) for the setup agent', () => {
+    const cast = collectStorySceneCastEntityIds(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кухня',
+        participantsText: 'CH_PLAYER_1, CH_MILA_1',
+        openingSituation: 'Чайник свистит.',
+      },
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+    );
+
+    expect(cast).toEqual(['player', 'mila']);
   });
 
   it('builds agentic actors from participants with the player controller assigned', () => {
