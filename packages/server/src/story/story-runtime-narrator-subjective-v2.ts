@@ -47,20 +47,43 @@ function readStorySourcedDraftSource(draft: StorySubjectiveProposalDraft): Story
     : 'extractor';
 }
 
-// Enabled character attribute fieldKeys for `aboutAttribute` validation (Ф2 follow-up).
-function collectStoryV2AttributeFieldKeys(
+// Enabled character attributes with their author-written meaning, for `aboutAttribute` selection +
+// validation (Ф2 follow-up). The meaning (description + prompt hint) lets the extractor pick a key by
+// sense instead of by name similarity — without it a behavioral impression mislinks to a visual
+// attribute like `appearance` (see [[story-codex-rule-quest-leak]]). Keys are derived from this list.
+function collectStoryV2AttributeDescriptors(
   fields: readonly StoryEntityProfileFieldRow[],
-): string[] {
-  return [
-    ...new Set(
-      fields
-        .filter(
-          (field) => field.is_enabled && field.storage_path === `attributes.${field.key}`,
-        )
-        .map((field) => field.key.trim())
-        .filter((key) => key.length > 0),
-    ),
-  ];
+): StoryV2AttributeDescriptor[] {
+  const seen = new Set<string>();
+  const descriptors: StoryV2AttributeDescriptor[] = [];
+
+  for (const field of fields) {
+    if (!field.is_enabled || field.storage_path !== `attributes.${field.key}`) {
+      continue;
+    }
+
+    const key = field.key.trim();
+
+    if (key.length === 0 || seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    descriptors.push({ key, label: field.label.trim(), meaning: buildStoryV2AttributeMeaning(field) });
+  }
+
+  return descriptors;
+}
+
+// Compact author-written meaning: field description joined with its prompt hint (which often spells out
+// what does NOT belong in the attribute, e.g. appearance excludes mood/character/evaluation). Capped so
+// a verbose hint can't bloat the extractor prompt.
+function buildStoryV2AttributeMeaning(field: StoryEntityProfileFieldRow): string {
+  const merged = [field.description.trim(), field.prompt_hint.trim()]
+    .filter((part) => part.length > 0)
+    .join(' ');
+
+  return merged.length > 240 ? `${merged.slice(0, 239).trimEnd()}…` : merged;
 }
 import {
   applyStorySubjectiveProposalQualityPolicy,
@@ -68,6 +91,7 @@ import {
 } from './story-subjective-proposal-quality-policy';
 import {
   runStoryV2SubjectiveProposalExtractor,
+  type StoryV2AttributeDescriptor,
   type StoryV2SubjectiveExtractorTrace,
 } from './story-v2-subjective-extract';
 import {
@@ -145,14 +169,16 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
     const knownEntityIds = [
       ...new Set([...subjectiveEligibleRefs.map((ref) => ref.id), ...input.holderEntityIds]),
     ];
-    // Valid L1 attribute fieldKeys for `aboutAttribute` validation (Ф2 follow-up). Project-accurate
-    // (custom fields included); empty list → lenient parsing. One cheap query, shared across holders.
-    const knownAttributeKeys = collectStoryV2AttributeFieldKeys(
+    // Valid L1 attributes for `aboutAttribute` (Ф2 follow-up): descriptors (key + meaning) drive the
+    // prompt directory, keys drive parse-time validation. Project-accurate (custom fields included);
+    // empty list → lenient parsing. One cheap query, shared across holders.
+    const knownAttributeDescriptors = collectStoryV2AttributeDescriptors(
       await input.repositories.storyProfileFields.listFields({
         kindId: 'character',
         projectId: input.project.id,
       }),
     );
+    const knownAttributeKeys = knownAttributeDescriptors.map((descriptor) => descriptor.key);
     // 'agent'-ветка: приватный самоотчёт НПС-агента (psycheSignals из шага 6) — это «Агент» в очереди
     // ревью. Источник истины о собственном состоянии персонажа, не выводимый из прозы наблюдателем.
     const agentDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
@@ -210,6 +236,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
           currentSubjectiveRows,
           finalProse: input.assistantMessage.content,
           ...(knownAttributeKeys.length === 0 ? {} : { knownAttributeKeys }),
+          ...(knownAttributeDescriptors.length === 0 ? {} : { knownAttributeDescriptors }),
           ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
           captureTrace: (captured) => {
             holderTrace = captured;

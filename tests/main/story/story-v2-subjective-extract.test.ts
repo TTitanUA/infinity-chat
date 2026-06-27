@@ -182,6 +182,76 @@ describe('runStoryV2SubjectiveProposalExtractor', () => {
     expect(prompt).toContain('Анна напряглась.');
     expect(prompt).toContain('он что-то подозревает');
   });
+
+  it('lists attribute meaning for aboutAttribute and forbids tagging impressions/behavior', async () => {
+    const adapter = adapterReturning(JSON.stringify({ proposals: [] }));
+
+    await runStoryV2SubjectiveProposalExtractor({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      storyEntityRefs: ENTITY_REFS,
+      holderEntityIds: ['anna'],
+      inputSplit: INPUT_SPLIT,
+      npcPrivateProposals: [],
+      currentSubjectiveRows: [],
+      finalProse: 'Анна напряглась.',
+      entityLabels: ENTITY_LABELS,
+      knownAttributeKeys: ['appearance'],
+      knownAttributeDescriptors: [
+        {
+          key: 'appearance',
+          label: 'Внешность',
+          meaning: 'Видимые постоянные признаки тела и лица без возраста.',
+        },
+      ],
+    });
+
+    const system =
+      (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+        messages: { role: string; content: string }[];
+      };
+    const systemPrompt = system.messages.find((message) => message.role === 'system')?.content ?? '';
+
+    // The directory carries the author-written meaning, so the model picks by sense, not by name.
+    expect(systemPrompt).toContain(
+      'appearance (Внешность): Видимые постоянные признаки тела и лица без возраста.',
+    );
+    // Tightened guidance: impressions/behavior/evaluations must stay aboutAttribute: null.
+    expect(systemPrompt).toContain('aboutAttribute: null');
+    expect(systemPrompt).toContain('по СМЫСЛУ');
+    // With descriptors supplied, the legacy bare-key listing is gone.
+    expect(systemPrompt).not.toContain('Допустимые ключи aboutAttribute');
+  });
+
+  it('falls back to a bare key list when only keys (no descriptors) are supplied', async () => {
+    const adapter = adapterReturning(JSON.stringify({ proposals: [] }));
+
+    await runStoryV2SubjectiveProposalExtractor({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      storyEntityRefs: ENTITY_REFS,
+      holderEntityIds: ['anna'],
+      inputSplit: INPUT_SPLIT,
+      npcPrivateProposals: [],
+      currentSubjectiveRows: [],
+      finalProse: 'Анна напряглась.',
+      entityLabels: ENTITY_LABELS,
+      knownAttributeKeys: ['appearance', 'age'],
+    });
+
+    const system =
+      (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+        messages: { role: string; content: string }[];
+      };
+    const systemPrompt = system.messages.find((message) => message.role === 'system')?.content ?? '';
+
+    expect(systemPrompt).toContain('Допустимые ключи aboutAttribute: appearance, age.');
+    expect(systemPrompt).not.toContain('Справочник характеристик');
+  });
 });
 
 describe('selectStorySubjectiveEligibleRefs (theme-entity leak guard)', () => {

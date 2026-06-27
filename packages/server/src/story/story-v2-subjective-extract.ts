@@ -26,6 +26,18 @@ export type StoryNpcSubjectivePsycheHint = {
   readonly summary: string;
 };
 
+/**
+ * Описание L1-атрибута для выбора `aboutAttribute`. Раньше модели отдавался только голый ключ
+ * (`appearance`, `age`…), и мелкая локалка матчила его по СОЗВУЧИЮ имени: впечатление «кажется
+ * сильным» (appears/seems) уезжало в `appearance` — визуальный атрибут (см. [[story-codex-rule-quest-leak]]).
+ * Теперь модель видит ещё и авторский смысл атрибута, поэтому выбирает по сути, а не по названию.
+ */
+export type StoryV2AttributeDescriptor = {
+  readonly key: string;
+  readonly label: string;
+  readonly meaning: string;
+};
+
 export type RunStoryV2SubjectiveProposalExtractorInput = {
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
@@ -38,9 +50,13 @@ export type RunStoryV2SubjectiveProposalExtractorInput = {
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
   readonly currentSubjectiveRows: readonly StorySubjectiveStateRow[];
   readonly finalProse: string;
-  // Valid L1 attribute fieldKeys (Ф2 follow-up): listed in the prompt and used to validate the
-  // model's `aboutAttribute` (unknown keys are dropped to null). Empty → lenient (no validation).
+  // Valid L1 attribute fieldKeys (Ф2 follow-up): used to validate the model's `aboutAttribute`
+  // (unknown keys are dropped to null). Empty → lenient (no validation).
   readonly knownAttributeKeys?: readonly string[];
+  // Same attributes as `knownAttributeKeys`, but carrying author-written meaning. When present, the
+  // prompt lists a key→meaning directory so the model picks `aboutAttribute` by sense, not by name
+  // similarity. Omit/empty → the prompt falls back to a bare key list (the prior behavior).
+  readonly knownAttributeDescriptors?: readonly StoryV2AttributeDescriptor[];
   readonly entityLabels?: ReadonlyMap<string, string>;
   readonly captureTrace?: (trace: StoryV2SubjectiveExtractorTrace) => void;
 };
@@ -120,11 +136,9 @@ function buildStoryV2SubjectiveExtractorMessages(
     'currentThought и drive — внутренние, про самого holder, с targetEntityId null.',
     'Чувства и мысли персонажа о САМОМ СЕБЕ (уязвимость, стыд, решимость, колебание) — это currentThought или drive с targetEntityId null, НЕ sentiment/belief. У sentiment/belief/phantom/desiredImage targetEntityId обязателен и не равен самому holder.',
     'Если персонаж в этом ходе УЗНАЛ или УСЛЫШАЛ что-то о другом (факт, черту, тайну) — это belief о том персонаже; слух или догадка с чужих слов = низкий confidence, увиденное лично = выше.',
-    `Если belief или phantom касается конкретной характеристики другого персонажа (например возраст, роль, внешность, скрытая черта) — можешь добавить в proposedValue поле "aboutAttribute" с ключом этой характеристики СТРОГО из списка допустимых ключей ниже; если подходящего ключа в списке нет или не уверен — оставь null.${
-      input.knownAttributeKeys && input.knownAttributeKeys.length > 0
-        ? ` Допустимые ключи aboutAttribute: ${input.knownAttributeKeys.join(', ')}.`
-        : ''
-    }`,
+    'Поле "aboutAttribute" в proposedValue заполняй ТОЛЬКО когда belief/phantom про устойчивую durable-характеристику персонажа (возраст, внешность, роль, происхождение, постоянная черта). Сиюминутное впечатление, поведение в этом ходе, эмоциональная реакция или твоя оценка — это НЕ характеристика: ставь aboutAttribute: null.',
+    'Ключ aboutAttribute выбирай по СМЫСЛУ характеристики из справочника ниже, а не по похожему звучанию названия. Если ни один ключ по смыслу не подходит или ты не уверен — оставь null.',
+    ...buildStoryV2AttributeDirectoryLines(input),
     'Если в этом ходе персонаж явно проявил хотя бы одно заметное изменение состояния — верни его. Пустой список proposals — только если в прозе действительно ничего не поменялось.',
     'Не предлагай состояние, которое уже записано (см. текущее состояние ниже) без реального изменения.',
     'Формат: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.6,"polarity":0,"band":null,"details":{},"aboutAttribute":null},"rationale":"..."}]}.',
@@ -160,6 +174,36 @@ function buildStoryV2SubjectiveExtractorMessages(
     { role: 'system', content: systemContent },
     { role: 'user', content: userContent },
   ];
+}
+
+// Справочник «ключ → смысл» для выбора aboutAttribute. С дескрипторами модель видит авторский смысл
+// атрибута и не путает визуальную `appearance` с впечатлением «кажется сильным». Без них — деградация
+// к голому списку ключей (прежнее поведение); ни того ни другого → строки нет (lenient-парс).
+function buildStoryV2AttributeDirectoryLines(
+  input: RunStoryV2SubjectiveProposalExtractorInput,
+): string[] {
+  const descriptors = input.knownAttributeDescriptors ?? [];
+
+  if (descriptors.length > 0) {
+    return [
+      'Справочник характеристик для aboutAttribute (ключ — что это):',
+      ...descriptors.map((descriptor) => {
+        const head =
+          descriptor.label.trim().length > 0
+            ? `${descriptor.key} (${descriptor.label.trim()})`
+            : descriptor.key;
+        const meaning = descriptor.meaning.trim();
+
+        return meaning.length > 0 ? `- ${head}: ${meaning}` : `- ${head}`;
+      }),
+    ];
+  }
+
+  if (input.knownAttributeKeys && input.knownAttributeKeys.length > 0) {
+    return [`Допустимые ключи aboutAttribute: ${input.knownAttributeKeys.join(', ')}.`];
+  }
+
+  return [];
 }
 
 function formatStoryV2EntityRoster(
