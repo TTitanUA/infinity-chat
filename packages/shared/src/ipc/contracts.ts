@@ -2758,6 +2758,43 @@ export const ipcContracts = {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: chatContextStateSchema,
   },
+  'storyRuntime:getCharacterSceneKnowledge': {
+    input: z
+      .object({
+        projectId: entityIdSchema,
+        sessionId: entityIdSchema,
+        entityId: entityIdSchema,
+        sceneEntityIds: z.array(z.string().trim().min(1)).default([]),
+        presentEntityIds: z.array(z.string().trim().min(1)).default([]),
+        seedQuery: z.string().default(''),
+      })
+      .strict(),
+    output: z
+      .object({
+        profileContext: z.string().nullable(),
+        subjectiveContext: z.string().nullable(),
+        relationFacts: z.array(z.string()),
+        canonContext: z.string().nullable(),
+        memories: z.array(z.string()),
+      })
+      .strict(),
+  },
+  'storyRuntime:recallCharacterMemories': {
+    input: z
+      .object({
+        projectId: entityIdSchema,
+        sessionId: entityIdSchema,
+        entityId: entityIdSchema,
+        query: z.string().trim().min(1).max(600),
+      })
+      .strict(),
+    output: z
+      .object({
+        memories: z.array(z.string()),
+        canonContext: z.string().nullable(),
+      })
+      .strict(),
+  },
   'storyRuntime:listPendingSubjectiveProposals': {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: z.array(storySubjectiveProposalDtoSchema),

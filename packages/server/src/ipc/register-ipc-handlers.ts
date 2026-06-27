@@ -679,6 +679,18 @@ export function createHandlers(
           ipcContracts['storyRuntime:getContextState'].input.parse(payload),
         ),
       ),
+    'storyRuntime:getCharacterSceneKnowledge': async (payload) =>
+      ok(
+        await services.storyRuntime.getCharacterSceneKnowledge(
+          ipcContracts['storyRuntime:getCharacterSceneKnowledge'].input.parse(payload),
+        ),
+      ),
+    'storyRuntime:recallCharacterMemories': async (payload) =>
+      ok(
+        await services.storyRuntime.recallCharacterMemories(
+          ipcContracts['storyRuntime:recallCharacterMemories'].input.parse(payload),
+        ),
+      ),
     'storyRuntime:listPendingSubjectiveProposals': async (payload) =>
       ok(
         await services.storyRuntime.listPendingSubjectiveProposals(

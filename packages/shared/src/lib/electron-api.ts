@@ -410,6 +410,12 @@ export type StoryRuntimeBridge = {
   readonly getContextState: (
     input: IpcRequest<'storyRuntime:getContextState'>,
   ) => Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  readonly getCharacterSceneKnowledge: (
+    input: IpcRequest<'storyRuntime:getCharacterSceneKnowledge'>,
+  ) => Promise<IpcResponse<'storyRuntime:getCharacterSceneKnowledge'>>;
+  readonly recallCharacterMemories: (
+    input: IpcRequest<'storyRuntime:recallCharacterMemories'>,
+  ) => Promise<IpcResponse<'storyRuntime:recallCharacterMemories'>>;
   readonly listPendingSubjectiveProposals: (
     input: IpcRequest<'storyRuntime:listPendingSubjectiveProposals'>,
   ) => Promise<IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>>;

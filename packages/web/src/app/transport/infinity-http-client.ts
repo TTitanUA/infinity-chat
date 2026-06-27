@@ -195,6 +195,10 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       cancelTurn: (input) => invokeDomain('storyRuntime:cancelTurn', input),
       generateChoices: (input) => invokeDomain('storyRuntime:generateChoices', input),
       getContextState: (input) => invokeDomain('storyRuntime:getContextState', input),
+      getCharacterSceneKnowledge: (input) =>
+        invokeDomain('storyRuntime:getCharacterSceneKnowledge', input),
+      recallCharacterMemories: (input) =>
+        invokeDomain('storyRuntime:recallCharacterMemories', input),
       listPendingSubjectiveProposals: (input) =>
         invokeDomain('storyRuntime:listPendingSubjectiveProposals', input),
       rejectSubjectiveProposal: (input) =>

@@ -7,6 +7,11 @@ import {
   prepareStoryRegenerateAssistantTurn,
   prepareStoryRollbackTurn,
 } from '@main/story/story-runtime-branching';
+import {
+  buildStoryCharacterSceneKnowledge,
+  recallStoryCharacterMemories,
+  type StoryCharacterSetupKnowledgeDependencies,
+} from '@main/story/story-character-setup-knowledge';
 import { generateStoryChoices } from '@main/story/story-runtime-choices';
 import { getStoryRuntimeContextState } from '@main/story/story-runtime-context-state';
 import {
@@ -53,6 +58,12 @@ export type StoryRuntimeService = {
   getContextState(
     input: IpcRequest<'storyRuntime:getContextState'>,
   ): Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  getCharacterSceneKnowledge(
+    input: IpcRequest<'storyRuntime:getCharacterSceneKnowledge'>,
+  ): Promise<IpcResponse<'storyRuntime:getCharacterSceneKnowledge'>>;
+  recallCharacterMemories(
+    input: IpcRequest<'storyRuntime:recallCharacterMemories'>,
+  ): Promise<IpcResponse<'storyRuntime:recallCharacterMemories'>>;
   listPendingSubjectiveProposals(
     input: IpcRequest<'storyRuntime:listPendingSubjectiveProposals'>,
   ): Promise<IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>>;
@@ -81,6 +92,16 @@ export function createStoryRuntimeService(
 ): StoryRuntimeService {
   // По одному активному ходу на сессию; «Стоп» обрывает его (см. story-turn-cancellation).
   const turnRegistry = createStoryTurnRegistry();
+
+  const knowledgeDependencies: StoryCharacterSetupKnowledgeDependencies = {
+    repositories,
+    ...(contextDependencies.storyCanonSemanticRetriever === undefined
+      ? {}
+      : { storyCanonSemanticRetriever: contextDependencies.storyCanonSemanticRetriever }),
+    ...(contextDependencies.storyReranker === undefined
+      ? {}
+      : { storyReranker: contextDependencies.storyReranker }),
+  };
 
   return {
     async cancelTurn(input) {
@@ -153,6 +174,31 @@ export function createStoryRuntimeService(
         sessionId: parsed.sessionId,
         contextDependencies,
         ...(journal === undefined ? {} : { journal }),
+      });
+    },
+
+    async getCharacterSceneKnowledge(input) {
+      const parsed = ipcContracts['storyRuntime:getCharacterSceneKnowledge'].input.parse(input);
+
+      return buildStoryCharacterSceneKnowledge({
+        dependencies: knowledgeDependencies,
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        entityId: parsed.entityId,
+        sceneEntityIds: parsed.sceneEntityIds,
+        presentEntityIds: parsed.presentEntityIds,
+        seedQuery: parsed.seedQuery,
+      });
+    },
+
+    async recallCharacterMemories(input) {
+      const parsed = ipcContracts['storyRuntime:recallCharacterMemories'].input.parse(input);
+
+      return recallStoryCharacterMemories({
+        dependencies: knowledgeDependencies,
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        query: parsed.query,
       });
     },
 
