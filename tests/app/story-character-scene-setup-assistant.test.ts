@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseCharacterSceneSetupPatchToolCall } from '@features/story/story-character-scene-setup-assistant-tools';
+import {
+  parseCharacterRecallToolCall,
+  parseCharacterSceneSetupPatchToolCall,
+} from '@features/story/story-character-scene-setup-assistant-tools';
+import type { StoryCharacterSceneKnowledge } from '@features/story/story-character-scene-setup-assistant-prompt';
 import {
   appendUniqueTags,
   applyCharacterSceneSetupPatch,
@@ -79,6 +83,56 @@ describe('character scene-setup assistant prompt', () => {
     );
 
     expect(prompt).toContain('Ты — Лидер компании');
+  });
+
+  it('documents the RAG recall tool so the character can pull memories', () => {
+    const prompt = buildCharacterSceneSetupAssistantPrompt(storyProject(), setupProfile());
+
+    expect(prompt).toContain('character.recall_memories');
+    expect(prompt).toContain('ВСПОМНИТЬ');
+  });
+
+  it('injects server-assembled knowledge (profile/subjective/relations/canon/memories)', () => {
+    const knowledge: StoryCharacterSceneKnowledge = {
+      profileContext: 'Контекст профилей истории:\n- Макс: дерзкий лидер',
+      subjectiveContext: 'Субъективный контекст персонажа:\nДрайв: доказать своё',
+      relationFacts: ['Макс → Алина: сестра'],
+      canonContext: 'Контекст канона истории:\nСущности:\n- [character] Алина',
+      memories: ['Год назад Макс поссорился с отцом'],
+    };
+
+    const prompt = buildCharacterSceneSetupAssistantPrompt(storyProject(), setupProfile(), knowledge);
+
+    // Серверный firewall-профиль вытесняет карточку из сырых атрибутов.
+    expect(prompt).toContain('Контекст профилей истории:\n- Макс: дерзкий лидер');
+    expect(prompt).toContain('Драйв: доказать своё');
+    expect(prompt).toContain('Макс → Алина: сестра');
+    expect(prompt).toContain('Контекст канона истории:');
+    expect(prompt).toContain('Год назад Макс поссорился с отцом');
+  });
+});
+
+describe('character recall tool', () => {
+  it('parses a recall tool call with a non-empty query', () => {
+    expect(
+      parseCharacterRecallToolCall(
+        JSON.stringify({ tool: 'character.recall_memories', query: 'что было с Элидасом' }),
+      ),
+    ).toEqual({ query: 'что было с Элидасом' });
+  });
+
+  it('returns null for a wrong tool, empty query, or non-JSON', () => {
+    expect(
+      parseCharacterRecallToolCall(
+        JSON.stringify({ tool: 'character.propose_scene_setup_patch', summary: 'x' }),
+      ),
+    ).toBeNull();
+    expect(
+      parseCharacterRecallToolCall(
+        JSON.stringify({ tool: 'character.recall_memories', query: '   ' }),
+      ),
+    ).toBeNull();
+    expect(parseCharacterRecallToolCall('просто реплика без tool')).toBeNull();
   });
 });
 

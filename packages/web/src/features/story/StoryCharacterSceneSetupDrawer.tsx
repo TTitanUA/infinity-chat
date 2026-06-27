@@ -26,10 +26,12 @@ import {
 } from './story-assistant-model-settings';
 import {
   buildCharacterSceneSetupAssistantPrompt,
+  type StoryCharacterSceneKnowledge,
   type StoryCharacterSceneSetupProfile,
 } from './story-character-scene-setup-assistant-prompt';
 import { stripAssistantToolCallJson } from './story-assistant-tool-prose';
 import {
+  parseCharacterRecallToolCall,
   parseCharacterSceneSetupPatchToolCall,
   type CharacterSceneSetupPatchToolCall,
 } from './story-character-scene-setup-assistant-tools';
@@ -68,8 +70,46 @@ const toolSummaryOf = (content: string): string | null =>
 const toolProseOf = (content: string): string =>
   stripAssistantToolCallJson(
     content,
-    (candidate) => parseCharacterSceneSetupPatchToolCall(candidate) !== null,
+    (candidate) =>
+      parseCharacterSceneSetupPatchToolCall(candidate) !== null ||
+      parseCharacterRecallToolCall(candidate) !== null,
   );
+
+// Кап на самопроизвольный «добор» воспоминаний за один ход — защита от бесконечного цикла recall'ов.
+const MAX_RECALL_ITERATIONS = 2;
+
+// Запрос для сид-RAG: имя/роль + текущие цели + стартовая ситуация (реранкер сопоставляет смысл).
+function buildCharacterKnowledgeSeedQuery(profile: StoryCharacterSceneSetupProfile): string {
+  return [
+    profile.characterName || profile.characterLabel,
+    profile.characterLabel,
+    profile.goalsText,
+    profile.openingSituation,
+  ]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .join('. ');
+}
+
+// Догнанные recall'ом воспоминания подмешиваем в знания персонажа и держим до конца сессии.
+function mergeRecalledMemories(
+  knowledge: StoryCharacterSceneKnowledge | null,
+  recalled: { readonly memories: readonly string[]; readonly canonContext: string | null },
+): StoryCharacterSceneKnowledge {
+  const base: StoryCharacterSceneKnowledge = knowledge ?? {
+    profileContext: null,
+    subjectiveContext: null,
+    relationFacts: [],
+    canonContext: null,
+    memories: [],
+  };
+
+  return {
+    ...base,
+    memories: [...new Set([...base.memories, ...recalled.memories])],
+    canonContext: recalled.canonContext ?? base.canonContext,
+  };
+}
 
 export function StoryCharacterSceneSetupDrawer({
   chatKey,
@@ -82,6 +122,7 @@ export function StoryCharacterSceneSetupDrawer({
   sceneId,
 }: StoryCharacterSceneSetupDrawerProps): JSX.Element {
   const profileRef = useRef(profile);
+  const knowledgeRef = useRef<StoryCharacterSceneKnowledge | null>(null);
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<SceneAssistantSession | null>(null);
   const [clearRequested, setClearRequested] = useState(false);
@@ -141,17 +182,30 @@ export function StoryCharacterSceneSetupDrawer({
           sceneId,
           sessions,
         });
-        const [messagePage, providerModels] = await Promise.all([
+        const [messagePage, providerModels, knowledgeResult] = await Promise.all([
           window.infinity.messages.listPage({ sessionId: setupAssistant.id, limit: 50 }),
           loadedSettings.providerId === null
             ? Promise.resolve<readonly ProviderModel[]>([])
             : loadChatModels(loadedSettings.providerId),
+          // Срез знаний персонажа (как у НПС в ходе) + сид-RAG. Best-effort: при сбое падаем на
+          // карточку из атрибутов (промпт это переживает), чат не ломаем.
+          window.infinity.storyRuntime
+            .getCharacterSceneKnowledge({
+              projectId,
+              sessionId: sceneId,
+              entityId,
+              sceneEntityIds: [entityId],
+              presentEntityIds: [entityId],
+              seedQuery: buildCharacterKnowledgeSeedQuery(profileRef.current),
+            })
+            .catch(() => null),
         ]);
 
         if (cancelled) {
           return;
         }
 
+        knowledgeRef.current = knowledgeResult;
         setAssistantSession(setupAssistant);
         setMessages(messagePage.messages);
         setProviders(loadedProviders);
@@ -335,14 +389,7 @@ export function StoryCharacterSceneSetupDrawer({
     setRuntimeError(null);
 
     try {
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: buildCharacterSceneSetupAssistantPrompt(project, profileRef.current),
-          },
-        },
-      });
+      await persistSetupSystemPrompt(assistantSession.id);
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
       const result = await window.infinity.chatRuntime.sendMessage({
@@ -355,13 +402,76 @@ export function StoryCharacterSceneSetupDrawer({
       setMessages((current) =>
         mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
       );
-      applyToolCall(result.assistantMessage.content);
+      const finalAssistant = await resolveRecallToolCalls(assistantSession, result.assistantMessage);
+      applyToolCall(finalAssistant.content);
       setAssistantInput('');
     } catch {
       setRuntimeError('Не удалось отправить сообщение ассистенту.');
     } finally {
       setIsSending(false);
     }
+  }
+
+  // Системный промпт подготовки с актуальным срезом знаний (включая догнанные recall'ом память/канон).
+  async function persistSetupSystemPrompt(sessionId: string): Promise<void> {
+    await window.infinity.sessions.update({
+      id: sessionId,
+      settings: {
+        prompts: {
+          systemPrompt: buildCharacterSceneSetupAssistantPrompt(
+            project,
+            profileRef.current,
+            knowledgeRef.current,
+          ),
+        },
+      },
+    });
+  }
+
+  // Агентный «добор»: пока персонаж просит вспомнить (tool recall) — тянем RAG, подмешиваем в знания,
+  // обновляем промпт и перегенерируем ответ, чтобы реплика опиралась на вспомнившееся. Кап на итерации.
+  async function resolveRecallToolCalls(
+    session: SceneAssistantSession,
+    message: SceneAssistantMessage,
+  ): Promise<SceneAssistantMessage> {
+    let current = message;
+
+    for (let iteration = 0; iteration < MAX_RECALL_ITERATIONS; iteration += 1) {
+      const recall = parseCharacterRecallToolCall(current.content);
+
+      if (recall === null) {
+        return current;
+      }
+
+      const recalled = await window.infinity.storyRuntime.recallCharacterMemories({
+        projectId,
+        sessionId: sceneId,
+        entityId,
+        query: recall.query,
+      });
+      knowledgeRef.current = mergeRecalledMemories(knowledgeRef.current, recalled);
+      await persistSetupSystemPrompt(session.id);
+
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
+      const regenerated = await window.infinity.chatRuntime.regenerateAssistantMessage({
+        projectId,
+        sessionId: session.id,
+        assistantMessageId: current.id,
+        instructions: '',
+        ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+      });
+
+      setMessages((messages) =>
+        replaceRegeneratedAssistantMessage(
+          messages,
+          regenerated.userMessage,
+          regenerated.assistantMessage,
+        ),
+      );
+      current = regenerated.assistantMessage;
+    }
+
+    return current;
   }
 
   async function handleRegenerateAssistantMessage(message: SceneAssistantMessage): Promise<void> {
@@ -373,14 +483,7 @@ export function StoryCharacterSceneSetupDrawer({
     setRuntimeError(null);
 
     try {
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: buildCharacterSceneSetupAssistantPrompt(project, profileRef.current),
-          },
-        },
-      });
+      await persistSetupSystemPrompt(assistantSession.id);
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
       const result = await window.infinity.chatRuntime.regenerateAssistantMessage({
@@ -394,7 +497,11 @@ export function StoryCharacterSceneSetupDrawer({
       setMessages((current) =>
         replaceRegeneratedAssistantMessage(current, result.userMessage, result.assistantMessage),
       );
-      applyToolCall(result.assistantMessage.content);
+      const finalAssistant = await resolveRecallToolCalls(
+        assistantSession,
+        result.assistantMessage,
+      );
+      applyToolCall(finalAssistant.content);
     } catch {
       setRuntimeError('Не удалось перегенерировать ответ ассистента.');
     } finally {

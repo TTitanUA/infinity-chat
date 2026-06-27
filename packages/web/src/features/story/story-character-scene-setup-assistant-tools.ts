@@ -1,4 +1,31 @@
 export const CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME = 'character.propose_scene_setup_patch';
+export const CHARACTER_RECALL_TOOL_NAME = 'character.recall_memories';
+
+export type CharacterRecallToolCall = {
+  readonly query: string;
+};
+
+// Прощающий разбор recall-tool'а: персонаж просит «добрать» воспоминания через РАГ по запросу.
+// Тот же приём, что и у patch-tool'а — первый JSON-кандидат с нужным `tool` и непустым `query`.
+export function parseCharacterRecallToolCall(content: string): CharacterRecallToolCall | null {
+  for (const candidate of getJsonCandidates(content)) {
+    const parsed = parseJson(candidate);
+
+    if (!isRecord(parsed) || parsed.tool !== CHARACTER_RECALL_TOOL_NAME) {
+      continue;
+    }
+
+    const query = (readString(parsed.query) ?? '').trim();
+
+    if (query.length === 0) {
+      return null;
+    }
+
+    return { query };
+  }
+
+  return null;
+}
 
 export type CharacterSceneSetupPatchToolCall = {
   readonly summary: string;
