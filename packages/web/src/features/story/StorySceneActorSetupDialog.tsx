@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Bot, Sparkles, X } from 'lucide-react';
+import { Bot, X } from 'lucide-react';
 import type { JsonValue } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
@@ -10,17 +10,13 @@ import {
   ModalDialog,
   ModalFooter,
   ModalHeader,
-  StatusChip,
   TextInput,
 } from '@shared/ui';
 import type { StoryScenePreparationPositionDraft } from '@features/projects/story-scene-preparation-model';
 import { StoryCharacterSceneSetupDrawer } from './StoryCharacterSceneSetupDrawer';
 import type { StoryCharacterSceneSetupProfile } from './story-character-scene-setup-assistant-prompt';
 import type { CharacterSceneSetupPatchToolCall } from './story-character-scene-setup-assistant-tools';
-import {
-  appendUniqueLines,
-  applyCharacterSceneSetupPatch,
-} from './story-character-scene-setup-proposals';
+import { applyCharacterSceneSetupPatch } from './story-character-scene-setup-proposals';
 import styles from './StoryCharacterScreen.module.css';
 import type { CharacterEntity, StoryProject } from './story-scene-screen-model';
 
@@ -35,8 +31,6 @@ function toPromptAttributeRecord(attributes: unknown): Record<string, JsonValue>
     ? (attributes as Record<string, JsonValue>)
     : {};
 }
-
-type DraftStatus = 'error' | 'idle' | 'loading';
 
 export type StorySceneActorSetupDialogProps = {
   readonly character: CharacterEntity;
@@ -68,7 +62,6 @@ export function StorySceneActorSetupDialog({
   const [goals, setGoals] = useState(goalsText);
   const [pose, setPose] = useState(position.pose);
   const [conditions, setConditions] = useState(conditionsText);
-  const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
   const [assistantOpen, setAssistantOpen] = useState(false);
 
   const formattedRef = formatStoryEntityRef(character);
@@ -88,34 +81,6 @@ export function StorySceneActorSetupDialog({
     positionPose: pose,
     projectTitle: project.title,
   };
-
-  async function handleDraftGoals(): Promise<void> {
-    setDraftStatus('loading');
-
-    try {
-      const result = await window.infinity.storyScenes.draftInitialGoals({
-        projectId,
-        sessionId: sceneId,
-        location,
-        openingSituation,
-        characters: [
-          { entityId: character.id, label: character.label, summary: character.summary },
-        ],
-      });
-
-      const draftedGoals = result.goalsByEntityId[character.id] ?? [];
-
-      if (draftedGoals.length === 0) {
-        setDraftStatus('error');
-        return;
-      }
-
-      setGoals((current) => appendUniqueLines(current, draftedGoals));
-      setDraftStatus('idle');
-    } catch {
-      setDraftStatus('error');
-    }
-  }
 
   function handleAssistantProposal(toolCall: CharacterSceneSetupPatchToolCall): void {
     const next = applyCharacterSceneSetupPatch(
@@ -172,22 +137,6 @@ export function StorySceneActorSetupDialog({
               rows={4}
               value={goals}
             />
-            <div className={styles.actorSetupActions}>
-              <Button
-                disabled={draftStatus === 'loading'}
-                onClick={() => void handleDraftGoals()}
-                type="button"
-                variant="secondary"
-              >
-                <Sparkles size={15} aria-hidden="true" />
-                {draftStatus === 'loading' ? 'Генерирую...' : 'Сгенерировать'}
-              </Button>
-              {draftStatus === 'error' ? (
-                <StatusChip dotLabel="Не удалось сгенерировать" role="alert" tone="warning">
-                  Не удалось сгенерировать
-                </StatusChip>
-              ) : null}
-            </div>
           </label>
 
           <label className={styles.field}>

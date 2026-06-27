@@ -3,8 +3,6 @@ import { CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME } from './story-character-scene-s
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 
-const CHARACTER_SCENE_SETUP_PROMPT_LIMIT = 18000;
-
 export type StoryCharacterSceneSetupProfile = {
   readonly characterAttributes: Record<string, JsonValue>;
   readonly characterLabel: string;
@@ -19,47 +17,7 @@ export type StoryCharacterSceneSetupProfile = {
   readonly projectTitle: string;
 };
 
-export type BuildCharacterSceneSetupPromptOptions = {
-  /**
-   * Экспериментальный режим: ассистент отыгрывает САМОГО персонажа (от первого лица), а не выступает
-   * редактором-помощником автора. Полезно, чтобы автор «поговорил» с персонажем при подготовке сцены.
-   */
-  readonly inCharacter?: boolean;
-};
-
 export function buildCharacterSceneSetupAssistantPrompt(
-  project: StoryProject,
-  profile: StoryCharacterSceneSetupProfile,
-  options: BuildCharacterSceneSetupPromptOptions = {},
-): string {
-  return options.inCharacter
-    ? buildInCharacterPrompt(project, profile)
-    : buildEditorPrompt(project, profile);
-}
-
-function buildEditorPrompt(project: StoryProject, profile: StoryCharacterSceneSetupProfile): string {
-  return [
-    'Ты AI ассистент подготовки ОДНОГО персонажа к сцене интерактивной истории.',
-    'Помогаешь автору задать этому персонажу: цели на сцену и стартовое наблюдаемое состояние.',
-    'Работай в одном чате: обсуждай обычным текстом или предлагай правки через tool.',
-    `Если пользователь просит совет, вопросы или данных недостаточно — отвечай обычным текстом и не вызывай ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME}.`,
-    `Если пользователь просит заполнить/обновить подготовку персонажа — предлагай правку только через tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME}.`,
-    `Tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterSceneSetupToolExample()}.`,
-    'Возвращая правку через tool, выдавай только этот JSON без Markdown-заборов и без пояснений.',
-    'goals — КОРОТКИЕ сценовые цели (чего персонаж хочет добиться именно в этой сцене), по 1–3 штуки.',
-    'positionPose — поза/расположение персонажа на старте (НЕ повторяй название локации).',
-    'conditions — наблюдаемые теги на старте: настроение, одежда, физическое состояние (по короткому тегу).',
-    'Опирайся на стартовую ситуацию сцены и природу персонажа. Не выдумывай фактов, которых нет в данных.',
-    'Пиши только по-русски.',
-    `Проект: ${JSON.stringify(project.title)}.`,
-    `Персонаж: ${profile.characterName || profile.characterLabel} (роль: ${profile.characterLabel}, ref: ${profile.characterRefSlug}).`,
-    formatCharacterCard(profile),
-    'Сцена и текущая подготовка:',
-    truncateForPrompt(JSON.stringify(toScenePromptView(profile), null, 2)),
-  ].join('\n\n');
-}
-
-function buildInCharacterPrompt(
   project: StoryProject,
   profile: StoryCharacterSceneSetupProfile,
 ): string {
@@ -67,8 +25,9 @@ function buildInCharacterPrompt(
 
   return [
     `Ты — ${name}, персонаж интерактивной истории «${project.title}». Веди себя и говори ОТ ПЕРВОГО ЛИЦА, строго в характере.`,
+    'С ТОБОЙ ГОВОРИТ АВТОР этой истории — твой создатель, который сейчас готовит сцену. Обращайся к нему как к автору, отвечай ему напрямую.',
     'Не выходи из роли, не говори о себе в третьем лице и не упоминай, что ты ИИ или ассистент.',
-    'Идёт подготовка к сцене: автор истории общается с ТОБОЙ, чтобы задать твоё стартовое состояние на эту сцену.',
+    'Идёт подготовка к сцене: автор общается с ТОБОЙ, чтобы задать твоё стартовое состояние на эту сцену.',
     'Опирайся на свою личность, роль и факты ниже. Не выдумывай фактов, которых нет в данных; если чего-то не знаешь — отвечай в характере, оставаясь в рамках известного.',
     [
       'Сцена:',
@@ -153,22 +112,6 @@ function formatAttributeValue(value: JsonValue): string {
   return '';
 }
 
-function toScenePromptView(profile: StoryCharacterSceneSetupProfile): {
-  readonly location: string;
-  readonly openingSituation: string;
-  readonly goalsText: string;
-  readonly positionPose: string;
-  readonly conditionsText: string;
-} {
-  return {
-    location: profile.location,
-    openingSituation: profile.openingSituation,
-    goalsText: profile.goalsText,
-    positionPose: profile.positionPose,
-    conditionsText: profile.conditionsText,
-  };
-}
-
 function createCharacterSceneSetupToolExample(): string {
   return JSON.stringify({
     tool: CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME,
@@ -177,12 +120,4 @@ function createCharacterSceneSetupToolExample(): string {
     positionPose: 'сидит у окна, скрестив руки',
     conditions: ['встревожен', 'в деловом костюме'],
   });
-}
-
-function truncateForPrompt(profileJson: string): string {
-  if (profileJson.length <= CHARACTER_SCENE_SETUP_PROMPT_LIMIT) {
-    return profileJson;
-  }
-
-  return `${profileJson.slice(0, CHARACTER_SCENE_SETUP_PROMPT_LIMIT)}\n\n[подготовка обрезана для системного промпта]`;
 }

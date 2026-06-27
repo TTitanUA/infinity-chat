@@ -8,8 +8,6 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Drama } from 'lucide-react';
-import { IconButton } from '@shared/ui';
 import {
   mergeChatStreamEvent,
   mergeMessage,
@@ -84,7 +82,6 @@ export function StoryCharacterSceneSetupDrawer({
   sceneId,
 }: StoryCharacterSceneSetupDrawerProps): JSX.Element {
   const profileRef = useRef(profile);
-  const [inCharacter, setInCharacter] = useState(false);
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<SceneAssistantSession | null>(null);
   const [clearRequested, setClearRequested] = useState(false);
@@ -342,9 +339,7 @@ export function StoryCharacterSceneSetupDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildCharacterSceneSetupAssistantPrompt(project, profileRef.current, {
-              inCharacter,
-            }),
+            systemPrompt: buildCharacterSceneSetupAssistantPrompt(project, profileRef.current),
           },
         },
       });
@@ -382,9 +377,7 @@ export function StoryCharacterSceneSetupDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildCharacterSceneSetupAssistantPrompt(project, profileRef.current, {
-              inCharacter,
-            }),
+            systemPrompt: buildCharacterSceneSetupAssistantPrompt(project, profileRef.current),
           },
         },
       });
@@ -451,19 +444,6 @@ export function StoryCharacterSceneSetupDrawer({
         assistantSessionReady={assistantSession !== null}
         canSend={canSend}
         clearRequested={clearRequested}
-        headerExtra={
-          <IconButton
-            aria-pressed={inCharacter}
-            label={
-              inCharacter
-                ? 'Выйти из роли: снова режим ассистента-редактора'
-                : 'Говорить от лица персонажа (эксперимент)'
-            }
-            onClick={() => setInCharacter((value) => !value)}
-          >
-            <Drama size={17} aria-hidden="true" />
-          </IconButton>
-        }
         isRegenerating={isRegenerating}
         isSending={isSending}
         latestAssistantMessageId={latestAssistantMessage?.id ?? null}

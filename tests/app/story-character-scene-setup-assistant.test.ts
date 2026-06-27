@@ -52,33 +52,30 @@ function setupProfile(
 }
 
 describe('character scene-setup assistant prompt', () => {
-  it('feeds the character name and attributes in the default editor mode', () => {
+  it('builds a first-person in-character role-play prompt with the character card', () => {
     const prompt = buildCharacterSceneSetupAssistantPrompt(storyProject(), setupProfile());
-
-    expect(prompt).toContain('AI ассистент подготовки ОДНОГО персонажа');
-    expect(prompt).toContain('Макс');
-    expect(prompt).toContain('CH_MAKS_1');
-    expect(prompt).toContain('Характер: дерзкий; уверенный');
-  });
-
-  it('switches to a first-person in-character role-play prompt', () => {
-    const prompt = buildCharacterSceneSetupAssistantPrompt(storyProject(), setupProfile(), {
-      inCharacter: true,
-    });
 
     expect(prompt).toContain('Ты — Макс');
     expect(prompt).toContain('ОТ ПЕРВОГО ЛИЦА');
+    expect(prompt).toContain('CH_MAKS_1');
+    expect(prompt).toContain('Характер: дерзкий; уверенный');
+    expect(prompt).toContain('Первый вечер Артёма в деревне.');
+    // Режим редактора-ассистента убран — остался только отыгрыш персонажа.
     expect(prompt).not.toContain('AI ассистент подготовки ОДНОГО персонажа');
     // В роли всё ещё доступен tool заполнения подготовки.
     expect(prompt).toContain('character.propose_scene_setup_patch');
-    expect(prompt).toContain('Первый вечер Артёма в деревне.');
+  });
+
+  it('states up front that the author is the one talking to the character', () => {
+    const prompt = buildCharacterSceneSetupAssistantPrompt(storyProject(), setupProfile());
+
+    expect(prompt).toContain('С ТОБОЙ ГОВОРИТ АВТОР');
   });
 
   it('falls back to the label when the character has no name', () => {
     const prompt = buildCharacterSceneSetupAssistantPrompt(
       storyProject(),
       setupProfile({ characterName: '' }),
-      { inCharacter: true },
     );
 
     expect(prompt).toContain('Ты — Лидер компании');
