@@ -29,6 +29,7 @@ function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
   return {
     snapshotId: 'snapshot-1',
     location: 'Кухня',
+    timeBlock: 'вечер',
     present: ['anna'],
     positions: [
       { entityId: 'anna', pose: 'стоит у окна' },

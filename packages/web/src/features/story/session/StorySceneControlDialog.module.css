@@ -107,6 +107,36 @@
   font: inherit;
 }
 
+.tabs {
+  margin-bottom: 16px;
+}
+
+.addCharacter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+}
+
+.addCharacterRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.addCharacterSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface, rgb(20 24 31));
+  color: inherit;
+  font: inherit;
+}
+
 .section:last-child {
   border-bottom: none;
   padding-bottom: 0;

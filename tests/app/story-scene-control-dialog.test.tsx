@@ -12,6 +12,7 @@ function liveSceneState() {
   return {
     snapshotId: 'snapshot-1',
     location: 'Кухня',
+    timeBlock: 'вечер',
     present: ['anna'],
     positions: [{ entityId: 'anna', pose: 'стоит у окна' }],
     conditions: { anna: [{ tag: 'устала', since: 1 }] },
@@ -66,8 +67,15 @@ function memoryItem() {
   };
 }
 
+function sessionDto() {
+  return { id: 'scene-1', projectId: 'project-1' } as unknown as Awaited<
+    ReturnType<NonNullable<ElectronBridge['storyScenes']>['addSceneCharacter']>
+  >['session'];
+}
+
 function setupBridge() {
   const applyGmStateEdit = vi.fn(async () => liveSceneState());
+  const addSceneCharacter = vi.fn(async () => ({ live: liveSceneState(), session: sessionDto() }));
   const update = vi.fn(async () => characterAgent());
   const memoryUpdate = vi.fn(async () => memoryItem());
   const memoryDelete = vi.fn(async () => undefined);
@@ -78,6 +86,7 @@ function setupBridge() {
       storyScenes: {
         getLiveSceneState: vi.fn(async () => liveSceneState()),
         applyGmStateEdit,
+        addSceneCharacter,
       },
       storyCharacterAgents: {
         list: vi.fn(async () => [characterAgent()]),
@@ -91,10 +100,10 @@ function setupBridge() {
     } as unknown as ElectronBridge,
   });
 
-  return { applyGmStateEdit, memoryDelete, memoryUpdate, update };
+  return { addSceneCharacter, applyGmStateEdit, memoryDelete, memoryUpdate, update };
 }
 
-function renderDialog() {
+function renderDialog(props: Partial<{ onCastChanged: (session: unknown) => void }> = {}) {
   const queryClient = createInfinityQueryClient();
 
   return render(
@@ -104,6 +113,7 @@ function renderDialog() {
         onClose={() => undefined}
         projectId="project-1"
         sessionId="scene-1"
+        {...props}
       />
     </QueryClientProvider>,
   );
@@ -193,6 +203,42 @@ describe('StorySceneControlDialog', () => {
 
     await waitFor(() => {
       expect(memoryUpdate).toHaveBeenCalledWith({ id: 'mem-1', pinned: true });
+    });
+  });
+
+  it('shows scene location and world time on the «Сцена» tab', async () => {
+    renderDialog();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Сцена' }));
+
+    expect(await screen.findByText('Локация')).toBeInTheDocument();
+    expect(screen.getByText('Мировое время')).toBeInTheDocument();
+    expect(screen.getByText('Текущее: вечер')).toBeInTheDocument();
+    // Состав персонажей больше НЕ на вкладке сцены.
+    expect(screen.queryByText('Добавить персонажа')).not.toBeInTheDocument();
+  });
+
+  it('adds a character from the names list and lifts the fresh session up (fixes stale cast)', async () => {
+    const { addSceneCharacter } = setupBridge();
+    const onCastChanged = vi.fn();
+    renderDialog({ onCastChanged });
+
+    // Add control lives inside the character names list, not on the scene tab.
+    const picker = await screen.findByLabelText('Персонаж для добавления');
+    fireEvent.change(picker, { target: { value: 'max' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить персонажа в сцену' }));
+
+    await waitFor(() => {
+      expect(addSceneCharacter).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        entityId: 'max',
+      });
+    });
+    await waitFor(() => {
+      expect(onCastChanged).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'scene-1' }),
+      );
     });
   });
 });

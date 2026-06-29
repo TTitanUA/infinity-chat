@@ -425,7 +425,7 @@ export function createStoryScenesService(
           actors: [...sceneSetup.actors, { entityId: parsed.entityId, controller: 'ai-personal' }],
         },
       });
-      await repositories.sessions.updateSession({
+      const updatedSession = await repositories.sessions.updateSession({
         id: session.id,
         settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
       });
@@ -465,7 +465,10 @@ export function createStoryScenesService(
         },
       });
 
-      return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
+      return {
+        live: await buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId),
+        session: mapSession(updatedSession),
+      };
     },
 
     async listSceneRevisions(input) {
@@ -2374,6 +2377,7 @@ async function buildStoryLiveSceneStateDto(
     return {
       snapshotId: null,
       location: '',
+      timeBlock: null,
       present: [],
       positions: [],
       conditions: {},
@@ -2389,6 +2393,7 @@ async function buildStoryLiveSceneStateDto(
   return {
     snapshotId: snapshot.id,
     location: state.scene.location,
+    timeBlock: state.scene.timeBlock,
     // Эффективный present (как его видит рантайм): легаси-снапшот без present → все participants,
     // иначе явный список. Пульт сцены должен показывать, кто РЕАЛЬНО в кадре, а не пустой набор.
     present: resolveStoryScenePresent(state.scene),

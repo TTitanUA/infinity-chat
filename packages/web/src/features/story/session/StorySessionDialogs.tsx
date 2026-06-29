@@ -110,6 +110,7 @@ export function StorySessionDialogs({
       {sceneControl.isOpen ? (
         <StorySceneControlDialog
           npcs={sceneControl.npcs}
+          onCastChanged={sceneControl.onCastChanged}
           onClose={sceneControl.onClose}
           playerRoleEntityId={sceneControl.playerRoleEntityId ?? null}
           projectId={sceneControl.projectId}

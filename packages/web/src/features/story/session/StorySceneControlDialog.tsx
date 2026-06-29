@@ -25,7 +25,6 @@ import {
   gmSetPositionEdit,
   type GmSceneEdit,
 } from './story-gm-panel-model';
-import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import {
   STORY_INITIATIVE_OPTIONS,
   buildSceneClearAllConditionsEdit,
@@ -46,6 +45,7 @@ import {
   selectSceneEntityPositions,
   setScenePerceptionText,
   toggleScenePerceptionPin,
+  type SceneCodexOption,
   type SceneControlNpc,
   type ScenePerceptionEntry,
 } from './story-scene-control-model';
@@ -65,20 +65,29 @@ const memoryKey = (projectId: string, sessionId: string): readonly unknown[] => 
   sessionId,
 ];
 
+type SceneControlTab = 'characters' | 'scene';
+
 export function StorySceneControlDialog({
   npcs,
+  onCastChanged,
   onClose,
   playerRoleEntityId = null,
   projectId,
   sessionId,
 }: {
   readonly npcs: readonly SceneControlNpc[];
+  // Каст сцены сменился (добавлен персонаж) — отдаём обновлённую сессию наверх, чтобы список
+  // управляемых персонажей (samplingNpcs живёт из настроек сессии) не остался протухшим.
+  readonly onCastChanged?:
+    | ((session: IpcResponse<'storyScenes:addSceneCharacter'>['session']) => void)
+    | undefined;
   readonly onClose: () => void;
   readonly playerRoleEntityId?: string | null;
   readonly projectId: string;
   readonly sessionId: string;
 }): JSX.Element {
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<SceneControlTab>('characters');
   const [selectedEntityId, setSelectedEntityId] = useState<string>(npcs[0]?.entityId ?? '');
 
   const selected = npcs.find((npc) => npc.entityId === selectedEntityId) ?? npcs[0];
@@ -131,10 +140,14 @@ export function StorySceneControlDialog({
   const addCharacterMutation = useMutation({
     mutationFn: (entityId: string) =>
       window.infinity.storyScenes.addSceneCharacter({ projectId, sessionId, entityId }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(liveKey(sessionId), next);
-      // Каст сцены живёт в настройках сессии — обновим, чтобы новый персонаж появился в навигации.
-      void queryClient.invalidateQueries({ queryKey: storyScenePreparationSessionQueryKey(sessionId) });
+    onSuccess: (result, entityId) => {
+      queryClient.setQueryData(liveKey(sessionId), result.live);
+      // Каст сцены живёт в настройках сессии — отдаём свежую сессию наверх. Родитель обновляет и
+      // sessionOverride (откуда пересчитывается список управляемых), и кэш сессии, иначе новый
+      // персонаж «висел» бы в сцене невидимым.
+      onCastChanged?.(result.session);
+      // Сразу выделяем добавленного персонажа в списке.
+      setSelectedEntityId(entityId);
     },
   });
   const initiativeMutation = useMutation({
@@ -178,31 +191,38 @@ export function StorySceneControlDialog({
           titleId={TITLE_ID}
         />
         <ModalBody className={styles.body}>
-          {live !== null && live.snapshotId !== null ? (
-            <SceneStageSection
-              busy={changeLocationMutation.isPending || addCharacterMutation.isPending}
-              error={
-                changeLocationMutation.isError
-                  ? 'Не удалось сменить локацию.'
-                  : addCharacterMutation.isError
-                    ? 'Не удалось добавить персонажа.'
-                    : null
-              }
-              excludeEntityIds={[
-                ...npcs.map((npc) => npc.entityId),
-                ...(playerRoleEntityId === null ? [] : [playerRoleEntityId]),
+          <div className={styles.tabs}>
+            <SegmentedControl
+              ariaLabel="Раздел пульта сцены"
+              onSelect={(id) => setTab(id as SceneControlTab)}
+              segments={[
+                { id: 'characters', label: 'Персонажи' },
+                { id: 'scene', label: 'Сцена' },
               ]}
-              live={live}
-              onAddCharacter={(entityId) => addCharacterMutation.mutate(entityId)}
-              onChangeLocation={(location) => changeLocationMutation.mutate(location)}
+              selectedId={tab}
             />
-          ) : null}
+          </div>
 
-          {npcs.length === 0 ? (
-            <EmptyState
-              description="Добавьте в сцену персонажей-актёров, чтобы управлять ими во время игры."
-              title="В сцене нет управляемых персонажей"
-            />
+          {tab === 'scene' ? (
+            liveStateQuery.isPending ? (
+              <p className={styles.emptyNote}>Загрузка состояния сцены…</p>
+            ) : liveStateQuery.isError || live === null ? (
+              <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+                Не удалось загрузить состояние сцены.
+              </StatusChip>
+            ) : live.snapshotId === null ? (
+              <EmptyState
+                description="Локация и мировое время появятся после первого хода — сыграйте ход, затем вернитесь."
+                title="Сцена ещё не начата"
+              />
+            ) : (
+              <SceneStageSection
+                busy={changeLocationMutation.isPending}
+                error={changeLocationMutation.isError ? 'Не удалось сменить локацию.' : null}
+                live={live}
+                onChangeLocation={(location) => changeLocationMutation.mutate(location)}
+              />
+            )
           ) : (
             <div className={styles.layout}>
               <nav aria-label="Персонажи сцены" className={styles.npcList}>
@@ -225,82 +245,107 @@ export function StorySceneControlDialog({
                     </button>
                   );
                 })}
+
+                {npcs.length === 0 ? (
+                  <p className={styles.emptyNote}>В сцене пока нет управляемых персонажей.</p>
+                ) : null}
+
+                {live !== null && live.snapshotId !== null ? (
+                  <AddCharacterControl
+                    busy={addCharacterMutation.isPending}
+                    error={addCharacterMutation.isError ? 'Не удалось добавить персонажа.' : null}
+                    onAdd={(entityId) => addCharacterMutation.mutate(entityId)}
+                    options={selectAddableSceneCharacters(live, [
+                      ...npcs.map((npc) => npc.entityId),
+                      ...(playerRoleEntityId === null ? [] : [playerRoleEntityId]),
+                    ])}
+                  />
+                ) : null}
               </nav>
 
               <section aria-label={selected?.label ?? 'Персонаж'} className={styles.detail}>
-                <h3 className={styles.detailTitle}>{selected?.label}</h3>
-
-                {liveStateQuery.isPending ? (
-                  <p className={styles.emptyNote}>Загрузка состояния сцены…</p>
-                ) : liveStateQuery.isError || live === null ? (
-                  <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
-                    Не удалось загрузить состояние сцены.
-                  </StatusChip>
-                ) : live.snapshotId === null ? (
-                  <p className={styles.emptyNote}>
-                    Состояние сцены появится после первого хода — сыграйте ход, затем вернитесь.
-                  </p>
+                {selected === undefined ? (
+                  <EmptyState
+                    description="Добавьте персонажа в сцену через «+» слева, чтобы управлять им."
+                    title="Нет выбранного персонажа"
+                  />
                 ) : (
                   <>
-                    {editMutation.isError ? (
+                    <h3 className={styles.detailTitle}>{selected.label}</h3>
+
+                    {liveStateQuery.isPending ? (
+                      <p className={styles.emptyNote}>Загрузка состояния сцены…</p>
+                    ) : liveStateQuery.isError || live === null ? (
                       <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
-                        Не удалось применить правку состояния.
+                        Не удалось загрузить состояние сцены.
                       </StatusChip>
-                    ) : null}
+                    ) : live.snapshotId === null ? (
+                      <p className={styles.emptyNote}>
+                        Состояние сцены появится после первого хода — сыграйте ход, затем вернитесь.
+                      </p>
+                    ) : (
+                      <>
+                        {editMutation.isError ? (
+                          <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+                            Не удалось применить правку состояния.
+                          </StatusChip>
+                        ) : null}
 
-                    <PresenceSection
-                      busy={busy}
-                      entityId={activeEntityId}
-                      live={live}
-                      onApply={(edit) => editMutation.mutate(edit)}
-                    />
+                        <PresenceSection
+                          busy={busy}
+                          entityId={activeEntityId}
+                          live={live}
+                          onApply={(edit) => editMutation.mutate(edit)}
+                        />
 
-                    <InitiativeSection
-                      agent={findSceneAgent(agentsQuery.data ?? [], activeEntityId)}
-                      busy={initiativeMutation.isPending}
-                      onSelect={setInitiative}
-                    />
+                        <InitiativeSection
+                          agent={findSceneAgent(agentsQuery.data ?? [], activeEntityId)}
+                          busy={initiativeMutation.isPending}
+                          onSelect={setInitiative}
+                        />
 
-                    <PositionSection
-                      busy={busy}
-                      entityId={activeEntityId}
-                      key={`position:${activeEntityId}`}
-                      live={live}
-                      onApply={(edit) => editMutation.mutate(edit)}
-                    />
+                        <PositionSection
+                          busy={busy}
+                          entityId={activeEntityId}
+                          key={`position:${activeEntityId}`}
+                          live={live}
+                          onApply={(edit) => editMutation.mutate(edit)}
+                        />
 
-                    <ConditionSection
-                      busy={busy}
-                      entityId={activeEntityId}
-                      key={`condition:${activeEntityId}`}
-                      live={live}
-                      onApply={(edit) => editMutation.mutate(edit)}
-                    />
+                        <ConditionSection
+                          busy={busy}
+                          entityId={activeEntityId}
+                          key={`condition:${activeEntityId}`}
+                          live={live}
+                          onApply={(edit) => editMutation.mutate(edit)}
+                        />
 
-                    <GoalSection
-                      busy={busy}
-                      entityId={activeEntityId}
-                      key={`goal:${activeEntityId}`}
-                      live={live}
-                      onApply={(edit) => editMutation.mutate(edit)}
-                    />
+                        <GoalSection
+                          busy={busy}
+                          entityId={activeEntityId}
+                          key={`goal:${activeEntityId}`}
+                          live={live}
+                          onApply={(edit) => editMutation.mutate(edit)}
+                        />
 
-                    <ScenePerceptionSection
-                      busy={busy}
-                      entityId={activeEntityId}
-                      initialEntries={selectSceneEntityPerception(live, activeEntityId)}
-                      key={`perception:${activeEntityId}:${live.snapshotId}`}
-                      onApply={(edit) => editMutation.mutate(edit)}
-                    />
+                        <ScenePerceptionSection
+                          busy={busy}
+                          entityId={activeEntityId}
+                          initialEntries={selectSceneEntityPerception(live, activeEntityId)}
+                          key={`perception:${activeEntityId}:${live.snapshotId}`}
+                          onApply={(edit) => editMutation.mutate(edit)}
+                        />
 
-                    <DurableMemorySection
-                      busy={memoryUpdateMutation.isPending || memoryDeleteMutation.isPending}
-                      items={memoryQuery.data ?? []}
-                      onDelete={(id) => memoryDeleteMutation.mutate(id)}
-                      onTogglePin={(item) =>
-                        memoryUpdateMutation.mutate({ id: item.id, pinned: !item.pinned })
-                      }
-                    />
+                        <DurableMemorySection
+                          busy={memoryUpdateMutation.isPending || memoryDeleteMutation.isPending}
+                          items={memoryQuery.data ?? []}
+                          onDelete={(id) => memoryDeleteMutation.mutate(id)}
+                          onTogglePin={(item) =>
+                            memoryUpdateMutation.mutate({ id: item.id, pinned: !item.pinned })
+                          }
+                        />
+                      </>
+                    )}
                   </>
                 )}
               </section>
@@ -317,26 +362,22 @@ export function StorySceneControlDialog({
   );
 }
 
+// Вкладка «Сцена»: управление самой сценой (локация + мировое время + журнал изменений). Состав
+// персонажей сюда НЕ входит — он на вкладке «Персонажи».
 function SceneStageSection({
   busy,
   error,
-  excludeEntityIds,
   live,
-  onAddCharacter,
   onChangeLocation,
 }: {
   readonly busy: boolean;
   readonly error: string | null;
-  readonly excludeEntityIds: readonly string[];
   readonly live: LiveSceneState;
-  readonly onAddCharacter: (entityId: string) => void;
   readonly onChangeLocation: (location: string) => void;
 }): JSX.Element {
-  const addable = selectAddableSceneCharacters(live, excludeEntityIds);
   const locations = selectSceneCodexLocations(live);
   const changes = selectSceneChangesNewestFirst(live);
   const [locationDraft, setLocationDraft] = useState(live.location);
-  const [characterToAdd, setCharacterToAdd] = useState('');
 
   const trimmedLocation = locationDraft.trim();
   const canChangeLocation =
@@ -378,42 +419,20 @@ function SceneStageSection({
         </Button>
       </div>
 
-      <h4 className={styles.sectionTitle}>Добавить персонажа</h4>
-      {addable.length === 0 ? (
-        <p className={styles.emptyNote}>Все персонажи проекта уже в сцене.</p>
-      ) : (
-        <div className={styles.form}>
-          <select
-            aria-label="Персонаж для добавления"
-            className={styles.stageSelect}
-            disabled={busy}
-            onChange={(event) => setCharacterToAdd(event.target.value)}
-            value={characterToAdd}
-          >
-            <option value="">Выберите персонажа…</option>
-            {addable.map((character) => (
-              <option key={character.entityId} value={character.entityId}>
-                {character.label}
-              </option>
-            ))}
-          </select>
-          <Button
-            disabled={busy || characterToAdd.length === 0}
-            onClick={() => {
-              onAddCharacter(characterToAdd);
-              setCharacterToAdd('');
-            }}
-          >
-            Добавить
-          </Button>
-        </div>
-      )}
-
       {error ? (
         <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
           {error}
         </StatusChip>
       ) : null}
+
+      <h4 className={styles.sectionTitle}>Мировое время</h4>
+      <p className={styles.hint}>
+        Текущее: {live.timeBlock?.trim() ? live.timeBlock : '—'}
+      </p>
+      <p className={styles.hint}>
+        Внутримировое время суток сцены. Меняется автоматически по ходу повествования (наступил
+        вечер, прошло несколько часов).
+      </p>
 
       {changes.length > 0 ? (
         <>
@@ -428,6 +447,61 @@ function SceneStageSection({
         </>
       ) : null}
     </section>
+  );
+}
+
+// Добавление персонажа в сцену — живёт в самом списке имён (вкладка «Персонажи»), внизу навигации.
+function AddCharacterControl({
+  busy,
+  error,
+  onAdd,
+  options,
+}: {
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly onAdd: (entityId: string) => void;
+  readonly options: readonly SceneCodexOption[];
+}): JSX.Element {
+  const [characterToAdd, setCharacterToAdd] = useState('');
+
+  return (
+    <div className={styles.addCharacter}>
+      {options.length === 0 ? (
+        <p className={styles.emptyNote}>Все персонажи проекта уже в сцене.</p>
+      ) : (
+        <div className={styles.addCharacterRow}>
+          <select
+            aria-label="Персонаж для добавления"
+            className={styles.addCharacterSelect}
+            disabled={busy}
+            onChange={(event) => setCharacterToAdd(event.target.value)}
+            value={characterToAdd}
+          >
+            <option value="">Добавить персонажа…</option>
+            {options.map((character) => (
+              <option key={character.entityId} value={character.entityId}>
+                {character.label}
+              </option>
+            ))}
+          </select>
+          <IconButton
+            disabled={busy || characterToAdd.length === 0}
+            label="Добавить персонажа в сцену"
+            onClick={() => {
+              onAdd(characterToAdd);
+              setCharacterToAdd('');
+            }}
+          >
+            <Plus aria-hidden="true" size={16} />
+          </IconButton>
+        </div>
+      )}
+      {error ? (
+        <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+          {error}
+        </StatusChip>
+      ) : null}
+    </div>
   );
 }
 

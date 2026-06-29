@@ -883,6 +883,7 @@ export function StorySessionScreen({
         sceneControl: {
           isOpen: isSceneControlDialogOpen,
           npcs: samplingNpcs,
+          onCastChanged: updateSessionCache,
           onClose: () => setIsSceneControlDialogOpen(false),
           playerRoleEntityId: playerRole.playerRoleEntityId,
           projectId,

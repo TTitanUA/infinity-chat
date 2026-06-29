@@ -766,6 +766,9 @@ export const storyLiveSceneStateDtoSchema = z
     snapshotId: entityIdSchema.nullable(),
     // Текущая (живая) локация сцены — её меняет «сменить локацию» в пульте сцены.
     location: z.string(),
+    // In-world метка времени суток (timeBlock из 9a-экстракта): пульт сцены показывает её как
+    // «мировое время». null, пока экстракт не выставил время (или снапшота ещё нет).
+    timeBlock: z.string().nullable(),
     // Текущий состав «в кадре» (entityId), которым управляет тумблер присутствия в пульте сцены.
     present: z.array(z.string()),
     positions: z.array(storyScenePositionSchema),
@@ -818,6 +821,16 @@ export const addStorySceneCharacterInputSchema = z
     projectId: entityIdSchema,
     sessionId: entityIdSchema,
     entityId: entityIdSchema,
+  })
+  .strict();
+
+// Добавление персонажа меняет ДВА источника правды: живое состояние сцены (present/beats) и КАСТ
+// сессии (sceneSetup.actors). Возвращаем оба, чтобы пульт обновил и live-кэш, и сессию — иначе
+// новый актёр не появляется в списке управляемых персонажей (samplingNpcs живёт из сессии).
+export const addStorySceneCharacterResultSchema = z
+  .object({
+    live: storyLiveSceneStateDtoSchema,
+    session: sessionDtoSchema,
   })
   .strict();
 
@@ -2476,7 +2489,7 @@ export const ipcContracts = {
   },
   'storyScenes:addSceneCharacter': {
     input: addStorySceneCharacterInputSchema,
-    output: storyLiveSceneStateDtoSchema,
+    output: addStorySceneCharacterResultSchema,
   },
   'storyScenes:listSceneRevisions': {
     input: listStorySceneRevisionsInputSchema,
