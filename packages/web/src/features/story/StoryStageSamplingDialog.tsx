@@ -7,7 +7,13 @@ import {
 } from '@shared/assistant-model-settings';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import {
+  mergeStoryRetrievalTopKIntoSettings,
+  parseStoryNpcSamplingChatKey,
+  parseStoryRetrievalTopK,
   STORY_NARRATOR_SAMPLING_CHAT_KEY,
+  STORY_RETRIEVAL_TOP_K_DEFAULT,
+  STORY_RETRIEVAL_TOP_K_MAX,
+  STORY_RETRIEVAL_TOP_K_MIN,
   storyNpcSamplingChatKey,
 } from '@shared/story-stage-sampling';
 import {
@@ -176,6 +182,8 @@ export function StoryStageSamplingDialog({
   }
 
   const selectedStage = stages.find((stage) => stage.chatKey === selectedKey) ?? stages[0];
+  // Глубина контекста (retrieval Top-K, № 9 п.2) — только у НПС: рассказчик не делает per-NPC ретрив.
+  const isNpcStage = parseStoryNpcSamplingChatKey(selectedKey) !== null;
 
   return (
     <ModalBackdrop className={draftStyles.settingsBackdrop}>
@@ -316,6 +324,35 @@ export function StoryStageSamplingDialog({
                     />
                   </div>
                 </section>
+
+                {isNpcStage ? (
+                  <section className={draftStyles.settingsSection} aria-label="Контекст НПС">
+                    <div className={draftStyles.sectionHeader}>
+                      <h3>Контекст</h3>
+                    </div>
+                    <div className={draftStyles.settingsGrid}>
+                      <NumberSliderControl
+                        disabled={disabled}
+                        label="Глубина контекста (Top-K)"
+                        max={STORY_RETRIEVAL_TOP_K_MAX}
+                        min={STORY_RETRIEVAL_TOP_K_MIN}
+                        onChange={(value) =>
+                          void applyPatch({
+                            settings: mergeStoryRetrievalTopKIntoSettings(
+                              effectiveSettings.settings,
+                              value,
+                            ),
+                          })
+                        }
+                        step={1}
+                        value={
+                          parseStoryRetrievalTopK(effectiveSettings.settings) ??
+                          STORY_RETRIEVAL_TOP_K_DEFAULT
+                        }
+                      />
+                    </div>
+                  </section>
+                ) : null}
 
                 <section className={draftStyles.settingsSection} aria-label="Дополнительные параметры">
                   <div className={draftStyles.settingsGrid}>

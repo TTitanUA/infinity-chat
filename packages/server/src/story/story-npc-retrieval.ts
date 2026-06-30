@@ -40,6 +40,8 @@ export function buildStoryNpcRerankQuery(input: {
 export type StoryNpcRerankRequest = {
   readonly entityId: string;
   readonly query: string;
+  // Глубина контекста этого НПС (№ 9 п.2). Не задано → общий `topK` запроса.
+  readonly topK?: number;
 };
 
 // Реранкаем общий пул под каждого активного НПС параллельно; возвращаем срез на entityId.
@@ -61,7 +63,7 @@ export async function rerankStoryCandidatesForNpcs(input: {
             query: request.query,
             candidates: selectStoryCandidatesForSubject(input.pool, request.entityId),
             selection: input.selection,
-            topK: input.topK,
+            topK: request.topK ?? input.topK,
           }),
         ] as const,
     ),

@@ -75,6 +75,53 @@ export function buildStoryStageSamplingOverride(input: {
 }
 
 /**
+ * Retrieval Top-K истории (№ 9 п.2): сколько фрагментов памяти/связей реранкер выбирает персонажу
+ * под его запрос. ОТЛИЧАЕТСЯ от sampling-topK (топ-K токенов LLM): это RAG-параметр, в провайдера он
+ * НЕ уходит (поэтому НЕ кладётся в buildStoryStageSamplingOverride). Живёт в том же settings-JSON
+ * стейджа под отдельным ключом — переживает правки сэмплинга, т.к. merge спредит весь объект. Нет
+ * ключа → наследуется дефолт `STORY_RETRIEVAL_TOP_K_DEFAULT`.
+ */
+export const STORY_RETRIEVAL_TOP_K_DEFAULT = 12;
+export const STORY_RETRIEVAL_TOP_K_MIN = 2;
+export const STORY_RETRIEVAL_TOP_K_MAX = 40;
+const STORY_RETRIEVAL_TOP_K_KEY = 'storyRetrievalTopK';
+
+function clampStoryRetrievalTopK(value: number): number {
+  return Math.min(
+    STORY_RETRIEVAL_TOP_K_MAX,
+    Math.max(STORY_RETRIEVAL_TOP_K_MIN, Math.round(value)),
+  );
+}
+
+function asJsonRecord(value: JsonValue): Record<string, JsonValue> | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+
+  // `Array.isArray` не сужает readonly-массив в типе JsonValue — после рантайм-проверки каст безопасен.
+  return value as Record<string, JsonValue>;
+}
+
+export function parseStoryRetrievalTopK(settings: JsonValue): number | null {
+  const record = asJsonRecord(settings);
+
+  if (record === null) {
+    return null;
+  }
+
+  const raw = record[STORY_RETRIEVAL_TOP_K_KEY];
+
+  return typeof raw === 'number' && Number.isFinite(raw) ? clampStoryRetrievalTopK(raw) : null;
+}
+
+export function mergeStoryRetrievalTopKIntoSettings(
+  settings: JsonValue,
+  value: number,
+): Record<string, JsonValue> {
+  return { ...(asJsonRecord(settings) ?? {}), [STORY_RETRIEVAL_TOP_K_KEY]: clampStoryRetrievalTopK(value) };
+}
+
+/**
  * Накладывает оверрайд сэмплинга поверх базовых settings провайдера. `override === null` (нет строки)
  * → база без изменений (наследование модели/сэмплинга проекта).
  */

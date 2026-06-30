@@ -67,6 +67,9 @@ export type StoryV2Npc = {
   // Per-NPC settings провайдера с наложенным sampling этого НПС (temperature/top_p/…). Если у НПС
   // нет своей строки настроек — это базовые settings провайдера (наследование модели проекта).
   readonly samplingSettings: JsonValue;
+  // Retrieval Top-K этого НПС (№ 9 п.2): сколько фрагментов реранкер выбирает ему под запрос.
+  // RAG-параметр (не sampling), настраивается в диалоге генерации; дефолт STORY_V2_DEFAULT_TOP_K.
+  readonly retrievalTopK: number;
 };
 
 export type StoryV2NpcTurnDebug = {
@@ -234,6 +237,8 @@ export async function runStoryTurnV2Pipeline(input: {
     requests: activeEntityIds.map((entityId) => ({
       entityId,
       query: npcQueryByEntityId.get(entityId) ?? '',
+      // № 9 п.2: глубина контекста — настройка этого НПС (диалог генерации), дефолт = глобальный topK.
+      topK: npcByEntityId.get(entityId)?.retrievalTopK ?? topK,
     })),
   });
 

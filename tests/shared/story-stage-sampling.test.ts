@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStoryStageSamplingOverride,
   isStoryStageSamplingChatKey,
+  mergeStoryRetrievalTopKIntoSettings,
   mergeStoryStageSamplingIntoSettings,
   parseStoryNpcSamplingChatKey,
+  parseStoryRetrievalTopK,
   STORY_NARRATOR_SAMPLING_CHAT_KEY,
   storyNpcSamplingChatKey,
 } from '@shared/story-stage-sampling';
@@ -74,5 +76,39 @@ describe('mergeStoryStageSamplingIntoSettings', () => {
       topP: 0.8,
       topK: 20,
     });
+  });
+});
+
+describe('story retrieval Top-K (RAG depth, не sampling)', () => {
+  it('reads the key and clamps to bounds; absent/invalid → null (inherit default)', () => {
+    expect(parseStoryRetrievalTopK({ storyRetrievalTopK: 8 })).toBe(8);
+    expect(parseStoryRetrievalTopK({ storyRetrievalTopK: 999 })).toBe(40);
+    expect(parseStoryRetrievalTopK({ storyRetrievalTopK: 0 })).toBe(2);
+    expect(parseStoryRetrievalTopK({ storyRetrievalTopK: 7.6 })).toBe(8);
+    expect(parseStoryRetrievalTopK({})).toBeNull();
+    expect(parseStoryRetrievalTopK({ storyRetrievalTopK: 'x' })).toBeNull();
+    expect(parseStoryRetrievalTopK(null)).toBeNull();
+  });
+
+  it('sets the key preserving the rest of the settings JSON, clamped', () => {
+    expect(mergeStoryRetrievalTopKIntoSettings({ topK: 60, samplingPreset: 'custom' }, 16)).toEqual({
+      topK: 60,
+      samplingPreset: 'custom',
+      storyRetrievalTopK: 16,
+    });
+
+    expect(mergeStoryRetrievalTopKIntoSettings({}, 100)).toEqual({ storyRetrievalTopK: 40 });
+  });
+
+  it('never leaks into the provider sampling override (RAG param, not a sampling knob)', () => {
+    // Ключевая корректность: storyRetrievalTopK в провайдера НЕ уходит, а sampling-topK — уходит.
+    const override = buildStoryStageSamplingOverride({
+      temperature: 0.7,
+      topP: 1,
+      settings: { storyRetrievalTopK: 8, topK: 50 },
+    });
+
+    expect(override).toEqual({ temperature: 0.7, topP: 1, topK: 50 });
+    expect(override).not.toHaveProperty('storyRetrievalTopK');
   });
 });

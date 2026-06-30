@@ -51,6 +51,7 @@ function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, '
     currentThought: focus?.currentThought ?? null,
     drive: focus?.drive ?? null,
     samplingSettings: {},
+    retrievalTopK: 12,
   };
 }
 

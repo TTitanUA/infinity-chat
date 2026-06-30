@@ -21,6 +21,8 @@ import { formatStorySceneActiveGoalTexts, type StoryMechanicsState } from '@shar
 import {
   buildStoryStageSamplingOverride,
   mergeStoryStageSamplingIntoSettings,
+  parseStoryRetrievalTopK,
+  STORY_RETRIEVAL_TOP_K_DEFAULT,
   storyNpcSamplingChatKey,
 } from '@shared/story-stage-sampling';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
@@ -172,6 +174,14 @@ export async function prepareStoryV2Turn(input: {
     const actor = actorByEntityId.get(entityId);
     const label = config?.display_name || ref?.label || entityId;
     const focus = npcFocusByHolder.get(entityId);
+    // Глубина контекста этого НПС (№ 9 п.2): из строки настроек генерации стейджа; нет строки/ключа
+    // → дефолт. RAG-параметр живёт в том же settings-JSON, что и сэмплинг, но в провайдера не уходит.
+    const stageRow = stageSamplingByChatKey.get(storyNpcSamplingChatKey(entityId));
+    const retrievalTopK =
+      (stageRow === undefined
+        ? null
+        : parseStoryRetrievalTopK(decodeJson<JsonValue>(stageRow.settings_json))) ??
+      STORY_RETRIEVAL_TOP_K_DEFAULT;
 
     return {
       entityId,
@@ -192,6 +202,7 @@ export async function prepareStoryV2Turn(input: {
       currentThought: focus?.currentThought ?? null,
       drive: focus?.drive ?? null,
       samplingSettings: npcSamplingByEntityId.get(entityId) ?? input.settings,
+      retrievalTopK,
     };
   });
 
