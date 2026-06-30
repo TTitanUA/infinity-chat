@@ -1,4 +1,5 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
+import type { StoryReach } from '@shared/story-knowledge-reach';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type {
@@ -21,6 +22,8 @@ export type CreateMemoryItemInput = {
   readonly pinned?: boolean;
   readonly confidence?: number | null;
   readonly metadata?: unknown;
+  // Модель знания памяти (Ф-M1): кто этот факт знает. undefined → дефолт БД (мирознаемо).
+  readonly reach?: StoryReach;
 };
 
 export type AddMemoryEventInput = {
@@ -42,6 +45,8 @@ export type CreateMemoryCandidateInput = {
   readonly sourceMessageId?: string | null;
   readonly sourceFileId?: string | null;
   readonly metadata?: unknown;
+  // Модель знания памяти (Ф-M1): несётся кандидатом, при approve копируется в memory_items.reach_json.
+  readonly reach?: StoryReach;
 };
 
 export type CreateMemoryCandidatesFromExtractionResult = {
@@ -370,6 +375,8 @@ async function insertMemoryItem(
       pinned: input.pinned ?? false,
       confidence: input.confidence ?? null,
       metadata_json: jsonb(input.metadata ?? {}),
+      // undefined → колонка берёт дефолт БД (мирознаемо); reach задаёт write-side политика.
+      reach_json: input.reach === undefined ? undefined : jsonb(input.reach),
       created_at: timestamp,
       updated_at: timestamp,
     })
@@ -401,6 +408,8 @@ async function insertMemoryCandidate(
       source_file_id: input.sourceFileId ?? null,
       status: 'pending',
       metadata_json: jsonb(metadata),
+      // undefined → дефолт БД; reach задаёт write-side политика извлечения (Ф-M2).
+      reach_json: input.reach === undefined ? undefined : jsonb(input.reach),
       created_at: timestamp,
       updated_at: timestamp,
     })
@@ -1022,6 +1031,8 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
             pinned: input.pinned ?? false,
             confidence: candidate.confidence,
             metadata_json: candidate.metadata_json,
+            // Перенос reach кандидата → memory_item (как и metadata): знание о видимости сохраняется.
+            reach_json: candidate.reach_json,
             created_at: timestamp,
             updated_at: timestamp,
           })
