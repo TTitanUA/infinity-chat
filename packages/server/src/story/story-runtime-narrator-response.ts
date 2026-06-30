@@ -83,6 +83,7 @@ import {
 import type { StoryReranker } from './story-reranker';
 import type { StoryTurnV2Debug } from './story-turn-v2-pipeline';
 import { prepareStoryV2Turn } from './story-turn-v2-prepare';
+import { formatStoryRecentTranscriptDigest } from './story-recent-transcript';
 import {
   buildStoryV2PerceptionDeltas,
   withStoryV2PerceptionDeltas,
@@ -980,28 +981,6 @@ function validateCompletedStoryNarratorContent(content: string): {
 
 function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
   return userMessage.content;
-}
-
-function formatStoryRecentTranscriptDigest(
-  publicRecentMessages: readonly MessageRow[],
-  excludeMessageIds: readonly string[],
-): string {
-  const excluded = new Set(excludeMessageIds);
-
-  return publicRecentMessages
-    .filter((message) => !excluded.has(message.id))
-    .slice(-10)
-    .map(
-      (message) => `${message.role}: ${truncateStoryRecentContext(message.content.trim(), 1200)}`,
-    )
-    .filter((line) => line.trim().length > 0)
-    .join('\n');
-}
-
-function truncateStoryRecentContext(value: string, max: number): string {
-  const trimmed = value.trim();
-
-  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max)}…`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
