@@ -33,7 +33,7 @@ import {
 } from './story-runtime-profile-context';
 import {
   buildStoryRelationCandidates,
-  buildStorySceneRelationFacts,
+  buildStoryRelationFactsByEntityId,
   selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
 } from './story-relation-candidates';
@@ -224,17 +224,15 @@ export async function prepareStoryV2Turn(input: {
     holderEntityIds: aiPersonalEntityIds,
     labelOf: relationLabelOf,
   });
-  // Родство как ГАРАНТИРОВАННЫЙ факт (фикс «персонаж плавает в родстве»): не-приватные связи,
-  // касающиеся участников/present сцены, доходят до каждого НПС вне рерайта (top-k их вытесняет).
-  // Только связи ПЕРСОНАЖ↔ПЕРСОНАЖ (это «связи между персонажами»): связи с локациями/группами
-  // («Артём → лес: исследует») — шум, и при капе вытесняли бы саму степень родства.
+  // Родство как ГАРАНТИРОВАННЫЙ факт (фикс «персонаж плавает в родстве»): не-приватные связи
+  // доходят до НПС вне рерайта (top-k их вытесняет). Только связи ПЕРСОНАЖ↔ПЕРСОНАЖ (связи с
+  // локациями/группами — шум). № 9 п.1: срез PER-NPC — каждый НПС видит только связи, где он сам
+  // сторона; родство Б↔В, в котором его нет, больше не льётся ему в промпт как «факт не про него».
   const isCharacterEntity = (entityId: string): boolean =>
     refByEntityId.get(entityId)?.kindId === 'character';
-  const relationFacts = buildStorySceneRelationFacts({
-    relations: objectiveRelations.filter(
-      (relation) =>
-        isCharacterEntity(relation.sourceEntityId) && isCharacterEntity(relation.targetEntityId),
-    ),
+  const relationFactsByEntityId = buildStoryRelationFactsByEntityId({
+    relations: objectiveRelations,
+    viewerEntityIds: aiPersonalEntityIds,
     sceneEntityIds: new Set<string>([
       ...presentEntityIds,
       ...aiPersonalEntityIds,
@@ -244,6 +242,7 @@ export async function prepareStoryV2Turn(input: {
         : [input.sceneSetup.playerRoleEntityId]),
     ]),
     labelOf: relationLabelOf,
+    isCharacter: isCharacterEntity,
   });
 
   const shared = buildStorySceneSharedMemory({
@@ -287,7 +286,7 @@ export async function prepareStoryV2Turn(input: {
     establishedFacts: input.state.scene.establishedFacts ?? [],
     memoryItems,
     relations: relationCandidates,
-    relationFacts,
+    relationFactsByEntityId,
     npcs,
     priorAssistantMessage,
     recentTranscript: input.recentTranscript,

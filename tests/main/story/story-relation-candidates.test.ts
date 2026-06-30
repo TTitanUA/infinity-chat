@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStoryRelationCandidates,
+  buildStoryRelationFactsByEntityId,
   buildStorySceneRelationFacts,
   formatStoryRelationObjectiveText,
   selectStoryNonThemeRelationRows,
@@ -180,6 +181,73 @@ describe('buildStorySceneRelationFacts', () => {
         labelOf,
       }),
     ).toEqual(['Анна → Макс: бывшие']);
+  });
+});
+
+describe('buildStoryRelationFactsByEntityId', () => {
+  const sceneEntityIds = new Set(['anna', 'max', 'ghost']);
+  const isCharacter = (id: string): boolean => id !== 'base';
+
+  it('scopes facts per viewer to relations where the viewer is a party', () => {
+    const byViewer = buildStoryRelationFactsByEntityId({
+      relations: [
+        relation({ id: 'r1', sourceEntityId: 'anna', targetEntityId: 'max' }),
+        relation({
+          id: 'r2',
+          sourceEntityId: 'max',
+          targetEntityId: 'ghost',
+          relationType: 'друзья',
+        }),
+      ],
+      viewerEntityIds: ['anna', 'max', 'ghost'],
+      sceneEntityIds,
+      labelOf,
+      isCharacter,
+    });
+
+    expect(byViewer.get('anna')).toEqual(['Анна → Макс: бывшие']);
+    expect(byViewer.get('max')).toEqual(['Анна → Макс: бывшие', 'Макс → Призрак: друзья']);
+    expect(byViewer.get('ghost')).toEqual(['Макс → Призрак: друзья']);
+  });
+
+  it('does not leak a relation between two others to an uninvolved viewer (№ 9 fix)', () => {
+    const byViewer = buildStoryRelationFactsByEntityId({
+      relations: [relation({ sourceEntityId: 'anna', targetEntityId: 'ghost' })],
+      viewerEntityIds: ['max'],
+      sceneEntityIds,
+      labelOf,
+      isCharacter,
+    });
+
+    // Макс не сторона связи Анна↔Призрак → раньше она летела всем НПС, теперь её у него нет.
+    expect(byViewer.get('max')).toEqual([]);
+  });
+
+  it('excludes relations to non-character entities (locations/groups are noise)', () => {
+    const byViewer = buildStoryRelationFactsByEntityId({
+      relations: [
+        relation({ sourceEntityId: 'anna', targetEntityId: 'base', relationType: 'живёт в' }),
+      ],
+      viewerEntityIds: ['anna'],
+      sceneEntityIds: new Set(['anna', 'base']),
+      labelOf,
+      isCharacter,
+    });
+
+    expect(byViewer.get('anna')).toEqual([]);
+  });
+
+  it('keeps the public-only channel: a private relation is excluded even for a party', () => {
+    const byViewer = buildStoryRelationFactsByEntityId({
+      relations: [relation({ reach: reachPrivate() })],
+      viewerEntityIds: ['anna'],
+      sceneEntityIds,
+      labelOf,
+      isCharacter,
+    });
+
+    // Секреты идут отдельным per-holder каналом (кандидаты), не в общий факт-блок.
+    expect(byViewer.get('anna')).toEqual([]);
   });
 });
 

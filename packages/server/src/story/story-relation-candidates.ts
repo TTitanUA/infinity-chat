@@ -147,6 +147,41 @@ export function buildStorySceneRelationFacts(input: {
   return facts;
 }
 
+/**
+ * Per-NPC срез гарантированных связей-фактов (фикс «факты не про персонажа», № 9): вместо одного
+ * сцен-широкого списка на всех НПС каждый зритель получает ТОЛЬКО связи персонаж↔персонаж, где он
+ * сам — сторона. Reach не трогаем (это публичные reach.all факты), режем ШУМ: НПС-А больше не видит
+ * родство Б↔В, в котором не участвует. Подаётся в промпт того же канала (вне рерайта). Кап/дедуп —
+ * внутри `buildStorySceneRelationFacts`.
+ */
+export function buildStoryRelationFactsByEntityId(input: {
+  readonly relations: readonly StoryObjectiveRelation[];
+  readonly viewerEntityIds: readonly string[];
+  readonly sceneEntityIds: ReadonlySet<string>;
+  readonly labelOf: (entityId: string) => string;
+  readonly isCharacter: (entityId: string) => boolean;
+}): Map<string, string[]> {
+  const characterRelations = input.relations.filter(
+    (relation) =>
+      input.isCharacter(relation.sourceEntityId) && input.isCharacter(relation.targetEntityId),
+  );
+
+  return new Map(
+    input.viewerEntityIds.map((viewerEntityId) => [
+      viewerEntityId,
+      buildStorySceneRelationFacts({
+        relations: characterRelations.filter(
+          (relation) =>
+            relation.sourceEntityId === viewerEntityId ||
+            relation.targetEntityId === viewerEntityId,
+        ),
+        sceneEntityIds: input.sceneEntityIds,
+        labelOf: input.labelOf,
+      }),
+    ]),
+  );
+}
+
 export function formatStoryRelationObjectiveText(
   relation: StoryObjectiveRelation,
   labelOf: (entityId: string) => string,
