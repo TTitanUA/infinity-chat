@@ -6,6 +6,7 @@ import type { EmbeddingRuntime } from '@main/rag/embedding-runtime';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
 import { candidateReviewConfidenceThreshold, parseMemorySettings } from '@shared/memory-settings';
+import { reachSharedWith, reachWorldKnown } from '@shared/story-knowledge-reach';
 import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import {
   extractMemoryCandidatesFromMessages,
@@ -102,6 +103,20 @@ function getStringDetail(details: JsonValue, key: string): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+function getStringArrayDetail(details: JsonValue, key: string): readonly string[] {
+  if (!isJsonObject(details)) {
+    return [];
+  }
+
+  const value = details[key];
+
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0);
+}
+
 export async function claimAndRunMemoryExtractionJob(
   dependencies: MemoryExtractionWorkerDependencies,
 ): Promise<MemoryExtractionWorkerResult | null> {
@@ -149,6 +164,8 @@ export async function claimAndRunMemoryExtractionJob(
       projectId: job.project_id,
       sessionId: job.session_id,
     };
+    // Ф-M2: кто воспринял ход — reach новой story-памяти ставится на них (write-side изоляция).
+    const perceiverEntityIds = getStringArrayDetail(job.details_json, 'perceiverEntityIds');
     const knownMemory = await listKnownMemoryForExtraction(dependencies.repositories, scope);
     const extractedCandidates = await extractCandidatesForJob(
       dependencies,
@@ -158,7 +175,12 @@ export async function claimAndRunMemoryExtractionJob(
     );
     const candidates = isStoryNarratorTurnJob(job.details_json)
       ? extractedCandidates.map((candidate) =>
-          normalizeStoryCandidate(candidate, scope, storyValidation.fallbackSourceMessageId),
+          normalizeStoryCandidate(
+            candidate,
+            scope,
+            storyValidation.fallbackSourceMessageId,
+            perceiverEntityIds,
+          ),
         )
       : extractedCandidates;
     const memorySettings = parseMemorySettings(
@@ -294,12 +316,15 @@ function normalizeStoryCandidate(
     readonly sessionId: string;
   },
   fallbackSourceMessageId: string | undefined,
+  perceiverEntityIds: readonly string[],
 ): CreateMemoryCandidateInput {
   return {
     ...candidate,
     scopeType: 'session',
     projectId: scope.projectId,
     sessionId: scope.sessionId,
+    // Ф-M2: память хода известна только воспринявшим. Пусто (не story-агентная сцена) → мирознаемо, как было.
+    reach: perceiverEntityIds.length > 0 ? reachSharedWith(perceiverEntityIds) : reachWorldKnown(),
     ...(candidate.sourceMessageId !== undefined
       ? { sourceMessageId: candidate.sourceMessageId }
       : fallbackSourceMessageId === undefined

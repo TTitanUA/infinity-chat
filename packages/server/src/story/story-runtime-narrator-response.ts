@@ -646,6 +646,13 @@ export async function createStoryNarratorResponse(input: {
       memorySettings.automaticExtractionEnabled,
     source: 'story-narrator-turn',
     candidateScopeType: 'session',
+    // Ф-M2: воспринявшие ход (участники сцены + актёры, включая игрока) — reach новой памяти.
+    perceiverEntityIds: [
+      ...new Set([
+        ...preparedSceneContext.sceneSetup.participants,
+        ...agenticActors.map((actor) => actor.entityId),
+      ]),
+    ],
   } as const;
 
   void runStoryMemoryExtractionPolicySafely(

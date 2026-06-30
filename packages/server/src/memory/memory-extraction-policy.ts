@@ -18,6 +18,8 @@ export type MemoryExtractionPolicyInput = {
   readonly memoryEnabled: boolean;
   readonly source?: MemoryExtractionSource;
   readonly candidateScopeType?: MemoryExtractionCandidateScopeType;
+  // Ф-M2: кто воспринял ход (present-set). Кладётся в payload джоба → воркер ставит reach памяти на них.
+  readonly perceiverEntityIds?: readonly string[];
 };
 
 export type MemoryExtractionPolicy = {
@@ -189,6 +191,9 @@ export function createMemoryExtractionPolicy(
         assistantMessageId: input.assistantMessageId,
         limit,
         ...(candidateScopeType === 'project' ? {} : { candidateScopeType }),
+        ...(input.perceiverEntityIds !== undefined && input.perceiverEntityIds.length > 0
+          ? { perceiverEntityIds: input.perceiverEntityIds }
+          : {}),
       },
       priority: automaticMemoryExtractionPriority,
       runAfter,

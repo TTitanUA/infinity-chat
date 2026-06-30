@@ -96,6 +96,11 @@
   дефолт `reach = reachSharedWith(perceiverEntityIds)`; иначе `reachWorldKnown()` (Р2).
 - Маркер-экстрактор и LLM-экстрактор: reach НЕ угадывают (Р6) — его ставит политика воркера детерминированно.
 - Тест: память из хода с present={A, игрок} получает reach.holders=[A, игрок], B — нет.
+- **Граница Ф-M2:** покрыт высокочастотный per-turn путь (`memory-extraction-worker` → `normalizeStoryCandidate`),
+  он же источник слопа в трейсе. Durable-рефлексии/промоушены завершения сцены (`story-completion.ts:255-324`,
+  project-scope, курируемые игроком) пока остаются на дефолте `reach.all` (мирознаемо) — для канонических
+  learnings это законно. **Follow-up:** reach-per-рефлексия — это решение completion-review UI (какой holder /
+  кто знает), тянет за собой Р5-границу; вынесено в Ф-M5/UI, не в острый фикс.
 
 ### Ф-M3 — Read-side: reach-scoped recall (главный фикс FM1, точная калька связей)
 - На сборке пула вместо плоского `{id, text}` (`story-turn-v2-prepare.ts:198-200`) — функция-аналог
