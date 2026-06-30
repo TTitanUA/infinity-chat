@@ -4,6 +4,7 @@ import {
   projectStoryDraftPath,
   projectStoryGroupPath,
   projectStoryLocationPath,
+  projectStoryMemoryPath,
   projectStoryParametersPath,
   projectStoryProfileFieldsPath,
   projectStoryRelationPath,
@@ -22,6 +23,7 @@ export type StoryProjectHubRouteActions = {
   readonly openDraft: () => void;
   readonly openGroup: (groupId: string) => void;
   readonly openLocation: (locationId: string) => void;
+  readonly openMemory: () => void;
   readonly openParameters: () => void;
   readonly openRelation: (relationId: string) => void;
   readonly openScene: (sceneId: string) => void;
@@ -50,6 +52,9 @@ export function createStoryProjectHubRouteActions({
     },
     openLocation: (locationId) => {
       void navigate({ to: projectStoryLocationPath(projectId, locationId) });
+    },
+    openMemory: () => {
+      void navigate({ to: projectStoryMemoryPath(projectId) });
     },
     openParameters: () => {
       void navigate({ to: projectStoryParametersPath(projectId) });

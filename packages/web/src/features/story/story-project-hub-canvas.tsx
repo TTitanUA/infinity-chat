@@ -11,6 +11,7 @@ import '@xyflow/react/dist/base.css';
 import {
   Archive,
   Bot,
+  Brain,
   FileText,
   Link2,
   Network,
@@ -54,6 +55,7 @@ type StoryProjectHubCanvasProps = {
   readonly onFlowInit: (instance: ReactFlowInstance<StoryFlowNode, StoryFlowEdge>) => void;
   readonly onLayerSelect: (layerId: StoryHubLayerId) => void;
   readonly onLayerSidebarOpen: (mode: StoryLayerSidebarMode) => void;
+  readonly onMemoryOpen: () => void;
   readonly onNodeDeselect: () => void;
   readonly onNodesChange: (changes: NodeChange<StoryFlowNode>[]) => void;
   readonly onParametersOpen: () => void;
@@ -80,6 +82,7 @@ export function StoryProjectHubCanvas({
   onFlowInit,
   onLayerSelect,
   onLayerSidebarOpen,
+  onMemoryOpen,
   onNodeDeselect,
   onNodesChange,
   onParametersOpen,
@@ -119,6 +122,18 @@ export function StoryProjectHubCanvas({
           type="button"
         >
           <SlidersHorizontal size={17} aria-hidden="true" />
+        </button>
+        <button
+          aria-label="Открыть память проекта"
+          className={styles.layerButton}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMemoryOpen();
+          }}
+          title="Память"
+          type="button"
+        >
+          <Brain size={17} aria-hidden="true" />
         </button>
         <button
           aria-label="Открыть архив"

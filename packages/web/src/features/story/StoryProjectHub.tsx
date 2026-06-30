@@ -635,6 +635,7 @@ export function StoryProjectHub({
             setSelectedNodeId,
           })
         }
+        onMemoryOpen={routeActions.openMemory}
         onNodeDeselect={() => setSelectedNodeId(null)}
         onNodesChange={handleNodesChange}
         onParametersOpen={routeActions.openParameters}

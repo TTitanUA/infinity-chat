@@ -22,6 +22,7 @@ import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
 import { StoryAttributeLibraryScreen } from '@features/library/StoryAttributeLibraryScreen';
 import { StoryAttributeLibraryTemplateScreen } from '@features/library/StoryAttributeLibraryTemplateScreen';
+import { StoryMemoryScreen } from '@features/memory/StoryMemoryScreen';
 import { NewProjectScreen } from '@features/projects/NewProjectScreen';
 import { ProjectScreen } from '@features/projects/ProjectScreen';
 import { ProjectSessionScreen } from '@features/projects/ProjectSessionScreen';
@@ -93,6 +94,12 @@ const projectStoryDraftRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/draft',
   component: ProjectStoryDraftRouteScreen,
+});
+
+const projectStoryMemoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/memory',
+  component: ProjectStoryMemoryRouteScreen,
 });
 
 const projectStoryParametersRoute = createRoute({
@@ -424,6 +431,17 @@ function ProjectStoryCharacterRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStoryMemoryRouteScreen(): JSX.Element {
+  const { projectId } = projectStoryMemoryRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBack(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  return <StoryMemoryScreen onBack={handleBack} projectId={projectId} />;
+}
+
 function ProjectStoryGroupRouteScreen(): JSX.Element {
   const { groupId, projectId } = projectStoryGroupRoute.useParams();
   const navigate = useNavigate();
@@ -623,6 +641,7 @@ export const routeTree = rootRoute.addChildren([
   newProjectRoute,
   projectRoute,
   projectStoryDraftRoute,
+  projectStoryMemoryRoute,
   projectStoryParametersRoute,
   projectStoryProfileFieldCreateRoute,
   projectStoryProfileFieldEditRoute,
