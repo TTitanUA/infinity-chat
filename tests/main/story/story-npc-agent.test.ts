@@ -138,6 +138,39 @@ describe('runStoryNpcAgent', () => {
     expect(trace?.userPrompt).toContain('слова и действия Анна здесь — твои собственные');
   });
 
+  it('gates open questions by addressee: hides aboutEntityIds that exclude this NPC, keeps untagged + own', async () => {
+    let captured: { userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Угу.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: {
+        shared: {
+          ...SHARED,
+          openQuestions: [
+            { id: 'q-scene', text: 'Кто запер дверь', status: 'open' },
+            { id: 'q-max', text: 'Что скрывает Макс', status: 'open', aboutEntityIds: ['max'] },
+            { id: 'q-anna', text: 'Боится ли Анна правды', status: 'open', aboutEntityIds: ['anna'] },
+            { id: 'q-both', text: 'Доверяют ли они друг другу', status: 'open', aboutEntityIds: ['anna', 'max'] },
+          ],
+        },
+        self: SELF,
+      },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    // Untagged (scene-wide) + tagged-with-anna + multi-addressee-including-anna survive.
+    expect(userPrompt).toContain('Кто запер дверь');
+    expect(userPrompt).toContain('Боится ли Анна правды');
+    expect(userPrompt).toContain('Доверяют ли они друг другу');
+    // Tagged for max only — withheld from Anna's prompt.
+    expect(userPrompt).not.toContain('Что скрывает Макс');
+  });
+
   it('redacts private-notes fragments that leak into public fields', async () => {
     const adapter = adapterReturning(
       JSON.stringify({ action: null, line: 'Я не отравила деда!', visibleEmotion: null }),

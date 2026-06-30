@@ -60,6 +60,11 @@ export const storySceneOpenQuestionSchema = z
     id: z.string().trim().min(1).max(80),
     text: z.string().trim().min(1).max(400),
     status: z.enum(storySceneOpenQuestionStatusValues).default('open'),
+    // № 9 п.6: о ком вопрос (entityId-ы). Заполняется детерминированно на экстракте по именам
+    // персонажей в тексте. Пусто/отсутствует → вопрос сцен-широкий (виден всем НПС, как раньше).
+    // Непусто → in-scene НПС видит вопрос в СВОЁМ промпте только если он в списке; планировщик и
+    // писатель (всеведущие) по-прежнему видят все вопросы. Гейт — в `story-npc-agent.ts`.
+    aboutEntityIds: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
   })
   .strict();
 

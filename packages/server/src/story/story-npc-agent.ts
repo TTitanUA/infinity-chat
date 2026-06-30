@@ -398,6 +398,15 @@ function buildStoryNpcAgentMessages(input: {
 
   const openQuestions = sceneView.shared.openQuestions
     .filter((question) => question.status === 'open')
+    // № 9 п.6: вопрос с тегом адресатов (aboutEntityIds) показываем только релевантному НПС; без
+    // тега — сцен-широкий (виден всем). Так из хвоста уходят «вопросы не про этого персонажа».
+    // Планировщик/писатель (всеведущие) фильтр не проходят — видят все вопросы.
+    .filter(
+      (question) =>
+        question.aboutEntityIds === undefined ||
+        question.aboutEntityIds.length === 0 ||
+        question.aboutEntityIds.includes(persona.entityId),
+    )
     .map((question) => question.text);
 
   if (openQuestions.length > 0) {

@@ -204,6 +204,33 @@ describe('buildStorySceneStateDelta', () => {
     expect(delta).toBeNull();
   });
 
+  it('tags a new question with the addressed character (deterministic name match)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, newQuestions: ['Что скрывает Макс?'] },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const opened = (delta?.scene?.openQuestions ?? []).find((entry) => entry.status === 'open');
+
+    expect(opened?.aboutEntityIds).toEqual(['max']);
+  });
+
+  it('leaves a question untagged (scene-wide) when no character is named', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, newQuestions: ['Что будет дальше с погодой?'] },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const opened = (delta?.scene?.openQuestions ?? []).find((entry) => entry.status === 'open');
+
+    expect(opened?.text).toBe('Что будет дальше с погодой?');
+    expect(opened?.aboutEntityIds).toBeUndefined();
+  });
+
   it('maps position names to entity ids and drops unknown names', () => {
     const delta = buildStorySceneStateDelta({
       shared: SHARED,

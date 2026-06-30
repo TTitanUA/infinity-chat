@@ -647,6 +647,32 @@ describe('story mechanics state', () => {
     ]);
   });
 
+  it('carries aboutEntityIds on an open question through apply/merge', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const next = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          openQuestions: [
+            { id: 'q-secret', text: 'Что скрывает Макс', status: 'open', aboutEntityIds: ['max'] },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Tagged question.' },
+      },
+    });
+
+    expect(next.state.scene.openQuestions).toEqual([
+      { id: 'q-secret', text: 'Что скрывает Макс', status: 'open', aboutEntityIds: ['max'] },
+    ]);
+  });
+
   it('appends beats and caps to the most recent STORY_SCENE_BEATS_RETAINED entries', () => {
     let current = createInitialStoryMechanicsState({
       projectSettings: storyProjectSettings(),

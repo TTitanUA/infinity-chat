@@ -212,7 +212,12 @@ export function buildStorySceneStateDelta(input: {
     scene.beats = beats;
   }
 
-  const openQuestions = buildStorySceneOpenQuestionsDelta(shared, draft);
+  const openQuestions = buildStorySceneOpenQuestionsDelta(
+    shared,
+    draft,
+    input.entityNames,
+    input.entityLabels,
+  );
   if (openQuestions.length > 0) {
     scene.openQuestions = openQuestions;
   }
@@ -277,6 +282,8 @@ function buildStorySceneBeatsDelta(
 function buildStorySceneOpenQuestionsDelta(
   shared: StorySceneSharedMemory,
   draft: StorySceneExtractionDraft,
+  entityNames: ReadonlyMap<string, string> | undefined,
+  entityLabels: ReadonlyMap<string, string> | undefined,
 ): StorySceneOpenQuestion[] {
   const existingById = new Map(shared.openQuestions.map((question) => [question.id, question]));
   const openTexts = new Set(
@@ -292,7 +299,15 @@ function buildStorySceneOpenQuestionsDelta(
 
     if (existing !== undefined && existing.status === 'open' && !usedIds.has(existing.id)) {
       usedIds.add(existing.id);
-      upserts.push({ id: existing.id, text: existing.text, status: 'resolved' });
+      upserts.push({
+        id: existing.id,
+        text: existing.text,
+        status: 'resolved',
+        // Сохраняем тег адресатов при закрытии (resolved НПС не показывается, но read-model чист).
+        ...(existing.aboutEntityIds !== undefined && existing.aboutEntityIds.length > 0
+          ? { aboutEntityIds: existing.aboutEntityIds }
+          : {}),
+      });
     }
   }
 
@@ -312,11 +327,63 @@ function buildStorySceneOpenQuestionsDelta(
 
     usedIds.add(id);
     openTexts.add(key);
-    upserts.push({ id, text: trimmed, status: 'open' });
+
+    // № 9 п.6: проставляем «о ком вопрос» по именам в тексте. Пусто → вопрос остаётся сцен-широким.
+    const aboutEntityIds = matchStoryOpenQuestionEntityIds(trimmed, entityNames, entityLabels);
+    upserts.push({
+      id,
+      text: trimmed,
+      status: 'open',
+      ...(aboutEntityIds.length > 0 ? { aboutEntityIds } : {}),
+    });
   }
 
   // Дельта-схема снапшота ограничивает openQuestions 12 за ход.
   return upserts.slice(0, 12);
+}
+
+// № 9 п.6: детерминированный сигнал «о ком вопрос» — какие сущности упомянуты в тексте по имени или
+// роли (целым словом, а многословные имена — фразой целиком). Без LLM, тот же набор поверхностей,
+// что и индекс имён. Нет совпадения → пусто → вопрос сцен-широкий (fail-safe: видят все НПС).
+function matchStoryOpenQuestionEntityIds(
+  text: string,
+  entityNames: ReadonlyMap<string, string> | undefined,
+  entityLabels: ReadonlyMap<string, string> | undefined,
+): string[] {
+  const normalizedText = normalizeStoryText(text);
+
+  if (normalizedText.length === 0 || (entityNames === undefined && entityLabels === undefined)) {
+    return [];
+  }
+
+  const words = new Set(normalizedText.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0));
+  const scopeIds = new Set<string>([
+    ...(entityNames?.keys() ?? []),
+    ...(entityLabels?.keys() ?? []),
+  ]);
+  const matched: string[] = [];
+
+  for (const entityId of scopeIds) {
+    const isMentioned = [entityNames?.get(entityId), entityLabels?.get(entityId)].some(
+      (surface) => {
+        const norm = normalizeStoryText(surface ?? '');
+
+        if (norm.length === 0) {
+          return false;
+        }
+
+        // Многословное имя матчим фразой целиком; односложное — целым словом, чтобы «Ан» не
+        // цеплялось к «Анна», а роль не ловилась как случайная подстрока.
+        return norm.includes(' ') ? normalizedText.includes(norm) : words.has(norm);
+      },
+    );
+
+    if (isMentioned) {
+      matched.push(entityId);
+    }
+  }
+
+  return matched.slice(0, 8);
 }
 
 function buildStoryScenePositionsDelta(
