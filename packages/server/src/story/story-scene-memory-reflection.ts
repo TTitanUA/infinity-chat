@@ -650,6 +650,30 @@ function normalizedRootSimilarity(
   return sharedCount / unionCount;
 }
 
+// № 9 п.3: дешёвый строковый near-duplicate тест (тот же 0.86-порог и корневой стемминг, что и при
+// свёртке памяти на завершении сцены). Переиспользуется в живом ходе для дедупа Top-K кандидатов до
+// сборки промпта НПС — без subject-скоупа (у кандидата нет «субъекта», как у memory-промоушена).
+export function areStoryTextsNearDuplicate(left: string, right: string): boolean {
+  if (normalizeContentForSimilarity(left) === normalizeContentForSimilarity(right)) {
+    return true;
+  }
+
+  const leftRoots = subjectlessTextRoots(left);
+  const rightRoots = subjectlessTextRoots(right);
+
+  return (
+    leftRoots.length > 0 &&
+    rightRoots.length > 0 &&
+    normalizedRootSimilarity(leftRoots, rightRoots) >= duplicateSimilarityThreshold
+  );
+}
+
+function subjectlessTextRoots(content: string): readonly string[] {
+  return tokenize(content)
+    .map(normalizeRoot)
+    .filter((root) => root.length > 1 && !stopWords.has(root));
+}
+
 function meaningfulRoots(
   content: string,
   subject: StoryCompletionMemorySubject,

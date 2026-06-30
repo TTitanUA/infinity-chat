@@ -22,6 +22,7 @@ import {
   selectStoryCandidatesForNarrator,
   type StoryCandidateSource,
 } from './story-candidate-pool';
+import { dedupeStoryTopKCandidates } from './story-candidate-dedup';
 import { runStoryNpcAgent, type StoryNpcAgentPersona } from './story-npc-agent';
 import {
   interpretStoryOocPresence,
@@ -278,8 +279,10 @@ export async function runStoryTurnV2Pipeline(input: {
     const ancestorPublicOutputs = (node?.dependsOn ?? [])
       .map((dependencyId) => publicByEntityId.get(dependencyId))
       .filter((output): output is StoryNpcPublicOutput => output !== undefined);
-    const topKCandidates = (rerankByEntityId.get(entityId)?.selected ?? []).map(
-      (entry) => entry.candidate,
+    // № 9 п.3: семантический дедуп Top-K до сборки промпта — выбрасываем противоречивые перефразы
+    // одного факта, выживает выше-ранговый. В живом ходе раньше дедупа по смыслу не было.
+    const topKCandidates = dedupeStoryTopKCandidates(
+      (rerankByEntityId.get(entityId)?.selected ?? []).map((entry) => entry.candidate),
     );
     let npcTrace: StoryStageTrace | null = null;
 
