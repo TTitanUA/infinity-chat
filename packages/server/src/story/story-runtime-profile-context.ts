@@ -18,6 +18,10 @@ import type { StoryScenePreparation } from '@shared/story-settings';
 // краткой длины (свой профиль и всеведущий нарратор/писатель — полностью, без обрезки). Короткие
 // значения (имя/возраст/роль) не страдают, длинные абзацы сворачиваются в блерб.
 export const STORY_OTHER_PROFILE_VALUE_MAX = 120;
+// № 9 п.4: чужих present сворачиваем в ОДНУ строку (имя + краткий публичный гист через «; »), а не в
+// многострочную стену «поле: значение» на каждого. Общий кап на всю строку чужого. Свой профиль и
+// всеведущий нарратор/писатель — без изменений (многострочно/полно).
+export const STORY_OTHER_PROFILE_LINE_MAX = 160;
 
 export async function loadStoryRuntimeProfileFields(input: {
   readonly kindIds: readonly StoryEntityRow['kind_id'][];
@@ -109,6 +113,11 @@ export function buildStoryRuntimeProfileContext(input: {
         // L1 чужих — кратко: длинные поведенческие тексты других present обрезаем (свой/всеведущий —
         // полностью). См. STORY_OTHER_PROFILE_VALUE_MAX.
         ...(isOther ? { maxValueLength: STORY_OTHER_PROFILE_VALUE_MAX } : {}),
+        // № 9 п.4: чужой present — ОДНА строка значений (общий кап), а не стена «поле: значение».
+        // Только в per-NPC читаемом пути (без «Схемы:»); схема-несущий key=value-путь не трогаем.
+        ...(isOther && !includeSchema
+          ? { singleLine: true, maxLineLength: STORY_OTHER_PROFILE_LINE_MAX }
+          : {}),
         // Читаемая раскладка только для per-NPC блока (без «Схемы:»): заголовок-персонаж + по строке
         // на поле с человеческим лейблом, без служебных slug/kind. Всеведущий путь (нарратор/экстракт)
         // держит компактный `key=value`, т.к. его ключи завязаны на блок «Схема:».
@@ -235,6 +244,8 @@ function formatEntityProfileValues(
     readonly excludeVisualTags?: boolean;
     readonly maxValueLength?: number;
     readonly readable?: boolean;
+    readonly singleLine?: boolean;
+    readonly maxLineLength?: number;
   },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
@@ -266,6 +277,15 @@ function formatEntityProfileValues(
 
   if (visibleFields.length === 0) {
     return null;
+  }
+
+  // № 9 п.4: чужой present — одна компактная строка значений (через «; », общий кап), без
+  // многострочной стены полей. Лейблы полей опускаем: для краткого «кто это» хватает значений
+  // (роль/гист), свой профиль остаётся полным с лейблами ниже.
+  if (options.singleLine === true) {
+    const joined = visibleFields.map(({ value }) => value).join('; ');
+
+    return `- ${entity.label}: ${truncateProfileValue(joined, options.maxLineLength)}`;
   }
 
   // Per-NPC: читаемая раскладка — заголовок-персонаж и по строке на поле с человеческим лейблом, без
