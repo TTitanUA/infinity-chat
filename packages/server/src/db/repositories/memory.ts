@@ -64,6 +64,8 @@ export type UpdateMemoryItemInput = {
   readonly pinned?: boolean;
   readonly status?: MemoryItemRow['status'];
   readonly metadata?: unknown;
+  // Правка модели знания памяти (кто знает факт) — со страницы памяти.
+  readonly reach?: StoryReach;
 };
 
 export type ApproveMemoryCandidateInput = {
@@ -471,6 +473,10 @@ function updateMemoryItemQuery(executor: MemoryDbExecutor, input: UpdateMemoryIt
 
   if (input.metadata !== undefined) {
     query = query.set({ metadata_json: jsonb(input.metadata) });
+  }
+
+  if (input.reach !== undefined) {
+    query = query.set({ reach_json: jsonb(input.reach) });
   }
 
   return query.where('id', '=', input.id).returningAll().executeTakeFirstOrThrow();

@@ -207,6 +207,7 @@ export function createMemoryService(
           ...(parsed.pinned !== undefined ? { pinned: parsed.pinned } : {}),
           ...(parsed.status !== undefined ? { status: parsed.status } : {}),
           ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
+          ...(parsed.reachJson !== undefined ? { reach: parsed.reachJson } : {}),
         },
         events,
       );

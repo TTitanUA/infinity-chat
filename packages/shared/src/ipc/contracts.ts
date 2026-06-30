@@ -2108,6 +2108,8 @@ export const memoryItemDtoSchema = z
     pinned: z.boolean(),
     confidence: z.number().min(0).max(1).nullable(),
     metadata: jsonValueSchema,
+    // Модель знания памяти (Ф-M): кто этот факт знает. {all:true} — мирознаемо, иначе только holders.
+    reachJson: storyReachSchema.default({ all: true, holders: [] }),
     // Позиция версии факта в сюжетной хронологии (= ординал сцены, Ф4b). NULL — память не из завершения.
     storyTimeOrdinal: z.number().int().nullable().default(null),
     createdAt: isoTimestampSchema,
@@ -2220,6 +2222,8 @@ export const updateMemoryItemInputSchema = z
     pinned: z.boolean().optional(),
     status: memoryItemStatusSchema.optional(),
     metadata: jsonValueSchema.optional(),
+    // Правка reach памяти на странице памяти (кто знает факт).
+    reachJson: storyReachSchema.optional(),
   })
   .strict()
   .superRefine((input, ctx) => {
@@ -2229,7 +2233,8 @@ export const updateMemoryItemInputSchema = z
       input.priority !== undefined ||
       input.pinned !== undefined ||
       input.status !== undefined ||
-      input.metadata !== undefined;
+      input.metadata !== undefined ||
+      input.reachJson !== undefined;
 
     if (!hasUpdate) {
       ctx.addIssue({

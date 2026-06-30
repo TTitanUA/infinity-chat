@@ -15,6 +15,7 @@ import type {
 } from '@main/db/schema';
 import { providerModelRerankerSettingsInputSchema, tokenizerProfileSchema } from '@shared/ipc';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
+import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 import {
   storyProjectDraftSettingsSchema,
   storyProjectSetupDtoSchema,
@@ -28,6 +29,12 @@ const publicMemoryMetadataKeys = new Set(['extractor', 'marker', 'rejectionreaso
 
 function decodeJsonValue(value: unknown): JsonValue {
   return decodeJson<JsonValue>(value);
+}
+
+function mapMemoryReach(reachJson: unknown): { all: boolean; holders: string[] } {
+  const reach = normalizeStoryReach(decodeJsonValue(reachJson));
+
+  return { all: reach.all, holders: [...reach.holders] };
 }
 
 function mapTimestamp(value: Date | string): string {
@@ -262,6 +269,7 @@ export function mapMemoryItem(row: MemoryItemRow): IpcResponse<'memory:listActiv
     pinned: mapDbBoolean(row.pinned),
     confidence: row.confidence,
     metadata: redactPublicMemoryMetadata(decodeJsonValue(row.metadata_json)),
+    reachJson: mapMemoryReach(row.reach_json),
     storyTimeOrdinal: row.story_time_ordinal,
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
