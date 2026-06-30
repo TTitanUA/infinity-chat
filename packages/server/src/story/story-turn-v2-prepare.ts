@@ -25,7 +25,7 @@ import {
 } from '@shared/story-stage-sampling';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
-import type { StoryCandidateSource } from './story-candidate-pool';
+import { buildStoryMemoryCandidates, type StoryCandidateSource } from './story-candidate-pool';
 import {
   buildStoryNpcPrivateRedactionTextByHolder,
   buildStoryNpcProfileContextByHolder,
@@ -195,9 +195,15 @@ export async function prepareStoryV2Turn(input: {
     };
   });
 
-  const memoryItems: StoryCandidateSource[] = memoryRows
-    .filter((row) => row.status === 'active' && row.content.trim().length > 0)
-    .map((row) => ({ id: row.id, text: row.content }));
+  // Ф-M3: память входит в пул со своей моделью знания — мирознаемая общим кандидатом, узкая (reach по
+  // воспринявшим) скоупится на present-holder'ов. Закрывает лик «А вспоминает память про Б, которого
+  // там не было»: untagged-памяти, доходившей до всех, больше нет.
+  const memoryItems: StoryCandidateSource[] = buildStoryMemoryCandidates({
+    memory: memoryRows
+      .filter((row) => row.status === 'active' && row.content.trim().length > 0)
+      .map((row) => ({ id: row.id, text: row.content, reach: normalizeStoryReach(row.reach_json) })),
+    holderEntityIds: aiPersonalEntityIds,
+  });
 
   // Связи как кандидаты ретрива (Ф3.3): visibility задаёт модель знания внутри
   // buildStoryRelationCandidates — не-приватные едут общим кандидатом (общее канон-знание для всех

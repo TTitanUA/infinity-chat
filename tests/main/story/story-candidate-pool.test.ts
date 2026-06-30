@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStoryCandidatePool,
+  buildStoryMemoryCandidates,
   MAX_STORY_CANDIDATE_TEXT,
   selectStoryCandidatesForNarrator,
   selectStoryCandidatesForSubject,
   type StoryCandidatePoolInput,
 } from '@main/story/story-candidate-pool';
+import { reachSharedWith, reachWorldKnown } from '@shared/story-knowledge-reach';
 import {
   formatStoryCandidateLine,
   type StoryCandidate,
@@ -137,5 +139,57 @@ describe('selectStoryCandidatesForSubject (firewall scope)', () => {
     const annaIds = selectStoryCandidatesForSubject(pool, 'anna').map((candidate) => candidate.id);
 
     expect(annaIds).not.toContain('r-max');
+  });
+});
+
+describe('buildStoryMemoryCandidates (Ф-M3 reach-scoped memory)', () => {
+  it('emits world-known memory as a single shared candidate (no subject, no secret)', () => {
+    const candidates = buildStoryMemoryCandidates({
+      memory: [{ id: 'm1', text: 'В деревне есть колодец', reach: reachWorldKnown() }],
+      holderEntityIds: ['anna', 'max'],
+    });
+
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toEqual({ id: 'm1', text: 'В деревне есть колодец' });
+  });
+
+  it('scopes narrow-reach memory to each present holder with subjectEntityId + secret', () => {
+    // Память воспринята Анной и игроком; в сцене присутствуют anna и max.
+    const candidates = buildStoryMemoryCandidates({
+      memory: [{ id: 'm2', text: 'Анна слышала шорох за дверью', reach: reachSharedWith(['anna', 'player']) }],
+      holderEntityIds: ['anna', 'max'],
+    });
+
+    // Только Анна (present holder); игрок не НПС-агент, max не воспринимал.
+    expect(candidates).toEqual([
+      { id: 'm2@anna', text: 'Анна слышала шорох за дверью', subjectEntityId: 'anna', secret: true },
+    ]);
+  });
+
+  it('does NOT leak narrow memory to an NPC outside its reach (the bug being fixed)', () => {
+    const pool = buildStoryCandidatePool({
+      shared: sharedMemory({ openQuestions: [], beats: [] }),
+      memoryItems: buildStoryMemoryCandidates({
+        memory: [{ id: 'secretMem', text: 'Макс прячет письмо', reach: reachSharedWith(['max']) }],
+        holderEntityIds: ['anna', 'max'],
+      }),
+    });
+
+    // Макс видит свою память; Анна — нет.
+    expect(selectStoryCandidatesForSubject(pool, 'max').map((c) => c.id)).toContain('secretMem@max');
+    expect(selectStoryCandidatesForSubject(pool, 'anna').map((c) => c.id)).not.toContain(
+      'secretMem@max',
+    );
+    // Писателю секрет в видимую прозу не течёт.
+    expect(selectStoryCandidatesForNarrator(pool).map((c) => c.id)).not.toContain('secretMem@max');
+  });
+
+  it('drops narrow-reach memory when no holder is present (nobody to tell)', () => {
+    expect(
+      buildStoryMemoryCandidates({
+        memory: [{ id: 'm3', text: 'тайна отсутствующего', reach: reachSharedWith(['ghost']) }],
+        holderEntityIds: ['anna', 'max'],
+      }),
+    ).toEqual([]);
   });
 });

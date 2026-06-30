@@ -1,3 +1,4 @@
+import type { StoryReach } from '@shared/story-knowledge-reach';
 import type { StoryCandidate, StorySceneSharedMemory } from '@shared/story-scene-memory';
 
 /**
@@ -129,6 +130,51 @@ export function selectStoryCandidatesForNarrator(
   pool: readonly StoryCandidate[],
 ): StoryCandidate[] {
   return pool.filter((candidate) => candidate.secret !== true);
+}
+
+/**
+ * Память как кандидаты ретрива с моделью знания (Ф-M3) — точная калька связей
+ * (buildStoryRelationCandidates): reach задаёт, кто факт знает.
+ * - **мирознаемая** (reach.all) память — общий кандидат БЕЗ subjectEntityId: виден всем НПС сцены и
+ *   писателю (канон-знание мира).
+ * - **узкий reach** — память известна только своим holder'ам: по кандидату на каждого present-holder,
+ *   скоупленному subjectEntityId + secret. НПС вне reach её НЕ получает (firewall
+ *   selectStoryCandidatesForSubject), писателю в видимую прозу не течёт (secret → cut в
+ *   selectStoryCandidatesForNarrator; иначе писатель видел бы N дублей одной памяти). Нет
+ *   present-holder'а → отдавать некому, пропуск. Так закрывается лик «А вспоминает память про Б».
+ */
+export function buildStoryMemoryCandidates(input: {
+  readonly memory: readonly { readonly id: string; readonly text: string; readonly reach: StoryReach }[];
+  readonly holderEntityIds: readonly string[];
+}): StoryCandidateSource[] {
+  const holders = new Set(input.holderEntityIds);
+  const out: StoryCandidateSource[] = [];
+
+  for (const item of input.memory) {
+    if (item.text.trim().length === 0) {
+      continue;
+    }
+
+    if (item.reach.all) {
+      out.push({ id: item.id, text: item.text });
+      continue;
+    }
+
+    for (const holderEntityId of item.reach.holders) {
+      if (!holders.has(holderEntityId)) {
+        continue;
+      }
+
+      out.push({
+        id: `${item.id}@${holderEntityId}`,
+        text: item.text,
+        subjectEntityId: holderEntityId,
+        secret: true,
+      });
+    }
+  }
+
+  return out;
 }
 
 function normalizeCandidateText(text: string): string {
