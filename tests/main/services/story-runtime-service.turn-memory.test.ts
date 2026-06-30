@@ -211,6 +211,8 @@ describe('story runtime service turn memory', () => {
         memoryEnabled: true,
         source: 'story-narrator-turn',
         candidateScopeType: 'session',
+        // Ф-M2: воспринявшие ход — reach новой памяти ставится на них.
+        perceiverEntityIds: expect.any(Array),
       });
     } finally {
       await fixture.cleanup();
@@ -525,6 +527,8 @@ describe('story runtime service turn memory', () => {
         memoryEnabled: true,
         source: 'story-narrator-turn',
         candidateScopeType: 'session',
+        // Ф-M2: воспринявшие ход — reach новой памяти ставится на них.
+        perceiverEntityIds: expect.any(Array),
       });
     } finally {
       await fixture.cleanup();
