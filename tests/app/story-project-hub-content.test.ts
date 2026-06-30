@@ -28,7 +28,6 @@ describe('story-project-hub-content', () => {
       'canon',
       'storylines',
       'scenes',
-      'memory',
     ]);
     expect(storyHubLayers.map((layer) => layer.label)).toEqual([
       'Персонажи',
@@ -37,7 +36,6 @@ describe('story-project-hub-content', () => {
       'Канон',
       'Линии истории',
       'Сцены',
-      'Память',
     ]);
     expect(storyHubLayers.every((layer) => layer.icon !== undefined)).toBe(true);
   });

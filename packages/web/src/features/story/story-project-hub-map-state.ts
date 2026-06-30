@@ -1,13 +1,11 @@
 import type {
   StoryCodexEntity,
   StoryCodexRelation,
-  StoryHubMemoryItem,
   StoryHubSession,
 } from './story-project-hub-map-model';
 
 export type StoryMapLoadState = {
   readonly entities: readonly StoryCodexEntity[];
-  readonly memoryItems: readonly StoryHubMemoryItem[];
   readonly relations: readonly StoryCodexRelation[];
   readonly sessions: readonly StoryHubSession[];
   readonly status: 'error' | 'loaded' | 'loading';
@@ -60,30 +58,6 @@ export function removeStoryHubMapRelation(
   return {
     ...current,
     relations: current.relations.filter((relation) => relation.id !== relationId),
-    status: 'loaded',
-  };
-}
-
-export function updateStoryHubMapMemoryItem(
-  current: StoryMapLoadState,
-  item: StoryHubMemoryItem,
-): StoryMapLoadState {
-  return {
-    ...current,
-    memoryItems: current.memoryItems.map((existing) =>
-      existing.id === item.id ? item : existing,
-    ),
-    status: 'loaded',
-  };
-}
-
-export function removeStoryHubMapMemoryItem(
-  current: StoryMapLoadState,
-  memoryItemId: string,
-): StoryMapLoadState {
-  return {
-    ...current,
-    memoryItems: current.memoryItems.filter((item) => item.id !== memoryItemId),
     status: 'loaded',
   };
 }

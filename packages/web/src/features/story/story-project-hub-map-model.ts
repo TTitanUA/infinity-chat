@@ -6,14 +6,12 @@ export type StorySetup = NonNullable<StoryProject['storySetup']>;
 export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 export type StoryHubSession = IpcResponse<'sessions:list'>[number];
-export type StoryHubMemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 
 export type StoryHubLayerId =
   | 'canon'
   | 'characters'
   | 'groups'
   | 'locations'
-  | 'memory'
   | 'scenes'
   | 'storylines';
 export type StoryLayerProfileKindId = Extract<
@@ -32,15 +30,7 @@ export type StoryMapNode = {
   };
   readonly summary: string;
   readonly title: string;
-  readonly tone:
-    | 'canon'
-    | 'character'
-    | 'draft'
-    | 'group'
-    | 'location'
-    | 'memory'
-    | 'scene'
-    | 'storyline';
+  readonly tone: 'canon' | 'character' | 'group' | 'location' | 'scene' | 'storyline';
   readonly typeLabel: string;
 };
 
@@ -94,104 +84,19 @@ export type {
 
 export function createStoryMapNodes({
   entities,
-  memoryItems = [],
   sessions,
-  storySetup,
 }: {
   readonly entities: readonly StoryCodexEntity[];
-  readonly memoryItems?: readonly StoryHubMemoryItem[];
   readonly sessions: readonly StoryHubSession[];
   readonly storySetup: StorySetup;
 }): readonly StoryMapNode[] {
   const layerIndexes = new Map<StoryHubLayerId, number>();
-  const draftNode = createDraftStoryMapNode({ layerIndexes, storySetup });
   const entityNodes = entities.map((entity) => createEntityStoryMapNode(entity, layerIndexes));
-  const memoryNodes = memoryItems.map((item) => createMemoryStoryMapNode(item, layerIndexes));
   const sceneNodes = sessions
     .filter(isStorySceneSession)
     .map((session) => createSceneStoryMapNode(session, layerIndexes));
 
-  return [
-    ...(draftNode ? [draftNode] : []),
-    ...entityNodes,
-    ...memoryNodes,
-    ...sceneNodes,
-  ];
-}
-
-function createDraftStoryMapNode({
-  layerIndexes,
-  storySetup,
-}: {
-  readonly layerIndexes: Map<StoryHubLayerId, number>;
-  readonly storySetup: StorySetup;
-}): StoryMapNode | null {
-  const draftText = normalizeInlineText(storySetup.draftMarkdown);
-
-  if (draftText.length === 0) {
-    return null;
-  }
-
-  return {
-    detail: 'Источник текущей карты. Полное редактирование живет в отдельном экране черновика.',
-    id: 'story-draft',
-    layerId: 'memory',
-    openLabel: 'Открыть источник',
-    position: takeStoryMapNodePosition('memory', layerIndexes),
-    summary: 'Исходный черновик мира. Полное редактирование в отдельном экране.',
-    title: 'Источник',
-    tone: 'draft',
-    typeLabel: 'источник',
-  };
-}
-
-// Runtime-память (Ф6.3): промоушены/рефлексии из memory_items в слое «Память». View-only —
-// открытие отдельным экраном не предусмотрено (кнопка в инспекторе будет неактивна).
-function createMemoryStoryMapNode(
-  item: StoryHubMemoryItem,
-  layerIndexes: Map<StoryHubLayerId, number>,
-): StoryMapNode {
-  const content = normalizeInlineText(item.content);
-  const pinnedMark = item.pinned ? '📌 закреплено\n' : '';
-
-  return {
-    detail: `${pinnedMark}${item.content}`,
-    id: `memory-${item.id}`,
-    layerId: 'memory',
-    openLabel: 'Только просмотр',
-    position: takeStoryMapNodePosition('memory', layerIndexes),
-    summary: truncateStoryMapText(content || 'Память без содержимого.', 120),
-    title: truncateStoryMapText(content || 'Память', 60),
-    tone: 'memory',
-    typeLabel: getStoryMemoryTypeLabel(item.type),
-  };
-}
-
-const STORY_MEMORY_NODE_PREFIX = 'memory-';
-
-// Map a memory map-node id (`memory-<id>`) back to its memory_item id, or null for non-memory nodes.
-// Used by the hub inspector to look up the raw item for edit/pin/delete (Ф6.3 follow-up).
-export function parseStoryHubMemoryNodeId(nodeId: string): string | null {
-  return nodeId.startsWith(STORY_MEMORY_NODE_PREFIX)
-    ? nodeId.slice(STORY_MEMORY_NODE_PREFIX.length)
-    : null;
-}
-
-function getStoryMemoryTypeLabel(type: StoryHubMemoryItem['type']): string {
-  switch (type) {
-    case 'fact':
-      return 'факт';
-    case 'preference':
-      return 'предпочтение';
-    case 'rule':
-      return 'правило';
-    case 'project-state':
-      return 'состояние проекта';
-    case 'session-state':
-      return 'состояние сессии';
-    default:
-      return 'заметка';
-  }
+  return [...entityNodes, ...sceneNodes];
 }
 
 function createEntityStoryMapNode(
@@ -317,22 +222,17 @@ function takeStoryMapNodePosition(
   const index = layerIndexes.get(layerId) ?? 0;
   layerIndexes.set(layerId, index + 1);
 
-  return createStoryMapNodePosition(layerId, index);
+  return createStoryMapNodePosition(index);
 }
 
-function createStoryMapNodePosition(
-  layerId: StoryHubLayerId,
-  index: number,
-): StoryMapNode['position'] {
-  const columns = layerId === 'memory' ? 3 : 2;
+function createStoryMapNodePosition(index: number): StoryMapNode['position'] {
+  const columns = 2;
   const column = index % columns;
   const row = Math.floor(index / columns);
-  const columnGap = layerId === 'memory' ? 380 : 320;
-  const rowGap = layerId === 'memory' ? 126 : 146;
 
   return {
-    x: 70 + column * columnGap,
-    y: 82 + row * rowGap,
+    x: 70 + column * 320,
+    y: 82 + row * 146,
   };
 }
 
@@ -357,7 +257,7 @@ function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLaye
     return 'storylines';
   }
 
-  return 'memory';
+  return 'canon';
 }
 
 export function getStoryLayerProfileKindId(
@@ -502,7 +402,7 @@ function getStoryEntityTone(kindId: StoryCodexEntity['kindId']): StoryMapNode['t
     return 'storyline';
   }
 
-  return 'memory';
+  return 'canon';
 }
 
 function getStoryEntityOpenLabel(kindId: StoryCodexEntity['kindId']): string {

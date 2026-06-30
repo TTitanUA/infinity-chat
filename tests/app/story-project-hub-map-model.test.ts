@@ -103,7 +103,6 @@ describe('story-project-hub-map-model', () => {
     });
 
     expect(nodes.map((node) => [node.id, node.layerId, node.tone])).toEqual([
-      ['story-draft', 'memory', 'draft'],
       ['character-nika', 'characters', 'character'],
       ['location-lighthouse-house', 'locations', 'location'],
       ['session-1', 'scenes', 'scene'],
@@ -117,44 +116,6 @@ describe('story-project-hub-map-model', () => {
         tone: 'accent',
       },
     ]);
-  });
-
-  it('adds runtime memory_items as view-only nodes in the memory layer', () => {
-    const nodes = createStoryMapNodes({
-      entities: [],
-      memoryItems: [
-        {
-          id: 'mem-1',
-          scopeType: 'project',
-          projectId: 'project-1',
-          sessionId: null,
-          type: 'rule',
-          status: 'active',
-          priority: 1,
-          content: 'Ника боится высоты после случая на маяке.',
-          sourceType: 'summary',
-          sourceMessageId: null,
-          sourceFileId: null,
-          pinned: true,
-          confidence: 0.8,
-          metadata: {},
-          createdAt: '2026-06-18T10:00:00.000Z',
-          updatedAt: '2026-06-18T10:00:00.000Z',
-        },
-      ],
-      sessions: [],
-      storySetup: storySetup(),
-    });
-    const memoryNode = nodes.find((node) => node.id === 'memory-mem-1');
-
-    expect(memoryNode).toMatchObject({
-      layerId: 'memory',
-      tone: 'memory',
-      typeLabel: 'правило',
-      openLabel: 'Только просмотр',
-    });
-    expect(memoryNode?.detail).toContain('📌 закреплено');
-    expect(memoryNode?.summary).toContain('Ника боится высоты');
   });
 
   it('applies saved canvas layout, updates active data, and serializes rounded layout', () => {

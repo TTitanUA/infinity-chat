@@ -107,7 +107,6 @@ describe('story-project-hub-derived-state', () => {
 
     expect(derived.templatePending).toBe(false);
     expect(derived.storyMapNodes.map((node) => [node.id, node.layerId])).toEqual([
-      ['story-draft', 'memory'],
       ['character-nika', 'characters'],
       ['location-house', 'locations'],
       ['scene-1', 'scenes'],

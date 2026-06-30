@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { runStoryHubManualCreateFlow } from '@features/story/story-project-hub-manual-create-actions';
+import type { StoryHubLayerId } from '@features/story/story-project-hub-map-model';
 import type { StoryMapLoadState } from '@features/story/story-project-hub-map-state';
 
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
@@ -173,7 +174,8 @@ describe('story-project-hub-manual-create-actions', () => {
       createScene,
       entities: currentMapState.entities,
       isCreatingEntity: false,
-      layerId: 'memory',
+      // Слой без entity-kind — защитная ветка (в продуктовом наборе слоёв такого слоя нет).
+      layerId: 'unknown-layer' as unknown as StoryHubLayerId,
       openCreatedScene,
       projectId: 'project-1',
       sessions: currentMapState.sessions,

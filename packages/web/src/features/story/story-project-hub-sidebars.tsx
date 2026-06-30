@@ -1,13 +1,8 @@
-import { useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import {
   Archive,
-  History,
-  Pin,
-  PinOff,
   Plus,
-  Save,
   SlidersHorizontal,
-  Trash2,
   WandSparkles,
   X,
   type LucideIcon,
@@ -27,7 +22,6 @@ import type {
   StoryCodexEntity,
   StoryCodexRelation,
   StoryHubLayerId,
-  StoryHubMemoryItem,
   StoryMapNode,
 } from './story-project-hub-map-model';
 import {
@@ -67,66 +61,38 @@ export type StoryHubLayer = {
 };
 
 export function StoryNodeInspector({
-  memoryActionPending = false,
-  memoryItem = null,
   node,
   onCanonOpen,
   onCharacterOpen,
   onClose,
-  onDraftOpen,
   onGroupOpen,
   onLocationOpen,
-  onMemoryDelete,
-  onMemoryUpdate,
   onSceneOpen,
   onStorylineOpen,
 }: {
-  readonly memoryActionPending?: boolean;
-  readonly memoryItem?: StoryHubMemoryItem | null;
   readonly node: StoryMapNode;
   readonly onCanonOpen: (canonId: string) => void;
   readonly onCharacterOpen: (characterId: string) => void;
   readonly onClose: () => void;
-  readonly onDraftOpen: () => void;
   readonly onGroupOpen: (groupId: string) => void;
   readonly onLocationOpen: (locationId: string) => void;
-  readonly onMemoryDelete?: (memoryItemId: string) => void;
-  readonly onMemoryUpdate?: (
-    memoryItemId: string,
-    patch: { readonly content?: string; readonly pinned?: boolean },
-  ) => void;
   readonly onSceneOpen: (sceneId: string) => void;
   readonly onStorylineOpen: (storylineId: string) => void;
 }): JSX.Element {
-  if (memoryItem !== null) {
-    return (
-      <StoryMemoryNodeInspector
-        memoryActionPending={memoryActionPending}
-        memoryItem={memoryItem}
-        node={node}
-        onClose={onClose}
-        {...(onMemoryDelete === undefined ? {} : { onMemoryDelete })}
-        {...(onMemoryUpdate === undefined ? {} : { onMemoryUpdate })}
-      />
-    );
-  }
-
   const openNode =
-    node.id === 'story-draft'
-      ? onDraftOpen
-      : node.layerId === 'characters'
-        ? () => onCharacterOpen(node.id)
-        : node.layerId === 'groups'
-          ? () => onGroupOpen(node.id)
-          : node.layerId === 'locations'
-            ? () => onLocationOpen(node.id)
-            : node.layerId === 'canon'
-              ? () => onCanonOpen(node.id)
-              : node.layerId === 'storylines'
-                ? () => onStorylineOpen(node.id)
-                : node.layerId === 'scenes'
-                  ? () => onSceneOpen(node.id)
-                  : undefined;
+    node.layerId === 'characters'
+      ? () => onCharacterOpen(node.id)
+      : node.layerId === 'groups'
+        ? () => onGroupOpen(node.id)
+        : node.layerId === 'locations'
+          ? () => onLocationOpen(node.id)
+          : node.layerId === 'canon'
+            ? () => onCanonOpen(node.id)
+            : node.layerId === 'storylines'
+              ? () => onStorylineOpen(node.id)
+              : node.layerId === 'scenes'
+                ? () => onSceneOpen(node.id)
+                : undefined;
 
   return (
     <aside aria-label="Быстрый просмотр ноды" className={styles.nodeInspector} role="complementary">
@@ -169,161 +135,6 @@ export function StoryNodeInspector({
           {node.openLabel}
         </Button>
         <Button disabled>Спросить AI по этой ноде</Button>
-      </footer>
-    </aside>
-  );
-}
-
-// Память (Ф6.3 follow-up): инспектор узла-памяти редактируем — содержимое, закрепление, удаление
-// через `memory:update`/`memory:delete`. Прочие узлы остаются view-only с переходом на экран сущности.
-function StoryMemoryNodeInspector({
-  memoryActionPending,
-  memoryItem,
-  node,
-  onClose,
-  onMemoryDelete,
-  onMemoryUpdate,
-}: {
-  readonly memoryActionPending: boolean;
-  readonly memoryItem: StoryHubMemoryItem;
-  readonly node: StoryMapNode;
-  readonly onClose: () => void;
-  readonly onMemoryDelete?: (memoryItemId: string) => void;
-  readonly onMemoryUpdate?: (
-    memoryItemId: string,
-    patch: { readonly content?: string; readonly pinned?: boolean },
-  ) => void;
-}): JSX.Element {
-  const [contentDraft, setContentDraft] = useState(memoryItem.content);
-  const trimmedDraft = contentDraft.trim();
-  const isUnchanged = trimmedDraft === memoryItem.content.trim();
-  const canSave = !memoryActionPending && trimmedDraft.length > 0 && !isUnchanged;
-
-  // История версий факта (Ф4b): текущее значение — выше, прошлые версии лежат в superseded-цепочке со
-  // штампом ординала хребта. Грузим по запросу (нужен только при открытии), это вспомогательно — сбой
-  // не ломает редактор памяти.
-  const [historyEntries, setHistoryEntries] = useState<readonly StoryHubMemoryItem[] | null>(null);
-  const [historyStatus, setHistoryStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>(
-    'idle',
-  );
-
-  async function loadMemoryHistory(): Promise<void> {
-    if (memoryItem.projectId === null || historyStatus === 'loading') {
-      return;
-    }
-
-    setHistoryStatus('loading');
-
-    try {
-      const entries = await window.infinity.memory.listItemHistory({
-        projectId: memoryItem.projectId,
-        memoryItemId: memoryItem.id,
-      });
-
-      setHistoryEntries(entries);
-      setHistoryStatus('loaded');
-    } catch {
-      setHistoryEntries(null);
-      setHistoryStatus('error');
-    }
-  }
-
-  return (
-    <aside aria-label="Быстрый просмотр ноды" className={styles.nodeInspector} role="complementary">
-      <header className={styles.inspectorHeader}>
-        <div className={styles.inspectorTitle}>
-          <span className={styles.kicker}>{node.typeLabel}</span>
-          <h2>{node.title}</h2>
-        </div>
-        <IconButton label="Закрыть быстрый просмотр" onClick={onClose}>
-          <X size={17} aria-hidden="true" />
-        </IconButton>
-      </header>
-      <div className={styles.inspectorTabs} role="tablist" aria-label="Режим быстрого просмотра">
-        <button aria-selected="true" role="tab" type="button">
-          Память
-        </button>
-      </div>
-      <div className={styles.inspectorBody}>
-        <section className={styles.inspectorBlock}>
-          <h3>Содержимое памяти</h3>
-          <textarea
-            aria-label="Содержимое памяти"
-            className={styles.memoryContentTextarea}
-            disabled={memoryActionPending}
-            onChange={(event) => setContentDraft(event.currentTarget.value)}
-            rows={5}
-            value={contentDraft}
-          />
-        </section>
-        <section className={styles.inspectorBlock}>
-          <h3>Статус</h3>
-          <p>{memoryItem.pinned ? '📌 Закреплено — не вытесняется при сжатии.' : 'Не закреплено.'}</p>
-          {memoryItem.storyTimeOrdinal !== null ? (
-            <p>Усвоено на сцене #{memoryItem.storyTimeOrdinal} (позиция в хронологии).</p>
-          ) : null}
-        </section>
-        <section className={styles.inspectorBlock}>
-          <h3>История версий</h3>
-          {historyStatus === 'idle' ? (
-            <Button disabled={memoryItem.projectId === null} onClick={() => void loadMemoryHistory()} variant="secondary">
-              <History size={16} aria-hidden="true" />
-              Показать историю
-            </Button>
-          ) : null}
-          {historyStatus === 'loading' ? <p>Загружаем историю…</p> : null}
-          {historyStatus === 'error' ? <p>Не удалось загрузить историю.</p> : null}
-          {historyStatus === 'loaded' ? (
-            (historyEntries?.length ?? 0) <= 1 ? (
-              <p>Факт ещё не менялся — версия одна.</p>
-            ) : (
-              <ol className={styles.memoryHistoryList}>
-                {(historyEntries ?? []).map((entry) => (
-                  <li
-                    key={entry.id}
-                    {...(entry.id === memoryItem.id ? { 'aria-current': 'true' } : {})}
-                  >
-                    <strong>
-                      {entry.storyTimeOrdinal === null ? '—' : `#${entry.storyTimeOrdinal}`}
-                      {entry.id === memoryItem.id ? ' · текущее' : ''}
-                    </strong>
-                    <span>{entry.content}</span>
-                  </li>
-                ))}
-              </ol>
-            )
-          ) : null}
-        </section>
-      </div>
-      <footer className={styles.inspectorActions}>
-        <Button
-          disabled={!canSave}
-          onClick={() => onMemoryUpdate?.(memoryItem.id, { content: trimmedDraft })}
-          variant="primary"
-        >
-          <Save size={16} aria-hidden="true" />
-          {memoryActionPending ? 'Сохраняю...' : 'Сохранить'}
-        </Button>
-        <Button
-          disabled={memoryActionPending}
-          onClick={() => onMemoryUpdate?.(memoryItem.id, { pinned: !memoryItem.pinned })}
-          variant="secondary"
-        >
-          {memoryItem.pinned ? (
-            <PinOff size={16} aria-hidden="true" />
-          ) : (
-            <Pin size={16} aria-hidden="true" />
-          )}
-          {memoryItem.pinned ? 'Открепить' : 'Закрепить'}
-        </Button>
-        <Button
-          disabled={memoryActionPending}
-          onClick={() => onMemoryDelete?.(memoryItem.id)}
-          variant="ghost"
-        >
-          <Trash2 size={16} aria-hidden="true" />
-          Удалить
-        </Button>
       </footer>
     </aside>
   );

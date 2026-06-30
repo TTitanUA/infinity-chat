@@ -32,18 +32,13 @@ import {
   createFlowEdgeLabels,
   createStoryCanvasLayoutFromFlowNodes,
   getStoryLayerProfileKindId,
-  parseStoryHubMemoryNodeId,
   updateStoryFlowNodeData,
   type StoryFlowEdge,
   type StoryFlowLayoutState,
   type StoryFlowNode,
   type StoryHubLayerId,
 } from './story-project-hub-map-model';
-import {
-  removeStoryHubMapMemoryItem,
-  updateStoryHubMapMemoryItem,
-  type StoryMapLoadState,
-} from './story-project-hub-map-state';
+import { type StoryMapLoadState } from './story-project-hub-map-state';
 import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderers';
 import { createStoryHubLayerExtractionHandlerSet } from './story-project-hub-layer-extraction-handler-set';
 import { createStoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
@@ -105,7 +100,6 @@ export function StoryProjectHub({
   const [layerSidebarMode, setLayerSidebarMode] = useState<StoryLayerSidebarMode | null>(null);
   const [mapLoadState, setMapLoadState] = useState<StoryMapLoadState>({
     entities: [],
-    memoryItems: [],
     relations: [],
     sessions: [],
     status: 'loading',
@@ -149,7 +143,6 @@ export function StoryProjectHub({
   const [relationsSidebarOpen, setRelationsSidebarOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
-  const [memoryActionPending, setMemoryActionPending] = useState(false);
   const flowInstanceRef = useRef<ReactFlowInstance<StoryFlowNode, StoryFlowEdge> | null>(null);
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
@@ -233,28 +226,25 @@ export function StoryProjectHub({
     async function loadStoryMap(): Promise<void> {
       setMapLoadState({
         entities: [],
-        memoryItems: [],
         relations: [],
         sessions: [],
         status: 'loading',
       });
 
       try {
-        const [entities, relations, sessions, memoryItems] = await Promise.all([
+        const [entities, relations, sessions] = await Promise.all([
           window.infinity.storyCodex.listEntities({ projectId: project.id }),
           window.infinity.storyCodex.listRelations({ projectId: project.id }),
           window.infinity.sessions.list({ projectId: project.id }),
-          window.infinity.memory.listProjectMemory({ projectId: project.id, sessionId: null }),
         ]);
 
         if (!cancelled) {
-          setMapLoadState({ entities, memoryItems, relations, sessions, status: 'loaded' });
+          setMapLoadState({ entities, relations, sessions, status: 'loaded' });
         }
       } catch {
         if (!cancelled) {
           setMapLoadState({
             entities: [],
-            memoryItems: [],
             relations: [],
             sessions: [],
             status: 'error',
@@ -321,50 +311,6 @@ export function StoryProjectHub({
     },
     [focusStoryLayerGroup],
   );
-  // Память (Ф6.3 follow-up): выбранный узел-памяти → сырой memory_item для инспектора (edit/pin/delete).
-  const selectedMemoryItem = useMemo(() => {
-    if (selectedNode === null) {
-      return null;
-    }
-
-    const memoryItemId = parseStoryHubMemoryNodeId(selectedNode.id);
-
-    return memoryItemId === null
-      ? null
-      : (mapLoadState.memoryItems.find((item) => item.id === memoryItemId) ?? null);
-  }, [mapLoadState.memoryItems, selectedNode]);
-  const handleMemoryUpdate = useCallback(
-    (memoryItemId: string, patch: { readonly content?: string; readonly pinned?: boolean }): void => {
-      setMemoryActionPending(true);
-      void window.infinity.memory
-        .update({ id: memoryItemId, ...patch })
-        .then((updated) => {
-          setMapLoadState((current) => updateStoryHubMapMemoryItem(current, updated));
-        })
-        .catch(() => {
-          setSelectionError('Не удалось обновить память.');
-        })
-        .finally(() => {
-          setMemoryActionPending(false);
-        });
-    },
-    [],
-  );
-  const handleMemoryDelete = useCallback((memoryItemId: string): void => {
-    setMemoryActionPending(true);
-    void window.infinity.memory
-      .delete({ id: memoryItemId })
-      .then(() => {
-        setMapLoadState((current) => removeStoryHubMapMemoryItem(current, memoryItemId));
-        setSelectedNodeId(null);
-      })
-      .catch(() => {
-        setSelectionError('Не удалось удалить память.');
-      })
-      .finally(() => {
-        setMemoryActionPending(false);
-      });
-  }, []);
   const handleNodesChange = useCallback(
     (changes: NodeChange<StoryFlowNode>[]): void => {
       createStoryProjectHubNodesChangeHandler({
@@ -670,8 +616,6 @@ export function StoryProjectHub({
         isRunningReadinessAudit={isRunningReadinessAudit}
         layerActionStatus={layerActionStatus}
         layerSidebarMode={layerSidebarMode}
-        memoryActionPending={memoryActionPending}
-        selectedMemoryItem={selectedMemoryItem}
         onCanonOpen={routeActions.openCanon}
         onCharacterOpen={routeActions.openCharacter}
         onCloseLayerSidebar={() => setLayerSidebarMode(null)}
@@ -684,12 +628,9 @@ export function StoryProjectHub({
         onCreateRelationsFromDraft={(toolId) => relationExtractionHandlers.openConfig(toolId)}
         onCreateStorylinesFromDraft={() => layerExtractionHandlers.storylines.openConfig()}
         onExtractCharacterBeliefs={() => setBeliefExtractionOpen(true)}
-        onDraftOpen={routeActions.openDraft}
         onGroupOpen={routeActions.openGroup}
         onLayerSidebarModeChange={setLayerSidebarMode}
         onLocationOpen={routeActions.openLocation}
-        onMemoryDelete={handleMemoryDelete}
-        onMemoryUpdate={handleMemoryUpdate}
         onProfileFieldsOpen={() =>
           openStoryHubProfileFields({
             layerId: activeLayer.id,

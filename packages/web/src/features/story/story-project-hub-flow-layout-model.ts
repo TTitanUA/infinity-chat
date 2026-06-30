@@ -61,14 +61,6 @@ const storyFlowNodeSize = {
 
 const storyMapGroups: readonly StoryMapGroup[] = [
   {
-    id: 'memory-zone',
-    layerId: 'memory',
-    position: { x: 180, y: 80 },
-    size: { height: 245, width: 1320 },
-    summary: 'Черновик, рабочие заметки и канон.',
-    title: 'Память',
-  },
-  {
     id: 'characters-zone',
     layerId: 'characters',
     position: { x: 1160, y: 520 },

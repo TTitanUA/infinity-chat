@@ -2134,9 +2134,6 @@ describe('ProjectScreen', () => {
     expect(
       within(hubSummary).getByRole('button', { name: 'Открыть слой: Сцены' }),
     ).toBeInTheDocument();
-    expect(
-      within(hubSummary).getByRole('button', { name: 'Открыть слой: Память' }),
-    ).toBeInTheDocument();
     const characterLayerButton = screen.getByRole('button', { name: 'Показать слой персонажей' });
     const groupLayerButton = screen.getByRole('button', { name: 'Показать слой групп' });
 
@@ -2147,14 +2144,12 @@ describe('ProjectScreen', () => {
     expect(screen.getByRole('button', { name: 'Показать слой канона' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Показать слой связей' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Показать слой сцен' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Показать слой памяти' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть черновик' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть параметры истории' })).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-characters')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-locations')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-canon')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-scenes')).toBeInTheDocument();
-    expect(screen.getByTestId('story-hub-group-memory')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Ника' })).toBeInTheDocument();
     expect(
       within(screen.getByRole('button', { name: 'Открыть слой: Персонажи' })).getByText('1'),
@@ -2168,19 +2163,9 @@ describe('ProjectScreen', () => {
     expect(
       within(screen.getByRole('button', { name: 'Открыть слой: Сцены' })).getByText('0'),
     ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).queryByText('2'),
-    ).not.toBeInTheDocument();
-    expect(
-      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).getByText('1'),
-    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Дом у маяка' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Правило памяти' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Черновик' })).toBeInTheDocument();
     expect(await screen.findByText('ключевая локация')).toBeInTheDocument();
-    expect(
-      screen.getByText('Черновик заполнен. Полное редактирование в отдельном экране.'),
-    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Максим' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Алина' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Деревня' })).not.toBeInTheDocument();
@@ -2215,9 +2200,6 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('button', { name: 'Открыть слой: Сцены' })).getByText('0'),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).getByText('0'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Максим' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Алина' })).not.toBeInTheDocument();
@@ -2276,17 +2258,11 @@ describe('ProjectScreen', () => {
     const charactersBox = readGroupBox('characters');
     const groupsBox = readGroupBox('groups');
     const locationsBox = readGroupBox('locations');
-    const canonBox = readGroupBox('canon');
     const scenesBox = readGroupBox('scenes');
-    const memoryBox = readGroupBox('memory');
 
-    expect(memoryBox.y - canonBox.bottom).toBeGreaterThanOrEqual(80);
     expect(charactersBox.x - groupsBox.right).toBeGreaterThanOrEqual(220);
     expect(groupsBox.y).toBe(charactersBox.y);
     expect(locationsBox.x - charactersBox.right).toBeGreaterThanOrEqual(220);
-    expect(charactersBox.y - memoryBox.bottom).toBeGreaterThanOrEqual(160);
-    expect(groupsBox.y - memoryBox.bottom).toBeGreaterThanOrEqual(160);
-    expect(locationsBox.y - memoryBox.bottom).toBeGreaterThanOrEqual(160);
     expect(
       scenesBox.y - Math.max(charactersBox.bottom, locationsBox.bottom),
     ).toBeGreaterThanOrEqual(240);

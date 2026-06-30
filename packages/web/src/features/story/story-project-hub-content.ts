@@ -1,4 +1,4 @@
-import { BookOpen, Brain, MapPin, Route, ScrollText, User, Users } from 'lucide-react';
+import { BookOpen, MapPin, Route, ScrollText, User, Users } from 'lucide-react';
 import type { StoryHubLayer } from './story-project-hub-ui';
 
 export const sliceOfLifeStoryHubTemplate = {
@@ -56,12 +56,5 @@ export const storyHubLayers: readonly StoryHubLayer[] = [
     id: 'scenes',
     label: 'Сцены',
     summary: 'Будущие игровые сцены. Пока это подготовочный слой, не список сессий.',
-  },
-  {
-    buttonLabel: 'Показать слой памяти',
-    icon: Brain,
-    id: 'memory',
-    label: 'Память',
-    summary: 'Черновик, рабочие заметки и будущий канон, которые питают историю.',
   },
 ] as const;
