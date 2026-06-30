@@ -227,7 +227,7 @@ describe('memory extraction worker', () => {
     }
   });
 
-  it('projects story narrator source turns before LLM memory extraction', async () => {
+  it('feeds only the firewalled player input (not narrator prose) to story memory extraction', async () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 
     try {
@@ -268,10 +268,10 @@ describe('memory extraction worker', () => {
       });
       const llmExtractor = {
         extract: vi.fn(async (input) => {
-          expect(input.messages.map((message) => message.content)).toEqual([
-            'Артем смотрит в окно.',
-            'Алина закрывает книгу.',
-          ]);
+          // Ф-M4 / №6 A1: в generic-память идёт ТОЛЬКО ввод игрока (firewall-проекция playerAction);
+          // проза нарратора («Алина закрывает книгу.») НЕ мелется — её знание owns субъективка/завершение.
+          expect(input.messages.map((message) => message.content)).toEqual(['Артем смотрит в окно.']);
+          expect(JSON.stringify(input.messages)).not.toContain('Алина закрывает книгу.');
           expect(JSON.stringify(input.messages)).not.toContain('SECRET_PLAYER_SELF_FOR_MEMORY');
           expect(JSON.stringify(input.messages)).not.toContain('SECRET_DIRECTOR_FOR_MEMORY');
 

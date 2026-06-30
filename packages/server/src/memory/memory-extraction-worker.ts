@@ -282,10 +282,15 @@ async function validateStoryExtractionJob(
     return { status: 'stale' };
   }
 
+  // Ф-M4 / №6 A1: generic-память на story-ходах мелет ТОЛЬКО ввод игрока, НЕ прозу нарратора. Проза —
+  // это выдумка модели; нарративное знание owns субъективка (per-holder belief/phantom) + экстракторы
+  // завершения сцены. Так закрывается дубль «личная↔мировая» (FM2) в корне и режется слоп контекста НПС
+  // (№9): фикшен больше не оседает «фактами». assistantMessage всё ещё фетчится/валидируется выше для
+  // проверки свежести хода — но в экстракцию не идёт.
   return {
     status: 'fresh',
-    sourceMessages: projectStoryMessagesForMemoryVisible([userMessage, assistantMessage]),
-    fallbackSourceMessageId: assistantMessage.id,
+    sourceMessages: projectStoryMessagesForMemoryVisible([userMessage]),
+    fallbackSourceMessageId: userMessage.id,
   };
 }
 
