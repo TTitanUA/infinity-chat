@@ -34,6 +34,7 @@ import storyRelationsReachSql from '../../../../migrations/postgres/0032_story_r
 import storyRelationHistorySql from '../../../../migrations/postgres/0033_story_relation_history.sql?raw';
 import memoryStoryTimeOrdinalSql from '../../../../migrations/postgres/0034_memory_story_time_ordinal.sql?raw';
 import storyAttributeDefaultPrivateSql from '../../../../migrations/postgres/0035_story_attribute_default_private.sql?raw';
+import memoryReachSql from '../../../../migrations/postgres/0036_memory_reach.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -210,5 +211,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0035_story_attribute_default_private',
     name: 'story attributes: privacy-by-default flip (observable character fields stay public)',
     sql: storyAttributeDefaultPrivateSql,
+  },
+  {
+    id: '0036_memory_reach',
+    name: 'memory items + candidates: native reach (who-knows) for per-NPC isolation',
+    sql: memoryReachSql,
   },
 ];

@@ -254,6 +254,9 @@ export interface MemoryItemsTable {
   pinned: BooleanColumn;
   confidence: number | null;
   metadata_json: JsonColumn;
+  // Модель знания памяти (Ф-M0): {all, holders[]} — кто этот факт знает. Дефолт мирознаемо; новую память
+  // write-side скоупит по воспринявшим. Резолв на чтении — общий firewall (selectStoryCandidatesForSubject).
+  reach_json: JsonColumn;
   // Позиция версии факта в сюжетной хронологии (= ординал сцены, Ф4b). NULL — память не из завершения.
   story_time_ordinal: ColumnType<number | null, number | null | undefined, number | null>;
   created_at: TimestampColumn;
@@ -283,6 +286,8 @@ export interface MemoryCandidatesTable {
   source_file_id: string | null;
   status: 'pending' | 'approved' | 'rejected' | 'edited';
   metadata_json: JsonColumn;
+  // Модель знания памяти (Ф-M0): кандидат несёт reach; при approve копируется в memory_items.reach_json.
+  reach_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
