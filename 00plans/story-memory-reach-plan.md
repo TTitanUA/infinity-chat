@@ -74,6 +74,20 @@
 
 ## Фазы
 
+### Статус сборки (ветка v2, 2026-06-30)
+
+- **Ф-M0 ✅** `97fc973d` — миграция 0036 (`reach_json` на memory_items+candidates) + схема + реестр.
+- **Ф-M1 ✅** `89104d51` — reach через repo: Create*Input.reach → insert reach_json → approveCandidate копирует в item; list отдаёт сырые строки.
+- **Ф-M2 ✅** `0391c456` — write-side: story-память дефолтит reach = воспринявшие (present-set из payload джоба) через `normalizeStoryCandidate`. Durable-рефлексии завершения пока world-known (follow-up).
+- **Ф-M3 ✅** `46e49ed3` — read-side: `buildStoryMemoryCandidates` тегирует пул по reach (мирознаемое общим / узкое per-holder+secret). **FM1 (лик) ЗАКРЫТ.** +4 юнит-теста на изоляцию (11/11 зелёные).
+- **Ф-M4 ⏸ ГЕЙТ: после живого прогона.** Кросс-тир дедуп — нечёткий (семантика belief↔memory), катч-рейт зависит от тюнинга против РЕАЛЬНЫХ дублей в трейсе. `story-subjective` даёт `listStatesForHolders` (holders = `perceiverEntityIds`, уже в payload), но value_json kind-специфичен. **Делать после валидации**, когда видна реальная картина. FM2 уже частично снят структурно Ф-M3+Р5 (личная память = reach-scoped, а не дубль-belief).
+- **Ф-M5 ⏸** — UI памяти как страница (№ 1) + reach-per-рефлексия завершения.
+
+### ⚠️ Гейт валидации (перед Ф-M4 — твой env)
+1. Снести story-проекты на dev-docker БД и manual-профиле (решение Р3).
+2. Пересобрать backend-контейнер (`npm run docker:dev:up` → `up -d --build server`, см. [[rebuild-docker-backend-after-server-changes]]); фронт живой.
+3. Прогон сцены на локалке. Проверить в трейсе: (а) НПС А больше НЕ вспоминает память про Б, которого не было; (б) размер промпта НПС упал к порядку setup-ассистента; (в) насколько остались дубли belief↔memory (это и есть вход для тюнинга Ф-M4).
+
 ### Ф-M0 — Миграция: `reach_json` на память
 - Миграция `00XX_memory_reach.sql`: `ALTER TABLE memory_items ADD COLUMN reach_json jsonb NOT NULL DEFAULT
   '{"all": true, "holders": []}'`; то же для `memory_candidates`. Бэкфилл существующих = дефолт (Р3).
