@@ -15,7 +15,9 @@ const timestamp = '2026-06-18T12:00:00.000Z';
 describe('story attribute library screen model', () => {
   it('builds an empty template draft with the NSFW flag off', () => {
     expect(createEmptyLibraryTemplateForm()).toMatchObject({
-      defaultVisibility: 'public',
+      // Приватность по умолчанию (Ф7a, `4453e296`): новые поля/шаблоны стартуют private —
+      // тест переиспользует `createEmptyProfileFieldForm()`, которому и сменили дефолт.
+      defaultVisibility: 'private',
       fieldType: 'tag_list',
       isNsfw: false,
       valueFormat: 'compact_tags',

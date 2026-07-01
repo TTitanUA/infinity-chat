@@ -93,12 +93,17 @@ export const profileFieldDefinitions = [
       'SD-friendly visual prompt: рост, фигура, волосы, глаза, кожа, лицо, шрамы, татуировки, осанка. Только видимое; возраст хранится отдельно.',
     key: 'appearance',
     label: 'appearance',
+    // Ф7a флипнул глобальный дефолт видимости на private; наблюдаемые поля (совпадают с серверными
+    // сидами `story-profile-field-seeds-character.ts`) должны оставаться public явно, иначе фолбэк-
+    // резолвер `?? 'private'` молча прячет их. См. gripe-фикс модель-тестов.
+    defaultVisibility: 'public',
   },
   {
     description:
       'SD-friendly clothing prompt: конкретные предметы одежды, обувь, аксессуары, цвет, материал, износ. Без общих оценок стиля.',
     key: 'clothing',
     label: 'clothing',
+    defaultVisibility: 'public',
   },
   {
     description:
@@ -110,21 +115,25 @@ export const profileFieldDefinitions = [
     description: 'Манера речи, мимика, жесты, привычки. Что выдает характер со стороны.',
     key: 'manners',
     label: 'manners',
+    defaultVisibility: 'public',
   },
   {
     description: 'Возраст числом или компактной формулировкой: «около», «средние лета» и т. п.',
     key: 'age',
     label: 'age',
+    defaultVisibility: 'public',
   },
   {
     description: 'Пол / гендер.',
     key: 'gender',
     label: 'gender',
+    defaultVisibility: 'public',
   },
   {
     description: 'Роль в сюжете и профессия: кем для истории является.',
     key: 'role',
     label: 'role',
+    defaultVisibility: 'public',
   },
   {
     defaultVisibility: 'private',
@@ -144,6 +153,7 @@ export const profileFieldDefinitions = [
     key: 'relations_summary',
     label: 'relations_summary',
     rows: 3,
+    defaultVisibility: 'public',
   },
   {
     description:
