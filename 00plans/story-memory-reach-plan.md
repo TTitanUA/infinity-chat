@@ -88,6 +88,18 @@
   - **1d ✅ ГОТОВО — память снята с канваса** (17 файлов, −676/+31). Удалены: слой `'memory'` из `StoryHubLayerId` + тоны `'memory'`/`'draft'` (`story-project-hub-map-model.ts`); `createMemoryStoryMapNode`/`parseStoryHubMemoryNodeId`/`getStoryMemoryTypeLabel`/`StoryHubMemoryItem`; **узел-«Источник» (draft) тоже убран** (он жил на memory-слое, дублировал рельсовую кнопку «Черновик», и был причиной pre-existing-фейла project-screen — наименование «Источник»≠«Черновик»); fallback неизвестных kind теперь `'canon'`; `StoryMemoryNodeInspector` + memory-пропсы инспектора/overlays; фетч+стейт+хендлеры памяти в `StoryProjectHub.tsx`; хелперы `remove/updateStoryHubMapMemoryItem`; группа `memory-zone`; слой «Память» в content; мёртвый CSS (тоны memory/draft, `memoryContentTextarea`/`memoryHistoryList`). Кнопка «Память» (Brain) в верхнем кластере канваса осталась — ведёт на страницу (`openMemory`). typecheck+lint чисто; app-сьют 1100 pass (3 fail — все pre-existing, не мои: project-screen profile-field + attribute-library + character-screen). Браузер на живом стеке: канвас без memory-слоя/группы/draft-узла, «Память» навигит на страницу, консоль чистая.
   - **reach-per-рефлексия завершения** (durable world-known, `story-completion.ts:255-324`) — ляжет в reach-правку на странице (UI-контрол; сейчас reach редактируется через `memory:update`, на странице пока только показ). Отдельной авто-логики не делаем.
 
+### ✅ ЖИВОЙ ГЕЙТ (FM1) ПРОЙДЕН — 2026-07-01 (локалка, headless через story-cli/RPC)
+Детерминированный репро на свежем проекте (`d857eb37…`): память `Секрет: под старым маяком…
+железный сундук с золотом` создана `memory:createManual`, скоуплена `memory:update` →
+`reachJson={all:false, holders:[Анна]}`; сцена с present={Анна, Виктор}, один ход через
+`storyRuntime:playTurnSync`. **Трейс (проверено дважды — субагент + независимый ре-парс оркестратора):**
+маркер `железный сундук` встречается в трейсе РОВНО 1 раз — только в `storyNpcAgent:Анна` (holder);
+в `userPrompt` Виктора (не-holder) и во всех остальных нодах (нарратор/писатель) — ОТСУТСТВУЕТ. Оба НПС
+`success`. Размеры промптов НПС 2455 / 2860 симв. (порядок setup-ассистента, без 10k-слопа — приёмка № 2).
+Бонус: проза отыграла асимметрию в характере (Анна уклоняется от темы маяка, Виктор любопытствует, не зная
+секрета). **FM1 закрыт не только в коде, но и поведенчески.** FM2 закрыт в корне дизайном Ф-M4 (generic
+мелет только ввод игрока — прозу нарратора не молотит, источник дублей снят), покрыт unit'ом воркера.
+
 ### ⚠️ Гейт валидации (перед Ф-M4 — твой env)
 1. Снести story-проекты на dev-docker БД и manual-профиле (решение Р3).
 2. Пересобрать backend-контейнер (`npm run docker:dev:up` → `up -d --build server`, см. [[rebuild-docker-backend-after-server-changes]]); фронт живой.
