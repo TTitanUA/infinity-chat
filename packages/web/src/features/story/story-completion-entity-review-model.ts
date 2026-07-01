@@ -17,6 +17,10 @@ import { classifyBeliefVsTruth } from '@shared/story-belief-truth';
 
 export type StoryDurableReviewChannel = 'attribute' | 'relation' | 'belief' | 'phantom';
 
+// Truth verdict for a phantom impression against the target's L1 snapshot (phantom-only). Used to
+// badge верно/частично/неверно in the durable channel view.
+export type StoryDurableVerdict = 'correct' | 'partial' | 'wrong';
+
 export type StoryEntityReviewItem = {
   readonly channel: StoryDurableReviewChannel;
   readonly id: string;
@@ -25,6 +29,12 @@ export type StoryEntityReviewItem = {
   readonly decision: 'approved' | 'rejected';
   readonly applied: boolean;
   readonly skipped: boolean;
+  // Subject entity (attribute owner / relation source / belief-phantom holder) — kept per item so
+  // items can be regrouped by channel without losing who they belong to.
+  readonly entityId: string;
+  readonly entityLabel: string;
+  // Present only for phantom items that carry a truth snapshot.
+  readonly verdict?: StoryDurableVerdict;
 };
 
 export type StoryEntityReviewGroup = {
@@ -34,6 +44,25 @@ export type StoryEntityReviewGroup = {
   readonly approvedCount: number;
   readonly totalCount: number;
 };
+
+export type StoryDurableChannelGroup = {
+  readonly channel: StoryDurableReviewChannel;
+  readonly label: string;
+  readonly items: readonly StoryEntityReviewItem[];
+  readonly approvedCount: number;
+  readonly totalCount: number;
+};
+
+const channelLabels: Record<StoryDurableReviewChannel, string> = {
+  attribute: 'Атрибуты',
+  relation: 'Связи',
+  belief: 'Мнения',
+  phantom: 'Фантомы',
+};
+
+export function durableChannelLabel(channel: StoryDurableReviewChannel): string {
+  return channelLabels[channel];
+}
 
 export type StoryEntityReviewInput = {
   readonly attributeChanges?: StoryCompletionReviewPacket['attributeChanges'];
@@ -89,6 +118,46 @@ export function countStoryEntityReviewApproved(review: StoryEntityReviewInput): 
   return buildStoryEntityReviewGroups(review).reduce((sum, group) => sum + group.approvedCount, 0);
 }
 
+/**
+ * Channel-first view of the same durable candidates (P6): one group per channel that actually has
+ * items (Атрибуты | Связи | Мнения | Фантомы), ordered by channelOrder, items sorted by subject
+ * label then title. Pure regrouping of the existing per-entity items — no data change, so the
+ * screen can render channel sub-tabs while keeping each item's decision controls intact.
+ */
+export function buildStoryDurableChannelGroups(
+  review: StoryEntityReviewInput,
+): StoryDurableChannelGroup[] {
+  const items: StoryEntityReviewItem[] = [
+    ...(review.attributeChanges ?? []).map(attributeItem),
+    ...(review.relationChanges ?? []).map(relationItem),
+    ...(review.beliefChanges ?? []).map(beliefItem),
+    ...(review.phantomChanges ?? []).map(phantomItem),
+  ];
+
+  const byChannel = new Map<StoryDurableReviewChannel, StoryEntityReviewItem[]>();
+
+  for (const item of items) {
+    const bucket = byChannel.get(item.channel);
+
+    if (bucket === undefined) {
+      byChannel.set(item.channel, [item]);
+    } else {
+      bucket.push(item);
+    }
+  }
+
+  return [...byChannel.entries()]
+    .map(([channel, channelItems]) => ({
+      channel,
+      label: channelLabels[channel],
+      items: [...channelItems].sort(compareByEntityThenTitle),
+      approvedCount: channelItems.filter((item) => item.decision === 'approved' && !item.skipped)
+        .length,
+      totalCount: channelItems.length,
+    }))
+    .sort((left, right) => channelOrder[left.channel] - channelOrder[right.channel]);
+}
+
 function attributeItem(change: StoryCompletionAttributeChange): StoryEntityReviewItem {
   const prior = change.existingAttributeValue;
   const visibility = change.result.visibility === 'private' ? ' · скрытый' : '';
@@ -101,6 +170,8 @@ function attributeItem(change: StoryCompletionAttributeChange): StoryEntityRevie
     decision: change.decision,
     applied: change.appliedEntityId !== undefined,
     skipped: change.action === 'skip',
+    entityId: change.result.entityId,
+    entityLabel: change.result.entityLabel,
   };
 }
 
@@ -113,6 +184,8 @@ function relationItem(change: StoryCompletionRelationChange): StoryEntityReviewI
     decision: change.decision,
     applied: change.appliedRelationId !== undefined,
     skipped: change.action === 'skip',
+    entityId: change.result.sourceEntityId,
+    entityLabel: change.result.sourceLabel,
   };
 }
 
@@ -127,6 +200,8 @@ function beliefItem(change: StoryCompletionBeliefChange): StoryEntityReviewItem 
     decision: change.decision,
     applied: change.appliedStateId !== undefined,
     skipped: change.action === 'skip',
+    entityId: change.result.holderEntityId,
+    entityLabel: change.result.holderLabel,
   };
 }
 
@@ -136,6 +211,7 @@ function phantomItem(change: StoryCompletionPhantomChange): StoryEntityReviewIte
       ? change.result.attributeLabel.trim()
       : change.result.attributeKey;
   const verdict = describePhantomVerdict(change);
+  const verdictValue = classifyPhantomVerdict(change);
 
   return {
     channel: 'phantom',
@@ -145,16 +221,20 @@ function phantomItem(change: StoryCompletionPhantomChange): StoryEntityReviewIte
     decision: change.decision,
     applied: change.appliedStateId !== undefined,
     skipped: change.action === 'skip',
+    entityId: change.result.holderEntityId,
+    entityLabel: change.result.holderLabel,
+    ...(verdictValue === undefined ? {} : { verdict: verdictValue }),
   };
 }
 
 // Вердикт фантома против снимка правды (truthValue), не загружая сущности: фантом может быть ложным
 // (решение 2b) — автор сразу видит «(неверно)» и решает, оставить интригу или поправить.
-function describePhantomVerdict(change: StoryCompletionPhantomChange): string {
+// Возвращает структурный вердикт для бейджа, либо undefined когда правды нет / связь не установлена.
+function classifyPhantomVerdict(change: StoryCompletionPhantomChange): StoryDurableVerdict | undefined {
   const truth = change.result.truthValue.trim();
 
   if (truth.length === 0) {
-    return '';
+    return undefined;
   }
 
   const verdict = classifyBeliefVsTruth(
@@ -165,6 +245,17 @@ function describePhantomVerdict(change: StoryCompletionPhantomChange): string {
     },
     { attributes: { [change.result.attributeKey]: truth } },
   );
+
+  if (verdict === 'correct' || verdict === 'wrong' || verdict === 'partial') {
+    return verdict;
+  }
+
+  return undefined;
+}
+
+function describePhantomVerdict(change: StoryCompletionPhantomChange): string {
+  const truth = change.result.truthValue.trim();
+  const verdict = classifyPhantomVerdict(change);
 
   if (verdict === 'correct') {
     return ' · верно';
@@ -207,4 +298,14 @@ function compareItems(left: StoryEntityReviewItem, right: StoryEntityReviewItem)
   }
 
   return left.title.localeCompare(right.title, 'ru');
+}
+
+// Within a single channel: subject entity first, then title.
+function compareByEntityThenTitle(
+  left: StoryEntityReviewItem,
+  right: StoryEntityReviewItem,
+): number {
+  const byEntity = left.entityLabel.localeCompare(right.entityLabel, 'ru');
+
+  return byEntity !== 0 ? byEntity : left.title.localeCompare(right.title, 'ru');
 }

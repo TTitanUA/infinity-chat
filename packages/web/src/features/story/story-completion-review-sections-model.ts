@@ -5,8 +5,7 @@ type CompletionReviewDecision = StoryCompletionReviewPacket['sceneSummary']['dec
 export type CompletionReviewSectionId =
   | 'scene-summary'
   | 'memory-promotions'
-  | 'canon-events'
-  | 'canon-facts'
+  | 'canon'
   | 'storylines'
   | 'durable'
   | 'patch-notes';
@@ -54,13 +53,10 @@ const sectionDefinitions = {
     title: 'Память',
     description: 'Одобренные пункты станут долговременной памятью проекта.',
   },
-  'canon-events': {
+  canon: {
     title: 'Канон',
-    description: 'Одобренные события попадут в долговременный канон истории.',
-  },
-  'canon-facts': {
-    title: 'Факты канона',
-    description: 'Одобренные факты создадут или обновят записи канона в кодексе истории.',
+    description:
+      'События канона и факты канона попадут в долговременный канон истории. Пусто — это нормально: канон наполняется в основном из итога сцены, а не по ходам.',
   },
   storylines: {
     title: 'Сюжетные линии',
@@ -80,6 +76,7 @@ const sectionDefinitions = {
 export function buildCompletionReviewSections(
   review: CompletionReviewSectionInput,
 ): CompletionReviewSectionSummaries {
+  const canonFacts = review.canonFacts ?? [];
   const sections: CompletionReviewSectionSummary[] = [
     createSection('scene-summary', review.sceneSummary.decision === 'approved' ? 1 : 0, 1),
     createSection(
@@ -87,18 +84,14 @@ export function buildCompletionReviewSections(
       countApprovedItems(review.memoryPromotions),
       review.memoryPromotions.length,
     ),
+    // Merged canon tab: canon-events (passive story_events timeline) + canon-facts (rule-entities)
+    // share one "Канон" tab; the counter combines both underlying data sets.
     createSection(
-      'canon-events',
-      countApprovedItems(review.canonEvents),
-      review.canonEvents.length,
+      'canon',
+      countApprovedItems(review.canonEvents) + countApprovedItems(canonFacts),
+      review.canonEvents.length + canonFacts.length,
     ),
   ];
-
-  if (review.canonFacts !== undefined) {
-    sections.push(
-      createSection('canon-facts', countApprovedItems(review.canonFacts), review.canonFacts.length),
-    );
-  }
 
   if (review.storylineUpdates !== undefined) {
     sections.push(

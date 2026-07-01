@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button } from '@shared/ui';
+import { Button, StatusChip } from '@shared/ui';
 import {
   codexActionOptions,
   formatCodexAction,
@@ -18,6 +18,9 @@ type StoryCompletionCodexReviewItemsProps = {
   readonly fields: readonly CodexFieldDefinition[];
   readonly instructions: Record<string, string>;
   readonly instructionPlaceholder: string;
+  // Optional transparency badge shown per approved item (e.g. storylines: "Видно нарратору как
+  // канон"). Presentation only — no effect on decisions or apply behavior.
+  readonly itemBadge?: string;
   readonly itemNoun: string;
   readonly items: readonly CodexCandidateRenderItem[];
   readonly onActionChange: (id: string, action: CodexAction) => void;
@@ -33,6 +36,7 @@ export function StoryCompletionCodexReviewItems({
   fields,
   instructions,
   instructionPlaceholder,
+  itemBadge,
   itemNoun,
   items,
   onActionChange,
@@ -70,6 +74,11 @@ export function StoryCompletionCodexReviewItems({
                 <span>Действие: {item.actionLabel}</span>
                 {item.locked ? <span>Применено</span> : null}
               </div>
+              {itemBadge !== undefined && item.decision === 'approved' ? (
+                <StatusChip dotLabel="Канон" tone="info">
+                  {itemBadge}
+                </StatusChip>
+              ) : null}
             </div>
 
             {item.existing === null ? null : (

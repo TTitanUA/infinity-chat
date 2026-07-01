@@ -193,7 +193,7 @@ export function StorySceneCompletionReviewEditor({
             ))
           )}
         </CompletionSection>
-        <CompletionSection section={sections.get('canon-events')}>
+        <CompletionSection section={sections.get('canon')}>
           {canonEvents.length === 0 ? (
             <p className={styles.quiet}>Нет предложений канона.</p>
           ) : (

@@ -22,8 +22,7 @@ describe('story completion review sections model', () => {
     const expectedIds = [
       'scene-summary',
       'memory-promotions',
-      'canon-events',
-      'canon-facts',
+      'canon',
       'storylines',
       'patch-notes',
     ] satisfies readonly CompletionReviewSectionId[];
@@ -49,20 +48,13 @@ describe('story completion review sections model', () => {
         counterLabel: 'Память: 1/2 выбрано',
       },
       {
-        id: 'canon-events',
+        id: 'canon',
         title: 'Канон',
         approvedCount: 1,
         totalCount: 1,
-        description: 'Одобренные события попадут в долговременный канон истории.',
+        description:
+          'События канона и факты канона попадут в долговременный канон истории. Пусто — это нормально: канон наполняется в основном из итога сцены, а не по ходам.',
         counterLabel: 'Канон: 1/1 выбрано',
-      },
-      {
-        id: 'canon-facts',
-        title: 'Факты канона',
-        approvedCount: 0,
-        totalCount: 0,
-        description: 'Одобренные факты создадут или обновят записи канона в кодексе истории.',
-        counterLabel: 'Факты канона: 0/0 выбрано',
       },
       {
         id: 'storylines',
@@ -86,7 +78,7 @@ describe('story completion review sections model', () => {
     expect(JSON.stringify(review)).toBe(before);
   });
 
-  it('adds canon-fact and storyline sections with approved counters', () => {
+  it('folds canon-facts into the combined canon section counter', () => {
     const review = reviewPacket({
       canonFacts: [
         canonFact({ id: 'canon-fact-1', decision: 'approved' }),
@@ -96,14 +88,17 @@ describe('story completion review sections model', () => {
     });
 
     const sections = buildCompletionReviewSections(review);
-    const canonFactsSection = sections.find((section) => section.id === 'canon-facts');
+    const canonSection = sections.find((section) => section.id === 'canon');
     const storylinesSection = sections.find((section) => section.id === 'storylines');
 
-    expect(canonFactsSection).toMatchObject({
-      approvedCount: 1,
-      totalCount: 2,
-      counterLabel: 'Факты канона: 1/2 выбрано',
+    // 1 approved canon-event + 1 approved canon-fact of 2; total 1 event + 2 facts = 3.
+    expect(canonSection).toMatchObject({
+      title: 'Канон',
+      approvedCount: 2,
+      totalCount: 3,
+      counterLabel: 'Канон: 2/3 выбрано',
     });
+    expect(sections.some((section) => section.id === 'canon-facts')).toBe(false);
     expect(storylinesSection).toMatchObject({
       approvedCount: 1,
       totalCount: 1,
@@ -112,7 +107,7 @@ describe('story completion review sections model', () => {
     expect(countApprovedCompletionReviewItems(review)).toBe(5);
   });
 
-  it('omits canon-fact and storyline sections when those inputs are absent', () => {
+  it('keeps a single canon section even when canon-facts are absent', () => {
     const sections = buildCompletionReviewSections({
       sceneSummary: { decision: 'approved' },
       memoryPromotions: [],
@@ -123,9 +118,14 @@ describe('story completion review sections model', () => {
     expect(sections.map((section) => section.id)).toEqual([
       'scene-summary',
       'memory-promotions',
-      'canon-events',
+      'canon',
       'patch-notes',
     ]);
+    expect(sections.find((section) => section.id === 'canon')).toMatchObject({
+      approvedCount: 0,
+      totalCount: 0,
+      counterLabel: 'Канон: 0/0 выбрано',
+    });
   });
 
   it('counts a rejected scene summary as zero approved items', () => {

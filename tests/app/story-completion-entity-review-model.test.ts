@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildStoryDurableChannelGroups,
   buildStoryEntityReviewGroups,
   countStoryEntityReviewApproved,
+  durableChannelLabel,
   type StoryEntityReviewInput,
 } from '@features/story/story-completion-entity-review-model';
 
@@ -151,5 +153,93 @@ describe('buildStoryEntityReviewGroups', () => {
 
     expect(groups[0]?.approvedCount).toBe(0);
     expect(groups[0]?.items[0]?.skipped).toBe(true);
+  });
+});
+
+describe('buildStoryDurableChannelGroups', () => {
+  it('groups durable candidates by channel with per-channel counters and a phantom verdict', () => {
+    const groups = buildStoryDurableChannelGroups(
+      input({
+        attributeChanges: [
+          {
+            id: 'a1',
+            action: 'update',
+            existingAttributeValue: 'спокойная',
+            result: {
+              entityId: 'anna',
+              entityLabel: 'Анна',
+              attributeKey: 'mood',
+              value: 'встревоженная',
+              visibility: 'public',
+              note: '',
+            },
+            decision: 'approved',
+          },
+        ],
+        relationChanges: [
+          {
+            id: 'r1',
+            relation: 'new',
+            action: 'create',
+            existingRelation: null,
+            result: {
+              sourceEntityId: 'anna',
+              targetEntityId: 'ben',
+              sourceLabel: 'Анна',
+              targetLabel: 'Бен',
+              relationType: 'союзник',
+              strength: 3,
+              visibility: 'assistant-visible',
+              note: '',
+            },
+            decision: 'rejected',
+          },
+        ],
+        phantomChanges: [
+          {
+            id: 'p1',
+            action: 'create',
+            result: {
+              holderEntityId: 'anna',
+              holderLabel: 'Анна',
+              targetEntityId: 'ben',
+              targetLabel: 'Бен',
+              attributeKey: 'роль',
+              attributeLabel: '',
+              summary: 'Анна уверена, что Бен — простой матрос.',
+              confidence: 0.7,
+              note: '',
+              truthValue: 'капитан',
+            },
+            decision: 'approved',
+          },
+        ],
+      }),
+    );
+
+    // Only channels with items, ordered attribute → relation → phantom (belief empty, so omitted).
+    expect(groups.map((group) => group.channel)).toEqual(['attribute', 'relation', 'phantom']);
+    expect(groups.map((group) => group.label)).toEqual(['Атрибуты', 'Связи', 'Фантомы']);
+
+    const attribute = groups.find((group) => group.channel === 'attribute');
+    expect(attribute).toMatchObject({ approvedCount: 1, totalCount: 1 });
+    expect(attribute?.items[0]).toMatchObject({
+      detail: 'спокойная → встревоженная',
+      entityLabel: 'Анна',
+    });
+
+    const relation = groups.find((group) => group.channel === 'relation');
+    expect(relation).toMatchObject({ approvedCount: 0, totalCount: 1 });
+    expect(relation?.items[0]).toMatchObject({ entityLabel: 'Анна', detail: 'союзник' });
+
+    const phantom = groups.find((group) => group.channel === 'phantom');
+    expect(phantom?.items[0]?.verdict).toBe('wrong');
+  });
+
+  it('exposes readable channel labels', () => {
+    expect(durableChannelLabel('attribute')).toBe('Атрибуты');
+    expect(durableChannelLabel('relation')).toBe('Связи');
+    expect(durableChannelLabel('belief')).toBe('Мнения');
+    expect(durableChannelLabel('phantom')).toBe('Фантомы');
   });
 });

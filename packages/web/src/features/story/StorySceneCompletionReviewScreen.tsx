@@ -8,7 +8,7 @@ import type {
   StoryCompletionCanonFactResult,
   StoryCompletionStorylineResult,
 } from '@shared/story-completion';
-import { Button, Tabs, tabPanelId } from '@shared/ui';
+import { Button, StatusChip, Tabs, tabPanelId } from '@shared/ui';
 import {
   buildCanonFactRenderItems,
   buildStorylineRenderItems,
@@ -23,8 +23,9 @@ import {
   type CompletionReviewStorylineDraft,
 } from './story-completion-review-codex-model';
 import {
-  buildStoryEntityReviewGroups,
+  buildStoryDurableChannelGroups,
   type StoryDurableReviewChannel,
+  type StoryDurableVerdict,
 } from './story-completion-entity-review-model';
 import {
   buildCompletionReviewSections,
@@ -633,7 +634,14 @@ function StorySceneCompletionReviewStepEditor({
   readonly review: CompletionReview;
 }): JSX.Element {
   const [draft, setDraft] = useState(() => createCompletionReviewDraft(review));
-  const durableGroups = useMemo(() => buildStoryEntityReviewGroups(review), [review]);
+  const durableChannelGroups = useMemo(() => buildStoryDurableChannelGroups(review), [review]);
+  const [activeDurableChannel, setActiveDurableChannel] = useState<StoryDurableReviewChannel | null>(
+    null,
+  );
+  const resolvedDurableChannel =
+    durableChannelGroups.find((group) => group.channel === activeDurableChannel)?.channel ??
+    durableChannelGroups[0]?.channel ??
+    null;
   const [checkpointDrafts, setCheckpointDrafts] = useState(() =>
     createCheckpointDrafts(checkpoints),
   );
@@ -1018,72 +1026,75 @@ function StorySceneCompletionReviewStepEditor({
         </StepSection>
         ) : null}
 
-        {activeSection === 'canon-events' ? (
-        <StepSection
-          actionLabel="Применить канон"
-          disabled={isApplying || draft.canonEvents.length === 0}
-          isComplete={isCanonComplete(review, draft)}
-          onApply={() => onApplyStep('canon-events', { canonEvents: draft.canonEvents })}
-          statusLabel={getCanonStatus(review, draft)}
-          title="Канон истории"
-        >
-          {draft.canonEvents.length === 0 ? (
-            <p className={styles.quiet}>Нет предложений канона.</p>
-          ) : (
-            draft.canonEvents.map((item) => {
-              const source = review.canonEvents.find((entry) => entry.id === item.id);
-              const applied = source?.appliedStoryEventId !== undefined;
+        {activeSection === 'canon' ? (
+          <>
+            <StepSection
+              actionLabel="Применить канон"
+              disabled={isApplying || draft.canonEvents.length === 0}
+              isComplete={isCanonComplete(review, draft)}
+              onApply={() => onApplyStep('canon-events', { canonEvents: draft.canonEvents })}
+              statusLabel={getCanonStatus(review, draft)}
+              title="События канона"
+            >
+              {draft.canonEvents.length === 0 ? (
+                <p className={styles.quiet}>
+                  Событий канона нет — это нормально: таймлайн канона наполняется в основном из
+                  итога сцены, а не по ходам.
+                </p>
+              ) : (
+                draft.canonEvents.map((item) => {
+                  const source = review.canonEvents.find((entry) => entry.id === item.id);
+                  const applied = source?.appliedStoryEventId !== undefined;
 
-              return (
-                <ReviewItem
-                  checked={item.decision === 'approved'}
-                  disabled={isApplying || applied}
-                  key={item.id}
-                  label="Событие канона"
-                  meta={[
-                    'Владелец: история',
-                    `Сцена: ${item.sceneKey ?? 'не указана'}`,
-                    source?.entityLinks.length
-                      ? `Связи: ${source.entityLinks.length}`
-                      : 'Связи: нет',
-                  ]}
-                  onCheckedChange={(decision) => updateCanonEvent(item.id, { decision })}
-                  onTextChange={(summary) => updateCanonEvent(item.id, { summary })}
-                  textAreaLabel={`Текст канона: ${item.summary}`}
-                  value={item.summary ?? ''}
-                />
-              );
-            })
-          )}
-        </StepSection>
-        ) : null}
+                  return (
+                    <ReviewItem
+                      checked={item.decision === 'approved'}
+                      disabled={isApplying || applied}
+                      key={item.id}
+                      label="Событие канона"
+                      meta={[
+                        'Владелец: история',
+                        `Сцена: ${item.sceneKey ?? 'не указана'}`,
+                        source?.entityLinks.length
+                          ? `Связи: ${source.entityLinks.length}`
+                          : 'Связи: нет',
+                      ]}
+                      onCheckedChange={(decision) => updateCanonEvent(item.id, { decision })}
+                      onTextChange={(summary) => updateCanonEvent(item.id, { summary })}
+                      textAreaLabel={`Текст канона: ${item.summary}`}
+                      value={item.summary ?? ''}
+                    />
+                  );
+                })
+              )}
+            </StepSection>
 
-        {activeSection === 'canon-facts' ? (
-        <StepSection
-          actionLabel="Применить факты канона"
-          disabled={isApplying || draft.canonFacts.length === 0}
-          isComplete={isCanonFactsComplete(review, draft)}
-          onApply={() => onApplyStep('canon-facts', { canonFacts: draft.canonFacts })}
-          statusLabel={getCanonFactsStatus(review, draft)}
-          title="Факты канона"
-        >
-          <StoryCompletionCodexReviewItems
-            disabled={isApplying}
-            emptyLabel="Нет предложений фактов канона."
-            fields={canonFactFieldDefinitions}
-            instructionPlaceholder="Например: сформулируй факт точнее и добавь, на что он влияет."
-            instructions={canonFactInstructions}
-            itemNoun="факт канона"
-            items={buildCanonFactRenderItems(draft.canonFacts, review.canonFacts)}
-            onActionChange={(id, action) => updateCanonFact(id, { action })}
-            onDecisionChange={(id, decision) => updateCanonFact(id, { decision })}
-            onFieldChange={(id, key, value) =>
-              updateCanonFactResult(id, key as keyof StoryCompletionCanonFactResult, value)
-            }
-            onInstructionsChange={updateCanonFactInstructions}
-            onRegenerate={(id) => onRegenerateCanonFact(id, canonFactInstructions[id] ?? '')}
-          />
-        </StepSection>
+            <StepSection
+              actionLabel="Применить факты канона"
+              disabled={isApplying || draft.canonFacts.length === 0}
+              isComplete={isCanonFactsComplete(review, draft)}
+              onApply={() => onApplyStep('canon-facts', { canonFacts: draft.canonFacts })}
+              statusLabel={getCanonFactsStatus(review, draft)}
+              title="Факты канона"
+            >
+              <StoryCompletionCodexReviewItems
+                disabled={isApplying}
+                emptyLabel="Нет предложений фактов канона."
+                fields={canonFactFieldDefinitions}
+                instructionPlaceholder="Например: сформулируй факт точнее и добавь, на что он влияет."
+                instructions={canonFactInstructions}
+                itemNoun="факт канона"
+                items={buildCanonFactRenderItems(draft.canonFacts, review.canonFacts)}
+                onActionChange={(id, action) => updateCanonFact(id, { action })}
+                onDecisionChange={(id, decision) => updateCanonFact(id, { decision })}
+                onFieldChange={(id, key, value) =>
+                  updateCanonFactResult(id, key as keyof StoryCompletionCanonFactResult, value)
+                }
+                onInstructionsChange={updateCanonFactInstructions}
+                onRegenerate={(id) => onRegenerateCanonFact(id, canonFactInstructions[id] ?? '')}
+              />
+            </StepSection>
+          </>
         ) : null}
 
         {activeSection === 'storylines' ? (
@@ -1095,12 +1106,20 @@ function StorySceneCompletionReviewStepEditor({
           statusLabel={getStorylinesStatus(review, draft)}
           title="Сюжетные линии"
         >
+          <StatusChip dotLabel="Канон" tone="info">
+            Видно нарратору как канон
+          </StatusChip>
+          <p className={styles.quiet}>
+            Одобренные сюжетные линии применяются как квест-сущности и добавляются в канонный
+            контекст нарратора — он будет их учитывать в последующих сценах.
+          </p>
           <StoryCompletionCodexReviewItems
             disabled={isApplying}
             emptyLabel="Нет предложений сюжетных линий."
             fields={storylineFieldDefinitions}
             instructionPlaceholder="Например: сделай вопрос линии острее и опиши следующий бит."
             instructions={storylineInstructions}
+            itemBadge="Видно нарратору как канон"
             itemNoun="сюжетную линию"
             items={buildStorylineRenderItems(draft.storylineUpdates, review.storylineUpdates)}
             onActionChange={(id, action) => updateStoryline(id, { action })}
@@ -1114,7 +1133,7 @@ function StorySceneCompletionReviewStepEditor({
         </StepSection>
         ) : null}
 
-        {activeSection === 'durable' && durableGroups.length > 0 ? (
+        {activeSection === 'durable' && durableChannelGroups.length > 0 ? (
           <StepSection
             actionLabel="Записать в мир"
             disabled={isApplying}
@@ -1130,42 +1149,53 @@ function StorySceneCompletionReviewStepEditor({
             statusLabel={getDurableStatus(review, draft)}
             title="Живой мир (durable)"
           >
-            {durableGroups.map((group) => (
-              <div className={styles.durableGroup} key={group.entityId}>
-                <h4 className={styles.durableGroupTitle}>{group.label}</h4>
-                {group.items.map((item) => {
-                  const channelKey = durableChannelKey(item.channel);
+            <Tabs
+              activeId={resolvedDurableChannel ?? ''}
+              ariaLabel="Каналы живого мира"
+              className={styles.durableChannelTabs ?? ''}
+              items={durableChannelGroups.map((group) => ({
+                id: group.channel,
+                label: group.label,
+                badge: `${group.approvedCount}/${group.totalCount}`,
+              }))}
+              onChange={(id) => setActiveDurableChannel(id as StoryDurableReviewChannel)}
+            />
+            <div className={styles.durableGroup}>
+              {(
+                durableChannelGroups.find((group) => group.channel === resolvedDurableChannel)
+                  ?.items ?? []
+              ).map((item) => {
+                const channelKey = durableChannelKey(item.channel);
 
-                  return (
-                    <DurableReviewItem
-                      checked={
-                        findDurableDecision(draft[channelKey], item.id) === 'approved' &&
-                        !item.skipped
-                      }
-                      detail={item.detail}
-                      disabled={isApplying || item.applied || item.skipped}
-                      instructions={durableInstructions[item.id] ?? ''}
-                      key={item.id}
-                      label={item.title}
-                      meta={[item.skipped ? 'без изменений' : item.applied ? 'записано' : '']}
-                      onCheckedChange={(decision) =>
-                        updateDurableDecision(channelKey, item.id, decision)
-                      }
-                      onInstructionsChange={(value) =>
-                        setDurableInstructions({ ...durableInstructions, [item.id]: value })
-                      }
-                      onRegenerate={() =>
-                        onRegenerateDurable(
-                          item.channel,
-                          item.id,
-                          durableInstructions[item.id] ?? '',
-                        )
-                      }
-                    />
-                  );
-                })}
-              </div>
-            ))}
+                return (
+                  <DurableReviewItem
+                    checked={
+                      findDurableDecision(draft[channelKey], item.id) === 'approved' &&
+                      !item.skipped
+                    }
+                    detail={item.detail}
+                    disabled={isApplying || item.applied || item.skipped}
+                    instructions={durableInstructions[item.id] ?? ''}
+                    key={item.id}
+                    label={item.title}
+                    meta={[
+                      `Кто: ${item.entityLabel}`,
+                      item.skipped ? 'без изменений' : item.applied ? 'записано' : '',
+                    ]}
+                    onCheckedChange={(decision) =>
+                      updateDurableDecision(channelKey, item.id, decision)
+                    }
+                    onInstructionsChange={(value) =>
+                      setDurableInstructions({ ...durableInstructions, [item.id]: value })
+                    }
+                    onRegenerate={() =>
+                      onRegenerateDurable(item.channel, item.id, durableInstructions[item.id] ?? '')
+                    }
+                    {...(item.verdict === undefined ? {} : { verdict: item.verdict })}
+                  />
+                );
+              })}
+            </div>
           </StepSection>
         ) : null}
 
@@ -1833,6 +1863,7 @@ function DurableReviewItem({
   onCheckedChange,
   onInstructionsChange,
   onRegenerate,
+  verdict,
 }: {
   readonly checked: boolean;
   readonly detail: string;
@@ -1843,6 +1874,7 @@ function DurableReviewItem({
   readonly onCheckedChange: (decision: CompletionReviewDecision) => void;
   readonly onInstructionsChange: (value: string) => void;
   readonly onRegenerate: () => void;
+  readonly verdict?: StoryDurableVerdict;
 }): JSX.Element {
   return (
     <article className={styles.reviewItem}>
@@ -1865,6 +1897,11 @@ function DurableReviewItem({
               <span key={item}>{item}</span>
             ))}
         </div>
+        {verdict === undefined ? null : (
+          <StatusChip dotLabel={durableVerdictLabel(verdict)} tone={durableVerdictTone(verdict)}>
+            {durableVerdictLabel(verdict)}
+          </StatusChip>
+        )}
       </div>
       <p className={styles.durableDetail}>{detail}</p>
       <label className={styles.fieldLabel}>
@@ -1891,6 +1928,30 @@ function DurableReviewItem({
       </div>
     </article>
   );
+}
+
+function durableVerdictLabel(verdict: StoryDurableVerdict): string {
+  if (verdict === 'correct') {
+    return 'верно';
+  }
+
+  if (verdict === 'partial') {
+    return 'частично';
+  }
+
+  return 'неверно';
+}
+
+function durableVerdictTone(verdict: StoryDurableVerdict): 'success' | 'warning' | 'danger' {
+  if (verdict === 'correct') {
+    return 'success';
+  }
+
+  if (verdict === 'partial') {
+    return 'warning';
+  }
+
+  return 'danger';
 }
 
 function durableChannelKey(channel: StoryDurableReviewChannel): CompletionReviewDurableChannel {

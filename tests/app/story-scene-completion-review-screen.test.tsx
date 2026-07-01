@@ -802,7 +802,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
-    await switchToTab('Факты канона');
+    await switchToTab('Канон');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -843,7 +843,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
-    await switchToTab('Факты канона');
+    await switchToTab('Канон');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -958,7 +958,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     });
 
     renderCompletionReviewScreen();
-    await switchToTab('Факты канона');
+    await switchToTab('Канон');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -999,7 +999,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
-    await switchToTab('Факты канона');
+    await switchToTab('Канон');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -1023,11 +1023,11 @@ describe('StorySceneCompletionReviewScreen', () => {
     const tablist = await screen.findByRole('tablist', { name: 'Разделы завершения сцены' });
     const tabs = within(tablist).getAllByRole('tab');
 
+    // One merged "Канон" tab (canon-events + canon-facts): 1 approved event + 2 approved facts = 3/3.
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       'Итог сцены1/1',
       'Память1/1',
-      'Канон1/1',
-      'Факты канона2/2',
+      'Канон3/3',
       'Сюжетные линии1/1',
       'Patch notes0/0',
     ]);
@@ -1045,7 +1045,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(screen.queryByRole('region', { name: 'Факты канона' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Сюжетные линии' })).not.toBeInTheDocument();
 
-    await switchToTab('Факты канона');
+    await switchToTab('Канон');
 
     expect(await screen.findByRole('region', { name: 'Факты канона' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Итог сцены' })).not.toBeInTheDocument();
@@ -1094,6 +1094,98 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(
       within(memorySection).queryByRole('heading', { name: 'Тема: доверие к Артему' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('merges canon events and canon facts into one "Канон" tab with both sub-blocks', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const tablist = await screen.findByRole('tablist', { name: 'Разделы завершения сцены' });
+
+    // No separate "Факты канона" tab — it lives inside the merged "Канон" tab now.
+    expect(
+      within(tablist).queryByRole('tab', { name: /^Факты канона/u }),
+    ).not.toBeInTheDocument();
+    expect(within(tablist).getByRole('tab', { name: /^Канон/u })).toBeInTheDocument();
+
+    await switchToTab('Канон');
+
+    // Both sub-blocks render inside the single canon tab panel.
+    expect(await screen.findByRole('region', { name: 'События канона' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Факты канона' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Утвердить факт канона: Тайник под крыльцом' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the empty-by-design note for canon events inside the merged canon tab', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates({ canonEvents: [] }),
+    );
+
+    renderCompletionReviewScreen();
+    await switchToTab('Канон');
+
+    const eventsSection = await screen.findByRole('region', { name: 'События канона' });
+
+    expect(within(eventsSection).getByText(/это нормально/u)).toBeInTheDocument();
+  });
+
+  it('labels storylines as narrator-visible canon (transparency), no behavior change', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+    await switchToTab('Сюжетные линии');
+
+    const storylinesSection = await screen.findByRole('region', { name: 'Сюжетные линии' });
+
+    expect(
+      within(storylinesSection).getAllByText('Видно нарратору как канон').length,
+    ).toBeGreaterThan(0);
+    expect(
+      within(storylinesSection).getByText(/добавляются в канонный контекст нарратора/u),
+    ).toBeInTheDocument();
+  });
+
+  it('splits the durable tab into channel sub-tabs and switches between them', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithDurableChanges(),
+    );
+
+    renderCompletionReviewScreen();
+    await switchToTab('Живой мир');
+
+    const channelTablist = await screen.findByRole('tablist', { name: 'Каналы живого мира' });
+    const channelTabs = within(channelTablist).getAllByRole('tab');
+
+    // Only channels with items appear, ordered attribute → relation → belief → phantom.
+    expect(channelTabs.map((tab) => tab.textContent)).toEqual([
+      'Атрибуты1/1',
+      'Связи0/1',
+      'Мнения1/1',
+      'Фантомы1/1',
+    ]);
+
+    // Attributes channel is active by default (before→after value shown).
+    expect(screen.getByText('спокойная → встревоженная')).toBeInTheDocument();
+    expect(screen.queryByText('союзник')).not.toBeInTheDocument();
+
+    fireEvent.click(within(channelTablist).getByRole('tab', { name: /^Связи/u }));
+
+    expect(screen.getByText('союзник')).toBeInTheDocument();
+    expect(screen.queryByText('спокойная → встревоженная')).not.toBeInTheDocument();
+
+    // Phantoms channel badges a false impression against the truth snapshot.
+    fireEvent.click(within(channelTablist).getByRole('tab', { name: /^Фантомы/u }));
+
+    const phantomItem = screen.getByText(/Узнал: Бен · роль/u).closest('article');
+    expect(phantomItem).not.toBeNull();
+    expect(within(phantomItem as HTMLElement).getByText('неверно')).toBeInTheDocument();
   });
 
   it('shows an empty state when there is no pending completion review', async () => {
@@ -1253,6 +1345,86 @@ function completionReviewWithMemoryReflections(
         },
         decision: 'approved',
         supersededMemoryItemIds: [],
+      },
+    ],
+    ...overrides,
+  });
+}
+
+function completionReviewWithDurableChanges(
+  overrides: Partial<CompletionReview> = {},
+): CompletionReview {
+  return completionReview({
+    attributeChanges: [
+      {
+        id: 'attr-1',
+        action: 'update',
+        existingAttributeValue: 'спокойная',
+        result: {
+          entityId: 'anna',
+          entityLabel: 'Анна',
+          attributeKey: 'mood',
+          value: 'встревоженная',
+          visibility: 'public',
+          note: '',
+        },
+        decision: 'approved',
+      },
+    ],
+    relationChanges: [
+      {
+        id: 'rel-1',
+        relation: 'new',
+        action: 'create',
+        existingRelation: null,
+        result: {
+          sourceEntityId: 'anna',
+          targetEntityId: 'ben',
+          sourceLabel: 'Анна',
+          targetLabel: 'Бен',
+          relationType: 'союзник',
+          strength: 3,
+          visibility: 'assistant-visible',
+          note: '',
+        },
+        decision: 'rejected',
+      },
+    ],
+    beliefChanges: [
+      {
+        id: 'belief-1',
+        action: 'create',
+        result: {
+          holderEntityId: 'ben',
+          holderLabel: 'Бен',
+          targetEntityId: 'anna',
+          targetLabel: 'Анна',
+          kind: 'sentiment',
+          stateKey: 'доверие',
+          summary: 'Бен доверяет Анне.',
+          confidence: 0.7,
+          note: '',
+        },
+        decision: 'approved',
+      },
+    ],
+    phantomChanges: [
+      {
+        id: 'phantom-1',
+        action: 'create',
+        result: {
+          holderEntityId: 'anna',
+          holderLabel: 'Анна',
+          targetEntityId: 'ben',
+          targetLabel: 'Бен',
+          attributeKey: 'роль',
+          attributeLabel: '',
+          summary: 'Анна уверена, что Бен — простой матрос.',
+          confidence: 0.7,
+          note: '',
+          truthValue: 'капитан',
+        },
+        decision: 'approved',
       },
     ],
     ...overrides,

@@ -473,6 +473,10 @@
   font-size: 0.82rem;
 }
 
+.durableChannelTabs {
+  margin-bottom: 4px;
+}
+
 .durableGroup {
   display: grid;
   gap: 8px;
