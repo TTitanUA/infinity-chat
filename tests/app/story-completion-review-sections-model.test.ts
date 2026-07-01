@@ -1,6 +1,10 @@
 import {
+  type StoryCompletionAttributeChange,
+  type StoryCompletionBeliefChange,
   type StoryCompletionCanonFact,
   type StoryCompletionMemoryPromotion,
+  type StoryCompletionPhantomChange,
+  type StoryCompletionRelationChange,
   type StoryCompletionReviewPacket,
   type StoryCompletionStorylineUpdate,
   storyCompletionReviewPacketSchema,
@@ -143,6 +147,50 @@ describe('story completion review sections model', () => {
       counterLabel: 'Итог сцены: 0/1 выбрано',
     });
   });
+
+  it('counts phantoms in the durable section total alongside the other three channels', () => {
+    const review = reviewPacket({
+      relationChanges: [relationChange({ id: 'rel-1', decision: 'rejected' })],
+      attributeChanges: [
+        attributeChange({ id: 'attr-1' }),
+        attributeChange({ id: 'attr-2' }),
+      ],
+      beliefChanges: [beliefChange({ id: 'belief-1' })],
+      phantomChanges: [
+        phantomChange({ id: 'phantom-1' }),
+        phantomChange({ id: 'phantom-2', decision: 'rejected' }),
+      ],
+    });
+
+    const durableSection = buildCompletionReviewSections(review).find(
+      (section) => section.id === 'durable',
+    );
+
+    // 1 relation + 2 attributes + 1 belief + 2 phantoms = 6 total; approved = 2 attr + 1 belief + 1 phantom = 4.
+    expect(durableSection).toMatchObject({
+      title: 'Живой мир',
+      approvedCount: 4,
+      totalCount: 6,
+      counterLabel: 'Живой мир: 4/6 выбрано',
+    });
+    // Base packet: 1 scene summary + 1 memory + 1 canon-event approved, plus the 4 durable above.
+    expect(countApprovedCompletionReviewItems(review)).toBe(7);
+  });
+
+  it('still shows the durable section for a phantom-only review', () => {
+    const review = reviewPacket({
+      phantomChanges: [phantomChange({ id: 'phantom-only-1' })],
+    });
+
+    const sections = buildCompletionReviewSections(review);
+    const durableSection = sections.find((section) => section.id === 'durable');
+
+    expect(durableSection).toMatchObject({
+      approvedCount: 1,
+      totalCount: 1,
+      counterLabel: 'Живой мир: 1/1 выбрано',
+    });
+  });
 });
 
 function reviewPacket(
@@ -270,5 +318,88 @@ function memoryPromotion(
     },
     decision: 'approved',
     ...overrides,
+  };
+}
+
+function relationChange(
+  overrides: { id: string; decision?: 'approved' | 'rejected' },
+): StoryCompletionRelationChange {
+  return {
+    id: overrides.id,
+    relation: 'new',
+    action: 'create',
+    existingRelation: null,
+    result: {
+      sourceEntityId: 'anna',
+      targetEntityId: 'ben',
+      sourceLabel: 'Анна',
+      targetLabel: 'Бен',
+      relationType: 'союзник',
+      reachJson: { all: true, holders: [] },
+      note: '',
+    },
+    decision: overrides.decision ?? 'approved',
+  };
+}
+
+function attributeChange(
+  overrides: { id: string; decision?: 'approved' | 'rejected' },
+): StoryCompletionAttributeChange {
+  return {
+    id: overrides.id,
+    action: 'update',
+    existingAttributeValue: 'спокойная',
+    result: {
+      entityId: 'anna',
+      entityLabel: 'Анна',
+      attributeKey: 'mood',
+      value: 'встревоженная',
+      visibility: 'public',
+      note: '',
+    },
+    decision: overrides.decision ?? 'approved',
+  };
+}
+
+function beliefChange(
+  overrides: { id: string; decision?: 'approved' | 'rejected' },
+): StoryCompletionBeliefChange {
+  return {
+    id: overrides.id,
+    action: 'create',
+    result: {
+      holderEntityId: 'ben',
+      holderLabel: 'Бен',
+      targetEntityId: 'anna',
+      targetLabel: 'Анна',
+      kind: 'sentiment',
+      stateKey: 'доверие',
+      summary: 'Бен доверяет Анне.',
+      confidence: 0.7,
+      note: '',
+    },
+    decision: overrides.decision ?? 'approved',
+  };
+}
+
+function phantomChange(
+  overrides: { id: string; decision?: 'approved' | 'rejected' },
+): StoryCompletionPhantomChange {
+  return {
+    id: overrides.id,
+    action: 'create',
+    result: {
+      holderEntityId: 'anna',
+      holderLabel: 'Анна',
+      targetEntityId: 'ben',
+      targetLabel: 'Бен',
+      attributeKey: 'роль',
+      attributeLabel: '',
+      summary: 'Анна уверена, что Бен — простой матрос.',
+      confidence: 0.7,
+      note: '',
+      truthValue: 'капитан',
+    },
+    decision: overrides.decision ?? 'approved',
   };
 }

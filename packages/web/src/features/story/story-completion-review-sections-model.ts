@@ -32,6 +32,7 @@ export type CompletionReviewSectionInput = {
   readonly relationChanges?: readonly CompletionReviewDecisionItem[];
   readonly attributeChanges?: readonly CompletionReviewDecisionItem[];
   readonly beliefChanges?: readonly CompletionReviewDecisionItem[];
+  readonly phantomChanges?: readonly CompletionReviewDecisionItem[];
   readonly patchNotes: readonly CompletionReviewDecisionItem[];
 };
 
@@ -135,6 +136,7 @@ function collectDurableItems(
     ...(review.relationChanges ?? []),
     ...(review.attributeChanges ?? []),
     ...(review.beliefChanges ?? []),
+    ...(review.phantomChanges ?? []),
   ];
 }
 

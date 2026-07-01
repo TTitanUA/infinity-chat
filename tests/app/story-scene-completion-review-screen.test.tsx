@@ -1158,6 +1158,15 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+
+    // The durable tab badge must include phantoms: 1 attr + 1 rel + 1 belief + 1 phantom = 4 total,
+    // approved = attr + belief + phantom = 3 (the relation is rejected). Regression guard for the
+    // phantom-undercount bug.
+    const mainTablist = await screen.findByRole('tablist', { name: 'Разделы завершения сцены' });
+    expect(
+      within(mainTablist).getByRole('tab', { name: /^Живой мир/u }).textContent,
+    ).toBe('Живой мир3/4');
+
     await switchToTab('Живой мир');
 
     const channelTablist = await screen.findByRole('tablist', { name: 'Каналы живого мира' });
