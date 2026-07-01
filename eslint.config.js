@@ -26,6 +26,7 @@ export default tseslint.config(
       'scripts/**/*.mjs',
       'src/main/**/*.ts',
       'packages/server/src/**/*.ts',
+      'packages/story-cli/src/**/*.ts',
       'src/preload/**/*.ts',
     ],
     languageOptions: {

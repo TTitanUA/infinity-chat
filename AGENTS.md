@@ -67,6 +67,39 @@
   используй MCP Context7: сначала `resolve-library-id`, затем `query-docs`.
 - Не используй `ctx7` CLI, `npx ctx7@latest` или shell-команды Context7 для поиска документации.
 
+## Headless-управление
+
+Приложение можно полностью водить без браузера/Electron — напрямую по HTTP-контракту сервера
+(`packages/server`, порт `17010` в Docker-деве).
+
+- **Identity**: каждый вызов `window.infinity.<domain>.<method>(payload)` из SPA — это ровно
+  `POST http://127.0.0.1:17010/rpc/<domain>:<method>` с телом `payload` (JSON). Например,
+  `window.infinity.storyCodex.createEntity(p)` ≡ `POST /rpc/storyCodex:createEntity`. Список каналов и
+  их Zod-контракты — `packages/shared/src/ipc/contracts.ts` (`ipcContracts`), экспортируется из
+  `@infinity/shared/ipc`.
+- Ответ — `IpcEnvelope`: `{ok:true, data}` или `{ok:false, error:{code,message,...}}` (HTTP 200 даже при
+  `ok:false`; 401 — неверный токен, 404 — неизвестный канал). Каналы без payload шлют запрос **без
+  тела** (сервер ждёт `undefined`, а не `null`).
+- **Стриминговые каналы** (chat/story-ход) отвечают `text/event-stream`: кадры разделены `\n\n`, каждый
+  либо `event: stream` (промежуточная дельта), либо финальный `event: result` (полный `IpcEnvelope`).
+  Точный список — `packages/server/src/http/streaming-channels.ts` (`STREAMING_CHANNELS`); среди них
+  `storyRuntime:sendTurn` — отправка хода сцены.
+- **Трассировка хода**: `messageTraces:get` (`{ sessionId, assistantMessageId }`) возвращает граф хода
+  (узлы по стадиям: `storyRetrieval`, `storyPlanner`, `storyNpcAgent` на каждого НПС-реактора,
+  `storyWriter`, `storySceneExtraction`, `storyPsycheExtraction`) со статусами и деталями — включая
+  причину ошибки, если стадия упала.
+- **CLI-обёртка**: `packages/story-cli` (`@infinity/story-cli`, TS-раннер `tsx`, без билд-шага).
+  Запуск: `npm run story -- <команда> [аргументы]`. Переменные окружения: `INFINITY_RPC_URL` (по
+  умолчанию `http://127.0.0.1:17010`), `INFINITY_API_TOKEN` (bearer-токен, если сервер его требует).
+  Команды: `describe [channel]` (список каналов / JSON-схема входа-выхода), `doctor [--project P]`
+  (здоровье конфигурации: провайдер/модели/reranker/сервер), `project new --title T [--template X]`,
+  `char add --project P --name N [--role/--personality/--secret]`, `rel add --project P --from A --to B
+  --type T [--secret]`, `scene new --project P --title T --present a,b,c [--location/--opening/--max-
+  reactors]`, `play --project P --session S "<текст>"` (ход + прозы + трасса), `trace --session S
+  --message M`, `rpc <channel> <json|@file.json>` (сырой escape hatch; `@file.json` — обход
+  проблем с кириллицей в кавычках шелла). Это основной канал обнаружения инструмента — если нужно
+  проверить/подготовить сцену без браузера, используй именно `story-cli`, а не поднимай Electron/SPA.
+
 ## kb-mcp routing
 
 - Codex не advertise MCP `roots`, поэтому kb-mcp не может автоматически определить текущий проект.
