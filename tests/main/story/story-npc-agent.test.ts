@@ -118,6 +118,52 @@ describe('runStoryNpcAgent', () => {
     expect(everyMessage).toContain('Артём → Алина: брат/сестра');
   });
 
+  it('renders an addressed private aside distinctly from the public visible action', async () => {
+    const adapter = adapterReturning(JSON.stringify({ line: 'Поняла.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      playerAside: { mode: 'addressed', text: 'Ольга сказала, что маяк тушили вручную.' },
+    });
+
+    const everyMessage = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(everyMessage).toContain('Тебе вполголоса (не слышат другие): Ольга сказала, что маяк тушили вручную.');
+  });
+
+  it('renders an observed private aside as the pre-redacted observation sentence, without the private text', async () => {
+    const adapter = adapterReturning(JSON.stringify({ line: 'Ты чего шепчешься?' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      playerAside: { mode: 'observed', text: 'Игрок вполголоса говорит с Анна — слов не разобрать.' },
+    });
+
+    const everyMessage = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(everyMessage).toContain('Игрок вполголоса говорит с Анна — слов не разобрать.');
+    expect(everyMessage).not.toContain('Тебе вполголоса');
+  });
+
+  it('omits any aside line when playerAside is not provided', async () => {
+    const adapter = adapterReturning(JSON.stringify({ line: 'Доброе утро.' }));
+
+    await runStoryNpcAgent(baseInput(adapter));
+
+    const everyMessage = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(everyMessage).not.toContain('вполголоса');
+  });
+
   it('guards against self-addressing: forbids it in the role rules and marks own lines in the recent transcript', async () => {
     let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
     const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));

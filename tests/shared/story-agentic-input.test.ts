@@ -8,6 +8,7 @@ describe('story agentic input split', () => {
       playerAction: 'Я ставлю чашку на стол.',
       playerSelfReport: '',
       oocDirective: '',
+      privateAsides: [],
     });
   });
 
@@ -17,6 +18,7 @@ describe('story agentic input split', () => {
       playerAction: '',
       playerSelfReport: '',
       oocDirective: 'Сделай сцену тише.',
+      privateAsides: [],
     });
   });
 
@@ -30,6 +32,7 @@ describe('story agentic input split', () => {
       playerAction: 'Я улыбаюсь Максу.',
       playerSelfReport: '',
       oocDirective: 'Подтолкни Лену к ревности, но пусть скрывает.',
+      privateAsides: [],
     });
   });
 
@@ -43,6 +46,7 @@ describe('story agentic input split', () => {
       playerAction: 'Я молчу.',
       playerSelfReport: '',
       oocDirective: 'Удержать паузу.\nМакс не должен прямо признаться.',
+      privateAsides: [],
     });
   });
 
@@ -57,6 +61,7 @@ describe('story agentic input split', () => {
       playerAction: 'Я открываю дверь.',
       playerSelfReport: 'Я не показываю Максу, что начинаю ему доверять.',
       oocDirective: 'Держи сцену тихой.',
+      privateAsides: [],
     });
   });
 
@@ -66,6 +71,7 @@ describe('story agentic input split', () => {
       playerAction: '',
       playerSelfReport: 'Я боюсь, но не показываю этого.',
       oocDirective: '',
+      privateAsides: [],
     });
   });
 
@@ -79,6 +85,7 @@ describe('story agentic input split', () => {
       playerAction: 'Я отвожу взгляд.',
       playerSelfReport: 'Я начинаю доверять Максу.\nНо все еще жду подвоха.',
       oocDirective: '',
+      privateAsides: [],
     });
   });
 
@@ -88,5 +95,40 @@ describe('story agentic input split', () => {
     expect(split.playerAction).toBe('Я смотрю на Макса.');
     expect(split.playerAction).not.toContain('(Я:');
     expect(split.playerSelfReport).toBe('Я верю ему.');
+  });
+
+  it('extracts a single private aside addressed to a named character', () => {
+    const split = splitStoryAgenticInput(
+      'Марк отводит Эльзу к окну. (Приватно Эльза: Ольга сказала, что маяк тушили вручную — я тебе верю.)',
+    );
+
+    expect(split.playerAction).toBe('Марк отводит Эльзу к окну.');
+    expect(split.playerAction).not.toContain('Приватно');
+    expect(split.privateAsides).toEqual([
+      { addressee: 'Эльза', text: 'Ольга сказала, что маяк тушили вручную — я тебе верю.' },
+    ]);
+  });
+
+  it('extracts multiple private asides in order', () => {
+    const split = splitStoryAgenticInput(
+      '(Приватно Эльза: Не говори Максу.)\nЯ киваю всем.\n(Приватно Макс: На самом деле я тебе не доверяю.)',
+    );
+
+    expect(split.playerAction).toBe('Я киваю всем.');
+    expect(split.privateAsides).toEqual([
+      { addressee: 'Эльза', text: 'Не говори Максу.' },
+      { addressee: 'Макс', text: 'На самом деле я тебе не доверяю.' },
+    ]);
+  });
+
+  it('coexists with (OOC:) and (Я:) channels in the same input', () => {
+    const split = splitStoryAgenticInput(
+      'Я вхожу в комнату.\n(Я: Мне страшно.)\n(OOC: ускорь сцену)\n(Приватно Эльза: маяк тушили вручную)',
+    );
+
+    expect(split.playerAction).toBe('Я вхожу в комнату.');
+    expect(split.playerSelfReport).toBe('Мне страшно.');
+    expect(split.oocDirective).toBe('ускорь сцену');
+    expect(split.privateAsides).toEqual([{ addressee: 'Эльза', text: 'маяк тушили вручную' }]);
   });
 });

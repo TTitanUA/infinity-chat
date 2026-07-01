@@ -305,6 +305,9 @@ export async function prepareStoryV2Turn(input: {
     perceptionLogByEntityId,
     goalsByEntityId,
     maxReactors: input.sceneSetup.sceneDirection.maxReactors,
+    // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-
+    // наблюдения «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.
+    playerRoleEntityId: input.sceneSetup.playerRoleEntityId,
   });
 }
 

@@ -21,6 +21,7 @@ const INPUT_SPLIT: StoryAgenticInputSplit = {
   playerAction: 'спрашиваю Анну про записку',
   playerSelfReport: '',
   oocDirective: '',
+  privateAsides: [],
 };
 
 const ENTITY_LABELS = new Map([

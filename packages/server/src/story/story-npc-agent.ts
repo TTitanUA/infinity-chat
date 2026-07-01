@@ -56,6 +56,14 @@ export type StoryNpcAgentOutcome = {
   readonly error?: string;
 };
 
+// Приватный асайд игрока (`(Приватно <Адресат>: ...)`, in-scene firewall): 'addressed' — этот НПС и
+// есть адресат (получает полный приватный текст); 'observed' — асайд был, но не ему (получает
+// заранее отредактированную фразу-наблюдение, полного текста не видит).
+export type StoryNpcAgentPlayerAside = {
+  readonly mode: 'addressed' | 'observed';
+  readonly text: string;
+};
+
 // Локалка — зона повышенного рендома: она плохо держит строгую JSON-схему (особенно вложенные
 // psycheSignals). Поэтому парсинг максимально прощающий: любой JSON-объект даёт валидный выход
 // (поля коэрсятся, синонимы ключей принимаются, кривые psycheSignals best-effort отбрасываются).
@@ -174,6 +182,9 @@ export async function runStoryNpcAgent(input: {
   readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
+  // Приватный асайд игрока, адресованный именно этому НПС ('addressed') или редактированное
+  // наблюдение о чужом асайде ('observed'). Omit — асайдов в этот ход не было вовсе.
+  readonly playerAside?: StoryNpcAgentPlayerAside;
   readonly beatHint: string | null;
   readonly initiative: boolean;
   readonly recentTranscript: string;
@@ -280,6 +291,7 @@ function buildStoryNpcAgentMessages(input: {
   readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
+  readonly playerAside?: StoryNpcAgentPlayerAside;
   readonly beatHint: string | null;
   readonly initiative: boolean;
   readonly recentTranscript: string;
@@ -434,6 +446,14 @@ function buildStoryNpcAgentMessages(input: {
   }
 
   userLines.push('', `Сейчас игрок: ${input.stimulus.visibleAction || '—'}`);
+
+  // Приватный асайд (in-scene firewall): 'addressed' — этому НПС тихо сказали что-то отдельно;
+  // 'observed' — асайд шёл кому-то другому, этот НПС видит только редактированное наблюдение.
+  if (input.playerAside?.mode === 'addressed') {
+    userLines.push(`Тебе вполголоса (не слышат другие): ${input.playerAside.text}`);
+  } else if (input.playerAside?.mode === 'observed') {
+    userLines.push(input.playerAside.text);
+  }
 
   const ancestorLines = formatStoryAncestorOutputLines(input.ancestorPublicOutputs, labelOf);
 

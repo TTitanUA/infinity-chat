@@ -39,10 +39,12 @@ import {
   type StoryRerankerSelection,
 } from './story-reranker';
 import {
+  resolveStoryAsideAddressee,
   runStoryScenePlanner,
   selectStoryReactorCandidates,
   type StoryActiveNpc,
 } from './story-v2-planner';
+import type { StoryNpcAgentPlayerAside } from './story-npc-agent';
 import { buildStoryWriterRerankQuery, buildStoryWriterTurnInstruction } from './story-writer';
 
 /**
@@ -145,6 +147,9 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly topK?: number;
   // № 4/B2: потолок реакторов на ход (настройка сцены `sceneDirection.maxReactors`).
   readonly maxReactors?: number;
+  // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-наблюдения
+  // «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.
+  readonly playerRoleEntityId?: string | null;
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
   assertStoryRerankerSelection(input.rerankerSelection);
@@ -184,15 +189,68 @@ export async function runStoryTurnV2Pipeline(input: {
     relations: input.relations,
   });
 
-  const { presentNpcEntityIds, addressedEntityIds } = selectStoryReactorCandidates({
-    npcs: input.npcs.map((npc) => ({
-      entityId: npc.entityId,
-      names: npc.names,
-      initiative: npc.persona.initiative,
-    })),
-    present: shared.present,
-    visibleAction: stimulus.visibleAction,
-  });
+  // Приватный асайд (`(Приватно <Адресат>: ...)`, in-scene firewall): резолвим сырой адресат в
+  // present-НПС детерминированным матчем. Резолвленные асайды идут ТОЛЬКО в приватный playerAside
+  // своего адресата + всеведущему писателю; нерезолвленные (адресат не найден среди present) —
+  // fail-open: их текст уходит в ПУБЛИЧНОЕ действие, чтобы информация не потерялась молча.
+  const presentNpcsForAside = input.npcs.filter((npc) => shared.present.includes(npc.entityId));
+  const resolvedAsides: {
+    readonly addresseeEntityIds: string[];
+    readonly addresseeLabels: string[];
+    readonly text: string;
+  }[] = [];
+  const unresolvedAsideTexts: string[] = [];
+
+  for (const aside of input.inputSplit.privateAsides) {
+    const addresseeEntityIds = resolveStoryAsideAddressee(aside.addressee, presentNpcsForAside);
+
+    if (addresseeEntityIds.length === 0) {
+      unresolvedAsideTexts.push(aside.text);
+      continue;
+    }
+
+    resolvedAsides.push({
+      addresseeEntityIds,
+      addresseeLabels: addresseeEntityIds.map(
+        (entityId) => npcByEntityId.get(entityId)?.label ?? entityId,
+      ),
+      text: aside.text,
+    });
+  }
+
+  const unresolvedAsideText = unresolvedAsideTexts.join('\n');
+  // Эффективное ПУБЛИЧНОЕ действие: видимое действие игрока + текст нерезолвленных асайдов
+  // (fail-open). Приватный текст резолвленных асайдов сюда НЕ попадает.
+  const effectivePublicVisibleAction = [stimulus.visibleAction, unresolvedAsideText]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .join('\n');
+  const forcedAsideAddresseeIds = [
+    ...new Set(resolvedAsides.flatMap((aside) => aside.addresseeEntityIds)),
+  ];
+  const allAsideAddresseeLabels = resolvedAsides.flatMap((aside) => aside.addresseeLabels);
+  const playerLabel =
+    (input.playerRoleEntityId ? input.entityLabels?.get(input.playerRoleEntityId) : undefined) ??
+    'Игрок';
+  // Публичный стимул для планировщика/реранка/каждого НПС: та же oocDirective, но visibleAction
+  // подменён на эффективный публичный (с добавленным нерезолвленным асайдом, без приватного текста).
+  const publicStimulus = { ...stimulus, visibleAction: effectivePublicVisibleAction };
+
+  const { presentNpcEntityIds, addressedEntityIds: namedAddressedEntityIds } =
+    selectStoryReactorCandidates({
+      npcs: input.npcs.map((npc) => ({
+        entityId: npc.entityId,
+        names: npc.names,
+        initiative: npc.persona.initiative,
+      })),
+      present: shared.present,
+      visibleAction: effectivePublicVisibleAction,
+    });
+  // Приватно адресованные — гарантированный пол реакции (как и названные по имени): к тебе
+  // обратились приватно ⇒ ты обязан отреагировать.
+  const addressedEntityIds = [
+    ...new Set([...namedAddressedEntityIds, ...forcedAsideAddresseeIds]),
+  ];
   const presentNpcs: StoryActiveNpc[] = presentNpcEntityIds.map((entityId) => ({
     entityId,
     label: npcByEntityId.get(entityId)?.label ?? entityId,
@@ -208,7 +266,7 @@ export async function runStoryTurnV2Pipeline(input: {
     model: input.model,
     settings: input.settings,
     plannerView: selectStoryPlannerSceneView(shared),
-    stimulus,
+    stimulus: publicStimulus,
     presentNpcs,
     addressedEntityIds,
     ...(input.maxReactors === undefined ? {} : { maxReactors: input.maxReactors }),
@@ -228,7 +286,7 @@ export async function runStoryTurnV2Pipeline(input: {
         currentThought: npcByEntityId.get(entityId)?.currentThought ?? null,
         drive: npcByEntityId.get(entityId)?.drive ?? null,
         beatHint: planner.beatHint,
-        visibleAction: stimulus.visibleAction,
+        visibleAction: publicStimulus.visibleAction,
         addressees: collectStoryAddressees(input.npcs, entityId),
       }),
     ]),
@@ -288,6 +346,20 @@ export async function runStoryTurnV2Pipeline(input: {
       (rerankByEntityId.get(entityId)?.selected ?? []).map((entry) => entry.candidate),
     );
     let npcTrace: StoryStageTrace | null = null;
+    // Приватный асайд для ЭТОГО НПС: адресован ему → полный текст (приватно); никому из адресованных
+    // не является он, но асайды были → редактированное наблюдение (слов не разобрать); иначе — omit.
+    const asidesForThisNpc = resolvedAsides.filter((aside) =>
+      aside.addresseeEntityIds.includes(entityId),
+    );
+    const playerAside: StoryNpcAgentPlayerAside | undefined =
+      asidesForThisNpc.length > 0
+        ? { mode: 'addressed', text: asidesForThisNpc.map((aside) => aside.text).join('\n') }
+        : resolvedAsides.length > 0
+          ? {
+              mode: 'observed',
+              text: `${playerLabel} вполголоса говорит с ${[...new Set(allAsideAddresseeLabels)].join(', ')} — слов не разобрать.`,
+            }
+          : undefined;
 
     const outcome = await runStoryNpcAgent({
       adapter: input.adapter,
@@ -304,7 +376,8 @@ export async function runStoryTurnV2Pipeline(input: {
       topK: topKCandidates,
       relationFacts: input.relationFactsByEntityId?.get(entityId) ?? [],
       ancestorPublicOutputs,
-      stimulus,
+      stimulus: publicStimulus,
+      ...(playerAside === undefined ? {} : { playerAside }),
       beatHint: planner.beatHint,
       initiative: node?.initiative ?? false,
       recentTranscript: input.recentTranscript,
@@ -334,10 +407,20 @@ export async function runStoryTurnV2Pipeline(input: {
     .map((entityId) => publicByEntityId.get(entityId))
     .filter((output): output is StoryNpcPublicOutput => output !== undefined);
 
+  // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
+  // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.
+  const writerOmniscientVisibleAction = [
+    publicStimulus.visibleAction,
+    ...resolvedAsides.map((aside) => `\n[Приватно, ${aside.addresseeLabels.join(', ')}]: ${aside.text}`),
+  ]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .join('\n');
+  const writerStimulus = { ...publicStimulus, visibleAction: writerOmniscientVisibleAction };
   const writerRerankQuery = buildStoryWriterRerankQuery({
     beatHint: planner.beatHint,
     present: shared.present,
-    visibleAction: stimulus.visibleAction,
+    visibleAction: writerOmniscientVisibleAction,
   });
   const writerRerank = await input.reranker.rerank({
     // Писатель всеведущ и реранкает нескоупленный пул, но секретные кандидаты (приватные связи —
@@ -352,7 +435,7 @@ export async function runStoryTurnV2Pipeline(input: {
     sceneView: selectStoryWriterSceneView(shared),
     topK: writerRerank.selected.map((entry) => entry.candidate),
     npcPublicOutputs,
-    stimulus,
+    stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
   });

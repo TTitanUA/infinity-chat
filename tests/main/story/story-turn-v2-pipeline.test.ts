@@ -60,6 +60,7 @@ const INPUT_SPLIT: StoryAgenticInputSplit = {
   playerAction: 'я вхожу на кухню',
   playerSelfReport: '',
   oocDirective: '',
+  privateAsides: [],
 };
 
 function passthroughReranker(): StoryReranker {
@@ -233,6 +234,7 @@ describe('runStoryTurnV2Pipeline', () => {
         playerAction: 'я увожу Анну',
         playerSelfReport: '',
         oocDirective: 'Макс ушёл, мы остались вдвоём',
+        privateAsides: [],
       },
       // hero — игрок (не в npcs); anna+max — НПС.
       npcs: [npc('anna', 'Анна'), npc('max', 'Макс')],
@@ -249,6 +251,92 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['anna']);
     // OOC-интерпретатор (1) + один агент НПС (1); планировщик короткозамкнут (≤1 НПС).
     expect(adapter.completeChat).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes a private aside only to its resolved addressee; other reactors get a redacted observation', async () => {
+    // Асайд «(Приватно Анна: ...)» резолвится в anna (present-НПС). Планировщик отвечает обоими
+    // реакторами (anna, max), чтобы проверить и addressed-, и observed-ветку playerAside.
+    const adapter = adapterReturning(
+      JSON.stringify({
+        dag: [
+          { npcEntityId: 'anna', dependsOn: [] },
+          { npcEntityId: 'max', dependsOn: [] },
+        ],
+        beatHint: null,
+      }),
+      JSON.stringify({ line: 'Поняла.' }),
+      JSON.stringify({ line: 'Ты чего шепчешься?' }),
+    );
+    const reranker = passthroughReranker();
+
+    await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      inputSplit: {
+        rawInput:
+          'Марк отводит Анну к окну. (Приватно Анна: Ольга сказала, что маяк тушили вручную — я тебе верю.)',
+        playerAction: 'Марк отводит Анну к окну.',
+        playerSelfReport: '',
+        oocDirective: '',
+        privateAsides: [
+          { addressee: 'Анна', text: 'Ольга сказала, что маяк тушили вручную — я тебе верю.' },
+        ],
+      },
+      entityLabels: new Map([
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+      ]),
+    });
+
+    const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+    // Порядок вызовов: планировщик (0), затем НПС-агенты в порядке orderedEntityIds (anna, max).
+    const annaMessages = (calls[1]?.[0] as { messages: { content: string }[] }).messages
+      .map((message) => message.content)
+      .join('\n');
+    const maxMessages = (calls[2]?.[0] as { messages: { content: string }[] }).messages
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(annaMessages).toContain('Тебе вполголоса (не слышат другие):');
+    expect(annaMessages).toContain('Ольга сказала, что маяк тушили вручную — я тебе верю.');
+
+    expect(maxMessages).not.toContain('Ольга сказала, что маяк тушили вручную');
+    expect(maxMessages).toContain('вполголоса говорит с Анна');
+    expect(maxMessages).toContain('слов не разобрать');
+
+    // Приватный текст не должен просочиться в публичное действие, переданное планировщику/реранку.
+    expect(maxMessages).not.toContain('Тебе вполголоса');
+  });
+
+  it('fails open: an aside addressed to nobody present is folded into the public visible action', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),
+      JSON.stringify({ line: 'Кто здесь?' }),
+    );
+    const reranker = passthroughReranker();
+
+    await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      shared: { ...SHARED, present: ['anna'] },
+      npcs: [npc('anna', 'Анна')],
+      inputSplit: {
+        rawInput: 'Я оглядываюсь. (Приватно Незнакомец: ты следующий.)',
+        playerAction: 'Я оглядываюсь.',
+        playerSelfReport: '',
+        oocDirective: '',
+        privateAsides: [{ addressee: 'Незнакомец', text: 'ты следующий.' }],
+      },
+    });
+
+    // Один present-НПС → планировщик короткозамкнут (нет своего вызова модели): единственный вызов —
+    // сам агент Анны.
+    const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+    const annaMessages = (calls[0]?.[0] as { messages: { content: string }[] }).messages
+      .map((message) => message.content)
+      .join('\n');
+
+    // Нерезолвленный асайд ушёл в публичное действие (fail-open), а не потерялся молча.
+    expect(annaMessages).toContain('ты следующий.');
+    expect(annaMessages).not.toContain('Тебе вполголоса');
   });
 
   it('fails loud when no reranker is configured', async () => {

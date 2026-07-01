@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import {
   normalizeStoryReactorPlan,
+  resolveStoryAsideAddressee,
   resolveStoryReactorCap,
   runStoryScenePlanner,
   sanitizeStoryPlannerRaw,
@@ -89,6 +90,46 @@ describe('selectStoryReactorCandidates', () => {
         visibleAction: 'Призрак, ты тут?',
       }),
     ).toEqual({ presentNpcEntityIds: ['anna'], addressedEntityIds: [] });
+  });
+});
+
+describe('resolveStoryAsideAddressee', () => {
+  const npcs = [
+    { entityId: 'elza', names: ['Эльза'] },
+    { entityId: 'olga', names: ['Ольга'] },
+    { entityId: 'max', names: ['Макс'] },
+  ];
+
+  it('matches the nominative form verbatim', () => {
+    expect(resolveStoryAsideAddressee('Эльза', npcs)).toEqual(['elza']);
+  });
+
+  it('matches dative declension («Эльзе»)', () => {
+    expect(resolveStoryAsideAddressee('Эльзе', npcs)).toEqual(['elza']);
+  });
+
+  it('matches accusative declension («Эльзу»)', () => {
+    expect(resolveStoryAsideAddressee('Эльзу', npcs)).toEqual(['elza']);
+  });
+
+  it('matches instrumental declension («Эльзой»)', () => {
+    expect(resolveStoryAsideAddressee('Эльзой', npcs)).toEqual(['elza']);
+  });
+
+  it('matches a different declined name («Ольге» → «Ольга»)', () => {
+    expect(resolveStoryAsideAddressee('Ольге', npcs)).toEqual(['olga']);
+  });
+
+  it('is case- and ё-insensitive', () => {
+    expect(resolveStoryAsideAddressee('ЭЛЬЗОЙ', npcs)).toEqual(['elza']);
+  });
+
+  it('returns empty when nobody matches', () => {
+    expect(resolveStoryAsideAddressee('Незнакомец', npcs)).toEqual([]);
+  });
+
+  it('returns empty for a too-short addressee token (noise guard)', () => {
+    expect(resolveStoryAsideAddressee('Эх', npcs)).toEqual([]);
   });
 });
 

@@ -170,6 +170,7 @@ export async function createStoryNarratorResponse(input: {
     playerAction: inputProjection.playerAction,
     playerSelfReport: inputProjection.playerSelfReport,
     oocDirective: inputProjection.oocDirective,
+    privateAsides: inputProjection.privateAsides,
   };
   const agenticActors = readStoryAgenticActors(preparedSceneContext.sceneSetup);
   const isAgenticRuntime = hasStoryAgenticActors(preparedSceneContext.sceneSetup);

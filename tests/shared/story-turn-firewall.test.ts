@@ -24,6 +24,7 @@ describe('player public stimulus (firewall)', () => {
       playerAction: 'я улыбаюсь',
       playerSelfReport: 'на самом деле боюсь',
       oocDirective: 'ускорь сцену',
+      privateAsides: [],
     });
 
     expect(stimulus).toEqual({ visibleAction: 'я улыбаюсь', oocDirective: 'ускорь сцену' });

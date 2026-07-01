@@ -81,6 +81,46 @@ export function selectStoryReactorCandidates(input: {
   };
 }
 
+// Приватный асайд (`(Приватно <Адресат>: ...)`) даёт адресата СЫРОЙ строкой — резолвим её в present-
+// НПС детерминированным стемминг-матчем (без LLM). Склонения кириллицы регулярны настолько, что
+// «отбросить пару последних букв» ловит большинство падежей: «Эльзе»/«Эльзу»/«Эльзой» → «Эльза».
+// Мин. длина стема 3 — короче шум ложно матчит (порог тот же, что в normalizeStoryMatchText).
+const STORY_ASIDE_STEM_MIN_LENGTH = 3;
+
+function stemStoryAsideWord(word: string): string {
+  const normalized = normalizeStoryMatchText(word).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+  return normalized.slice(0, Math.max(STORY_ASIDE_STEM_MIN_LENGTH, normalized.length - 2));
+}
+
+// Резолв сырого адресата приватного асайда в present-НПС: сравниваем стемы (см. stemStoryAsideWord)
+// в обе стороны, чтобы ловить и склонение адресата («Эльзе» → «Эльза»), и сокращённое имя НПС.
+// Возвращает ВСЕ подошедшие entityId (обычно один); падёж не различаем — это не более чем
+// детерминированный, консервативный матч, а не LLM-резолв.
+export function resolveStoryAsideAddressee(
+  addresseeRaw: string,
+  npcs: readonly { readonly entityId: string; readonly names: readonly string[] }[],
+): string[] {
+  const addresseeStem = stemStoryAsideWord(addresseeRaw);
+
+  if (addresseeStem.length < STORY_ASIDE_STEM_MIN_LENGTH) {
+    return [];
+  }
+
+  const matched = npcs.filter((npc) =>
+    npc.names.some((name) => {
+      const nameStem = stemStoryAsideWord(name);
+
+      return (
+        nameStem.length >= STORY_ASIDE_STEM_MIN_LENGTH &&
+        (addresseeStem.startsWith(nameStem) || nameStem.startsWith(addresseeStem))
+      );
+    }),
+  );
+
+  return matched.map((npc) => npc.entityId);
+}
+
 const STORY_INITIATIVE_RANK: Record<StoryInitiativeScale, number> = { high: 0, med: 1, low: 2 };
 
 // Кого взять, когда планировщик никого не выбрал и никто не назван: один с самой высокой
