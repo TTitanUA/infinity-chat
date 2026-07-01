@@ -7,7 +7,7 @@ import {
   selectStoryNonThemeRelationRows,
   type StoryObjectiveRelation,
 } from '@main/story/story-relation-candidates';
-import { reachPrivate, reachWorldKnown } from '@shared/story-knowledge-reach';
+import { reachPrivate, reachSharedWith, reachWorldKnown } from '@shared/story-knowledge-reach';
 
 const LABELS: Record<string, string> = {
   anna: 'Анна',
@@ -69,7 +69,9 @@ describe('buildStoryRelationCandidates', () => {
     expect(candidates).toEqual([{ id: 'r1', text: 'Анна → Призрак: бывшие' }]);
   });
 
-  it('emits a private relation as a secret candidate to each present holder party', () => {
+  it('scopes a private relation to its source-holder, NOT the target (no secret-about-self leak)', () => {
+    // Регресс на протечку: секрет «Анна → Макс» доходит только до source-холдера Анны, даже когда цель
+    // Макс тоже present. Раньше сюда шли ОБЕ стороны и цель Макс видела секрет о себе с 1-го хода.
     const candidates = buildStoryRelationCandidates({
       relations: [relation({ reach: reachPrivate() })],
       holderEntityIds: ['anna', 'max'],
@@ -78,7 +80,27 @@ describe('buildStoryRelationCandidates', () => {
 
     expect(candidates).toEqual([
       { id: 'r1@anna', text: 'Анна → Макс: бывшие', subjectEntityId: 'anna', secret: true },
-      { id: 'r1@max', text: 'Анна → Макс: бывшие', subjectEntityId: 'max', secret: true },
+    ]);
+  });
+
+  it('reach.holders extends a private relation to a third party, but never auto-includes the target', () => {
+    // «Ольга тайно подозревает Эльзу», о секрете знает ещё Макс (reach.holders=[max]). Секрет видят
+    // source-холдер Анна и явный holder Макс; цель Макс… нет — цель тут ghost, она не holder и не видит.
+    const candidates = buildStoryRelationCandidates({
+      relations: [
+        relation({
+          reach: reachSharedWith(['max']),
+          sourceEntityId: 'anna',
+          targetEntityId: 'ghost',
+        }),
+      ],
+      holderEntityIds: ['anna', 'max', 'ghost'],
+      labelOf,
+    });
+
+    expect(candidates).toEqual([
+      { id: 'r1@anna', text: 'Анна → Призрак: бывшие', subjectEntityId: 'anna', secret: true },
+      { id: 'r1@max', text: 'Анна → Призрак: бывшие', subjectEntityId: 'max', secret: true },
     ]);
   });
 

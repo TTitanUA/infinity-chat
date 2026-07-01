@@ -74,10 +74,16 @@ export function buildStoryRelationCandidates(input: {
 
     // Видимость связи через единый reach-примитив (Ф1): не-мирознаемый reach = секрет.
     if (!relation.reach.all) {
-      // Приватная связь — секрет: одна строка на связь, скоупленная на каждую present-сторону-
-      // холдера (subjectEntityId) и помеченная secret. Так секрет оседает в пуле только своего
-      // носителя и не течёт писателю в прозу. Нет present-холдера → секрет некому отдать, пропуск.
-      for (const holderEntityId of relationParties(relation)) {
+      // Приватная связь — секрет: одна строка на связь, скоупленная на её ХОЛДЕРОВ (subjectEntityId),
+      // помеченная secret. Холдер связи = её `source` (модель «source = holder, связь односторонняя от
+      // его лица», см. выше) ПЛЮС явные `reach.holders` (кому раскрыли по сюжету). НЕ `target`: цель
+      // секретной связи («Ольга тайно подозревает Эльзу») не должна видеть секрет О СЕБЕ — раньше сюда
+      // шли ОБЕ стороны (source+target), и цель узнавала секрет о себе с 1-го хода. Так секрет оседает
+      // в пуле только своих носителей и не течёт ни цели, ни писателю. Нет present-холдера — пропуск.
+      for (const holderEntityId of new Set([
+        relation.sourceEntityId,
+        ...relation.reach.holders,
+      ])) {
         if (!holders.has(holderEntityId)) {
           continue;
         }
@@ -200,12 +206,6 @@ export function formatStoryRelationObjectiveText(
   const summary = normalizeInline(relation.summary ?? '');
 
   return summary.length === 0 ? head : `${head} — ${summary}`;
-}
-
-function relationParties(relation: StoryObjectiveRelation): string[] {
-  return relation.sourceEntityId === relation.targetEntityId
-    ? [relation.sourceEntityId]
-    : [relation.sourceEntityId, relation.targetEntityId];
 }
 
 function normalizeInline(value: string): string {
