@@ -17,6 +17,30 @@ describe('StorySceneCompletionReviewScreen', () => {
     setupStorySessionScreenTestBridge();
   });
 
+  /**
+   * Sections are tabs now (only the active one is mounted), so tests that assert on a
+   * non-default section must switch to its tab first. Tab accessible names are
+   * "<title> <approved>/<total>", so match by title prefix.
+   */
+  async function switchToTab(tabTitle: string): Promise<void> {
+    const tablist = await screen.findByRole('tablist', { name: 'Разделы завершения сцены' });
+    const tab = within(tablist).getByRole('tab', { name: new RegExp(`^${tabTitle}`, 'u') });
+
+    fireEvent.click(tab);
+  }
+
+  /**
+   * Memory-reflection subject groups default to collapsed with a lazily rendered body, so
+   * tests asserting on item content must expand the group first.
+   */
+  function expandMemoryGroup(container: HTMLElement, subjectLabel: string): void {
+    fireEvent.click(
+      within(container).getByRole('button', {
+        name: new RegExp(`^От лица: ${subjectLabel}`, 'u'),
+      }),
+    );
+  }
+
   it('loads the completion review on a separate page and applies one group at a time', async () => {
     const onApplied = vi.fn();
 
@@ -27,6 +51,7 @@ describe('StorySceneCompletionReviewScreen', () => {
       projectId: 'project-1',
       sessionId: 'scene-1',
     });
+    await switchToTab('Память');
     expect(await screen.findByText('Память проекта')).toBeInTheDocument();
     expect(screen.getByText('От лица: Анна')).toBeInTheDocument();
     expect(screen.queryByText('Владелец: проект')).not.toBeInTheDocument();
@@ -96,10 +121,12 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
 
     expect(screen.queryByRole('region', { name: 'Память проекта' })).not.toBeInTheDocument();
+    expandMemoryGroup(memorySection, 'Алина');
     expect(within(memorySection).getAllByText('От лица: Алина')).toHaveLength(2);
     expect(within(memorySection).getAllByText('Тема: доверие к Артему')).toHaveLength(2);
     expect(within(memorySection).getByText('Связь: уточнение')).toBeInTheDocument();
@@ -151,9 +178,12 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
     const subjectGroup = within(memorySection).getByRole('region', { name: 'От лица: Алина' });
+
+    expandMemoryGroup(memorySection, 'Алина');
 
     expect(within(subjectGroup).getByRole('heading', { name: 'От лица: Алина' })).toBeInTheDocument();
     expect(
@@ -170,8 +200,11 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    expandMemoryGroup(memorySection, 'Алина');
 
     fireEvent.change(
       within(memorySection).getByLabelText(
@@ -250,8 +283,12 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    expandMemoryGroup(memorySection, 'Алина');
+
     const approvalCheckbox = within(memorySection).getByRole('checkbox', {
       name: 'Утвердить рефлексию памяти: Алина, доверие к Артему, рефлексия 1',
     });
@@ -329,8 +366,11 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    expandMemoryGroup(memorySection, 'Алина');
 
     expect(
       within(memorySection).getByRole('checkbox', {
@@ -399,8 +439,11 @@ describe('StorySceneCompletionReviewScreen', () => {
     });
 
     renderCompletionReviewScreen();
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    expandMemoryGroup(memorySection, 'Алина');
 
     fireEvent.change(
       within(memorySection).getByLabelText(
@@ -499,6 +542,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     const onApplied = vi.fn();
 
     renderCompletionReviewScreen({ onApplied });
+    await switchToTab('Память');
 
     const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
     const finalizeButton = screen.getByRole('button', { name: 'Завершить применение' });
@@ -758,9 +802,9 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Факты канона');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
-    const storylinesSection = screen.getByRole('region', { name: 'Сюжетные линии' });
 
     expect(
       within(canonFactsSection).getByRole('checkbox', {
@@ -778,6 +822,11 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(
       within(canonFactsSection).getByText(/Текущий факт: Анна осторожно доверяет герою\./u),
     ).toBeInTheDocument();
+
+    await switchToTab('Сюжетные линии');
+
+    const storylinesSection = await screen.findByRole('region', { name: 'Сюжетные линии' });
+
     expect(
       within(storylinesSection).getByRole('checkbox', {
         name: 'Утвердить сюжетную линию: Возвращение долга',
@@ -794,6 +843,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Факты канона');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -845,6 +895,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Сюжетные линии');
 
     const storylinesSection = await screen.findByRole('region', { name: 'Сюжетные линии' });
 
@@ -907,6 +958,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     });
 
     renderCompletionReviewScreen();
+    await switchToTab('Факты канона');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -947,6 +999,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     );
 
     renderCompletionReviewScreen();
+    await switchToTab('Факты канона');
 
     const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
 
@@ -958,6 +1011,89 @@ describe('StorySceneCompletionReviewScreen', () => {
         name: 'Перегенерировать — факт канона: Тайник под крыльцом',
       }),
     ).toBeDisabled();
+  });
+
+  it('renders one tab per section from buildCompletionReviewSections with approved/total badges', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const tablist = await screen.findByRole('tablist', { name: 'Разделы завершения сцены' });
+    const tabs = within(tablist).getAllByRole('tab');
+
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Итог сцены1/1',
+      'Память1/1',
+      'Канон1/1',
+      'Факты канона2/2',
+      'Сюжетные линии1/1',
+      'Patch notes0/0',
+    ]);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows only the active tab section and hides the others when switching tabs', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+
+    expect(await screen.findByRole('region', { name: 'Итог сцены' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Факты канона' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Сюжетные линии' })).not.toBeInTheDocument();
+
+    await switchToTab('Факты канона');
+
+    expect(await screen.findByRole('region', { name: 'Факты канона' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Итог сцены' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Сюжетные линии' })).not.toBeInTheDocument();
+
+    await switchToTab('Сюжетные линии');
+
+    expect(await screen.findByRole('region', { name: 'Сюжетные линии' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Факты канона' })).not.toBeInTheDocument();
+  });
+
+  it('renders memory reflection subject groups collapsed by default and expands them on click', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections(),
+    );
+
+    renderCompletionReviewScreen();
+    await switchToTab('Память');
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+    const groupToggle = within(memorySection).getByRole('button', {
+      name: /^От лица: Алина/u,
+    });
+
+    expect(groupToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      within(memorySection).queryByText('Алина уже доверяет Артему в бытовых мелочах.'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(memorySection).queryByRole('heading', { name: 'Тема: доверие к Артему' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(groupToggle);
+
+    expect(groupToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      within(memorySection).getByRole('heading', { name: 'Тема: доверие к Артему' }),
+    ).toBeInTheDocument();
+    expect(
+      within(memorySection).getByText('Алина уже доверяет Артему в бытовых мелочах.'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(groupToggle);
+
+    expect(groupToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      within(memorySection).queryByRole('heading', { name: 'Тема: доверие к Артему' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows an empty state when there is no pending completion review', async () => {

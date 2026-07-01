@@ -431,45 +431,57 @@ export type SegmentedControlProps = {
   readonly segments: readonly Segment[];
 };
 
-function getEnabledSegments(segments: readonly Segment[]): Segment[] {
-  return segments.filter((segment) => !segment.disabled);
-}
+// Shared roving-tablist internals. Both SegmentedControl (toggle) and Tabs
+// (panel-nav-with-badges) render role="tablist" with role="tab" buttons and need identical
+// arrow/Home/End roving over the *enabled* items, so the keyboard nav lives here once.
+// Every roving button carries a `data-tablist-id` attribute so focus can be moved by id.
 
-function getSegmentByKeyboardAction(
+type RovingItem = {
+  readonly id: string;
+  readonly disabled?: boolean;
+};
+
+/**
+ * Given a keydown key and the currently focused item id, return the id of the enabled item
+ * the roving focus should move to, or undefined when the key is not a navigation key (or there
+ * is nothing to move to). Disabled items are skipped; wrapping is circular.
+ */
+function resolveRovingTarget(
   key: string,
   currentId: string,
-  segments: readonly Segment[],
-): Segment | undefined {
-  const enabledSegments = getEnabledSegments(segments);
-  const currentIndex = enabledSegments.findIndex((segment) => segment.id === currentId);
+  items: readonly RovingItem[],
+): string | undefined {
+  const enabledItems = items.filter((item) => !item.disabled);
+  const currentIndex = enabledItems.findIndex((item) => item.id === currentId);
 
-  if (enabledSegments.length === 0 || currentIndex === -1) {
+  if (enabledItems.length === 0 || currentIndex === -1) {
     return undefined;
   }
 
   if (key === 'Home') {
-    return enabledSegments[0];
+    return enabledItems[0]?.id;
   }
 
   if (key === 'End') {
-    return enabledSegments.at(-1);
+    return enabledItems.at(-1)?.id;
   }
 
   if (key === 'ArrowRight' || key === 'ArrowDown') {
-    return enabledSegments[(currentIndex + 1) % enabledSegments.length];
+    return enabledItems[(currentIndex + 1) % enabledItems.length]?.id;
   }
 
   if (key === 'ArrowLeft' || key === 'ArrowUp') {
-    return enabledSegments[(currentIndex - 1 + enabledSegments.length) % enabledSegments.length];
+    return enabledItems[(currentIndex - 1 + enabledItems.length) % enabledItems.length]?.id;
   }
 
   return undefined;
 }
 
-function focusSegmentButton(event: KeyboardEvent<HTMLButtonElement>, segmentId: string): void {
+/** Move DOM focus to the role="tab" button with the given `data-tablist-id` within the tablist. */
+function focusTablistItem(event: KeyboardEvent<HTMLButtonElement>, id: string): void {
   const tablist = event.currentTarget.closest('[role="tablist"]');
   const buttons = Array.from(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
-  const nextButton = buttons.find((button) => button.dataset.segmentId === segmentId);
+  const nextButton = buttons.find((button) => button.dataset.tablistId === id);
 
   nextButton?.focus();
 }
@@ -492,20 +504,20 @@ export function SegmentedControl({
         {
           'aria-selected': isSelected,
           className: cx(styles.segment, isSelected ? styles.segmentSelected : undefined),
-          'data-segment-id': segment.id,
+          'data-tablist-id': segment.id,
           disabled: segment.disabled,
           key: segment.id,
           onClick: () => onSelect(segment.id),
           onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-            const nextSegment = getSegmentByKeyboardAction(event.key, segment.id, segments);
+            const nextId = resolveRovingTarget(event.key, segment.id, segments);
 
-            if (!nextSegment) {
+            if (nextId === undefined) {
               return;
             }
 
             event.preventDefault();
-            onSelect(nextSegment.id);
-            focusSegmentButton(event, nextSegment.id);
+            onSelect(nextId);
+            focusTablistItem(event, nextId);
           },
           role: 'tab',
           tabIndex: isSelected ? 0 : -1,
@@ -513,6 +525,84 @@ export function SegmentedControl({
           type: 'button',
         },
         segment.label,
+      );
+    }),
+  );
+}
+
+export type TabItem = {
+  readonly id: string;
+  readonly label: ReactNode;
+  readonly badge?: ReactNode;
+  readonly disabled?: boolean;
+};
+
+export type TabsProps = {
+  readonly activeId: string;
+  readonly ariaLabel: string;
+  readonly className?: string;
+  readonly getPanelId?: (id: string) => string;
+  readonly items: readonly TabItem[];
+  readonly onChange: (id: string) => void;
+};
+
+function defaultTabPanelId(id: string): string {
+  return `tabpanel-${id}`;
+}
+
+export function tabPanelId(id: string, getPanelId: (id: string) => string = defaultTabPanelId): string {
+  return getPanelId(id);
+}
+
+/**
+ * Accessible tab bar primitive: role="tablist"/"tab", aria-selected, aria-controls,
+ * roving tabIndex with arrow/Home/End keyboard navigation. Controlled component —
+ * the caller owns activeId and decides what to render for the active tab.
+ */
+export function Tabs({
+  activeId,
+  ariaLabel,
+  className,
+  getPanelId = defaultTabPanelId,
+  items,
+  onChange,
+}: TabsProps): ReactNode {
+  return createElement(
+    'div',
+    { 'aria-label': ariaLabel, className: cx(styles.tabs, className), role: 'tablist' },
+    items.map((item) => {
+      const isSelected = item.id === activeId;
+
+      return createElement(
+        'button',
+        {
+          'aria-controls': getPanelId(item.id),
+          'aria-selected': isSelected,
+          className: cx(styles.tab, isSelected ? styles.tabSelected : undefined),
+          'data-tablist-id': item.id,
+          disabled: item.disabled,
+          id: `tab-${item.id}`,
+          key: item.id,
+          onClick: () => onChange(item.id),
+          onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+            const nextId = resolveRovingTarget(event.key, item.id, items);
+
+            if (nextId === undefined) {
+              return;
+            }
+
+            event.preventDefault();
+            onChange(nextId);
+            focusTablistItem(event, nextId);
+          },
+          role: 'tab',
+          tabIndex: isSelected ? 0 : -1,
+          type: 'button',
+        },
+        createElement('span', { className: styles.tabLabel }, item.label),
+        item.badge === undefined
+          ? null
+          : createElement('span', { className: styles.tabBadge }, item.badge),
       );
     }),
   );

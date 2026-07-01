@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, CheckCircle2, RefreshCw, Save, XCircle } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, RefreshCw, Save, XCircle } from 'lucide-react';
 import { useMemo, useState, type JSX } from 'react';
 import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
@@ -8,7 +8,7 @@ import type {
   StoryCompletionCanonFactResult,
   StoryCompletionStorylineResult,
 } from '@shared/story-completion';
-import { Button } from '@shared/ui';
+import { Button, Tabs, tabPanelId } from '@shared/ui';
 import {
   buildCanonFactRenderItems,
   buildStorylineRenderItems,
@@ -26,6 +26,10 @@ import {
   buildStoryEntityReviewGroups,
   type StoryDurableReviewChannel,
 } from './story-completion-entity-review-model';
+import {
+  buildCompletionReviewSections,
+  type CompletionReviewSectionId,
+} from './story-completion-review-sections-model';
 import { StoryCompletionCodexReviewItems } from './StoryCompletionCodexReviewSection';
 import { StorySceneCompletionReviewReadOnlyView } from './StorySceneCompletionReviewReadOnlyView';
 import {
@@ -172,6 +176,11 @@ export function StorySceneCompletionReviewScreen({
 }: StorySceneCompletionReviewScreenProps): JSX.Element {
   const queryClient = useQueryClient();
   const [applyError, setApplyError] = useState<UserFacingError | null>(null);
+  // Lifted above the step editor (which remounts via `key` whenever the review data changes,
+  // e.g. after a regenerate action) so the active tab and expanded memory groups survive
+  // those remounts instead of snapping back to the defaults.
+  const [activeSectionId, setActiveSectionId] = useState<CompletionReviewSectionId>('scene-summary');
+  const [expandedMemoryGroups, setExpandedMemoryGroups] = useState<Record<string, boolean>>({});
   const sessionQuery = useQuery({
     queryFn: () => window.infinity.sessions.get({ id: sessionId }),
     queryKey: storyScenePreparationSessionQueryKey(sessionId),
@@ -522,13 +531,17 @@ export function StorySceneCompletionReviewScreen({
       <main className={styles.layout}>
         <section aria-label="Ревью завершения сцены" className={styles.reviewPanel}>
           <StorySceneCompletionReviewStepEditor
+            activeSectionId={activeSectionId}
             checkpoints={checkpointsQuery.data ?? []}
             error={applyError}
+            expandedMemoryGroups={expandedMemoryGroups}
             isApplying={isApplying}
             isLoadingCheckpoints={checkpointsQuery.isPending}
             key={`${getCompletionReviewDraftKey(review)}:${getCheckpointDraftKey(
               checkpointsQuery.data ?? [],
             )}`}
+            onActiveSectionChange={setActiveSectionId}
+            onExpandedMemoryGroupsChange={setExpandedMemoryGroups}
             onApplyStep={(step, payload) => applyStepMutation.mutate({ step, payload })}
             onApproveCheckpoint={(checkpointId) =>
               checkpointMutation.mutate({ kind: 'approve', checkpointId })
@@ -568,10 +581,14 @@ export function StorySceneCompletionReviewScreen({
 }
 
 function StorySceneCompletionReviewStepEditor({
+  activeSectionId,
   checkpoints,
   error,
+  expandedMemoryGroups,
   isApplying,
   isLoadingCheckpoints,
+  onActiveSectionChange,
+  onExpandedMemoryGroupsChange,
   onApplyStep,
   onApproveCheckpoint,
   onCancel,
@@ -586,10 +603,14 @@ function StorySceneCompletionReviewStepEditor({
   onUpdateCheckpoint,
   review,
 }: {
+  readonly activeSectionId: CompletionReviewSectionId;
   readonly checkpoints: readonly StorySceneCheckpoint[];
   readonly error: UserFacingError | null;
+  readonly expandedMemoryGroups: Record<string, boolean>;
   readonly isApplying: boolean;
   readonly isLoadingCheckpoints: boolean;
+  readonly onActiveSectionChange: (id: CompletionReviewSectionId) => void;
+  readonly onExpandedMemoryGroupsChange: (groups: Record<string, boolean>) => void;
   readonly onApplyStep: (
     step: CompletionReviewStep,
     payload: StorySceneCompletionReviewApplyPayload,
@@ -622,6 +643,10 @@ function StorySceneCompletionReviewStepEditor({
   const [canonFactInstructions, setCanonFactInstructions] = useState<Record<string, string>>({});
   const [storylineInstructions, setStorylineInstructions] = useState<Record<string, string>>({});
   const [durableInstructions, setDurableInstructions] = useState<Record<string, string>>({});
+  const sections = useMemo(() => buildCompletionReviewSections(review), [review]);
+  const activeSection = sections.some((section) => section.id === activeSectionId)
+    ? activeSectionId
+    : (sections[0]?.id ?? 'scene-summary');
   const hasCheckpointDraftChanges = hasAnyCheckpointDraftChanges(checkpoints, checkpointDrafts);
   const sceneSummaryApplied = review.sceneSummary.appliedStoryEventId !== undefined;
   const canRegenerateSummary = !sceneSummaryApplied && !hasCheckpointDraftChanges;
@@ -820,74 +845,104 @@ function StorySceneCompletionReviewStepEditor({
   return (
     <div className={styles.stepEditor}>
       {error ? <p className={styles.error}>{error.message}</p> : null}
-      <div className={styles.stepGrid}>
-        <CheckpointReviewSection
-          checkpoints={checkpoints}
-          disabled={isApplying}
-          drafts={checkpointDrafts}
-          isLoading={isLoadingCheckpoints}
-          onApprove={onApproveCheckpoint}
-          onContentChange={(checkpointId, content) =>
-            updateCheckpointDraft(checkpointId, { content })
-          }
-          onExclude={onExcludeCheckpoint}
-          onInstructionsChange={(checkpointId, instructions) =>
-            updateCheckpointDraft(checkpointId, { instructions })
-          }
-          onRegenerate={(checkpointId) =>
-            onRegenerateCheckpoint(checkpointId, checkpointDrafts[checkpointId]?.instructions ?? '')
-          }
-          onSave={(checkpointId) =>
-            onUpdateCheckpoint(checkpointId, checkpointDrafts[checkpointId]?.content ?? '')
-          }
-        />
+      <Tabs
+        activeId={activeSection}
+        ariaLabel="Разделы завершения сцены"
+        className={styles.tabs ?? ''}
+        items={sections.map((section) => ({
+          id: section.id,
+          label: section.title,
+          badge: `${section.approvedCount}/${section.totalCount}`,
+        }))}
+        onChange={(id) => onActiveSectionChange(id as CompletionReviewSectionId)}
+      />
+      <div
+        aria-labelledby={`tab-${activeSection}`}
+        className={styles.stepGrid}
+        id={tabPanelId(activeSection)}
+        role="tabpanel"
+      >
+        {activeSection === 'scene-summary' ? (
+          <>
+            <CheckpointReviewSection
+              checkpoints={checkpoints}
+              disabled={isApplying}
+              drafts={checkpointDrafts}
+              isLoading={isLoadingCheckpoints}
+              onApprove={onApproveCheckpoint}
+              onContentChange={(checkpointId, content) =>
+                updateCheckpointDraft(checkpointId, { content })
+              }
+              onExclude={onExcludeCheckpoint}
+              onInstructionsChange={(checkpointId, instructions) =>
+                updateCheckpointDraft(checkpointId, { instructions })
+              }
+              onRegenerate={(checkpointId) =>
+                onRegenerateCheckpoint(
+                  checkpointId,
+                  checkpointDrafts[checkpointId]?.instructions ?? '',
+                )
+              }
+              onSave={(checkpointId) =>
+                onUpdateCheckpoint(checkpointId, checkpointDrafts[checkpointId]?.content ?? '')
+              }
+            />
 
-        <StepSection
-          actionLabel="Сохранить итог"
-          disabled={isApplying}
-          isComplete={isSceneSummaryComplete(review, draft)}
-          onApply={() => onApplyStep('scene-summary', { sceneSummary: draft.sceneSummary })}
-          statusLabel={getSceneSummaryStatus(review, draft)}
-          title="Итог сцены"
-        >
-          <div className={styles.regenerateBox}>
-            <label className={styles.fieldLabel}>
-              <span>Инструкция для перегенерации</span>
-              <textarea
-                aria-label="Инструкция для итога сцены"
-                className={`${styles.textarea} ${styles.instructionTextarea}`}
+            <StepSection
+              actionLabel="Сохранить итог"
+              disabled={isApplying}
+              isComplete={isSceneSummaryComplete(review, draft)}
+              onApply={() => onApplyStep('scene-summary', { sceneSummary: draft.sceneSummary })}
+              statusLabel={getSceneSummaryStatus(review, draft)}
+              title="Итог сцены"
+            >
+              <div className={styles.regenerateBox}>
+                <label className={styles.fieldLabel}>
+                  <span>Инструкция для перегенерации</span>
+                  <textarea
+                    aria-label="Инструкция для итога сцены"
+                    className={`${styles.textarea} ${styles.instructionTextarea}`}
+                    disabled={isApplying || sceneSummaryApplied}
+                    onChange={(event) => setSummaryInstructions(event.currentTarget.value)}
+                    placeholder="Например: коротко, без пересказа по ходам, подчеркни состояние отношений."
+                    value={summaryInstructions}
+                  />
+                </label>
+                <p className={styles.hint}>
+                  Совет: если черновик итога собран из сводок чекпоинтов, проверьте их выше и
+                  перегенерируйте итог перед утверждением.
+                </p>
+                <div className={styles.inlineActions}>
+                  <Button
+                    disabled={isApplying || !canRegenerateSummary}
+                    onClick={() => onRegenerateSceneSummary(summaryInstructions)}
+                    variant="secondary"
+                  >
+                    <RefreshCw aria-hidden="true" size={16} />
+                    Перегенерировать итог
+                  </Button>
+                  {hasCheckpointDraftChanges ? (
+                    <span className={styles.hint}>
+                      Сначала сохраните правки сводок чекпоинтов.
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <ReviewItem
+                checked={draft.sceneSummary.decision === 'approved'}
                 disabled={isApplying || sceneSummaryApplied}
-                onChange={(event) => setSummaryInstructions(event.currentTarget.value)}
-                placeholder="Например: коротко, без пересказа по ходам, подчеркни состояние отношений."
-                value={summaryInstructions}
+                label="Утвердить итог сцены"
+                meta={['Тип: итог сцены', 'Владелец: сцена']}
+                onCheckedChange={(decision) => updateSceneSummary({ decision })}
+                onTextChange={(text) => updateSceneSummary({ text })}
+                textAreaLabel="Итог сцены"
+                value={draft.sceneSummary.text}
               />
-            </label>
-            <div className={styles.inlineActions}>
-              <Button
-                disabled={isApplying || !canRegenerateSummary}
-                onClick={() => onRegenerateSceneSummary(summaryInstructions)}
-                variant="secondary"
-              >
-                <RefreshCw aria-hidden="true" size={16} />
-                Перегенерировать итог
-              </Button>
-              {hasCheckpointDraftChanges ? (
-                <span className={styles.hint}>Сначала сохраните правки сводок чекпоинтов.</span>
-              ) : null}
-            </div>
-          </div>
-          <ReviewItem
-            checked={draft.sceneSummary.decision === 'approved'}
-            disabled={isApplying || sceneSummaryApplied}
-            label="Утвердить итог сцены"
-            meta={['Тип: итог сцены', 'Владелец: сцена']}
-            onCheckedChange={(decision) => updateSceneSummary({ decision })}
-            onTextChange={(text) => updateSceneSummary({ text })}
-            textAreaLabel="Итог сцены"
-            value={draft.sceneSummary.text}
-          />
-        </StepSection>
+            </StepSection>
+          </>
+        ) : null}
 
+        {activeSection === 'memory-promotions' ? (
         <StepSection
           actionLabel="Применить память"
           disabled={
@@ -909,6 +964,7 @@ function StorySceneCompletionReviewStepEditor({
             <MemoryReflectionReviewItems
               disabled={isApplying}
               draft={draft.memoryReflections}
+              expandedGroups={expandedMemoryGroups}
               onActionChange={(id, action) => updateMemoryReflection(id, { action })}
               onDecisionChange={(id, decision) => updateMemoryReflection(id, { decision })}
               onExistingSupersedeChange={(
@@ -922,6 +978,7 @@ function StorySceneCompletionReviewStepEditor({
                   selectedForSupersede,
                 )
               }
+              onExpandedGroupsChange={onExpandedMemoryGroupsChange}
               onResultContentChange={(id, content) =>
                 updateMemoryReflectionResult(id, { content })
               }
@@ -959,7 +1016,9 @@ function StorySceneCompletionReviewStepEditor({
             })
           )}
         </StepSection>
+        ) : null}
 
+        {activeSection === 'canon-events' ? (
         <StepSection
           actionLabel="Применить канон"
           disabled={isApplying || draft.canonEvents.length === 0}
@@ -997,7 +1056,9 @@ function StorySceneCompletionReviewStepEditor({
             })
           )}
         </StepSection>
+        ) : null}
 
+        {activeSection === 'canon-facts' ? (
         <StepSection
           actionLabel="Применить факты канона"
           disabled={isApplying || draft.canonFacts.length === 0}
@@ -1023,7 +1084,9 @@ function StorySceneCompletionReviewStepEditor({
             onRegenerate={(id) => onRegenerateCanonFact(id, canonFactInstructions[id] ?? '')}
           />
         </StepSection>
+        ) : null}
 
+        {activeSection === 'storylines' ? (
         <StepSection
           actionLabel="Применить сюжетные линии"
           disabled={isApplying || draft.storylineUpdates.length === 0}
@@ -1049,8 +1112,9 @@ function StorySceneCompletionReviewStepEditor({
             onRegenerate={(id) => onRegenerateStoryline(id, storylineInstructions[id] ?? '')}
           />
         </StepSection>
+        ) : null}
 
-        {durableGroups.length === 0 ? null : (
+        {activeSection === 'durable' && durableGroups.length > 0 ? (
           <StepSection
             actionLabel="Записать в мир"
             disabled={isApplying}
@@ -1103,8 +1167,9 @@ function StorySceneCompletionReviewStepEditor({
               </div>
             ))}
           </StepSection>
-        )}
+        ) : null}
 
+        {activeSection === 'patch-notes' ? (
         <StepSection
           actionLabel="Сохранить правки"
           disabled={isApplying || draft.patchNotes.length === 0}
@@ -1136,6 +1201,7 @@ function StorySceneCompletionReviewStepEditor({
             })
           )}
         </StepSection>
+        ) : null}
       </div>
       <div className={styles.footer}>
         <span className={styles.counter}>{getFinalizeStatus(review, draft)}</span>
@@ -1298,13 +1364,38 @@ function CheckpointReviewSection({
   );
 }
 
+type MemoryReflectionFilter = 'all' | 'pending' | 'conflicts';
+
+const memoryReflectionFilterOptions: readonly { id: MemoryReflectionFilter; label: string }[] = [
+  { id: 'all', label: 'Все' },
+  { id: 'pending', label: 'Ожидают решения' },
+  { id: 'conflicts', label: 'Конфликты' },
+];
+
+function matchesMemoryReflectionFilter(
+  filter: MemoryReflectionFilter,
+  source: CompletionReview['memoryReflections'][number],
+): boolean {
+  if (filter === 'conflicts') {
+    return source.relation === 'conflict';
+  }
+
+  if (filter === 'pending') {
+    return !isMemoryReflectionResolved(source);
+  }
+
+  return true;
+}
+
 function MemoryReflectionReviewItems({
   disabled,
   draft,
+  expandedGroups,
   instructions,
   onActionChange,
   onDecisionChange,
   onExistingSupersedeChange,
+  onExpandedGroupsChange,
   onInstructionsChange,
   onRegenerate,
   onResultContentChange,
@@ -1312,6 +1403,7 @@ function MemoryReflectionReviewItems({
 }: {
   readonly disabled: boolean;
   readonly draft: CompletionReviewDraft['memoryReflections'];
+  readonly expandedGroups: Record<string, boolean>;
   readonly instructions: MemoryReflectionInstructionDrafts;
   readonly onActionChange: (id: string, action: CompletionReviewMemoryReflectionAction) => void;
   readonly onDecisionChange: (id: string, decision: CompletionReviewDecision) => void;
@@ -1320,11 +1412,13 @@ function MemoryReflectionReviewItems({
     memoryId: string,
     selectedForSupersede: boolean,
   ) => void;
+  readonly onExpandedGroupsChange: (groups: Record<string, boolean>) => void;
   readonly onInstructionsChange: (id: string, instructions: string) => void;
   readonly onRegenerate: (id: string) => void;
   readonly onResultContentChange: (id: string, content: string) => void;
   readonly review: CompletionReview;
 }): JSX.Element {
+  const [filter, setFilter] = useState<MemoryReflectionFilter>('all');
   const candidatePromotionById = new Map(
     review.memoryPromotions.map((promotion) => [promotion.id, promotion]),
   );
@@ -1339,184 +1433,270 @@ function MemoryReflectionReviewItems({
 
       return source === undefined ? null : { draft: item, index, source };
     })
-    .filter((item): item is MemoryReflectionRenderItem => item !== null);
+    .filter((item): item is MemoryReflectionRenderItem => item !== null)
+    .filter((item) => matchesMemoryReflectionFilter(filter, item.source));
   const subjectGroups = groupMemoryReflectionRenderItems(renderItems);
+
+  function toggleGroup(key: string): void {
+    onExpandedGroupsChange({ ...expandedGroups, [key]: !expandedGroups[key] });
+  }
 
   return (
     <>
-      {subjectGroups.map((subjectGroup) => (
-        <section
-          aria-label={`От лица: ${subjectGroup.label}`}
-          className={styles.memoryReflectionSubjectGroup}
-          key={subjectGroup.key}
-        >
-          <h3>От лица: {subjectGroup.label}</h3>
-          {subjectGroup.topicGroups.map((topicGroup) => (
-            <section
-              aria-label={`Тема: ${topicGroup.label}`}
-              className={styles.memoryReflectionTopicGroup}
-              key={topicGroup.key}
+      <div className={styles.memoryReflectionFilter} role="group" aria-label="Фильтр рефлексий памяти">
+        {memoryReflectionFilterOptions.map((option) => (
+          <label className={styles.filterOption} key={option.id}>
+            <input
+              checked={filter === option.id}
+              name="memory-reflection-filter"
+              onChange={() => setFilter(option.id)}
+              type="radio"
+              value={option.id}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+
+      {subjectGroups.length === 0 ? (
+        <p className={styles.quiet}>Нет рефлексий памяти для выбранного фильтра.</p>
+      ) : null}
+
+      {subjectGroups.map((subjectGroup) => {
+        const isExpanded = expandedGroups[subjectGroup.key] === true;
+        const itemCount = subjectGroup.topicGroups.reduce(
+          (sum, topicGroup) => sum + topicGroup.items.length,
+          0,
+        );
+
+        return (
+          <section
+            aria-label={`От лица: ${subjectGroup.label}`}
+            className={styles.memoryReflectionSubjectGroup}
+            key={subjectGroup.key}
+          >
+            <button
+              aria-expanded={isExpanded}
+              className={styles.memoryReflectionGroupToggle}
+              onClick={() => toggleGroup(subjectGroup.key)}
+              type="button"
             >
-              <h4>Тема: {topicGroup.label}</h4>
-              {topicGroup.items.map(({ draft: item, index, source }) => {
-                const action = item.action ?? source.action;
-                const result = item.result ?? source.result;
-                const existingMemory = item.existingMemory ?? source.existingMemory;
-                const applied = isMemoryReflectionResolved(source);
-                const controlLabel = formatMemoryReflectionControlLabel(source, index);
+              <ChevronDown
+                aria-hidden="true"
+                className={isExpanded ? styles.chevronExpanded : styles.chevronCollapsed}
+                size={16}
+              />
+              <h3>От лица: {subjectGroup.label}</h3>
+              <span className={styles.memoryReflectionGroupCount}>{itemCount}</span>
+            </button>
+            {!isExpanded ? null : (
+              <>
+                {subjectGroup.topicGroups.map((topicGroup) => (
+                  <section
+                    aria-label={`Тема: ${topicGroup.label}`}
+                    className={styles.memoryReflectionTopicGroup}
+                    key={topicGroup.key}
+                  >
+                    <h4>Тема: {topicGroup.label}</h4>
+                    {topicGroup.items.map(({ draft: item, index, source }) => (
+                      <MemoryReflectionItem
+                        candidatePromotionById={candidatePromotionById}
+                        disabled={disabled}
+                        index={index}
+                        instructions={instructions}
+                        item={item}
+                        key={item.id}
+                        onActionChange={onActionChange}
+                        onDecisionChange={onDecisionChange}
+                        onExistingSupersedeChange={onExistingSupersedeChange}
+                        onInstructionsChange={onInstructionsChange}
+                        onRegenerate={onRegenerate}
+                        onResultContentChange={onResultContentChange}
+                        source={source}
+                      />
+                    ))}
+                  </section>
+                ))}
+              </>
+            )}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+function MemoryReflectionItem({
+  candidatePromotionById,
+  disabled,
+  index,
+  instructions,
+  item,
+  onActionChange,
+  onDecisionChange,
+  onExistingSupersedeChange,
+  onInstructionsChange,
+  onRegenerate,
+  onResultContentChange,
+  source,
+}: {
+  readonly candidatePromotionById: Map<string, CompletionReview['memoryPromotions'][number]>;
+  readonly disabled: boolean;
+  readonly index: number;
+  readonly instructions: MemoryReflectionInstructionDrafts;
+  readonly item: CompletionReviewDraft['memoryReflections'][number];
+  readonly onActionChange: (id: string, action: CompletionReviewMemoryReflectionAction) => void;
+  readonly onDecisionChange: (id: string, decision: CompletionReviewDecision) => void;
+  readonly onExistingSupersedeChange: (
+    reflectionId: string,
+    memoryId: string,
+    selectedForSupersede: boolean,
+  ) => void;
+  readonly onInstructionsChange: (id: string, instructions: string) => void;
+  readonly onRegenerate: (id: string) => void;
+  readonly onResultContentChange: (id: string, content: string) => void;
+  readonly source: CompletionReview['memoryReflections'][number];
+}): JSX.Element {
+  const action = item.action ?? source.action;
+  const result = item.result ?? source.result;
+  const existingMemory = item.existingMemory ?? source.existingMemory;
+  const applied = isMemoryReflectionResolved(source);
+  const controlLabel = formatMemoryReflectionControlLabel(source, index);
+
+  return (
+    <article className={styles.reviewItem}>
+      <div className={styles.reviewItemHeader}>
+        <label className={styles.checkboxLabel}>
+          <input
+            checked={item.decision === 'approved'}
+            disabled={disabled || applied}
+            onChange={(event) =>
+              onDecisionChange(item.id, event.currentTarget.checked ? 'approved' : 'rejected')
+            }
+            type="checkbox"
+          />
+          <span>Утвердить рефлексию памяти: {controlLabel}</span>
+        </label>
+        <div className={styles.metaList}>
+          <span>От лица: {formatCompletionMemorySubject(source.subject)}</span>
+          <span>Тема: {source.topic}</span>
+          <span>Связь: {formatMemoryReflectionRelation(source.relation)}</span>
+          <span>Действие: {formatMemoryReflectionAction(action)}</span>
+          <span>Результат: {formatCompletionMemoryType(result.type)}</span>
+        </div>
+      </div>
+
+      <div className={styles.reflectionControls}>
+        <label className={styles.fieldLabel}>
+          <span>Действие</span>
+          <select
+            aria-label={`Действие памяти: ${controlLabel}`}
+            className={styles.select}
+            disabled={disabled || applied}
+            onChange={(event) =>
+              onActionChange(
+                item.id,
+                event.currentTarget.value as CompletionReviewMemoryReflectionAction,
+              )
+            }
+            value={action}
+          >
+            {memoryReflectionActions.map((reflectionAction) => (
+              <option key={reflectionAction} value={reflectionAction}>
+                {formatMemoryReflectionAction(reflectionAction)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={styles.fieldLabel}>
+          <span>Консолидированный результат</span>
+          <textarea
+            aria-label={`Итоговая память: ${controlLabel}`}
+            className={styles.textarea}
+            disabled={disabled || applied}
+            onChange={(event) => onResultContentChange(item.id, event.currentTarget.value)}
+            value={result.content}
+          />
+        </label>
+        <label className={styles.fieldLabel}>
+          <span>Инструкция для перегенерации</span>
+          <textarea
+            aria-label={`Инструкция для рефлексии памяти: ${controlLabel}`}
+            className={`${styles.textarea} ${styles.instructionTextarea}`}
+            disabled={disabled || applied}
+            onChange={(event) => onInstructionsChange(item.id, event.currentTarget.value)}
+            placeholder="Например: объедини мягче, сохрани только устойчивое изменение."
+            value={instructions[item.id] ?? ''}
+          />
+        </label>
+        <div className={styles.inlineActions}>
+          <Button
+            aria-label={`Перегенерировать рефлексию памяти: ${controlLabel}`}
+            disabled={disabled || applied}
+            onClick={() => onRegenerate(item.id)}
+            variant="secondary"
+          >
+            <RefreshCw aria-hidden="true" size={16} />
+            Перегенерировать с указаниями
+          </Button>
+        </div>
+      </div>
+
+      <div className={styles.memoryReflectionGrid}>
+        <section className={styles.memoryReflectionBlock}>
+          <h5>Существующая память</h5>
+          {existingMemory.length === 0 ? (
+            <p className={styles.quiet}>Совпадений в памяти нет.</p>
+          ) : (
+            <div className={styles.memoryRows}>
+              {existingMemory.map((memory) => (
+                <label className={styles.existingMemoryRow} key={memory.id}>
+                  <input
+                    aria-label={`Заместить существующую память для ${controlLabel}: ${memory.content}`}
+                    checked={memory.selectedForSupersede}
+                    disabled={disabled || applied}
+                    onChange={(event) =>
+                      onExistingSupersedeChange(item.id, memory.id, event.currentTarget.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>
+                    <strong>{formatCompletionMemoryType(memory.type)}</strong>
+                    {memory.content}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className={styles.memoryReflectionBlock}>
+          <h5>Из сцены</h5>
+          {source.candidatePromotionIds.length === 0 ? (
+            <p className={styles.quiet}>Кандидаты сцены не привязаны.</p>
+          ) : (
+            <div className={styles.memoryRows}>
+              {source.candidatePromotionIds.map((candidateId) => {
+                const candidate = candidatePromotionById.get(candidateId);
 
                 return (
-                  <article className={styles.reviewItem} key={item.id}>
-                    <div className={styles.reviewItemHeader}>
-                      <label className={styles.checkboxLabel}>
-                        <input
-                          checked={item.decision === 'approved'}
-                          disabled={disabled || applied}
-                          onChange={(event) =>
-                            onDecisionChange(
-                              item.id,
-                              event.currentTarget.checked ? 'approved' : 'rejected',
-                            )
-                          }
-                          type="checkbox"
-                        />
-                        <span>Утвердить рефлексию памяти: {controlLabel}</span>
-                      </label>
-                      <div className={styles.metaList}>
-                        <span>От лица: {formatCompletionMemorySubject(source.subject)}</span>
-                        <span>Тема: {source.topic}</span>
-                        <span>Связь: {formatMemoryReflectionRelation(source.relation)}</span>
-                        <span>Действие: {formatMemoryReflectionAction(action)}</span>
-                        <span>Результат: {formatCompletionMemoryType(result.type)}</span>
-                      </div>
-                    </div>
-
-                    <div className={styles.reflectionControls}>
-                      <label className={styles.fieldLabel}>
-                        <span>Действие</span>
-                        <select
-                          aria-label={`Действие памяти: ${controlLabel}`}
-                          className={styles.select}
-                          disabled={disabled || applied}
-                          onChange={(event) =>
-                            onActionChange(
-                              item.id,
-                              event.currentTarget.value as CompletionReviewMemoryReflectionAction,
-                            )
-                          }
-                          value={action}
-                        >
-                          {memoryReflectionActions.map((reflectionAction) => (
-                            <option key={reflectionAction} value={reflectionAction}>
-                              {formatMemoryReflectionAction(reflectionAction)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className={styles.fieldLabel}>
-                        <span>Консолидированный результат</span>
-                        <textarea
-                          aria-label={`Итоговая память: ${controlLabel}`}
-                          className={styles.textarea}
-                          disabled={disabled || applied}
-                          onChange={(event) =>
-                            onResultContentChange(item.id, event.currentTarget.value)
-                          }
-                          value={result.content}
-                        />
-                      </label>
-                      <label className={styles.fieldLabel}>
-                        <span>Инструкция для перегенерации</span>
-                        <textarea
-                          aria-label={`Инструкция для рефлексии памяти: ${controlLabel}`}
-                          className={`${styles.textarea} ${styles.instructionTextarea}`}
-                          disabled={disabled || applied}
-                          onChange={(event) =>
-                            onInstructionsChange(item.id, event.currentTarget.value)
-                          }
-                          placeholder="Например: объедини мягче, сохрани только устойчивое изменение."
-                          value={instructions[item.id] ?? ''}
-                        />
-                      </label>
-                      <div className={styles.inlineActions}>
-                        <Button
-                          aria-label={`Перегенерировать рефлексию памяти: ${controlLabel}`}
-                          disabled={disabled || applied}
-                          onClick={() => onRegenerate(item.id)}
-                          variant="secondary"
-                        >
-                          <RefreshCw aria-hidden="true" size={16} />
-                          Перегенерировать с указаниями
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className={styles.memoryReflectionGrid}>
-                      <section className={styles.memoryReflectionBlock}>
-                        <h5>Существующая память</h5>
-                        {existingMemory.length === 0 ? (
-                          <p className={styles.quiet}>Совпадений в памяти нет.</p>
-                        ) : (
-                          <div className={styles.memoryRows}>
-                            {existingMemory.map((memory) => (
-                              <label className={styles.existingMemoryRow} key={memory.id}>
-                                <input
-                                  aria-label={`Заместить существующую память для ${controlLabel}: ${memory.content}`}
-                                  checked={memory.selectedForSupersede}
-                                  disabled={disabled || applied}
-                                  onChange={(event) =>
-                                    onExistingSupersedeChange(
-                                      item.id,
-                                      memory.id,
-                                      event.currentTarget.checked,
-                                    )
-                                  }
-                                  type="checkbox"
-                                />
-                                <span>
-                                  <strong>{formatCompletionMemoryType(memory.type)}</strong>
-                                  {memory.content}
-                                </span>
-                              </label>
-                            ))}
-                          </div>
-                        )}
-                      </section>
-
-                      <section className={styles.memoryReflectionBlock}>
-                        <h5>Из сцены</h5>
-                        {source.candidatePromotionIds.length === 0 ? (
-                          <p className={styles.quiet}>Кандидаты сцены не привязаны.</p>
-                        ) : (
-                          <div className={styles.memoryRows}>
-                            {source.candidatePromotionIds.map((candidateId) => {
-                              const candidate = candidatePromotionById.get(candidateId);
-
-                              return (
-                                <div className={styles.candidateMemoryRow} key={candidateId}>
-                                  {candidate === undefined ? (
-                                    <>
-                                      <span>Технический код: {candidateId}</span>
-                                      <p>Текст кандидата недоступен.</p>
-                                    </>
-                                  ) : (
-                                    <p>{candidate.content}</p>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </section>
-                    </div>
-                  </article>
+                  <div className={styles.candidateMemoryRow} key={candidateId}>
+                    {candidate === undefined ? (
+                      <>
+                        <span>Технический код: {candidateId}</span>
+                        <p>Текст кандидата недоступен.</p>
+                      </>
+                    ) : (
+                      <p>{candidate.content}</p>
+                    )}
+                  </div>
                 );
               })}
-            </section>
-          ))}
+            </div>
+          )}
         </section>
-      ))}
-    </>
+      </div>
+    </article>
   );
 }
 

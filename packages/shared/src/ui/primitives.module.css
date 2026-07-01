@@ -386,6 +386,60 @@
   color: var(--color-text);
 }
 
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 12px;
+  color: var(--color-text-muted);
+  font-weight: 520;
+  white-space: nowrap;
+}
+
+.tab:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.tab:disabled {
+  opacity: 0.5;
+}
+
+.tabSelected {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.tabLabel {
+  display: inline-flex;
+}
+
+.tabBadge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.tabSelected .tabBadge {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  color: var(--color-text);
+}
+
 .badge,
 .statusChip {
   display: inline-flex;

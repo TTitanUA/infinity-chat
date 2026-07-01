@@ -20,6 +20,7 @@ import {
   SegmentedControl,
   StatusChip,
   StatusDot,
+  Tabs,
   TextInput,
   Toolbar,
 } from '@shared/ui';
@@ -333,5 +334,74 @@ describe('Shared UI primitives', () => {
 
     expect(onSelect).toHaveBeenLastCalledWith('all');
     expect(allTab).toHaveFocus();
+  });
+
+  it('renders Tabs with roles, aria-selected, aria-controls, and badges', () => {
+    const onChange = vi.fn();
+
+    render(
+      <Tabs
+        activeId="summary"
+        ariaLabel="Разделы ревью"
+        items={[
+          { id: 'summary', label: 'Итог', badge: '1/1' },
+          { id: 'memory', label: 'Память', badge: '2/5' },
+        ]}
+        onChange={onChange}
+      />,
+    );
+
+    const tablist = screen.getByRole('tablist', { name: 'Разделы ревью' });
+    const summaryTab = within(tablist).getByRole('tab', { name: /Итог/u });
+    const memoryTab = within(tablist).getByRole('tab', { name: /Память/u });
+
+    expect(summaryTab).toHaveAttribute('aria-selected', 'true');
+    expect(summaryTab).toHaveAttribute('tabindex', '0');
+    expect(summaryTab).toHaveAttribute('aria-controls', 'tabpanel-summary');
+    expect(summaryTab).toHaveAttribute('id', 'tab-summary');
+    expect(memoryTab).toHaveAttribute('aria-selected', 'false');
+    expect(memoryTab).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.click(memoryTab);
+
+    expect(onChange).toHaveBeenCalledWith('memory');
+  });
+
+  it('supports keyboard navigation across enabled tabs and skips disabled ones', () => {
+    const onChange = vi.fn();
+
+    render(
+      <Tabs
+        activeId="summary"
+        ariaLabel="Разделы ревью"
+        items={[
+          { id: 'summary', label: 'Итог' },
+          { id: 'canon', label: 'Канон', disabled: true },
+          { id: 'memory', label: 'Память' },
+          { id: 'patch-notes', label: 'Patch notes' },
+        ]}
+        onChange={onChange}
+      />,
+    );
+
+    const summaryTab = screen.getByRole('tab', { name: 'Итог' });
+    const memoryTab = screen.getByRole('tab', { name: 'Память' });
+    const patchNotesTab = screen.getByRole('tab', { name: 'Patch notes' });
+
+    summaryTab.focus();
+    fireEvent.keyDown(summaryTab, { key: 'ArrowRight' });
+
+    expect(onChange).toHaveBeenLastCalledWith('memory');
+    expect(memoryTab).toHaveFocus();
+
+    fireEvent.keyDown(memoryTab, { key: 'End' });
+
+    expect(onChange).toHaveBeenLastCalledWith('patch-notes');
+    expect(patchNotesTab).toHaveFocus();
+
+    fireEvent.keyDown(patchNotesTab, { key: 'Home' });
+
+    expect(onChange).toHaveBeenLastCalledWith('summary');
+    expect(summaryTab).toHaveFocus();
   });
 });

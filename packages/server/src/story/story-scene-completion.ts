@@ -241,7 +241,6 @@ export function buildCompactCheckpointSummary(
     `Черновой итог по ${count} сводкам чекпоинтов.`,
     `Начало: ${compactSummarySnippet(first.content)}`,
     `Финал: ${compactSummarySnippet(last.content)}`,
-    'Проверьте сводки чекпоинтов выше и перегенерируйте итог перед утверждением.',
   ].join('\n');
 }
 

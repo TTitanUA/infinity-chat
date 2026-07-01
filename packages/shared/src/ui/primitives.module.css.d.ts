@@ -36,6 +36,11 @@ declare const styles: {
   readonly segmentSelected: string;
   readonly statusChip: string;
   readonly statusDot: string;
+  readonly tab: string;
+  readonly tabBadge: string;
+  readonly tabLabel: string;
+  readonly tabs: string;
+  readonly tabSelected: string;
   readonly textInput: string;
   readonly toolbar: string;
   readonly toneDanger: string;

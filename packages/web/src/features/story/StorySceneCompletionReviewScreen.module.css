@@ -109,6 +109,13 @@
   gap: 16px;
 }
 
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+}
+
 .stepGrid {
   display: grid;
   min-width: 0;
@@ -248,7 +255,60 @@
 }
 
 .memoryReflectionSubjectGroup h3 {
+  margin: 0;
   font-size: 0.98rem;
+}
+
+.memoryReflectionFilter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filterOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+  font-weight: 560;
+}
+
+.filterOption input {
+  accent-color: var(--color-accent);
+}
+
+.memoryReflectionGroupToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.memoryReflectionGroupCount {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.chevronExpanded {
+  transform: rotate(0deg);
+  transition: transform 0.15s ease;
+}
+
+.chevronCollapsed {
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
 }
 
 .memoryReflectionTopicGroup h4 {
