@@ -1,5 +1,12 @@
 # План: headless-управление приложением для агентов (Claude/Codex)
 
+> **СТАТУС: ✅ РЕАЛИЗОВАНО ПОЛНОСТЬЮ (2026-07-01, ветка v2).** Все три фазы построены,
+> прогнаны гейты (typecheck×3 / lint / vitest) и живо-верифицированы на локальной модели:
+> - Ф1 — `71d3f1ff` `@infinity/story-cli` (client-ядро rpc/rpcStream + describe + flows + format + cli).
+> - Ф2 — `13f958e5` `@infinity/story-mcp` (MCP stdio-сервер, 9 тулов; живой JSON-RPC-смоук).
+> - Ф3 — `b2fb009f` серверный `storyRuntime:playTurnSync` (ход + трасса одним JSON; `play` = один вызов).
+> Запуск: `npm run story -- <cmd>`; MCP зарегистрирован в `.mcp.json`. Discovery-раздел — в AGENTS.md.
+
 > Чтобы агент (я и Codex) настраивал мир и играл в сцены **без костылей**: без браузера
 > (`window.infinity` через chrome-devtools), без прямого psql, без curl с Windows-UTF-8-ловушками,
 > без вычитывания Zod-исходников ради формы payload'а.
