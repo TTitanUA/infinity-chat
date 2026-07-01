@@ -435,10 +435,18 @@ function buildStoryNpcAgentMessages(input: {
 
   userLines.push('', `Сейчас игрок: ${input.stimulus.visibleAction || '—'}`);
 
-  const ancestors = formatStoryAncestorOutputs(input.ancestorPublicOutputs, labelOf);
+  const ancestorLines = formatStoryAncestorOutputLines(input.ancestorPublicOutputs, labelOf);
 
-  if (ancestors !== null) {
-    userLines.push(`Только что при тебе: ${ancestors}`);
+  if (ancestorLines.length > 0) {
+    // № 5 симптом 1: подаём выводы соседей не «фоном», а как обращённые к тебе прямо сейчас реплики
+    // и действия, на которые ты отвечаешь в этом же ходу. Это НПС из твоих dependsOn — планировщик
+    // связал тебя с ними намеренно. Инструкция гнёт к диалогу С ними, а не рефлексии ПРО них.
+    userLines.push(
+      '',
+      'Прямо сейчас, в этот же момент, при тебе происходит (ты отвечаешь на это в этом ходу, а не пересказываешь как прошлое):',
+      ...ancestorLines.map((line) => `- ${line}`),
+      'Если это обращено к тебе или задевает тебя — отзовись напрямую: ответь репликой или действием, продолжи разговор с ними, а не думай о них отвлечённо.',
+    );
   }
   if (input.stimulus.oocDirective) {
     userLines.push(`Указание автора (не реплика персонажа): ${input.stimulus.oocDirective}`);
@@ -512,23 +520,26 @@ function formatStoryNpcHiddenState(subjectiveContextBlock: string): string[] {
   return lines;
 }
 
-function formatStoryAncestorOutputs(
+// № 5 симптом 1 (кринж НПС↔НПС): выводы соседей, на которых этот НПС реагирует по DAG (его
+// dependsOn — планировщик явно связал «ты отвечаешь им»). Одна атрибутированная строка на соседа,
+// действие впереди реплики (естественнее для «он сделал X и сказал Y → отзовись»). Раньше это был
+// слот-дамп через `; `, поданный как фоновая декорация; теперь — обращённые реплики + инструкция
+// ответить (см. точку впрыска).
+function formatStoryAncestorOutputLines(
   outputs: readonly StoryNpcPublicOutput[],
   labelOf: (entityId: string) => string,
-): string | null {
-  const rendered = outputs
+): string[] {
+  return outputs
     .map((output) => {
       const parts = [
-        output.line ? `«${output.line}»` : null,
         output.action,
+        output.line ? `«${output.line}»` : null,
         output.visibleEmotion ? `(${output.visibleEmotion})` : null,
       ].filter((part): part is string => part !== null && part.length > 0);
 
       return parts.length === 0 ? null : `${labelOf(output.entityId)}: ${parts.join(' ')}`;
     })
     .filter((entry): entry is string => entry !== null);
-
-  return rendered.length === 0 ? null : rendered.join('; ');
 }
 
 function formatStoryObjectStates(

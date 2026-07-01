@@ -270,6 +270,35 @@ describe('runStoryNpcAgent', () => {
     expect(prompt).toContain('- max: Макс');
   });
 
+  it('frames co-present NPC outputs as addressed-now with an instruction to reply directly (№5 symptom 1)', async () => {
+    let captured: { systemPrompt: string; userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'И тебе привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      entityLabels: new Map([
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+      ]),
+      ancestorPublicOutputs: [
+        { entityId: 'max', action: 'машет рукой', line: 'Привет, Анна!', visibleEmotion: 'радость' },
+      ],
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    // Live, addressed framing — not the old flat "Только что при тебе" background decoration.
+    expect(userPrompt).toContain('Прямо сейчас, в этот же момент, при тебе происходит');
+    expect(userPrompt).not.toContain('Только что при тебе');
+    // Explicit instruction to answer the co-present speaker directly.
+    expect(userPrompt).toContain('отзовись напрямую');
+    // Attributed bullet with action before the line.
+    expect(userPrompt).toContain('- Макс: машет рукой «Привет, Анна!» (радость)');
+  });
+
   it('feeds the persona its own prior perception log back into the prompt', async () => {
     let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
     const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
