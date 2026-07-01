@@ -21,8 +21,13 @@ export function describeChannel(channel: string): ChannelSchemaDescription {
 
   const contract = ipcContracts[channel as IpcChannel];
 
+  // `unrepresentable: 'any'` degrades nodes JSON Schema can't express (transforms/
+  // pipes/refinements — many contracts use them) to `{}` instead of throwing, so
+  // `describe` works for every channel. `io: 'input'` renders the input schema as
+  // what a caller should SEND (pre-transform); the output defaults to `io: 'output'`
+  // (what the server returns, post-parse).
   return {
-    input: z.toJSONSchema(contract.input),
-    output: z.toJSONSchema(contract.output),
+    input: z.toJSONSchema(contract.input, { unrepresentable: 'any', io: 'input' }),
+    output: z.toJSONSchema(contract.output, { unrepresentable: 'any' }),
   };
 }
