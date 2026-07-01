@@ -23,13 +23,13 @@ function session(settings: StorySession['settings'] = {}): StorySession {
 }
 
 describe('story scene player role model', () => {
-  it('falls back to observer role when scene setup does not define a player role', () => {
+  it('falls back to director role when scene setup does not define a player role', () => {
     expect(getScenePlayerRole(session())).toEqual({
       playerRoleEntityId: null,
       playerRoleInstructions:
         'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
-      playerRoleLabel: 'Наблюдатель',
-      playerRoleMode: 'observer',
+      playerRoleLabel: 'Режиссер',
+      playerRoleMode: 'director',
     });
   });
 
@@ -55,6 +55,25 @@ describe('story scene player role model', () => {
     });
   });
 
+  it('derives character mode from playerRoleEntityId even when stored mode disagrees', () => {
+    expect(
+      getScenePlayerRole(
+        session({
+          story: {
+            sceneSetup: {
+              playerRoleEntityId: 'anna',
+              playerRoleLabel: 'Анна',
+              playerRoleMode: 'director',
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      playerRoleEntityId: 'anna',
+      playerRoleMode: 'character',
+    });
+  });
+
   it('formats composer placeholders from role mode and label', () => {
     const characterRole: ScenePlayerRoleDraft = {
       playerRoleEntityId: 'anna',
@@ -62,27 +81,19 @@ describe('story scene player role model', () => {
       playerRoleLabel: 'Анна',
       playerRoleMode: 'character',
     };
-    const customRole: ScenePlayerRoleDraft = {
+    const directorRole: ScenePlayerRoleDraft = {
       playerRoleEntityId: null,
       playerRoleInstructions: '',
       playerRoleLabel: '',
-      playerRoleMode: 'custom',
+      playerRoleMode: 'director',
     };
 
     expect(getSceneComposerPlaceholder(characterRole)).toBe('Что делает Анна?');
-    expect(getSceneComposerPlaceholder({ ...characterRole, playerRoleMode: 'director' })).toBe(
-      'Как направить сцену?',
-    );
-    expect(getSceneComposerPlaceholder(customRole)).toBe('Действие роли: своя роль');
-    expect(getSceneComposerPlaceholder({ ...customRole, playerRoleMode: 'observer' })).toBe(
-      'Что меняется в сцене?',
-    );
+    expect(getSceneComposerPlaceholder(directorRole)).toBe('Как направить сцену?');
   });
 
   it('labels every supported role mode', () => {
     expect(getSceneRoleModeLabel('character')).toBe('За персонажа');
-    expect(getSceneRoleModeLabel('custom')).toBe('Своя роль');
     expect(getSceneRoleModeLabel('director')).toBe('Режиссер');
-    expect(getSceneRoleModeLabel('observer')).toBe('Наблюдатель');
   });
 });

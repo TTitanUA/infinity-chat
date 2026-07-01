@@ -25,12 +25,10 @@ import {
   getStoryScenePhase,
   isStorySceneSession,
   playerCharacterRoleInstructions,
-  roleModeOptions,
   updateSceneReferenceText,
   type CharacterAgent,
   type CharacterEntity,
   type LocationEntity,
-  type SceneRoleMode,
   type StoryProject,
   type StorySceneSession,
 } from './story-scene-screen-model';
@@ -315,31 +313,24 @@ export function StorySceneScreen({
     setSaveStatus('idle');
   }
 
-  function updateRoleMode(playerRoleMode: SceneRoleMode): void {
-    const option =
-      roleModeOptions.find((item) => item.id === playerRoleMode) ?? roleModeOptions[0]!;
-
-    updateForm({
-      playerRoleMode,
-      ...(playerRoleMode === 'character'
-        ? {}
-        : {
-            playerRoleEntityId: null,
-          }),
-      playerRoleLabel: option.label,
-      playerRoleInstructions:
-        playerRoleMode === 'observer'
-          ? 'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.'
-          : option.summary,
-    });
-  }
-
   function updateRoleCharacter(characterId: string): void {
     const character = characters.find((item) => item.id === characterId);
 
+    if (!characterId) {
+      updateForm({
+        playerRoleEntityId: null,
+        playerRoleInstructions: emptyStoryScenePreparationDraft.playerRoleInstructions,
+        playerRoleLabel: emptyStoryScenePreparationDraft.playerRoleLabel,
+        playerRoleMode: 'director',
+      });
+      return;
+    }
+
     updateForm({
-      playerRoleEntityId: characterId || null,
+      playerRoleEntityId: characterId,
+      playerRoleInstructions: playerCharacterRoleInstructions,
       playerRoleLabel: character?.label ?? form?.playerRoleLabel ?? '',
+      playerRoleMode: 'character',
     });
   }
 
@@ -366,7 +357,7 @@ export function StorySceneScreen({
         playerRoleEntityId: null,
         playerRoleInstructions: emptyStoryScenePreparationDraft.playerRoleInstructions,
         playerRoleLabel: emptyStoryScenePreparationDraft.playerRoleLabel,
-        playerRoleMode: 'observer',
+        playerRoleMode: 'director',
       });
     }
   }
@@ -423,7 +414,7 @@ export function StorySceneScreen({
         playerRoleEntityId: null,
         playerRoleInstructions: emptyStoryScenePreparationDraft.playerRoleInstructions,
         playerRoleLabel: emptyStoryScenePreparationDraft.playerRoleLabel,
-        playerRoleMode: 'observer',
+        playerRoleMode: 'director',
       });
     }
 
@@ -633,7 +624,6 @@ export function StorySceneScreen({
         onParticipantReferenceChange={updateParticipantReference}
         onProposalChangeStatus={handleProposalChangeStatus}
         onRoleCharacterChange={updateRoleCharacter}
-        onRoleModeChange={updateRoleMode}
         onUpdateForm={updateForm}
         proposal={proposal}
         sceneId={sceneId}

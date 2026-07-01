@@ -3,11 +3,7 @@ import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { StorySceneScreenContent } from '@features/story/story-scene-screen-content';
-import type {
-  CharacterEntity,
-  LocationEntity,
-  SceneRoleMode,
-} from '@features/story/story-scene-screen-model';
+import type { CharacterEntity, LocationEntity } from '@features/story/story-scene-screen-model';
 import type { SceneProfileProposal, StorySceneForm } from '@features/story/story-scene-proposals';
 
 const timestamp = '2026-06-08T12:00:00.000Z';
@@ -52,7 +48,7 @@ describe('story scene screen content', () => {
     const onFormSubmit = vi.fn();
     const onParticipantReferenceChange = vi.fn();
     const onProposalChangeStatus = vi.fn();
-    const onRoleModeChange = vi.fn();
+    const onRoleCharacterChange = vi.fn();
     const onUpdateForm = vi.fn();
     const hero = character({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' });
     const mila = character({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' });
@@ -65,7 +61,7 @@ describe('story scene screen content', () => {
       onFormSubmit,
       onParticipantReferenceChange,
       onProposalChangeStatus,
-      onRoleModeChange,
+      onRoleCharacterChange,
       onUpdateForm,
       proposal: proposal(),
       validationErrors: { location: 'locationRequired' },
@@ -75,14 +71,15 @@ describe('story scene screen content', () => {
     expect(screen.getByText('Кто на сцене')).toBeInTheDocument();
     expect(screen.queryByText('Дополнительные AI-персонажи')).not.toBeInTheDocument();
     expect(screen.getByText('Укажите место сцены.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Режим роли игрока')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Название сцены'), {
       target: { value: 'Новая сцена' },
     });
     fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле Название' })[0]!);
     fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
-    fireEvent.change(screen.getByLabelText('Режим роли игрока'), {
-      target: { value: 'director' satisfies SceneRoleMode },
+    fireEvent.change(screen.getByLabelText('Персонаж игрока'), {
+      target: { value: 'mila' },
     });
 
     const actorControllers = screen.getByRole('group', { name: 'Контроллеры участников' });
@@ -92,7 +89,7 @@ describe('story scene screen content', () => {
     expect(onUpdateForm).toHaveBeenCalledWith({ title: 'Новая сцена' });
     expect(onProposalChangeStatus).toHaveBeenCalledWith('title-0', true);
     expect(onParticipantReferenceChange).toHaveBeenCalledWith('CH_MILA_1', true);
-    expect(onRoleModeChange).toHaveBeenCalledWith('director');
+    expect(onRoleCharacterChange).toHaveBeenCalledWith('mila');
     expect(onActorControllerChange).toHaveBeenCalledWith(hero, 'player');
     expect(onFormSubmit).toHaveBeenCalledTimes(1);
   });
@@ -119,7 +116,6 @@ function content(overrides: Partial<ComponentProps<typeof StorySceneScreenConten
       onParticipantReferenceChange={() => undefined}
       onProposalChangeStatus={() => undefined}
       onRoleCharacterChange={() => undefined}
-      onRoleModeChange={() => undefined}
       onUpdateForm={() => undefined}
       proposal={null}
       sceneId="scene-1"
@@ -186,9 +182,9 @@ function sceneForm(overrides: Partial<StorySceneForm> = {}): StorySceneForm {
     participantsText: 'CH_HERO_1',
     openingSituation: 'Чайник свистит.',
     possibleDevelopmentsText: '',
-    playerRoleMode: 'observer',
+    playerRoleMode: 'director',
     playerRoleEntityId: null,
-    playerRoleLabel: 'Наблюдатель',
+    playerRoleLabel: 'Режиссер',
     playerRoleInstructions: '',
     softLengthValue: '4',
     softLengthNote: 'камерная сцена',

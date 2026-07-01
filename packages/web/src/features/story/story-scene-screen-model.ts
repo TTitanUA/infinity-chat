@@ -21,11 +21,6 @@ export type SceneRoleMode = StoryScenePreparationDraft['playerRoleMode'];
 
 export const roleModeOptions = [
   {
-    id: 'observer',
-    label: 'Наблюдатель',
-    summary: 'Игрок направляет внимание и решения без тела конкретного персонажа.',
-  },
-  {
     id: 'character',
     label: 'За персонажа',
     summary: 'Игрок действует через выбранного персонажа сцены.',
@@ -34,11 +29,6 @@ export const roleModeOptions = [
     id: 'director',
     label: 'Режиссер',
     summary: 'Игрок может управлять постановкой, фокусом и последствиями шире персонажа.',
-  },
-  {
-    id: 'custom',
-    label: 'Своя роль',
-    summary: 'Особое правило роли описано вручную для этой сцены.',
   },
 ] satisfies readonly {
   readonly id: SceneRoleMode;

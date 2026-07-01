@@ -17,7 +17,7 @@ export type StoryScenePreparationDraft = {
   readonly playerRoleEntityId: string | null;
   readonly playerRoleInstructions: string;
   readonly playerRoleLabel: string;
-  readonly playerRoleMode: 'character' | 'custom' | 'director' | 'observer';
+  readonly playerRoleMode: 'character' | 'director';
   readonly softLengthValue: string;
   readonly softLengthNote: string;
   readonly referenceFileIds: readonly string[];
@@ -67,8 +67,8 @@ export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   playerRoleEntityId: null,
   playerRoleInstructions:
     'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
-  playerRoleLabel: 'Наблюдатель сцены',
-  playerRoleMode: 'observer',
+  playerRoleLabel: 'Режиссер',
+  playerRoleMode: 'director',
   softLengthValue: '',
   softLengthNote: '',
   referenceFileIds: [],
@@ -106,7 +106,7 @@ export function deriveStoryScenePreparationDraft(
       emptyStoryScenePreparationDraft.playerRoleInstructions,
     playerRoleLabel:
       getString(setup.playerRoleLabel) || emptyStoryScenePreparationDraft.playerRoleLabel,
-    playerRoleMode: getPlayerRoleMode(setup.playerRoleMode),
+    playerRoleMode: getNullableString(setup.playerRoleEntityId) ? 'character' : 'director',
     softLengthValue: getSoftLengthValue(setup.softLengthTarget),
     softLengthNote: getSoftLengthNote(setup.softLengthTarget),
     referenceFileIds: getReferenceFileIds(setup.references),
@@ -582,14 +582,6 @@ function getString(value: unknown): string {
 
 function getNullableString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
-}
-
-function getPlayerRoleMode(value: unknown): StoryScenePreparationDraft['playerRoleMode'] {
-  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
-    return value;
-  }
-
-  return emptyStoryScenePreparationDraft.playerRoleMode;
 }
 
 function getStringArray(value: unknown): string[] {

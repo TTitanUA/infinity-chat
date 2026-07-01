@@ -197,10 +197,13 @@ export function applySceneProposalChange(
   }
 
   if (change.field === 'playerRoleEntityId') {
+    const nextEntityId =
+      change.nextValue === null || change.nextValue === '' ? null : change.nextValue;
+
     return {
       ...form,
-      playerRoleEntityId:
-        change.nextValue === null || change.nextValue === '' ? null : change.nextValue,
+      playerRoleEntityId: nextEntityId,
+      playerRoleMode: nextEntityId === null ? 'director' : 'character',
     };
   }
 
@@ -446,7 +449,7 @@ function createReferenceTextDisplayValue(
 }
 
 function normalizeRoleMode(value: string | null): SceneRoleMode | null {
-  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
+  if (value === 'character' || value === 'director') {
     return value;
   }
 

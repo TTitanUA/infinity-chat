@@ -12,7 +12,6 @@ import {
   type CharacterAgent,
   type CharacterEntity,
   type LocationEntity,
-  type SceneRoleMode,
 } from './story-scene-screen-model';
 import {
   ActorControllerControls,
@@ -54,7 +53,6 @@ type StorySceneScreenContentProps = {
   readonly onParticipantReferenceChange: (refSlug: string, selected: boolean) => void;
   readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly onRoleCharacterChange: (characterId: string) => void;
-  readonly onRoleModeChange: (playerRoleMode: SceneRoleMode) => void;
   readonly onUpdateForm: (patch: Partial<StorySceneForm>) => void;
   readonly proposal: SceneProfileProposal | null;
   readonly sceneId: string;
@@ -78,7 +76,6 @@ export function StorySceneScreenContent({
   onParticipantReferenceChange,
   onProposalChangeStatus,
   onRoleCharacterChange,
-  onRoleModeChange,
   onUpdateForm,
   proposal,
   sceneId,
@@ -285,29 +282,13 @@ export function StorySceneScreenContent({
           </header>
           <div className={styles.twoColumns}>
             <label className={styles.field}>
-              <span>Режим роли</span>
-              <select
-                aria-label="Режим роли игрока"
-                onChange={(event) => onRoleModeChange(event.currentTarget.value as SceneRoleMode)}
-                value={form.playerRoleMode}
-              >
-                {roleModeOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {renderInlineProposal('playerRoleMode')}
-            </label>
-            <label className={styles.field}>
               <span>Персонаж игрока</span>
               <select
                 aria-label="Персонаж игрока"
-                disabled={form.playerRoleMode !== 'character'}
                 onChange={(event) => onRoleCharacterChange(event.currentTarget.value)}
                 value={form.playerRoleEntityId ?? ''}
               >
-                <option value="">Без привязки</option>
+                <option value="">Без привязки (режиссёр)</option>
                 {characters.map((character) => (
                   <option key={character.id} value={character.id}>
                     {formatStoryEntityRef(character)}

@@ -12,11 +12,7 @@ import {
   StatusChip,
 } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
-import {
-  sceneRoleModeOptions,
-  type ScenePlayerRoleDraft,
-  type ScenePlayerRoleMode,
-} from './story-scene-player-role';
+import { type ScenePlayerRoleDraft } from './story-scene-player-role';
 
 export function StoryScenePlayerRoleDialog({
   characters,
@@ -24,7 +20,6 @@ export function StoryScenePlayerRoleDialog({
   isSaving,
   onCancel,
   onCharacterChange,
-  onModeChange,
   onRoleChange,
   onSave,
   role,
@@ -34,7 +29,6 @@ export function StoryScenePlayerRoleDialog({
   readonly isSaving: boolean;
   readonly onCancel: () => void;
   readonly onCharacterChange: (characterId: string) => void;
-  readonly onModeChange: (mode: ScenePlayerRoleMode) => void;
   readonly onRoleChange: (patch: Partial<ScenePlayerRoleDraft>) => void;
   readonly onSave: () => void;
   readonly role: ScenePlayerRoleDraft;
@@ -53,28 +47,13 @@ export function StoryScenePlayerRoleDialog({
         <ModalBody>
           <div className={styles.roleForm}>
             <label className={styles.roleField}>
-              <span>Режим</span>
-              <select
-                aria-label="Режим роли игрока"
-                onChange={(event) => onModeChange(event.currentTarget.value as ScenePlayerRoleMode)}
-                value={role.playerRoleMode}
-              >
-                {sceneRoleModeOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.roleField}>
               <span>Персонаж</span>
               <select
                 aria-label="Персонаж игрока"
-                disabled={role.playerRoleMode !== 'character'}
                 onChange={(event) => onCharacterChange(event.currentTarget.value)}
                 value={role.playerRoleEntityId ?? ''}
               >
-                <option value="">Без привязки</option>
+                <option value="">Без привязки (режиссёр)</option>
                 {characters.map((character) => (
                   <option key={character.id} value={character.id}>
                     {formatStoryEntityRef(character)}
@@ -82,6 +61,12 @@ export function StoryScenePlayerRoleDialog({
                 ))}
               </select>
             </label>
+            <StatusChip
+              dotLabel={role.playerRoleEntityId ? 'Режим: за персонажа' : 'Режим: режиссёр'}
+              tone="info"
+            >
+              {role.playerRoleEntityId ? 'Режим: за персонажа' : 'Режим: режиссёр'}
+            </StatusChip>
             <label className={styles.roleField}>
               <span>Название роли</span>
               <input

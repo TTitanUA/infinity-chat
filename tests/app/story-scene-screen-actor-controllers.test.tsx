@@ -50,9 +50,6 @@ describe('StorySceneScreen actor controllers', () => {
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
-    fireEvent.change(screen.getByLabelText('Режим роли игрока'), {
-      target: { value: 'character' },
-    });
     fireEvent.change(screen.getByLabelText('Персонаж игрока'), {
       target: { value: 'mila' },
     });
@@ -148,8 +145,8 @@ describe('StorySceneScreen actor controllers', () => {
           playerRoleEntityId: null,
           playerRoleInstructions:
             'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
-          playerRoleLabel: 'Наблюдатель сцены',
-          playerRoleMode: 'observer',
+          playerRoleLabel: 'Режиссер',
+          playerRoleMode: 'director',
         }),
       });
     });
@@ -331,7 +328,7 @@ describe('StorySceneScreen actor controllers', () => {
           ],
           participants: ['player'],
           playerRoleEntityId: null,
-          playerRoleMode: 'observer',
+          playerRoleMode: 'director',
         }),
       });
     });

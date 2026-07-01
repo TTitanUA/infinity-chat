@@ -16,7 +16,7 @@ export type SceneProfilePatchToolCall = {
     readonly playerRoleRefSlug?: string | null;
     readonly playerRoleInstructions?: string;
     readonly playerRoleLabel?: string;
-    readonly playerRoleMode?: 'character' | 'custom' | 'director' | 'observer';
+    readonly playerRoleMode?: 'character' | 'director';
     readonly possibleDevelopmentsText?: string;
     readonly softLengthNote?: string;
     readonly softLengthValue?: string;
@@ -79,7 +79,7 @@ export function parseSceneProfilePatchToolCall(content: string): SceneProfilePat
 }
 
 function readPlayerRoleMode(value: unknown): SceneProfilePatchToolCall['patch']['playerRoleMode'] {
-  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
+  if (value === 'character' || value === 'director') {
     return value;
   }
 
@@ -179,7 +179,7 @@ function assignActorControllersPatch(patch: MutableSceneProfilePatch, value: unk
 
   delete patch.playerRoleInstructions;
   delete patch.playerRoleLabel;
-  patch.playerRoleMode = 'observer';
+  patch.playerRoleMode = 'director';
 }
 
 function getJsonCandidates(content: string): string[] {

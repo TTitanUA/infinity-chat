@@ -12,12 +12,7 @@ const storyIdListSchema = (maxItems: number) =>
     .pipe(z.array(storyIdSchema).max(maxItems));
 
 export const storyScenePhaseSchema = z.enum(['draft', 'ready', 'playing', 'completed']);
-export const storyScenePlayerRoleModeSchema = z.enum([
-  'character',
-  'custom',
-  'director',
-  'observer',
-]);
+export const storyScenePlayerRoleModeSchema = z.enum(['character', 'director']);
 
 export const storySceneTempoSchema = z.enum(['auto', 'slow', 'steady', 'fast']);
 
@@ -63,8 +58,8 @@ export const defaultStoryScenePlayerRole = {
   playerRoleEntityId: null,
   playerRoleInstructions:
     'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
-  playerRoleLabel: 'Наблюдатель сцены',
-  playerRoleMode: 'observer',
+  playerRoleLabel: 'Режиссер',
+  playerRoleMode: 'director',
 } as const;
 
 export const storySceneSoftLengthTargetSchema = z
@@ -246,36 +241,50 @@ function uniqueNonEmpty(values: readonly string[]): string[] {
  * persisted-сцены сворачиваем legacy `npcAgents` в `actors` (по entityId, без дублей) и отбрасываем
  * само поле, чтобы strict-parse не падал на снятом ключе. Подтверждённые сцены уже держат этих
  * актёров, поэтому для них слияние — no-op.
+ *
+ * Также всегда пересчитываем `playerRoleMode`: режим больше не хранится как независимый выбор, а
+ * выводится из `playerRoleEntityId` (заполнен → 'character', иначе → 'director'). Это нужно
+ * применять к любой записи безусловно, а не только когда есть legacy `npcAgents` — иначе старые
+ * персистентные сцены с `observer`/`custom` падают на новом узком enum при strict-parse.
  */
 function migrateLegacyScenePreparation(input: unknown): unknown {
-  if (!isRecord(input) || !Array.isArray(input.npcAgents)) {
+  if (!isRecord(input)) {
     return input;
   }
 
   const { npcAgents, ...rest } = input;
   const actors: unknown[] = Array.isArray(rest.actors) ? [...rest.actors] : [];
-  const knownEntityIds = new Set(
-    actors.flatMap((actor) =>
-      isRecord(actor) && typeof actor.entityId === 'string' ? [actor.entityId] : [],
-    ),
-  );
 
-  for (const agent of npcAgents) {
-    if (!isRecord(agent) || typeof agent.entityId !== 'string') {
-      continue;
+  if (Array.isArray(npcAgents)) {
+    const knownEntityIds = new Set(
+      actors.flatMap((actor) =>
+        isRecord(actor) && typeof actor.entityId === 'string' ? [actor.entityId] : [],
+      ),
+    );
+
+    for (const agent of npcAgents) {
+      if (!isRecord(agent) || typeof agent.entityId !== 'string') {
+        continue;
+      }
+
+      const entityId = agent.entityId.trim();
+
+      if (entityId.length === 0 || knownEntityIds.has(entityId)) {
+        continue;
+      }
+
+      knownEntityIds.add(entityId);
+      actors.push({ controller: 'ai-personal', entityId });
     }
-
-    const entityId = agent.entityId.trim();
-
-    if (entityId.length === 0 || knownEntityIds.has(entityId)) {
-      continue;
-    }
-
-    knownEntityIds.add(entityId);
-    actors.push({ controller: 'ai-personal', entityId });
   }
 
-  return { ...rest, actors };
+  const playerRoleEntityId =
+    typeof rest.playerRoleEntityId === 'string' && rest.playerRoleEntityId.trim().length > 0
+      ? rest.playerRoleEntityId.trim()
+      : null;
+  const playerRoleMode = playerRoleEntityId === null ? 'director' : 'character';
+
+  return { ...rest, actors, playerRoleMode };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

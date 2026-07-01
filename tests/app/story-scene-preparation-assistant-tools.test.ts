@@ -391,7 +391,7 @@ describe('story scene assistant tools', () => {
 
     expect(nextForm.participantsText).toBe('CH_ALINA_1');
     expect(nextForm.playerRoleEntityId).toBeNull();
-    expect(nextForm.playerRoleMode).toBe('observer');
+    expect(nextForm.playerRoleMode).toBe('director');
   });
 
   it('applies location and participant ref slug proposals with friendly diff labels', () => {

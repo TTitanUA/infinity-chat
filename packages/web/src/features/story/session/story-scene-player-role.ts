@@ -1,6 +1,6 @@
 import type { StorySession } from '../story-session-model';
 
-export type ScenePlayerRoleMode = 'character' | 'custom' | 'director' | 'observer';
+export type ScenePlayerRoleMode = 'character' | 'director';
 
 export type ScenePlayerRoleDraft = {
   readonly playerRoleEntityId: string | null;
@@ -10,15 +10,15 @@ export type ScenePlayerRoleDraft = {
 };
 
 export const sceneRoleModeOptions = [
-  { id: 'observer', label: 'Наблюдатель' },
   { id: 'character', label: 'За персонажа' },
   { id: 'director', label: 'Режиссер' },
-  { id: 'custom', label: 'Своя роль' },
 ] satisfies readonly { readonly id: ScenePlayerRoleMode; readonly label: string }[];
 
 export function getScenePlayerRole(session: StorySession): ScenePlayerRoleDraft {
   const sceneSetup = getSceneSetup(session);
-  const playerRoleMode = normalizeSceneRoleMode(sceneSetup.playerRoleMode);
+  const playerRoleMode: ScenePlayerRoleMode = readNullableString(sceneSetup.playerRoleEntityId)
+    ? 'character'
+    : 'director';
   const playerRoleLabel =
     readString(sceneSetup.playerRoleLabel) || getSceneRoleModeLabel(playerRoleMode);
 
@@ -33,7 +33,7 @@ export function getScenePlayerRole(session: StorySession): ScenePlayerRoleDraft 
 }
 
 export function getSceneRoleModeLabel(mode: ScenePlayerRoleMode): string {
-  return sceneRoleModeOptions.find((option) => option.id === mode)?.label ?? 'Наблюдатель';
+  return sceneRoleModeOptions.find((option) => option.id === mode)?.label ?? 'Режиссер';
 }
 
 /**
@@ -71,15 +71,7 @@ export function getSceneComposerPlaceholder(role: ScenePlayerRoleDraft): string 
     return `Что делает ${role.playerRoleLabel || 'персонаж'}?`;
   }
 
-  if (role.playerRoleMode === 'director') {
-    return 'Как направить сцену?';
-  }
-
-  if (role.playerRoleMode === 'custom') {
-    return `Действие роли: ${role.playerRoleLabel || 'своя роль'}`;
-  }
-
-  return 'Что меняется в сцене?';
+  return 'Как направить сцену?';
 }
 
 function getSceneSetup(session: StorySession): Record<string, unknown> {
@@ -90,14 +82,6 @@ function getSceneSetup(session: StorySession): Record<string, unknown> {
   }
 
   return settings.story.sceneSetup;
-}
-
-function normalizeSceneRoleMode(value: unknown): ScenePlayerRoleMode {
-  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
-    return value;
-  }
-
-  return 'observer';
 }
 
 function readString(value: unknown): string {

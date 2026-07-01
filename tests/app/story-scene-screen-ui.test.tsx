@@ -166,7 +166,7 @@ describe('story scene screen UI', () => {
         characters={[hero]}
         onChange={onChange}
         playerRoleEntityId={null}
-        playerRoleMode="observer"
+        playerRoleMode="director"
       />,
     );
 
@@ -261,7 +261,7 @@ describe('story scene screen UI', () => {
   it('renders scene summary and validation errors', () => {
     render(
       <>
-        <SceneSummary form={sceneForm()} phase="ready" roleModeLabel="Наблюдатель" />
+        <SceneSummary form={sceneForm()} phase="ready" roleModeLabel="Режиссер" />
         <SceneValidationError code="participantsRequired" />
       </>,
     );
@@ -355,9 +355,9 @@ function sceneForm(overrides: Partial<StorySceneForm> = {}): StorySceneForm {
     participantsText: 'CH_HERO_1',
     openingSituation: 'Чайник свистит.',
     possibleDevelopmentsText: '',
-    playerRoleMode: 'observer',
+    playerRoleMode: 'director',
     playerRoleEntityId: null,
-    playerRoleLabel: 'Наблюдатель',
+    playerRoleLabel: 'Режиссер',
     playerRoleInstructions: '',
     softLengthValue: '4',
     softLengthNote: 'камерная сцена',

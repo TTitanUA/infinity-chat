@@ -31,9 +31,7 @@ import { toStorySessionUserFacingError } from './session/story-session-screen-er
 import {
   getScenePlayerRole,
   getSceneNpcActorEntityIds,
-  getSceneRoleModeLabel,
   type ScenePlayerRoleDraft,
-  type ScenePlayerRoleMode,
 } from './session/story-scene-player-role';
 import {
   getSceneDirection,
@@ -719,29 +717,26 @@ export function StorySessionScreen({
     setIsRoleDialogOpen(true);
   }
 
-  function handleRoleModeChange(playerRoleMode: ScenePlayerRoleMode): void {
-    setRoleDraft((current) => {
-      const base = current ?? playerRole;
-
-      return {
-        ...base,
-        playerRoleEntityId: playerRoleMode === 'character' ? base.playerRoleEntityId : null,
-        playerRoleLabel: getSceneRoleModeLabel(playerRoleMode),
-        playerRoleMode,
-      };
-    });
-  }
-
   function handleRoleCharacterChange(characterId: string): void {
     const character = charactersQuery.data?.find((item) => item.id === characterId);
 
     setRoleDraft((current) => {
       const base = current ?? playerRole;
 
+      if (!characterId) {
+        return {
+          ...base,
+          playerRoleEntityId: null,
+          playerRoleLabel: 'Режиссер',
+          playerRoleMode: 'director',
+        };
+      }
+
       return {
         ...base,
-        playerRoleEntityId: characterId || null,
+        playerRoleEntityId: characterId,
         playerRoleLabel: character?.label ?? base.playerRoleLabel,
+        playerRoleMode: 'character',
       };
     });
   }
@@ -843,7 +838,6 @@ export function StorySessionScreen({
             setRoleDraft(null);
           },
           onCharacterChange: handleRoleCharacterChange,
-          onModeChange: handleRoleModeChange,
           onRoleChange: (patch) =>
             setRoleDraft((current) => (current === null ? current : { ...current, ...patch })),
           onSave: handleRoleSave,

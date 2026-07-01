@@ -151,6 +151,29 @@ describe('story scene settings contracts', () => {
     expect(hero?.position).toBeUndefined();
   });
 
+  it('migrates legacy playerRoleMode values to the derived two-mode enum', () => {
+    const directorPreparation = storyScenePreparationSchema.parse({
+      location: 'Stairwell',
+      openingSituation: 'Max waits.',
+      participants: ['hero'],
+      playerRoleEntityId: null,
+      playerRoleMode: 'observer',
+    });
+
+    expect(directorPreparation.playerRoleMode).toBe('director');
+
+    const customWithEntityPreparation = storyScenePreparationSchema.parse({
+      location: 'Stairwell',
+      openingSituation: 'Max waits.',
+      participants: ['hero'],
+      playerRoleEntityId: 'hero',
+      playerRoleMode: 'custom',
+    });
+
+    expect(customWithEntityPreparation.playerRoleMode).toBe('character');
+    expect(customWithEntityPreparation.playerRoleEntityId).toBe('hero');
+  });
+
   it('requires location, participants and opening situation for confirmed preparation', () => {
     const parsed = confirmedStoryScenePreparationSchema.safeParse({
       confirmed: true,
