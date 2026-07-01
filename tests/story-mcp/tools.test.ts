@@ -45,32 +45,34 @@ function textOf(result: { content: Array<{ type: string; text: string }> }): str
 }
 
 describe('story_play', () => {
-  it('sends a turn, fetches the trace, and returns prose + reactors + promptSizes', async () => {
+  it('sends a turn via playTurnSync and returns prose + reactors + promptSizes', async () => {
     const systemPrompt = 'Ты — Алина, хозяйка кафе.';
     const userPrompt = 'Марк только что вошёл. Как ты реагируешь?';
 
     const { client, calls } = createMockClient({
-      'storyRuntime:sendTurn': {
-        runId: 'run-1',
-        userMessage: { id: 'user-1' },
-        assistantMessage: { id: 'assistant-1', content: 'Привет!' },
-      },
-      'messageTraces:get': {
-        id: 'trace-1',
-        assistantMessageId: 'assistant-1',
-        graph: {
+      'storyRuntime:playTurnSync': {
+        result: {
           runId: 'run-1',
-          nodes: [
-            {
-              id: 'n1',
-              kind: 'storyNpcAgent',
-              title: 'НПС-агент: Алина',
-              status: 'success',
-              details: { label: 'Алина' },
-              payload: { input: { systemPrompt, userPrompt } },
-            },
-          ],
-          edges: [],
+          userMessage: { id: 'user-1' },
+          assistantMessage: { id: 'assistant-1', content: 'Привет!' },
+        },
+        trace: {
+          id: 'trace-1',
+          assistantMessageId: 'assistant-1',
+          graph: {
+            runId: 'run-1',
+            nodes: [
+              {
+                id: 'n1',
+                kind: 'storyNpcAgent',
+                title: 'НПС-агент: Алина',
+                status: 'success',
+                details: { label: 'Алина' },
+                payload: { input: { systemPrompt, userPrompt } },
+              },
+            ],
+            edges: [],
+          },
         },
       },
     });
@@ -80,7 +82,7 @@ describe('story_play', () => {
 
     const result = await tool.handler({ projectId: 'proj-1', sessionId: 'sess-1', text: 'Привет' });
 
-    expect(calls.map((call) => call.channel)).toEqual(['storyRuntime:sendTurn', 'messageTraces:get']);
+    expect(calls.map((call) => call.channel)).toEqual(['storyRuntime:playTurnSync']);
     expect(result.isError).toBeUndefined();
     const text = textOf(result);
     expect(text).toContain('Привет!');

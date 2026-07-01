@@ -629,6 +629,16 @@ export function createHandlers(
         ),
       );
     },
+    'storyRuntime:playTurnSync': async (payload) => {
+      const input = ipcContracts['storyRuntime:playTurnSync'].input.parse(payload);
+      const result = await services.storyRuntime.playTurnSync(input);
+      const trace = await services.messageTraces.get({
+        sessionId: input.sessionId,
+        assistantMessageId: result.assistantMessage.id,
+      });
+
+      return ok({ result, trace });
+    },
     'storyRuntime:cancelTurn': async (payload) =>
       ok(
         await services.storyRuntime.cancelTurn(

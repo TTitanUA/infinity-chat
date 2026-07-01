@@ -2815,6 +2815,53 @@ describe('shared IPC contracts', () => {
       selectedChoiceId: 'choice-1',
     });
     expect(ipcContracts['storyRuntime:sendTurn'].output.parse(sendResult)).toEqual(sendResult);
+
+    expect(isIpcChannel('storyRuntime:playTurnSync')).toBe(true);
+    expect(
+      ipcContracts['storyRuntime:playTurnSync'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Открыть дверь',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Открыть дверь',
+    });
+    expect(
+      ipcContracts['storyRuntime:playTurnSync'].output.parse({ result: sendResult, trace: null }),
+    ).toEqual({ result: sendResult, trace: null });
+    expect(
+      ipcContracts['storyRuntime:playTurnSync'].output.parse({
+        result: sendResult,
+        trace: {
+          id: 'trace-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          assistantMessageId: 'message-2',
+          runId: 'run-1',
+          createdAt: timestamp,
+          graph: {
+            version: 1,
+            runId: 'run-1',
+            projectId: 'project-1',
+            sessionId: 'session-1',
+            assistantMessageId: 'message-2',
+            createdAt: timestamp,
+            nodes: [],
+            edges: [],
+          },
+        },
+      }),
+    ).toMatchObject({ result: sendResult, trace: { assistantMessageId: 'message-2' } });
+    expect(
+      ipcContracts['storyRuntime:playTurnSync'].output.safeParse({
+        result: sendResult,
+        trace: null,
+        unexpected: true,
+      }).success,
+    ).toBe(false);
+
     expect(
       ipcContracts['storyRuntime:generateChoices'].input.parse({
         projectId: 'project-1',

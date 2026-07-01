@@ -216,6 +216,13 @@ type SendStoryRuntimeTurnMock = ReturnType<
     ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>
   >
 >;
+type PlayStoryRuntimeTurnSyncMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:playTurnSync'>,
+    ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>
+  >
+>;
 type GenerateStoryRuntimeChoicesMock = ReturnType<
   typeof vi.fn<
     (
@@ -479,6 +486,7 @@ type ServicesMock = Omit<
     regenerateAssistantMessage: RegenerateStoryRuntimeMessageMock;
     rollbackToMessage: RollbackStoryRuntimeMessageMock;
     sendTurn: SendStoryRuntimeTurnMock;
+    playTurnSync: PlayStoryRuntimeTurnSyncMock;
   };
 };
 
@@ -719,6 +727,10 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyRuntime:sendTurn', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:playTurnSync',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyRuntime:generateChoices',
       expect.any(Function),
     );
@@ -857,6 +869,7 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:getContextState');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:sendTurn');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:playTurnSync');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:generateChoices');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:rollbackToMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
@@ -1896,6 +1909,42 @@ describe('registerIpcHandlers', () => {
     expect(envelope).toEqual({
       ok: true,
       data: expect.objectContaining({ runId: 'story-run-1' }),
+    });
+  });
+
+  it('runs playTurnSync (no sender/emit) and composes the result with the persisted trace', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const handler = mock.handlers.get('storyRuntime:playTurnSync');
+    const envelope = await handler?.(
+      {},
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        content: 'Открываю окно на кухне.',
+      },
+    );
+
+    expect(services.storyRuntime.playTurnSync).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      content: 'Открываю окно на кухне.',
+    });
+    expect(services.messageTraces.get).toHaveBeenCalledWith({
+      sessionId: 'scene-1',
+      assistantMessageId: 'story-message-2',
+    });
+    expect(envelope).toEqual({
+      ok: true,
+      data: {
+        result: expect.objectContaining({
+          runId: 'story-run-1',
+          assistantMessage: expect.objectContaining({ id: 'story-message-2' }),
+        }),
+        trace: messageTraceDto,
+      },
     });
   });
 
@@ -3094,6 +3143,35 @@ function createServicesMock(): ServicesMock {
       }),
       rejectSubjectiveProposal: vi.fn().mockResolvedValue(rejectedSubjectiveProposalResult),
       sendTurn: vi.fn().mockResolvedValue({
+        runId: 'story-run-1',
+        userMessage: {
+          id: 'story-message-1',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Открываю окно на кухне.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'story-message-2',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Шторы шевельнулись от прохладного воздуха.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
+      playTurnSync: vi.fn().mockResolvedValue({
         runId: 'story-run-1',
         userMessage: {
           id: 'story-message-1',

@@ -2765,6 +2765,15 @@ export const ipcContracts = {
     input: sendStoryTurnInputSchema,
     output: sendChatMessageResultSchema,
   },
+  'storyRuntime:playTurnSync': {
+    input: sendStoryTurnInputSchema,
+    output: z
+      .object({
+        result: sendChatMessageResultSchema,
+        trace: chatMessageTraceDtoSchema.nullable(),
+      })
+      .strict(),
+  },
   'storyRuntime:generateChoices': {
     input: generateStoryChoicesInputSchema,
     output: generateStoryChoicesResultSchema,

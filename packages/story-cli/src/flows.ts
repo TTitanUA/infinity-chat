@@ -228,22 +228,18 @@ export type PlayResult = {
 };
 
 /**
- * Sends one story turn (streamed via SSE, blocked to completion) then fetches
- * the message trace for the resulting assistant message. Reactors/prompt sizes
- * are read out of the trace graph nodes (`format.ts` renders the same data), but
- * the raw trace is also returned in case a caller needs fields this flow doesn't
- * surface yet.
+ * Sends one story turn and gets the message trace back in the same JSON
+ * response (`storyRuntime:playTurnSync` — non-streaming; the server persists
+ * the trace synchronously before the turn resolves, so there is no race).
+ * Reactors/prompt sizes are read out of the trace graph nodes (`format.ts`
+ * renders the same data), but the raw trace is also returned in case a caller
+ * needs fields this flow doesn't surface yet.
  */
 export async function play(client: RpcClient, args: PlayArgs): Promise<PlayResult> {
-  const result = await client.rpcStream('storyRuntime:sendTurn', {
+  const { result, trace } = await client.rpc('storyRuntime:playTurnSync', {
     projectId: args.projectId,
     sessionId: args.sessionId,
     content: args.text,
-  });
-
-  const trace = await client.rpc('messageTraces:get', {
-    sessionId: args.sessionId,
-    assistantMessageId: result.assistantMessage.id,
   });
 
   const { reactors, promptSizes } = extractReactorsAndPromptSizes(trace);

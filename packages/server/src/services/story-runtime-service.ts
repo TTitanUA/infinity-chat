@@ -82,6 +82,9 @@ export type StoryRuntimeService = {
     input: IpcRequest<'storyRuntime:sendTurn'>,
     emit: StoryRuntimeEventEmitter,
   ): Promise<IpcResponse<'storyRuntime:sendTurn'>>;
+  playTurnSync(
+    input: IpcRequest<'storyRuntime:playTurnSync'>,
+  ): Promise<IpcResponse<'storyRuntime:sendTurn'>>;
 };
 
 export function createStoryRuntimeService(
@@ -102,6 +105,69 @@ export function createStoryRuntimeService(
       ? {}
       : { storyReranker: contextDependencies.storyReranker }),
   };
+
+  // Общее тело хода для `sendTurn` (стриминговый emit) и `playTurnSync` (no-op emit,
+  // синхронный JSON-ответ): планировщик → НПС-агенты → писатель → извлечение, включая
+  // регистрацию в `turnRegistry` (отмена «Стоп») и постановку scene-checkpoint.
+  async function executeSendTurn(
+    input: IpcRequest<'storyRuntime:sendTurn'>,
+    emit: StoryRuntimeEventEmitter,
+  ): Promise<IpcResponse<'storyRuntime:sendTurn'>> {
+    const parsed = ipcContracts['storyRuntime:sendTurn'].input.parse(input);
+    const preparedTurn = await prepareStorySendTurn({
+      repositories,
+      projectId: parsed.projectId,
+      sessionId: parsed.sessionId,
+      content: parsed.content,
+      ...(parsed.selectedChoiceId === undefined
+        ? {}
+        : { selectedChoiceId: parsed.selectedChoiceId }),
+      ...(contextDependencies.tokenizerRuntime === undefined
+        ? {}
+        : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
+    });
+
+    try {
+      const result = await turnRegistry.run(
+        storyTurnKey(parsed.projectId, parsed.sessionId),
+        (signal) =>
+          createStoryNarratorResponse({
+            repositories,
+            adapterRegistry,
+            contextDependencies,
+            project: preparedTurn.project,
+            session: preparedTurn.session,
+            userMessage: preparedTurn.userMessage,
+            emit,
+            signal,
+            responsePlan: preparedTurn.responsePlan,
+            runId: preparedTurn.runId,
+            storyEntities: preparedTurn.storyEntities,
+            storyEntityRefs: preparedTurn.storyEntityRefs,
+            ...(journal === undefined ? {} : { journal }),
+          }),
+      );
+
+      await enqueueStorySceneCheckpointSafely(contextDependencies.storySceneCheckpoints, journal, {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        runId: result.runId,
+      });
+
+      return result;
+    } catch (error) {
+      if (error instanceof StoryTurnCancelledError) {
+        // Полный откат: недописанный ответ уже удалён в createStoryNarratorResponse, убираем и
+        // только что созданный ход игрока — он вернётся в поле ввода на клиенте.
+        await repositories.messages.deleteMessage({
+          id: preparedTurn.userMessage.id,
+          sessionId: parsed.sessionId,
+        });
+      }
+
+      throw error;
+    }
+  }
 
   return {
     async cancelTurn(input) {
@@ -229,60 +295,12 @@ export function createStoryRuntimeService(
     },
 
     async sendTurn(input, emit) {
-      const parsed = ipcContracts['storyRuntime:sendTurn'].input.parse(input);
-      const preparedTurn = await prepareStorySendTurn({
-        repositories,
-        projectId: parsed.projectId,
-        sessionId: parsed.sessionId,
-        content: parsed.content,
-        ...(parsed.selectedChoiceId === undefined
-          ? {}
-          : { selectedChoiceId: parsed.selectedChoiceId }),
-        ...(contextDependencies.tokenizerRuntime === undefined
-          ? {}
-          : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
-      });
+      return executeSendTurn(input, emit);
+    },
 
-      try {
-        const result = await turnRegistry.run(
-          storyTurnKey(parsed.projectId, parsed.sessionId),
-          (signal) =>
-            createStoryNarratorResponse({
-              repositories,
-              adapterRegistry,
-              contextDependencies,
-              project: preparedTurn.project,
-              session: preparedTurn.session,
-              userMessage: preparedTurn.userMessage,
-              emit,
-              signal,
-              responsePlan: preparedTurn.responsePlan,
-              runId: preparedTurn.runId,
-              storyEntities: preparedTurn.storyEntities,
-              storyEntityRefs: preparedTurn.storyEntityRefs,
-              ...(journal === undefined ? {} : { journal }),
-            }),
-        );
-
-        await enqueueStorySceneCheckpointSafely(contextDependencies.storySceneCheckpoints, journal, {
-          projectId: parsed.projectId,
-          sessionId: parsed.sessionId,
-          runId: result.runId,
-        });
-
-        return result;
-      } catch (error) {
-        if (error instanceof StoryTurnCancelledError) {
-          // Полный откат: недописанный ответ уже удалён в createStoryNarratorResponse, убираем и
-          // только что созданный ход игрока — он вернётся в поле ввода на клиенте.
-          await repositories.messages.deleteMessage({
-            id: preparedTurn.userMessage.id,
-            sessionId: parsed.sessionId,
-          });
-        }
-
-        throw error;
-      }
+    async playTurnSync(input) {
+      const parsed = ipcContracts['storyRuntime:playTurnSync'].input.parse(input);
+      return executeSendTurn(parsed, () => {});
     },
 
     async rollbackToMessage(input, emit) {

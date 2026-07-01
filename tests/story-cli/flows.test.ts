@@ -99,29 +99,30 @@ describe('doctor', () => {
 });
 
 describe('play', () => {
-  it('sends a turn then fetches the trace for the resulting assistant message, in order', async () => {
+  it('sends the turn and reads the trace in a single playTurnSync call', async () => {
     const { client, calls } = createMockClient({
-      'storyRuntime:sendTurn': {
-        runId: 'run-1',
-        userMessage: { id: 'user-1' },
-        assistantMessage: { id: 'assistant-1', content: 'Привет!' },
-      },
-      'messageTraces:get': {
-        id: 'trace-1',
-        assistantMessageId: 'assistant-1',
-        graph: { runId: 'run-1', nodes: [], edges: [] },
+      'storyRuntime:playTurnSync': {
+        result: {
+          runId: 'run-1',
+          userMessage: { id: 'user-1' },
+          assistantMessage: { id: 'assistant-1', content: 'Привет!' },
+        },
+        trace: {
+          id: 'trace-1',
+          assistantMessageId: 'assistant-1',
+          graph: { runId: 'run-1', nodes: [], edges: [] },
+        },
       },
     });
 
     const result = await play(client, { projectId: 'proj-1', sessionId: 'sess-1', text: 'Привет' });
 
-    expect(calls.map((call) => call.channel)).toEqual(['storyRuntime:sendTurn', 'messageTraces:get']);
+    expect(calls.map((call) => call.channel)).toEqual(['storyRuntime:playTurnSync']);
     expect(calls[0]?.payload).toEqual({
       projectId: 'proj-1',
       sessionId: 'sess-1',
       content: 'Привет',
     });
-    expect(calls[1]?.payload).toEqual({ sessionId: 'sess-1', assistantMessageId: 'assistant-1' });
     expect(result.proseText).toBe('Привет!');
     expect(result.assistantMessageId).toBe('assistant-1');
   });
@@ -135,31 +136,33 @@ describe('play', () => {
     const expectedSize = systemPrompt.length + userPrompt.length;
 
     const { client } = createMockClient({
-      'storyRuntime:sendTurn': {
-        runId: 'run-1',
-        userMessage: { id: 'user-1' },
-        assistantMessage: { id: 'assistant-1', content: 'Ответ' },
-      },
-      'messageTraces:get': {
-        id: 'trace-1',
-        assistantMessageId: 'assistant-1',
-        graph: {
+      'storyRuntime:playTurnSync': {
+        result: {
           runId: 'run-1',
-          nodes: [
-            {
-              id: 'n1',
-              kind: 'storyNpcAgent',
-              title: 'НПС-агент: Алина',
-              status: 'success',
-              details: { agentStatus: 'ok', entityId: 'char-alina', label: 'Алина', topK: 5 },
-              payload: {
-                input: { query: 'Марк вошёл', systemPrompt, topK: 5, userPrompt },
-                output: { private: {}, public: {}, rawResponse: null },
+          userMessage: { id: 'user-1' },
+          assistantMessage: { id: 'assistant-1', content: 'Ответ' },
+        },
+        trace: {
+          id: 'trace-1',
+          assistantMessageId: 'assistant-1',
+          graph: {
+            runId: 'run-1',
+            nodes: [
+              {
+                id: 'n1',
+                kind: 'storyNpcAgent',
+                title: 'НПС-агент: Алина',
+                status: 'success',
+                details: { agentStatus: 'ok', entityId: 'char-alina', label: 'Алина', topK: 5 },
+                payload: {
+                  input: { query: 'Марк вошёл', systemPrompt, topK: 5, userPrompt },
+                  output: { private: {}, public: {}, rawResponse: null },
+                },
               },
-            },
-            { id: 'n2', kind: 'storyWriter', title: 'Писатель', status: 'success', details: {} },
-          ],
-          edges: [],
+              { id: 'n2', kind: 'storyWriter', title: 'Писатель', status: 'success', details: {} },
+            ],
+            edges: [],
+          },
         },
       },
     });
