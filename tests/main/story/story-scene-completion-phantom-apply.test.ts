@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StorySubjectiveStateRow } from '@main/db/schema';
 import {
   applyStoryCompletionPhantomChanges,
+  storyPhantomPropositionStateKey,
   storyPhantomStateKey,
   type StoryCompletionPhantomApplyDependencies,
 } from '@main/story/story-scene-completion-phantom-apply';
@@ -91,6 +92,48 @@ describe('story scene completion phantom apply', () => {
 
     expect(deps.upsertState).not.toHaveBeenCalled();
   });
+
+  it('applies a proposition phantom with null target and null aboutAttribute, keyed by summary slug', async () => {
+    const upserted = stateRow({
+      id: 'state-proposition-1',
+      target_entity_id: null,
+      kind: 'phantom',
+      state_key: storyPhantomPropositionStateKey('Тимур верит, что причина крушения — бракованная линза.'),
+      value_json: {
+        summary: 'Тимур верит, что причина крушения — бракованная линза.',
+        evidence: [],
+        confidence: 0.6,
+        aboutAttribute: null,
+      },
+    });
+    const deps = stubDeps({ upsertState: vi.fn().mockResolvedValue(upserted) });
+    const review = reviewPacket({ phantomChanges: [propositionPhantomChange()] });
+
+    const result = await applyStoryCompletionPhantomChanges({
+      deps,
+      projectId: 'project-1',
+      sceneKey: 'Крушение',
+      review,
+      step: 'all',
+    });
+
+    const expectedStateKey = storyPhantomPropositionStateKey(
+      'Тимур верит, что причина крушения — бракованная линза.',
+    );
+
+    expect(expectedStateKey).toBe('phantom:proposition:тимур-верит-что-причина-крушения-бракованная-линза');
+    expect(deps.upsertState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        holderEntityId: 'timur',
+        targetEntityId: null,
+        kind: 'phantom',
+        stateKey: expectedStateKey,
+        value: expect.objectContaining({ aboutAttribute: null }),
+      }),
+    );
+    expect(result.appliedStateIds).toEqual(['state-proposition-1']);
+    expect(result.review.phantomChanges[0]?.appliedStateId).toBe('state-proposition-1');
+  });
 });
 
 function stubDeps(
@@ -121,6 +164,30 @@ function phantomChange(
       confidence: 0.7,
       note: 'Он обмолвился о войне тридцатилетней давности.',
       truthValue: '40',
+    },
+    decision: 'approved',
+    ...overrides,
+  };
+}
+
+function propositionPhantomChange(
+  overrides: Partial<StoryCompletionPhantomChange> = {},
+): StoryCompletionPhantomChange {
+  return {
+    id: 'phantom-proposition-1',
+    action: 'create',
+    result: {
+      holderEntityId: 'timur',
+      holderLabel: 'Тимур',
+      subjectKind: 'proposition',
+      targetEntityId: null,
+      targetLabel: '',
+      attributeKey: '',
+      attributeLabel: '',
+      summary: 'Тимур верит, что причина крушения — бракованная линза.',
+      confidence: 0.6,
+      note: 'Осмотрел обломки.',
+      truthValue: '',
     },
     decision: 'approved',
     ...overrides,

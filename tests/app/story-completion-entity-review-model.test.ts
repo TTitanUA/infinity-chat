@@ -129,6 +129,39 @@ describe('buildStoryEntityReviewGroups', () => {
     expect(anna?.items[0]?.detail).toContain('капитан');
   });
 
+  it('groups a proposition phantom under its holder with no target/attribute/verdict', () => {
+    const groups = buildStoryEntityReviewGroups(
+      input({
+        phantomChanges: [
+          {
+            id: 'p2',
+            action: 'create',
+            result: {
+              holderEntityId: 'timur',
+              holderLabel: 'Тимур',
+              subjectKind: 'proposition',
+              targetEntityId: null,
+              targetLabel: '',
+              attributeKey: '',
+              attributeLabel: '',
+              summary: 'Тимур верит, что причина крушения — бракованная линза.',
+              confidence: 0.6,
+              note: '',
+              truthValue: '',
+            },
+            decision: 'approved',
+          },
+        ],
+      }),
+    );
+
+    const timur = groups.find((group) => group.entityId === 'timur');
+    expect(timur?.items[0]).toMatchObject({ channel: 'phantom' });
+    expect(timur?.items[0]?.detail).toContain('Тимур верит, что причина крушения — бракованная линза.');
+    expect(timur?.items[0]?.verdict).toBeUndefined();
+    expect(timur?.approvedCount).toBe(1);
+  });
+
   it('does not count skipped or rejected items as approved', () => {
     const groups = buildStoryEntityReviewGroups(
       input({
@@ -234,6 +267,54 @@ describe('buildStoryDurableChannelGroups', () => {
 
     const phantom = groups.find((group) => group.channel === 'phantom');
     expect(phantom?.items[0]?.verdict).toBe('wrong');
+  });
+
+  it('counts a proposition phantom in the phantom channel alongside attribute phantoms', () => {
+    const groups = buildStoryDurableChannelGroups(
+      input({
+        phantomChanges: [
+          {
+            id: 'p1',
+            action: 'create',
+            result: {
+              holderEntityId: 'anna',
+              holderLabel: 'Анна',
+              targetEntityId: 'ben',
+              targetLabel: 'Бен',
+              attributeKey: 'роль',
+              attributeLabel: '',
+              summary: 'Анна уверена, что Бен — простой матрос.',
+              confidence: 0.7,
+              note: '',
+              truthValue: 'капитан',
+            },
+            decision: 'approved',
+          },
+          {
+            id: 'p2',
+            action: 'create',
+            result: {
+              holderEntityId: 'timur',
+              holderLabel: 'Тимур',
+              subjectKind: 'proposition',
+              targetEntityId: null,
+              targetLabel: '',
+              attributeKey: '',
+              attributeLabel: '',
+              summary: 'Тимур верит, что причина крушения — бракованная линза.',
+              confidence: 0.6,
+              note: '',
+              truthValue: '',
+            },
+            decision: 'approved',
+          },
+        ],
+      }),
+    );
+
+    const phantom = groups.find((group) => group.channel === 'phantom');
+    expect(phantom).toMatchObject({ approvedCount: 2, totalCount: 2 });
+    expect(phantom?.items.map((item) => item.entityLabel).sort()).toEqual(['Анна', 'Тимур']);
   });
 
   it('exposes readable channel labels', () => {

@@ -9,12 +9,18 @@ export const storySubjectiveSelfDefaultKindValues = [
   'currentThought',
   'drive',
 ] as const satisfies readonly StorySubjectiveKind[];
+// `phantom` is intentionally NOT in this list (unlike sentiment/belief/desiredImage): a phantom is
+// usually about a target's ATTRIBUTE (target required), but a "proposition phantom" — a holder's
+// belief about a CAUSE/EVENT rather than about anyone's attribute — legitimately has no target
+// (`targetEntityId: null`, gripe: "proposition phantoms"). The attribute-phantom apply path always
+// resolves and passes a real targetEntityId, so this relaxation only affects propositions.
 export const storySubjectiveTargetRequiredKindValues = [
   'sentiment',
   'belief',
-  'phantom',
   'desiredImage',
 ] as const satisfies readonly StorySubjectiveKind[];
+// `phantom` stays here so that WHEN a target is given (the attribute-phantom shape), it still
+// cannot equal the holder — only its target-required-ness was relaxed above.
 export const storySubjectiveNonSelfTargetKindValues = [
   'sentiment',
   'phantom',
@@ -74,16 +80,19 @@ export function assertStorySubjectiveIdentity(identity: StorySubjectiveIdentityI
     return;
   }
 
-  if (!isStorySubjectiveTargetRequiredKind(identity.kind)) {
-    return;
-  }
-
-  if (isMissingTargetEntityId(identity.targetEntityId)) {
+  if (
+    isStorySubjectiveTargetRequiredKind(identity.kind) &&
+    isMissingTargetEntityId(identity.targetEntityId)
+  ) {
     throw new RangeError(`${identity.kind} subjective identity requires a targetEntityId.`);
   }
 
+  // Checked independently of "target required": `phantom` may legitimately have no target (a
+  // proposition phantom) BUT when a target IS given it still cannot equal the holder — a phantom
+  // about oneself makes no sense either way.
   if (
     isStorySubjectiveNonSelfTargetKind(identity.kind) &&
+    !isMissingTargetEntityId(identity.targetEntityId) &&
     identity.targetEntityId === identity.holderEntityId
   ) {
     throw new RangeError(`${identity.kind} subjective identity cannot target its holder.`);

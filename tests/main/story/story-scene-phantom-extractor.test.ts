@@ -83,6 +83,92 @@ describe('parseStoryScenePhantomExtraction', () => {
     expect(parseStoryScenePhantomExtraction(unresolved, directory, attributesById)).toEqual([]);
     expect(parseStoryScenePhantomExtraction(aboutSelf, directory, attributesById)).toEqual([]);
   });
+
+  it('yields a proposition phantom (target null, attributeKey empty) for a belief about an event', () => {
+    const raw = JSON.stringify({
+      phantoms: [
+        {
+          holder: 'Анна',
+          subjectKind: 'proposition',
+          summary: 'Анна верит, что причина крушения — бракованная линза.',
+          confidence: 0.6,
+          note: 'Осмотрела обломки.',
+        },
+      ],
+    });
+
+    const changes = parseStoryScenePhantomExtraction(raw, directory, attributesById);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      action: 'create',
+      result: {
+        holderEntityId: 'anna',
+        subjectKind: 'proposition',
+        targetEntityId: null,
+        targetLabel: '',
+        attributeKey: '',
+        summary: 'Анна верит, что причина крушения — бракованная линза.',
+        confidence: 0.6,
+        truthValue: '',
+      },
+    });
+  });
+
+  it('infers a proposition phantom when subjectKind is omitted but target/attributeKey are absent', () => {
+    const raw = JSON.stringify({
+      phantoms: [
+        { holder: 'CH_ANNA', summary: 'Анна уверена: крушение подстроили специально.' },
+      ],
+    });
+
+    const changes = parseStoryScenePhantomExtraction(raw, directory, attributesById);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.result).toMatchObject({
+      subjectKind: 'proposition',
+      targetEntityId: null,
+      attributeKey: '',
+    });
+  });
+
+  it('keeps the existing attribute phantom unchanged when subjectKind is explicitly attribute', () => {
+    const raw = JSON.stringify({
+      phantoms: [
+        {
+          holder: 'Анна',
+          target: 'Бен',
+          subjectKind: 'attribute',
+          attributeKey: 'возраст',
+          summary: 'Анна думает, что Бену под пятьдесят.',
+        },
+      ],
+    });
+
+    const changes = parseStoryScenePhantomExtraction(raw, directory, attributesById);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.result).toMatchObject({
+      subjectKind: 'attribute',
+      targetEntityId: 'ben',
+      attributeKey: 'возраст',
+      truthValue: '40',
+    });
+  });
+
+  it('drops a proposition phantom whose holder does not resolve', () => {
+    const raw = JSON.stringify({
+      phantoms: [
+        {
+          holder: 'Призрак',
+          subjectKind: 'proposition',
+          summary: 'Кто-то уверен в чём-то, но мы не знаем кто.',
+        },
+      ],
+    });
+
+    expect(parseStoryScenePhantomExtraction(raw, directory, attributesById)).toEqual([]);
+  });
 });
 
 describe('parseStoryScenePhantomRegeneration', () => {

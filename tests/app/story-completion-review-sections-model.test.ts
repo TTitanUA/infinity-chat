@@ -191,6 +191,27 @@ describe('story completion review sections model', () => {
       counterLabel: 'Живой мир: 1/1 выбрано',
     });
   });
+
+  it('counts a proposition phantom in the durable/phantom section same as an attribute phantom', () => {
+    const review = reviewPacket({
+      phantomChanges: [
+        phantomChange({ id: 'phantom-attr-1' }),
+        propositionPhantomChange({ id: 'phantom-prop-1' }),
+        propositionPhantomChange({ id: 'phantom-prop-2', decision: 'rejected' }),
+      ],
+    });
+
+    const durableSection = buildCompletionReviewSections(review).find(
+      (section) => section.id === 'durable',
+    );
+
+    // 1 attribute phantom + 2 proposition phantoms (1 approved, 1 rejected) = 3 total, 2 approved.
+    expect(durableSection).toMatchObject({
+      approvedCount: 2,
+      totalCount: 3,
+      counterLabel: 'Живой мир: 2/3 выбрано',
+    });
+  });
 });
 
 function reviewPacket(
@@ -399,6 +420,29 @@ function phantomChange(
       confidence: 0.7,
       note: '',
       truthValue: 'капитан',
+    },
+    decision: overrides.decision ?? 'approved',
+  };
+}
+
+function propositionPhantomChange(
+  overrides: { id: string; decision?: 'approved' | 'rejected' },
+): StoryCompletionPhantomChange {
+  return {
+    id: overrides.id,
+    action: 'create',
+    result: {
+      holderEntityId: 'timur',
+      holderLabel: 'Тимур',
+      subjectKind: 'proposition',
+      targetEntityId: null,
+      targetLabel: '',
+      attributeKey: '',
+      attributeLabel: '',
+      summary: 'Тимур верит, что причина крушения — бракованная линза.',
+      confidence: 0.6,
+      note: '',
+      truthValue: '',
     },
     decision: overrides.decision ?? 'approved',
   };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   storyCompletionCollectionMaxItems,
+  storyCompletionPhantomChangeResultSchema,
   storyCompletionReviewApplyInputSchema,
   storyCompletionReviewPacketSchema,
 } from '@shared/story-completion';
@@ -94,6 +95,54 @@ describe('story completion review collection limits', () => {
       storyCompletionReviewApplyInputSchema.safeParse(
         buildApplyInput(storyCompletionCollectionMaxItems + 1),
       ).success,
+    ).toBe(false);
+  });
+});
+
+describe('story completion phantom change result — proposition phantoms', () => {
+  it('parses a proposition phantom with no target/attributeKey and defaults subjectKind', () => {
+    // Убеждение о ПРИЧИНЕ/ФАКТЕ события — не о персонаже-цели и не об атрибуте.
+    const parsed = storyCompletionPhantomChangeResultSchema.parse({
+      holderEntityId: 'character-timur',
+      holderLabel: 'Тимур',
+      subjectKind: 'proposition',
+      summary: 'Тимур верит, что причина крушения — бракованная линза.',
+    });
+
+    expect(parsed).toMatchObject({
+      subjectKind: 'proposition',
+      targetEntityId: null,
+      targetLabel: '',
+      attributeKey: '',
+      truthValue: '',
+    });
+  });
+
+  it('still parses an old attribute-shaped result and defaults subjectKind to attribute', () => {
+    // Пакет, сохранённый до появления subjectKind, — должен парситься как раньше.
+    const parsed = storyCompletionPhantomChangeResultSchema.parse({
+      holderEntityId: 'character-anna',
+      holderLabel: 'Анна',
+      targetEntityId: 'character-ben',
+      targetLabel: 'Бен',
+      attributeKey: 'возраст',
+      summary: 'Анна думает, что Бену под пятьдесят.',
+    });
+
+    expect(parsed).toMatchObject({
+      subjectKind: 'attribute',
+      targetEntityId: 'character-ben',
+      targetLabel: 'Бен',
+      attributeKey: 'возраст',
+    });
+  });
+
+  it('rejects a proposition-shaped result missing the required holder fields', () => {
+    expect(
+      storyCompletionPhantomChangeResultSchema.safeParse({
+        subjectKind: 'proposition',
+        summary: 'Без держателя это не фантом.',
+      }).success,
     ).toBe(false);
   });
 });

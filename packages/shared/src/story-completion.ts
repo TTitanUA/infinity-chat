@@ -364,24 +364,35 @@ export const storyCompletionBeliefChangeSchema = z
   .strict();
 
 // Что свидетель УЗНАЛ/составил впечатление о конкретном АТРИБУТЕ цели в сыгранной сцене (Ф5,
-// рефлексия→фантом). В отличие от belief (свободное мнение), фантом привязан к реальному атрибуту
-// цели через `attributeKey` → пишется как durable L2 `kind=phantom` с `aboutAttribute`. Контент
-// `summary` НЕЗАВИСИМ от правды (решение 2b): может расходиться с L1 → панель перспектив пометит
-// «неверно». `attributeKey` детерминированно гейтится экстрактором по реальным атрибутам цели.
+// рефлексия→фантом), ИЛИ какое УБЕЖДЕНИЕ о ПРИЧИНЕ/ФАКТЕ события составил (без цели-персонажа и без
+// атрибута). `subjectKind` различает две формы:
+// - 'attribute' — как раньше: фантом привязан к реальному атрибуту цели через `attributeKey` →
+//   пишется как durable L2 `kind=phantom` с `aboutAttribute`. Контент `summary` НЕЗАВИСИМ от правды
+//   (решение 2b): может расходиться с L1 → панель перспектив пометит «неверно». `attributeKey`
+//   детерминированно гейтится экстрактором по реальным атрибутам цели.
+// - 'proposition' — свободное убеждение о событии/причине, НЕ привязанное ни к персонажу-цели, ни к
+//   атрибуту: `targetEntityId`/`targetLabel`/`attributeKey`/`truthValue` пустые, само убеждение несёт
+//   `summary`. Нет снимка правды — вердикт «верно/неверно» для такого фантома не строится.
+// `.default('attribute')` на `subjectKind` + дефолты на полях цели/атрибута сохраняют парсинг уже
+// сохранённых пакетов (созданных до появления proposition-формы).
+export const storyCompletionPhantomSubjectKindSchema = z.enum(['attribute', 'proposition']);
+
 export const storyCompletionPhantomChangeResultSchema = z
   .object({
     holderEntityId: storyIdSchema,
     holderLabel: trimmedStringSchema.min(1).max(200),
-    targetEntityId: storyIdSchema,
-    targetLabel: trimmedStringSchema.min(1).max(200),
-    attributeKey: trimmedStringSchema.min(1).max(120),
+    subjectKind: storyCompletionPhantomSubjectKindSchema.default('attribute'),
+    targetEntityId: storyIdSchema.nullable().default(null),
+    targetLabel: trimmedStringSchema.max(200).default(''),
+    attributeKey: trimmedStringSchema.max(120).default(''),
     attributeLabel: trimmedStringSchema.max(200).default(''),
     summary: trimmedStringSchema.min(1).max(storyCompletionTextMaxLength),
     confidence: z.number().min(0).max(1).default(0.6),
     note: codexFieldTextSchema.default(''),
     // Текущее L1-значение атрибута цели на момент извлечения — снимок ПРАВДЫ, по которому ревью
     // показывает вердикт (верно/неверно/частично) фантома, не загружая сущности. Пустая строка =
-    // у цели нет значения. Не мутируется при regenerate (правда не меняется от переписи впечатления).
+    // у цели нет значения (или это proposition-фантом без атрибута). Не мутируется при regenerate
+    // (правда не меняется от переписи впечатления).
     truthValue: trimmedStringSchema.max(2000).default(''),
   })
   .strict();
@@ -891,6 +902,9 @@ export type StoryCompletionBeliefChangeResult = z.output<
 export type StoryCompletionPhantomChange = z.output<typeof storyCompletionPhantomChangeSchema>;
 export type StoryCompletionPhantomChangeResult = z.output<
   typeof storyCompletionPhantomChangeResultSchema
+>;
+export type StoryCompletionPhantomSubjectKind = z.output<
+  typeof storyCompletionPhantomSubjectKindSchema
 >;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;
 export type StoryCompletionCodexExtractionIssue = z.output<

@@ -206,6 +206,10 @@ function beliefItem(change: StoryCompletionBeliefChange): StoryEntityReviewItem 
 }
 
 function phantomItem(change: StoryCompletionPhantomChange): StoryEntityReviewItem {
+  if (change.result.subjectKind === 'proposition') {
+    return propositionPhantomItem(change);
+  }
+
   const attribute =
     change.result.attributeLabel.trim().length > 0
       ? change.result.attributeLabel.trim()
@@ -224,6 +228,25 @@ function phantomItem(change: StoryCompletionPhantomChange): StoryEntityReviewIte
     entityId: change.result.holderEntityId,
     entityLabel: change.result.holderLabel,
     ...(verdictValue === undefined ? {} : { verdict: verdictValue }),
+  };
+}
+
+// Фантом-убеждение о событии/причине (нет target/attributeKey/truthValue — не строим вердикт
+// верно/неверно, у убеждения о событии нет L1-снимка правды для сравнения). Заголовок несёт
+// пометку «убеждение о событии», чтобы визуально не путать с фантомом-атрибутом.
+function propositionPhantomItem(change: StoryCompletionPhantomChange): StoryEntityReviewItem {
+  const note = change.result.note.trim();
+
+  return {
+    channel: 'phantom',
+    id: change.id,
+    title: 'Убеждение о событии',
+    detail: `${change.result.holderLabel} убеждён: ${change.result.summary}${note.length === 0 ? '' : ` (${note})`}`,
+    decision: change.decision,
+    applied: change.appliedStateId !== undefined,
+    skipped: change.action === 'skip',
+    entityId: change.result.holderEntityId,
+    entityLabel: change.result.holderLabel,
   };
 }
 

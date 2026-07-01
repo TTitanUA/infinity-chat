@@ -40,7 +40,7 @@ describe('story subjective identity invariants', () => {
   });
 
   it('rejects directed kinds without a target', () => {
-    for (const kind of ['sentiment', 'phantom', 'desiredImage', 'belief'] as const) {
+    for (const kind of ['sentiment', 'desiredImage', 'belief'] as const) {
       expect(() =>
         normalizeStorySubjectiveIdentity({
           holderEntityId: 'actor-max',
@@ -50,6 +50,17 @@ describe('story subjective identity invariants', () => {
         }),
       ).toThrow(/requires a target/i);
     }
+  });
+
+  it('allows phantom without a target — a proposition phantom has no target entity', () => {
+    const propositionPhantom = {
+      holderEntityId: 'actor-max',
+      targetEntityId: null,
+      kind: 'phantom' as const,
+      stateKey: 'phantom:proposition:causa',
+    };
+
+    expect(normalizeStorySubjectiveIdentity(propositionPhantom)).toBe(propositionPhantom);
   });
 
   it('rejects self-targets for directed non-self kinds and allows self belief', () => {

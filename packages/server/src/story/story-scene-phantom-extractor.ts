@@ -57,11 +57,16 @@ export type StoryScenePhantomExtractor = {
   ) => Promise<StoryScenePhantomRegenerateResult>;
 };
 
+// subjectKind='attribute' (по умолчанию, для обратной совместимости с моделью, которая его не
+// пришлёт) — как раньше: target/attributeKey обязательны и гейтятся справочником/реальными
+// атрибутами. subjectKind='proposition' — убеждение о ПРИЧИНЕ/ФАКТЕ события: target/attributeKey
+// модель вправе не присылать (проверено ниже по subjectKind, а не через zod required).
 const phantomExtractionItemSchema = z
   .object({
     holder: z.string().trim().min(1).max(200),
-    target: z.string().trim().min(1).max(200),
-    attributeKey: z.string().trim().min(1).max(120),
+    target: z.string().trim().max(200).optional(),
+    attributeKey: z.string().trim().max(120).optional(),
+    subjectKind: z.enum(['attribute', 'proposition']).optional(),
     summary: z.string().trim().min(1).max(5000),
     confidence: z.coerce.number().min(0).max(1).optional(),
     note: z.string().trim().max(2000).optional(),
@@ -139,10 +144,10 @@ export function buildStoryScenePhantomExtractionMessages(input: {
     {
       role: 'system',
       content: [
-        'Ты служебный помощник интерактивной истории и извлекаешь, что персонажи УЗНАЛИ или какое впечатление СОСТАВИЛИ о конкретных атрибутах других персонажей в завершённой сцене.',
-        'Фантом — это знание/впечатление носителя (holder) о конкретном атрибуте цели (target). Оно может оказаться ВЕРНЫМ или ОШИБОЧНЫМ — это нормально, не подгоняй под правду.',
-        'Используй ТОЛЬКО персонажей из справочника и ТОЛЬКО ключи атрибутов из их списка ниже. Не выдумывай персонажей и атрибуты.',
-        'Бери только то, что в сцене ЯВНО узнано/воспринято про конкретный атрибут, а не мимолётные реакции и не общие мнения. Если ничего такого нет — верни пустой список.',
+        'Ты служебный помощник интерактивной истории и извлекаешь из завершённой сцены два вида фантомов (знаний/впечатлений/убеждений персонажей).',
+        '1) Фантом-атрибут: носитель (holder) УЗНАЛ или составил впечатление о конкретном АТРИБУТЕ другого персонажа (target). Оно может оказаться ВЕРНЫМ или ОШИБОЧНЫМ — это нормально, не подгоняй под правду. Используй ТОЛЬКО персонажей из справочника и ТОЛЬКО ключи атрибутов из их списка ниже. Не выдумывай персонажей и атрибуты.',
+        '2) Фантом-убеждение о событии: holder составил УБЕЖДЕНИЕ о ПРИЧИНЕ или ФАКТЕ какого-то события (например «причина крушения — бракованная линза»), которое НЕ привязано ни к персонажу-цели, ни к атрибуту и тоже может быть верным или ложным. Для такого фантома укажи subjectKind:"proposition" и НЕ указывай target/attributeKey — вся суть убеждения идёт в summary.',
+        'Бери только то, что в сцене ЯВНО узнано/воспринято/во что holder явно поверил, а не мимолётные реакции и не общие мнения. Если ничего такого нет — верни пустой список.',
         'confidence — 0..1. Качество важнее экономии токенов. Только по-русски. Строго JSON без markdown.',
       ].join('\n'),
     },
@@ -161,13 +166,14 @@ export function buildStoryScenePhantomExtractionPrompt(input: {
   const instructions = input.request.instructions?.trim();
 
   return [
-    'Извлеки из завершённой сцены, что персонажи узнали/восприняли о конкретных атрибутах других.',
-    'holder — кто узнал/воспринял; target — о ком; attributeKey — КЛЮЧ атрибута цели строго из её списка ниже.',
+    'Извлеки из завершённой сцены два вида фантомов.',
+    'Фантом-атрибут: holder — кто узнал/воспринял; target — о ком; attributeKey — КЛЮЧ атрибута цели строго из её списка ниже; subjectKind можно не указывать (по умолчанию "attribute").',
     'summary — что holder теперь думает об этом атрибуте цели (одной-двумя фразами). Может расходиться с реальным значением — так и пиши, если в сцене он понял неверно.',
+    'Фантом-убеждение о событии: holder — кто уверовал; subjectKind:"proposition"; target и attributeKey НЕ указывай; summary — само убеждение о причине/факте события (одной-двумя фразами), тоже может быть ложным.',
     'confidence — 0..1 (насколько твёрдо holder в это поверил).',
-    'Если ничего конкретного про атрибуты не узнано, верни {"phantoms":[]}.',
-    'Формат строго JSON:',
-    '{"phantoms":[{"holder":"имя или refSlug","target":"имя или refSlug","attributeKey":"ключ_атрибута_из_списка","summary":"что holder теперь думает","confidence":0.7,"note":"что в сцене дало это знание"}]}',
+    'Если ничего такого не узнано/не составлено, верни {"phantoms":[]}.',
+    'Формат строго JSON (пример на оба вида):',
+    '{"phantoms":[{"holder":"имя или refSlug","target":"имя или refSlug","attributeKey":"ключ_атрибута_из_списка","summary":"что holder теперь думает","confidence":0.7,"note":"что в сцене дало это знание"},{"holder":"имя или refSlug","subjectKind":"proposition","summary":"холдер уверен, что причина крушения — бракованная линза","confidence":0.6,"note":"что в сцене дало это убеждение"}]}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -223,9 +229,9 @@ export function buildStoryScenePhantomRegenerateMessages(
     {
       role: 'system',
       content: [
-        'Ты служебный помощник интерактивной истории и переписываешь одно знание/впечатление персонажа о конкретном атрибуте другого по сцене.',
-        'Носитель (holder), цель (target) и ключ атрибута зафиксированы — НЕ меняй их. Меняется только формулировка впечатления, уверенность и пояснение.',
-        'Впечатление может быть верным или ошибочным — не подгоняй под правду. Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+        'Ты служебный помощник интерактивной истории и переписываешь одно знание/впечатление/убеждение персонажа по сцене.',
+        'Носитель (holder) и — если это фантом-атрибут — цель (target) с ключом атрибута зафиксированы: НЕ меняй их. Меняется только формулировка впечатления/убеждения, уверенность и пояснение.',
+        'Впечатление или убеждение может быть верным или ошибочным — не подгоняй под правду. Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
       ].join('\n'),
     },
     {
@@ -242,9 +248,13 @@ export function buildStoryScenePhantomRegeneratePrompt(
   const { result } = input.candidate;
 
   return [
-    'Перегенерируй одно знание/впечатление о конкретном атрибуте на основе сцены и текущего черновика.',
-    `Стороны зафиксированы: holder = ${result.holderLabel}, target = ${result.targetLabel}, attributeKey = ${result.attributeKey}. Не меняй их.`,
-    'summary — что holder теперь думает об этом атрибуте цели (одной-двумя фразами). confidence — 0..1.',
+    result.subjectKind === 'proposition'
+      ? 'Перегенерируй одно убеждение о причине/факте события на основе сцены и текущего черновика.'
+      : 'Перегенерируй одно знание/впечатление о конкретном атрибуте на основе сцены и текущего черновика.',
+    result.subjectKind === 'proposition'
+      ? `Носитель зафиксирован: holder = ${result.holderLabel}. Не меняй его. Это фантом-убеждение о событии — target и attributeKey не указываются.`
+      : `Стороны зафиксированы: holder = ${result.holderLabel}, target = ${result.targetLabel}, attributeKey = ${result.attributeKey}. Не меняй их.`,
+    'summary — что holder теперь думает/во что верит (одной-двумя фразами). confidence — 0..1.',
     'Формат строго JSON:',
     '{"change":{"summary":"что holder теперь думает","confidence":0.7,"note":"что в сцене дало это знание"}}',
     instructions === undefined || instructions.length === 0
@@ -311,21 +321,60 @@ function buildPhantomChangeCandidate(
     nameHint: data.holder,
     candidateName: data.holder,
   });
-  const target = matchStoryCodexDirectoryEntry({
-    directory,
-    refSlugHint: data.target,
-    nameHint: data.target,
-    candidateName: data.target,
-  });
 
-  if (holder === null || target === null || holder.id === target.id) {
+  if (holder === null) {
+    return null;
+  }
+
+  const target =
+    data.target === undefined || data.target.trim().length === 0
+      ? null
+      : matchStoryCodexDirectoryEntry({
+          directory,
+          refSlugHint: data.target,
+          nameHint: data.target,
+          candidateName: data.target,
+        });
+
+  // Явный subjectKind:"proposition" от модели, либо — на слабой локальной модели, которая забыла
+  // проставить subjectKind, — цель не резолвится и attributeKey не задан, а summary осмысленный:
+  // трактуем как убеждение о событии, а не роняем кандидата.
+  const isProposition =
+    data.subjectKind === 'proposition' ||
+    (data.subjectKind === undefined &&
+      target === null &&
+      (data.attributeKey === undefined || data.attributeKey.trim().length === 0));
+
+  if (isProposition) {
+    return storyCompletionPhantomChangeSchema.parse({
+      id: createId(),
+      action: 'create',
+      result: {
+        holderEntityId: holder.id,
+        holderLabel: holder.name.trim() || holder.label,
+        subjectKind: 'proposition',
+        targetEntityId: null,
+        targetLabel: '',
+        attributeKey: '',
+        attributeLabel: '',
+        summary: data.summary,
+        confidence: data.confidence ?? 0.6,
+        note: data.note ?? '',
+        truthValue: '',
+      },
+      decision: 'approved',
+    });
+  }
+
+  if (target === null || holder.id === target.id) {
     return null;
   }
 
   // Anti-spam guard: attributeKey must be a REAL attribute of the target. The model invents keys on
   // a weak local model — an invented key would create an unassessable phantom that pollutes whoKnows.
+  // Applies ONLY to the attribute path — proposition phantoms above are not attribute-pinned.
   const targetAttributes = attributesById.get(target.id) ?? {};
-  const attributeKey = resolveTargetAttributeKey(data.attributeKey, targetAttributes);
+  const attributeKey = resolveTargetAttributeKey(data.attributeKey ?? '', targetAttributes);
 
   if (attributeKey === null) {
     return null;
@@ -337,6 +386,7 @@ function buildPhantomChangeCandidate(
     result: {
       holderEntityId: holder.id,
       holderLabel: holder.name.trim() || holder.label,
+      subjectKind: 'attribute',
       targetEntityId: target.id,
       targetLabel: target.name.trim() || target.label,
       attributeKey,
