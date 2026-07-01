@@ -1424,6 +1424,7 @@ describe('registerIpcHandlers', () => {
           tempo: 'auto',
           toneTags: [],
           notes: '',
+          maxReactors: 3,
         },
         softLengthTarget: {
           unit: 'turns',

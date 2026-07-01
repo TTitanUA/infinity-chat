@@ -116,6 +116,7 @@ describe('story scenes service', () => {
       tempo: 'fast',
       toneTags: ['тёплый', 'тёплый', 'напряжённый'],
       notes: 'Держи подтекст.',
+      maxReactors: 5,
     });
 
     expect(sessions.updateSession).toHaveBeenCalledTimes(1);
@@ -127,6 +128,7 @@ describe('story scenes service', () => {
               tempo: 'fast',
               toneTags: ['тёплый', 'напряжённый'],
               notes: 'Держи подтекст.',
+              maxReactors: 5,
             },
           },
         },
@@ -301,6 +303,7 @@ describe('story scenes service', () => {
               tempo: 'auto',
               toneTags: [],
               notes: '',
+              maxReactors: 3,
             },
             softLengthTarget: {
               unit: 'turns',
@@ -565,6 +568,7 @@ describe('story scenes service', () => {
               tempo: 'auto',
               toneTags: [],
               notes: '',
+              maxReactors: 3,
             },
             confirmed: false,
             confirmedAt: null,

@@ -9,6 +9,9 @@ import {
   storySceneDraftPreparationInputSchema,
   storyScenePlayerRoleModeSchema,
   storySceneTempoSchema,
+  STORY_SCENE_MAX_REACTORS_DEFAULT,
+  STORY_SCENE_MAX_REACTORS_MAX,
+  STORY_SCENE_MAX_REACTORS_MIN,
 } from '../story-settings';
 import {
   storyCompletionReviewApplyInputSchema,
@@ -890,6 +893,12 @@ export const updateStorySceneDirectionInputSchema = z
     tempo: storySceneTempoSchema,
     toneTags: z.array(z.string().trim().max(60)).max(12).default([]),
     notes: z.string().trim().max(2000).default(''),
+    maxReactors: z
+      .number()
+      .int()
+      .min(STORY_SCENE_MAX_REACTORS_MIN)
+      .max(STORY_SCENE_MAX_REACTORS_MAX)
+      .default(STORY_SCENE_MAX_REACTORS_DEFAULT),
   })
   .strict();
 

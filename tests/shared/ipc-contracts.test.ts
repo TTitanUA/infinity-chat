@@ -990,6 +990,7 @@ describe('shared IPC contracts', () => {
           tempo: 'auto',
           toneTags: [],
           notes: '',
+          maxReactors: 3,
         },
         softLengthTarget: {
           unit: 'words',

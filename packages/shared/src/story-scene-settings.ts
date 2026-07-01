@@ -21,10 +21,18 @@ export const storyScenePlayerRoleModeSchema = z.enum([
 
 export const storySceneTempoSchema = z.enum(['auto', 'slow', 'steady', 'fast']);
 
+// № 4/B2: «живость массовки» — верхняя граница реагирующих НПС на ход. Дефолт 3 (раньше был
+// хардкод 2, из-за чего в сцене на 3+ НПС говорили только двое). Адресованные по имени переживают
+// кап всегда; планировщик и так сам ограничивает число говорящих — это лишь потолок.
+export const STORY_SCENE_MAX_REACTORS_DEFAULT = 3;
+export const STORY_SCENE_MAX_REACTORS_MIN = 1;
+export const STORY_SCENE_MAX_REACTORS_MAX = 8;
+
 export const defaultStorySceneDirection = {
   tempo: 'auto',
   toneTags: [],
   notes: '',
+  maxReactors: STORY_SCENE_MAX_REACTORS_DEFAULT,
 } as const;
 
 export const storySceneDirectionSchema = z
@@ -36,12 +44,19 @@ export const storySceneDirectionSchema = z
       .default([])
       .transform((values) => uniqueNonEmpty(values)),
     notes: trimmedStringSchema.max(2000).default(defaultStorySceneDirection.notes),
+    maxReactors: z
+      .number()
+      .int()
+      .min(STORY_SCENE_MAX_REACTORS_MIN)
+      .max(STORY_SCENE_MAX_REACTORS_MAX)
+      .default(defaultStorySceneDirection.maxReactors),
   })
   .strict()
   .default({
     tempo: defaultStorySceneDirection.tempo,
     toneTags: [],
     notes: defaultStorySceneDirection.notes,
+    maxReactors: defaultStorySceneDirection.maxReactors,
   });
 
 export const defaultStoryScenePlayerRole = {

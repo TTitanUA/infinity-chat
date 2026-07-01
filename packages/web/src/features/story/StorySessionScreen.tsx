@@ -437,6 +437,7 @@ export function StorySessionScreen({
         tempo: nextDirection.tempo,
         toneTags: parseSceneToneTags(nextDirection.toneTagsText),
         notes: nextDirection.notes.trim(),
+        maxReactors: nextDirection.maxReactors,
       }),
     onError: (error) => {
       setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось обновить тон и темп сцены.'));

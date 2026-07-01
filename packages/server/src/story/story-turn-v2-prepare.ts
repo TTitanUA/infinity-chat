@@ -304,6 +304,7 @@ export async function prepareStoryV2Turn(input: {
     entityLabels,
     perceptionLogByEntityId,
     goalsByEntityId,
+    maxReactors: input.sceneSetup.sceneDirection.maxReactors,
   });
 }
 

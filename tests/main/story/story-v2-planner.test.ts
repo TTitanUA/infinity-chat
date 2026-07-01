@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import {
   normalizeStoryReactorPlan,
+  resolveStoryReactorCap,
   runStoryScenePlanner,
   sanitizeStoryPlannerRaw,
   selectStoryReactorCandidates,
@@ -122,7 +123,7 @@ describe('normalizeStoryReactorPlan', () => {
     expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'sam']);
   });
 
-  it('caps the crowd to two reactors when nobody is addressed', () => {
+  it('lets a 3-NPC crowd all react under the default cap (№4 fix)', () => {
     const parsed: StoryPlannerOutput = {
       dag: [
         { npcEntityId: 'anna', dependsOn: [] },
@@ -134,7 +135,40 @@ describe('normalizeStoryReactorPlan', () => {
 
     const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
 
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max', 'sam']);
+  });
+
+  it('caps the crowd to an explicit lower maxReactors', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [
+        { npcEntityId: 'anna', dependsOn: [] },
+        { npcEntityId: 'max', dependsOn: [] },
+        { npcEntityId: 'sam', dependsOn: [] },
+      ],
+      beatHint: null,
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative, 2);
+
     expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
+  });
+
+  it('caps a bigger crowd to the default cap (3)', () => {
+    const crowd = ['anna', 'max', 'sam', 'kim'];
+    const crowdInitiative = initiativeMap([
+      ['anna', 'med'],
+      ['max', 'med'],
+      ['sam', 'med'],
+      ['kim', 'med'],
+    ]);
+    const parsed: StoryPlannerOutput = {
+      dag: crowd.map((npcEntityId) => ({ npcEntityId, dependsOn: [] })),
+      beatHint: null,
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, crowd, [], crowdInitiative);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max', 'sam']);
   });
 
   it('lifts the cap to the number of explicitly addressed NPCs', () => {
@@ -178,6 +212,31 @@ describe('normalizeStoryReactorPlan', () => {
       { npcEntityId: 'anna', dependsOn: [] },
       { npcEntityId: 'max', dependsOn: [] },
     ]);
+  });
+});
+
+describe('resolveStoryReactorCap', () => {
+  it('defaults to 3, letting a 3-NPC scene all react (fixes flat-2 truncation)', () => {
+    expect(resolveStoryReactorCap({ presentCount: 3, addressedCount: 0 })).toBe(3);
+    expect(resolveStoryReactorCap({ presentCount: 2, addressedCount: 0 })).toBe(2);
+  });
+
+  it('never exceeds the number of present NPCs', () => {
+    expect(resolveStoryReactorCap({ presentCount: 2, addressedCount: 0, maxReactors: 5 })).toBe(2);
+  });
+
+  it('caps a big crowd to the base and honors an explicit setting', () => {
+    expect(resolveStoryReactorCap({ presentCount: 8, addressedCount: 0 })).toBe(3);
+    expect(resolveStoryReactorCap({ presentCount: 8, addressedCount: 0, maxReactors: 5 })).toBe(5);
+  });
+
+  it('lets addressed NPCs survive even above the base cap', () => {
+    expect(resolveStoryReactorCap({ presentCount: 5, addressedCount: 4, maxReactors: 2 })).toBe(4);
+  });
+
+  it('clamps an out-of-range setting into [1, 8]', () => {
+    expect(resolveStoryReactorCap({ presentCount: 10, addressedCount: 0, maxReactors: 99 })).toBe(8);
+    expect(resolveStoryReactorCap({ presentCount: 10, addressedCount: 0, maxReactors: 0 })).toBe(1);
   });
 });
 
@@ -279,7 +338,30 @@ describe('runStoryScenePlanner', () => {
     expect(result.beatHint).toBe('к развязке');
   });
 
-  it('caps a planner that activates the whole crowd', async () => {
+  it('caps a planner that activates the whole crowd to the default cap (3)', async () => {
+    const adapter = adapterReturning(
+      '{"dag":[{"npcEntityId":"anna","dependsOn":[]},{"npcEntityId":"max","dependsOn":[]},{"npcEntityId":"sam","dependsOn":[]},{"npcEntityId":"kim","dependsOn":[]}],"beatHint":null}',
+    );
+
+    const result = await runStoryScenePlanner({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: [
+        { entityId: 'anna', label: 'Анна' },
+        { entityId: 'max', label: 'Макс' },
+        { entityId: 'sam', label: 'Сэм' },
+        { entityId: 'kim', label: 'Ким' },
+      ],
+    });
+
+    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max', 'sam']);
+  });
+
+  it('honors an explicit maxReactors override from the scene setting', async () => {
     const adapter = adapterReturning(
       '{"dag":[{"npcEntityId":"anna","dependsOn":[]},{"npcEntityId":"max","dependsOn":[]},{"npcEntityId":"sam","dependsOn":[]}],"beatHint":null}',
     );
@@ -296,9 +378,10 @@ describe('runStoryScenePlanner', () => {
         { entityId: 'max', label: 'Макс' },
         { entityId: 'sam', label: 'Сэм' },
       ],
+      maxReactors: 1,
     });
 
-    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
+    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna']);
   });
 
   it('guarantees an addressed NPC reacts even if the planner ignored it', async () => {

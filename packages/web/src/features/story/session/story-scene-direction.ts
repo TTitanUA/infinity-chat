@@ -1,3 +1,8 @@
+import {
+  STORY_SCENE_MAX_REACTORS_DEFAULT,
+  STORY_SCENE_MAX_REACTORS_MAX,
+  STORY_SCENE_MAX_REACTORS_MIN,
+} from '@shared/story-settings';
 import type { StorySession } from '../story-session-model';
 
 export type SceneTempo = 'auto' | 'slow' | 'steady' | 'fast';
@@ -6,12 +11,14 @@ export type SceneDirectionDraft = {
   readonly tempo: SceneTempo;
   readonly toneTags: readonly string[];
   readonly notes: string;
+  readonly maxReactors: number;
 };
 
 export type SceneDirectionFormDraft = {
   readonly tempo: SceneTempo;
   readonly toneTagsText: string;
   readonly notes: string;
+  readonly maxReactors: number;
 };
 
 export const sceneTempoOptions = [
@@ -25,6 +32,7 @@ export const emptySceneDirection: SceneDirectionDraft = {
   tempo: 'auto',
   toneTags: [],
   notes: '',
+  maxReactors: STORY_SCENE_MAX_REACTORS_DEFAULT,
 };
 
 export function getSceneDirection(session: StorySession): SceneDirectionDraft {
@@ -35,7 +43,18 @@ export function getSceneDirection(session: StorySession): SceneDirectionDraft {
     tempo: normalizeSceneTempo(direction.tempo),
     toneTags: readStringList(direction.toneTags),
     notes: readString(direction.notes),
+    maxReactors: normalizeMaxReactors(direction.maxReactors),
   };
+}
+
+export function normalizeMaxReactors(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return STORY_SCENE_MAX_REACTORS_DEFAULT;
+  }
+
+  const rounded = Math.round(value);
+
+  return Math.min(Math.max(rounded, STORY_SCENE_MAX_REACTORS_MIN), STORY_SCENE_MAX_REACTORS_MAX);
 }
 
 export function getSceneTempoLabel(tempo: SceneTempo): string {
@@ -47,6 +66,7 @@ export function toSceneDirectionFormDraft(direction: SceneDirectionDraft): Scene
     tempo: direction.tempo,
     toneTagsText: direction.toneTags.join(', '),
     notes: direction.notes,
+    maxReactors: direction.maxReactors,
   };
 }
 

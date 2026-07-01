@@ -2,6 +2,10 @@ import { CheckCircle2 } from 'lucide-react';
 import type { JSX } from 'react';
 import { storyParameterToneValues } from '@shared/story-parameters-vocabulary';
 import {
+  STORY_SCENE_MAX_REACTORS_MAX,
+  STORY_SCENE_MAX_REACTORS_MIN,
+} from '@shared/story-settings';
+import {
   Button,
   ModalBackdrop,
   ModalBody,
@@ -66,6 +70,29 @@ export function StorySceneDirectionDialog({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className={styles.roleField}>
+              <span>Живость массовки (сколько НПС отвечают за ход)</span>
+              <input
+                aria-label="Живость массовки: максимум реагирующих НПС за ход"
+                max={STORY_SCENE_MAX_REACTORS_MAX}
+                min={STORY_SCENE_MAX_REACTORS_MIN}
+                onChange={(event) => {
+                  const next = Number.parseInt(event.currentTarget.value, 10);
+
+                  if (Number.isFinite(next)) {
+                    onDirectionChange({
+                      maxReactors: Math.min(
+                        Math.max(next, STORY_SCENE_MAX_REACTORS_MIN),
+                        STORY_SCENE_MAX_REACTORS_MAX,
+                      ),
+                    });
+                  }
+                }}
+                step={1}
+                type="number"
+                value={direction.maxReactors}
+              />
             </label>
             <div className={styles.roleField}>
               <span id="story-scene-direction-tone">Тон</span>

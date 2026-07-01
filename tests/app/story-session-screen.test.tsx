@@ -107,6 +107,7 @@ describe('StorySessionScreen', () => {
         tempo: 'slow',
         toneTags: ['тёплый', 'напряжённый'],
         notes: 'Держи подтекст.',
+        maxReactors: 3,
       });
     });
 

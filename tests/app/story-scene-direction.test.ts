@@ -24,16 +24,17 @@ describe('story scene direction model', () => {
   it('defaults to auto tempo and empty tone when nothing is stored', () => {
     const direction = getSceneDirection(sessionWithDirection(undefined));
 
-    expect(direction).toEqual({ tempo: 'auto', toneTags: [], notes: '' });
+    expect(direction).toEqual({ tempo: 'auto', toneTags: [], notes: '', maxReactors: 3 });
     expect(getSceneDirectionSummaryLabel(direction)).toBe('не задан');
   });
 
-  it('reads persisted tempo, tone tags and notes', () => {
+  it('reads persisted tempo, tone tags, notes and reactor cap', () => {
     const direction = getSceneDirection(
       sessionWithDirection({
         tempo: 'fast',
         toneTags: ['тёплый', 'напряжённый'],
         notes: 'Держи подтекст.',
+        maxReactors: 5,
       }),
     );
 
@@ -41,6 +42,7 @@ describe('story scene direction model', () => {
       tempo: 'fast',
       toneTags: ['тёплый', 'напряжённый'],
       notes: 'Держи подтекст.',
+      maxReactors: 5,
     });
     expect(getSceneDirectionSummaryLabel(direction)).toBe(
       'Быстрый · тон: тёплый, напряжённый · + заметка',
@@ -49,6 +51,7 @@ describe('story scene direction model', () => {
       tempo: 'fast',
       toneTagsText: 'тёплый, напряжённый',
       notes: 'Держи подтекст.',
+      maxReactors: 5,
     });
   });
 

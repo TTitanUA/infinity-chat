@@ -143,6 +143,8 @@ export async function runStoryTurnV2Pipeline(input: {
   // dedicated-срез самого холдера (Ф4.3). Эволюционирует 9a-экстрактом (add/close).
   readonly goalsByEntityId?: ReadonlyMap<string, readonly string[]>;
   readonly topK?: number;
+  // № 4/B2: потолок реакторов на ход (настройка сцены `sceneDirection.maxReactors`).
+  readonly maxReactors?: number;
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
   assertStoryRerankerSelection(input.rerankerSelection);
@@ -209,6 +211,7 @@ export async function runStoryTurnV2Pipeline(input: {
     stimulus,
     presentNpcs,
     addressedEntityIds,
+    ...(input.maxReactors === undefined ? {} : { maxReactors: input.maxReactors }),
     captureTrace: (trace) => {
       plannerTrace = trace;
     },

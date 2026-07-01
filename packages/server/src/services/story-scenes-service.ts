@@ -543,6 +543,7 @@ export function createStoryScenesService(
             tempo: parsed.tempo,
             toneTags: parsed.toneTags,
             notes: parsed.notes,
+            maxReactors: parsed.maxReactors,
           },
         },
       });

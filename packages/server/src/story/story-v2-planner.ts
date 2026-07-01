@@ -2,6 +2,11 @@ import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types
 import type { JsonValue } from '@shared/ipc';
 import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import {
+  STORY_SCENE_MAX_REACTORS_DEFAULT,
+  STORY_SCENE_MAX_REACTORS_MAX,
+  STORY_SCENE_MAX_REACTORS_MIN,
+} from '@shared/story-scene-settings';
+import {
   storyPlannerOutputSchema,
   type StoryPlannerDagNode,
   type StoryPlannerOutput,
@@ -103,6 +108,8 @@ export async function runStoryScenePlanner(input: {
   readonly presentNpcs: readonly StoryActiveNpc[];
   // Адресованные по имени — гарантированный пол (войдут в реакторов всегда).
   readonly addressedEntityIds?: readonly string[];
+  // № 4/B2: потолок числа реакторов на ход (настройка сцены `sceneDirection.maxReactors`, дефолт 3).
+  readonly maxReactors?: number;
   readonly signal?: AbortSignal;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryPlannerOutput> {
@@ -148,7 +155,13 @@ export async function runStoryScenePlanner(input: {
     );
 
     if (parsed.success) {
-      return normalizeStoryReactorPlan(parsed.data, presentIds, addressedEntityIds, initiativeById);
+      return normalizeStoryReactorPlan(
+        parsed.data,
+        presentIds,
+        addressedEntityIds,
+        initiativeById,
+        input.maxReactors,
+      );
     }
 
     lastError = parsed.error;
@@ -160,9 +173,22 @@ export async function runStoryScenePlanner(input: {
   );
 }
 
-// Верхняя граница реакторов на ход. Толпа не должна говорить вся сразу (жалоба #3); явное
-// обращение к нескольким НПС поднимает кап ровно до их числа.
-const STORY_REACTOR_BASE_CAP = 2;
+// № 4/B2: верхняя граница реакторов на ход. Толпа не должна говорить вся сразу (жалоба #3), но и
+// флэт-2 резал релевантных НПС в сценах на 3+. Теперь база = настройка сцены `maxReactors` (дефолт
+// 3), адресованные по имени переживают кап всегда, а сам потолок не опускается ниже числа
+// адресованных. Планировщик и так сам ограничивает выбор — это лишь щедрый бэкстоп против «дампа».
+export function resolveStoryReactorCap(input: {
+  readonly presentCount: number;
+  readonly addressedCount: number;
+  readonly maxReactors?: number;
+}): number {
+  const base = Math.min(
+    Math.max(input.maxReactors ?? STORY_SCENE_MAX_REACTORS_DEFAULT, STORY_SCENE_MAX_REACTORS_MIN),
+    STORY_SCENE_MAX_REACTORS_MAX,
+  );
+
+  return Math.min(input.presentCount, Math.max(base, input.addressedCount));
+}
 
 // Приводим выход планировщика к контракту реакторов: dag = подмножество present, которое реально
 // реагирует. Адресованные включаются всегда; если планировщик никого не выбрал — берём одного по
@@ -173,6 +199,7 @@ export function normalizeStoryReactorPlan(
   presentIds: readonly string[],
   addressedIds: readonly string[],
   initiativeById: ReadonlyMap<string, StoryInitiativeScale>,
+  maxReactors?: number,
 ): StoryPlannerOutput {
   const present = new Set(presentIds);
   const addressed = [...new Set(addressedIds.filter((id) => present.has(id)))];
@@ -206,7 +233,11 @@ export function normalizeStoryReactorPlan(
     }
   }
 
-  const cap = Math.max(STORY_REACTOR_BASE_CAP, addressed.length);
+  const cap = resolveStoryReactorCap({
+    presentCount: presentIds.length,
+    addressedCount: addressed.length,
+    ...(maxReactors === undefined ? {} : { maxReactors }),
+  });
   const react = ordered.slice(0, cap);
   const reactSet = new Set(react);
   const byId = new Map(
@@ -319,7 +350,7 @@ function buildStoryPlannerMessages(input: {
         'запрос планировщика интерактивной сцены',
         'Ты планировщик. Не пиши прозу и не играй за персонажей.',
         'Из присутствующих НПС выбери, кто РЕАЛЬНО реагирует в этот ход, и упорядочь их.',
-        'Реагируют обычно один-два, а не все сразу: в живой сцене большинство молчит или остаётся на фоне. Включай НПС, только если у него есть весомый повод действовать или говорить прямо сейчас.',
+        'Реагируют только те, у кого есть весомый повод действовать или говорить прямо сейчас — обычно немного, не вся сцена разом: в живой сцене большинство молчит или остаётся на фоне. Но не срезай искусственно до одного-двух: включи всех, кто реально вовлечён в этот момент.',
         'Кто не реагирует — НЕ добавляй его в dag (он промолчит). Каждый узел dag = один реагирующий НПС.',
         'НПС, отмеченных [адресован], игрок назвал напрямую — их включай обязательно.',
         'dependsOn[B]=[A] означает «B реагирует после того, как услышал публичный выход A». Нет ребра — НПС независимы.',
