@@ -18,6 +18,7 @@
     "journal:clear": "node scripts/journal.mjs clear",
     "dev": "electron-vite dev",
     "story": "tsx packages/story-cli/src/cli.ts",
+    "story-mcp": "tsx packages/story-mcp/src/server.ts",
     "dev:manual": "node scripts/dev-manual.mjs",
     "build": "npm run typecheck && electron-vite build",
     "pack": "npm run build && electron-builder --config electron-builder.json --dir --publish=never",

@@ -1,0 +1,12 @@
+{
+  "name": "@infinity/story-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@infinity/shared": "0.1.0",
+    "@infinity/story-cli": "0.1.0",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "zod": "4.4.3"
+  }
+}

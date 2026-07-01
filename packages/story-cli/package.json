@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./schema": "./src/schema.ts",
+    "./flows": "./src/flows.ts",
+    "./format": "./src/format.ts"
+  },
   "dependencies": {
     "@infinity/shared": "0.1.0",
     "zod": "4.4.3"

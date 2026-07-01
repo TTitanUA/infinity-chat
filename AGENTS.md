@@ -99,6 +99,16 @@
   --message M`, `rpc <channel> <json|@file.json>` (сырой escape hatch; `@file.json` — обход
   проблем с кириллицей в кавычках шелла). Это основной канал обнаружения инструмента — если нужно
   проверить/подготовить сцену без браузера, используй именно `story-cli`, а не поднимай Electron/SPA.
+- **MCP-обёртка**: `packages/story-mcp` (`@infinity/story-mcp`) — тот же control plane, но как
+  typed MCP stdio-сервер (тонкие адаптеры над `@infinity/story-cli`'s `client.ts`/`flows.ts`), чтобы
+  агент вызывал операции напрямую tool-call'ами, без шелла и экранирования кириллицы. Зарегистрирован в
+  `.mcp.json` под именем `story-mcp` (`command: npx`, `args: ["tsx", "packages/story-mcp/src/server.ts"]`).
+  Инструменты: `story_doctor`, `story_describe`, `story_project_new`, `story_char_add`, `story_rel_add`,
+  `story_scene_new`, `story_play`, `story_trace`, `story_rpc` (сырой escape hatch — сам решает
+  `rpc`/`rpcStream` по `isStreamingChannel`). Те же переменные окружения (`INFINITY_RPC_URL`,
+  `INFINITY_API_TOKEN`). Ручной запуск для отладки — `npm run story-mcp` (в человеческий терминал; сам
+  MCP-клиент так сервер не запускает, потому что `npm run` печатает баннер в stdout, а stdout — это
+  JSON-RPC канал протокола, туда нельзя ничего лишнего).
 
 ## kb-mcp routing
 

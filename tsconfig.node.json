@@ -26,6 +26,7 @@
     "src/preload/**/*.ts",
     "packages/shared/src/**/*.ts",
     "packages/story-cli/src/**/*.ts",
+    "packages/story-mcp/src/**/*.ts",
     "src/types/**/*.d.ts",
     "src/workers/**/*.ts"
   ]

@@ -6,6 +6,10 @@
       "headers": {
         "X-KB-Project": "infinity-chat"
       }
+    },
+    "story-mcp": {
+      "command": "npx",
+      "args": ["tsx", "packages/story-mcp/src/server.ts"]
     }
   }
 }
