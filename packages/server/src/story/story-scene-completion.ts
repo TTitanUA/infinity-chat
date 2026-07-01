@@ -145,6 +145,9 @@ export async function buildStorySceneCompletionReview(
     beliefChanges: [],
     phantomChanges: [],
     patchNotes: [],
+    // Экстракторы кодекса запускаются отдельно в story-scenes-service (extractCompletionCodexCandidates)
+    // и перезаписывают это поле реальным списком skipped/failed секций; здесь — нейтральный дефолт.
+    codexExtractionIssues: [],
     applied: {
       memoryItemIds: [],
       storyEventIds: [],

@@ -29,6 +29,7 @@ import {
 } from './story-completion-entity-review-model';
 import {
   buildCompletionReviewSections,
+  formatCodexExtractionIssues,
   type CompletionReviewSectionId,
 } from './story-completion-review-sections-model';
 import { StoryCompletionCodexReviewItems } from './StoryCompletionCodexReviewSection';
@@ -853,6 +854,11 @@ function StorySceneCompletionReviewStepEditor({
   return (
     <div className={styles.stepEditor}>
       {error ? <p className={styles.error}>{error.message}</p> : null}
+      {review.codexExtractionIssues.length > 0 ? (
+        <StatusChip dotLabel="Извлечение кодекса" tone="warning">
+          Извлечение не выполнено: {formatCodexExtractionIssues(review.codexExtractionIssues)}
+        </StatusChip>
+      ) : null}
       <Tabs
         activeId={activeSection}
         ariaLabel="Разделы завершения сцены"

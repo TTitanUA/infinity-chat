@@ -1,6 +1,42 @@
-import type { StoryCompletionReviewPacket } from '@shared/story-completion';
+import type {
+  StoryCompletionCodexExtractionIssue,
+  StoryCompletionReviewPacket,
+} from '@shared/story-completion';
 
 type CompletionReviewDecision = StoryCompletionReviewPacket['sceneSummary']['decision'];
+
+// Русские подписи для баннера «извлечение кодекса не выполнено» (Ф-observability): секция codex-
+// экстракции → читаемое название, и статус пропуска/ошибки → короткое пояснение в скобках.
+const codexExtractionIssueSectionLabels: Record<
+  StoryCompletionCodexExtractionIssue['section'],
+  string
+> = {
+  canonFacts: 'Канон',
+  storylineUpdates: 'Сюжетные линии',
+  relationChanges: 'Связи',
+  attributeChanges: 'Атрибуты',
+  beliefChanges: 'Мнения',
+  phantomChanges: 'Фантомы',
+};
+
+const codexExtractionIssueStatusLabels: Record<
+  StoryCompletionCodexExtractionIssue['status'],
+  string
+> = {
+  skipped: 'пропущено',
+  failed: 'ошибка',
+};
+
+export function formatCodexExtractionIssues(
+  issues: readonly StoryCompletionCodexExtractionIssue[],
+): string {
+  return issues
+    .map(
+      (issue) =>
+        `${codexExtractionIssueSectionLabels[issue.section]} (${codexExtractionIssueStatusLabels[issue.status]})`,
+    )
+    .join(', ');
+}
 
 export type CompletionReviewSectionId =
   | 'scene-summary'

@@ -130,6 +130,18 @@ describe('story scenes service completion', () => {
     );
     expect(result.review.canonFacts).toMatchObject([{ result: { name: 'Цель обряда' } }]);
     expect(result.review.storylineUpdates).toMatchObject([{ result: { name: 'Обряд деревни' } }]);
+    // Оба extractor'а сконфигурированы и отработали успешно — но остальные четыре (relations,
+    // attributes, beliefs, phantoms) не переданы в зависимости, поэтому должны быть отмечены
+    // 'skipped', а не молча пропущены без следа.
+    expect(result.review.codexExtractionIssues).toEqual(
+      expect.arrayContaining([
+        { section: 'relationChanges', status: 'skipped' },
+        { section: 'attributeChanges', status: 'skipped' },
+        { section: 'beliefChanges', status: 'skipped' },
+        { section: 'phantomChanges', status: 'skipped' },
+      ]),
+    );
+    expect(result.review.codexExtractionIssues).toHaveLength(4);
   });
 
   it('degrades to empty extraction arrays when an extractor throws', async () => {
@@ -149,6 +161,58 @@ describe('story scenes service completion', () => {
     expect(result.review.storylineUpdates).toEqual([]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('reports codex extraction outcomes as skipped (no dependency) or failed (threw) in the review packet', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonExtractor = {
+      extract: vi.fn().mockRejectedValue(new Error('provider down')),
+    };
+    // storySceneStorylineExtractor и остальные extractor'ы намеренно не переданы в зависимости —
+    // это должно дать 'skipped', а не молчаливый пустой массив без объяснения.
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.codexExtractionIssues).toEqual(
+      expect.arrayContaining([
+        { section: 'canonFacts', status: 'failed' },
+        { section: 'storylineUpdates', status: 'skipped' },
+        { section: 'relationChanges', status: 'skipped' },
+        { section: 'attributeChanges', status: 'skipped' },
+        { section: 'beliefChanges', status: 'skipped' },
+        { section: 'phantomChanges', status: 'skipped' },
+      ]),
+    );
+    expect(result.review.codexExtractionIssues).toHaveLength(6);
+    warn.mockRestore();
+  });
+
+  it('reports no codex extraction issues when every extractor is configured and succeeds', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const service = createStoryScenesService(repositories, {
+      storySceneCanonExtractor: { extract: vi.fn().mockResolvedValue({ canonFacts: [] }) },
+      storySceneStorylineExtractor: {
+        extract: vi.fn().mockResolvedValue({ storylineUpdates: [] }),
+      },
+      storySceneRelationExtractor: { extract: vi.fn().mockResolvedValue({ relationChanges: [] }) },
+      storySceneAttributeExtractor: {
+        extract: vi.fn().mockResolvedValue({ attributeChanges: [] }),
+      },
+      storySceneBeliefExtractor: { extract: vi.fn().mockResolvedValue({ beliefChanges: [] }) },
+      storyScenePhantomExtractor: { extract: vi.fn().mockResolvedValue({ phantomChanges: [] }) },
+    });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.codexExtractionIssues).toEqual([]);
   });
 
   it('completion review includes only current scene session-scoped memory candidates', async () => {

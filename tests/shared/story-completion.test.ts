@@ -44,6 +44,31 @@ function buildApplyInput(promotionCount: number) {
   };
 }
 
+describe('story completion review codex extraction issues', () => {
+  it('defaults codexExtractionIssues to an empty array for already-persisted packets', () => {
+    // Пакеты, сохранённые до появления этого поля, не содержат codexExtractionIssues — парсинг
+    // должен трактовать это как «проблем с извлечением нет», а не падать ZodError'ом.
+    const parsed = storyCompletionReviewPacketSchema.parse(buildPacket(0));
+
+    expect(parsed.codexExtractionIssues).toEqual([]);
+  });
+
+  it('accepts explicit skipped/failed codex extraction issues', () => {
+    const parsed = storyCompletionReviewPacketSchema.parse({
+      ...buildPacket(0),
+      codexExtractionIssues: [
+        { section: 'canonFacts', status: 'skipped' },
+        { section: 'relationChanges', status: 'failed' },
+      ],
+    });
+
+    expect(parsed.codexExtractionIssues).toEqual([
+      { section: 'canonFacts', status: 'skipped' },
+      { section: 'relationChanges', status: 'failed' },
+    ]);
+  });
+});
+
 describe('story completion review collection limits', () => {
   it('accepts long scenes whose change plan exceeds the legacy 100-item cap', () => {
     // Сцена на ~58 ходов накопила 113 кандидатов памяти — прежний кап в 100 ронял

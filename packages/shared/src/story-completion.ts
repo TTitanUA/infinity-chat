@@ -396,6 +396,25 @@ export const storyCompletionPhantomChangeSchema = z
   })
   .strict();
 
+// Наблюдаемость извлечения кодекса на завершении сцены (Ф-observability): какие из шести секций
+// codex-экстракции были пропущены (зависимость не сконфигурирована) или упали с ошибкой — в отличие
+// от «извлечение честно вернуло пусто». Массив собирается на сервере в `extractCompletionCodexCandidates`
+// и не влияет на маршрутизацию канона/памяти — только на то, что видит ревьюер в UI. `.default([])`
+// обязателен: уже сохранённые пакеты без этого поля должны парситься как «проблем нет».
+export const storyCompletionCodexExtractionIssueSchema = z
+  .object({
+    section: z.enum([
+      'canonFacts',
+      'storylineUpdates',
+      'relationChanges',
+      'attributeChanges',
+      'beliefChanges',
+      'phantomChanges',
+    ]),
+    status: z.enum(['skipped', 'failed']),
+  })
+  .strict();
+
 export const storyCompletionAppliedSchema = z
   .object({
     memoryItemIds: z.array(storyIdSchema).default([]),
@@ -462,6 +481,10 @@ export const storyCompletionReviewPacketSchema = z
       .default([]),
     patchNotes: z
       .array(storyCompletionPatchNoteSchema)
+      .max(storyCompletionCollectionMaxItems)
+      .default([]),
+    codexExtractionIssues: z
+      .array(storyCompletionCodexExtractionIssueSchema)
       .max(storyCompletionCollectionMaxItems)
       .default([]),
     applied: storyCompletionAppliedSchema,
@@ -870,3 +893,6 @@ export type StoryCompletionPhantomChangeResult = z.output<
   typeof storyCompletionPhantomChangeResultSchema
 >;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;
+export type StoryCompletionCodexExtractionIssue = z.output<
+  typeof storyCompletionCodexExtractionIssueSchema
+>;

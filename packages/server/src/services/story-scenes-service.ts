@@ -81,6 +81,7 @@ import {
   storyCompletionReviewPacketSchema,
   type StoryCompletionCanonEvent,
   type StoryCompletionCanonFact,
+  type StoryCompletionCodexExtractionIssue,
   type StoryCompletionMemoryPromotion,
   type StoryCompletionMemoryReflection,
   type StoryCompletionReviewApplyInput,
@@ -707,6 +708,7 @@ export function createStoryScenesService(
           attributeChanges: codexCandidates.attributeChanges,
           beliefChanges: codexCandidates.beliefChanges,
           phantomChanges: codexCandidates.phantomChanges,
+          codexExtractionIssues: codexCandidates.codexExtractionIssues,
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -1567,6 +1569,7 @@ async function extractCompletionCodexCandidates(
   readonly attributeChanges: readonly StoryCompletionAttributeChange[];
   readonly beliefChanges: readonly StoryCompletionBeliefChange[];
   readonly phantomChanges: readonly StoryCompletionPhantomChange[];
+  readonly codexExtractionIssues: readonly StoryCompletionCodexExtractionIssue[];
 }> {
   const [
     canonFacts,
@@ -1608,7 +1611,13 @@ async function extractCompletionCodexCandidates(
     ),
   ]);
 
-  return {
+  // Наблюдаемость (Ф-observability): `safeExtractCompletionCodex` глотает «не сконфигурировано» и
+  // «упало» в одинаковый пустой массив ради graceful degradation — но ревьюер должен видеть разницу
+  // с «извлечение честно вернуло пусто». Собираем это отдельно и кладём в пакет ревью.
+  const extractionsBySection: Record<
+    StoryCompletionCodexExtractionIssue['section'],
+    { readonly status: CompletionCodexExtractionStatus }
+  > = {
     canonFacts,
     storylineUpdates,
     relationChanges,
@@ -1616,24 +1625,47 @@ async function extractCompletionCodexCandidates(
     beliefChanges,
     phantomChanges,
   };
+  const codexExtractionIssues: StoryCompletionCodexExtractionIssue[] = [];
+
+  for (const section of Object.keys(extractionsBySection) as Array<
+    StoryCompletionCodexExtractionIssue['section']
+  >) {
+    const status = extractionsBySection[section].status;
+
+    if (status !== 'ok') {
+      codexExtractionIssues.push({ section, status });
+    }
+  }
+
+  return {
+    canonFacts: canonFacts.items,
+    storylineUpdates: storylineUpdates.items,
+    relationChanges: relationChanges.items,
+    attributeChanges: attributeChanges.items,
+    beliefChanges: beliefChanges.items,
+    phantomChanges: phantomChanges.items,
+    codexExtractionIssues,
+  };
 }
+
+type CompletionCodexExtractionStatus = 'ok' | 'skipped' | 'failed';
 
 async function safeExtractCompletionCodex<TResult, TItem>(
   run: () => Promise<TResult> | undefined,
   select: (result: TResult) => readonly TItem[],
   label: string,
-): Promise<readonly TItem[]> {
+): Promise<{ readonly items: readonly TItem[]; readonly status: CompletionCodexExtractionStatus }> {
   const pending = run();
 
   if (pending === undefined) {
-    return [];
+    return { items: [], status: 'skipped' };
   }
 
   try {
-    return select(await pending);
+    return { items: select(await pending), status: 'ok' };
   } catch (error) {
     console.warn(`Story completion ${label} extraction failed.`, error);
-    return [];
+    return { items: [], status: 'failed' };
   }
 }
 
