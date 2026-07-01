@@ -494,6 +494,47 @@ describe('collectStoryProfileContextSceneEntityIds (location entity binding, gri
     expect(context).toContain('Пёстрый Котелок');
     expect(context).toContain('уютно; пахнет пряностями');
   });
+
+  it('renders the scene location IN FULL to a per-NPC viewer (not truncated as other), but hides its private attrs', () => {
+    const longAtmosphere = `Место дышит так: ${'очень уютно '.repeat(20)}`.trim();
+    expect(longAtmosphere.length).toBeGreaterThan(STORY_OTHER_PROFILE_VALUE_MAX);
+
+    const context = buildStoryRuntimeProfileContext({
+      entities: [
+        storyEntity({ id: 'character-a', kind_id: 'character', label: 'Alpha', ref_slug: 'CH_A_1' }),
+        storyEntity({
+          attributes_json: { atmosphere: longAtmosphere, secrets: 'скрытый ход за очагом' },
+          id: 'location-tavern',
+          kind_id: 'location',
+          label: 'Таверна',
+          ref_slug: 'LC_T_1',
+        }),
+      ],
+      profileFields: [
+        profileField({
+          key: 'atmosphere',
+          kind_id: 'location',
+          label: 'Атмосфера',
+          storage_path: 'attributes.atmosphere',
+        }),
+        profileField({
+          default_visibility: 'private',
+          key: 'secrets',
+          kind_id: 'location',
+          label: 'Секреты',
+          storage_path: 'attributes.secrets',
+        }),
+      ],
+      sceneEntityIds: ['character-a', 'location-tavern'],
+      viewerEntityId: 'character-a', // per-NPC срез (не всеведущий)
+      includeSchema: false,
+    });
+
+    // Локация показана НПС полностью — длинная атмосфера не обрезана «…».
+    expect(context).toContain(longAtmosphere);
+    // Приватный атрибут локации всё равно скрыт от НПС (firewall места держится).
+    expect(context).not.toContain('скрытый ход за очагом');
+  });
 });
 
 function storyEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {

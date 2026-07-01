@@ -106,19 +106,25 @@ export function buildStoryRuntimeProfileContext(input: {
       const isSelf = entity.id === input.viewerEntityId;
 
       const isOther = !omniscient && !isSelf;
+      // Локация/обстановка сцены (gripe № 11 follow-up) — общий фон, а не «чужой персонаж»: её
+      // ПУБЛИЧНЫЙ профиль показываем НПС ПОЛНО (без трима «other» и без вырезки визуальных тегов —
+      // визуал места важен для отыгрыша). Приватка места (secrets/extras) при этом всё равно скрыта
+      // от НПС: `includePrivate` завязан только на self/всеведущего, поэтому firewall места держится.
+      const isSharedSceneEntity = entity.kind_id !== 'character';
+      const isTrimmedOther = isOther && !isSharedSceneEntity;
 
       return formatEntityProfileValues(entity, contextFields, {
         includePrivate: omniscient || isSelf,
         // Сжатие контекста НПС: SD-визуальные теги (внешность/одежда) — это метадата для генерации
         // картинки, агенту НПС для отыгрыша они не нужны, особенно про ЧУЖИХ. У per-NPC viewer'а
-        // режем их у других present (свой профиль и всеведущий нарратор — без изменений).
-        excludeVisualTags: isOther,
-        // L1 чужих — кратко: длинные поведенческие тексты других present обрезаем (свой/всеведущий —
-        // полностью). См. STORY_OTHER_PROFILE_VALUE_MAX.
-        ...(isOther ? { maxValueLength: STORY_OTHER_PROFILE_VALUE_MAX } : {}),
-        // № 9 п.4: чужой present — ОДНА строка значений (общий кап), а не стена «поле: значение».
+        // режем их у других present-персонажей (свой профиль, локация и всеведущий нарратор — без изменений).
+        excludeVisualTags: isTrimmedOther,
+        // L1 чужих — кратко: длинные поведенческие тексты других present обрезаем (свой/всеведущий/
+        // локация — полностью). См. STORY_OTHER_PROFILE_VALUE_MAX.
+        ...(isTrimmedOther ? { maxValueLength: STORY_OTHER_PROFILE_VALUE_MAX } : {}),
+        // № 9 п.4: чужой present-персонаж — ОДНА строка значений (общий кап), а не стена «поле: значение».
         // Только в per-NPC читаемом пути (без «Схемы:»); схема-несущий key=value-путь не трогаем.
-        ...(isOther && !includeSchema
+        ...(isTrimmedOther && !includeSchema
           ? { singleLine: true, maxLineLength: STORY_OTHER_PROFILE_LINE_MAX }
           : {}),
         // Читаемая раскладка только для per-NPC блока (без «Схемы:»): заголовок-персонаж + по строке
