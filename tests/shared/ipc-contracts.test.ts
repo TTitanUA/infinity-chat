@@ -1198,6 +1198,7 @@ describe('shared IPC contracts', () => {
       attributeChanges: [],
       beliefChanges: [],
       phantomChanges: [],
+      codexExtractionIssues: [],
     });
     expect(
       ipcContracts['storyScenes:getCompletionReview'].output.parse(reviewWithReflection),
