@@ -136,9 +136,17 @@ export function StorySceneScreenContent({
     );
   }
 
-  const hasCurrentLocationOption =
+  // Back-compat: старые сцены могли хранить только свободный текст `location` без привязки к
+  // сущности (locationEntityId === null) и без совпадения по имени с текущим списком локаций.
+  // В этом случае показываем легаси-значение отдельным пунктом, чтобы оно не терялось молча.
+  const hasLegacyLocationOption =
+    form.locationEntityId === null &&
     form.location.trim().length > 0 &&
     !locations.some((location) => location.label === form.location);
+  const LEGACY_LOCATION_OPTION_VALUE = '__legacy_location__';
+  const locationSelectValue = hasLegacyLocationOption
+    ? LEGACY_LOCATION_OPTION_VALUE
+    : (form.locationEntityId ?? '');
 
   function renderInlineProposal(field: SceneProposalField): JSX.Element | null {
     const change = proposal?.changes.find((item) => item.field === field);
@@ -186,19 +194,31 @@ export function StorySceneScreenContent({
               <select
                 aria-label="Место сцены"
                 onChange={(event) => {
-                  onUpdateForm({ location: event.currentTarget.value });
+                  const pickedId = event.currentTarget.value;
+
+                  if (pickedId === '' || pickedId === LEGACY_LOCATION_OPTION_VALUE) {
+                    onUpdateForm({ location: '', locationEntityId: null });
+                    onClearValidationError('location');
+                    return;
+                  }
+
+                  const picked = locations.find((location) => location.id === pickedId);
+                  onUpdateForm({
+                    location: picked?.label ?? '',
+                    locationEntityId: pickedId,
+                  });
                   onClearValidationError('location');
                 }}
-                value={form.location}
+                value={locationSelectValue}
               >
                 <option value="">Не выбрано</option>
                 {locations.map((location) => (
-                  <option key={location.id} value={location.label}>
+                  <option key={location.id} value={location.id}>
                     {formatStoryEntityRef(location)}
                   </option>
                 ))}
-                {hasCurrentLocationOption ? (
-                  <option value={form.location}>{form.location}</option>
+                {hasLegacyLocationOption ? (
+                  <option value={LEGACY_LOCATION_OPTION_VALUE}>{form.location}</option>
                 ) : null}
               </select>
               <SceneValidationError code={validationErrors.location} />

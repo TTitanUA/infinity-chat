@@ -94,6 +94,63 @@ describe('story scene preparation model', () => {
     });
   });
 
+  it('round-trips locationEntityId from persisted scene setup through the draft into the payload (gripe № 11)', () => {
+    const persistedSession = session({
+      settings: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'draft',
+          preparationRequired: true,
+          sceneSetup: {
+            confirmed: false,
+            confirmedAt: null,
+            location: 'Кухня',
+            locationEntityId: 'location-kitchen',
+            participants: ['player'],
+            openingSituation: 'Утренний чай уже остыл.',
+            possibleDevelopments: [],
+            softLengthTarget: { unit: 'turns', value: null, note: '' },
+            references: {
+              fileIds: [],
+              memoryItemIds: [],
+              storyEntityIds: [],
+              storyEventIds: [],
+            },
+          },
+        },
+      },
+    });
+
+    const draft = deriveStoryScenePreparationDraft(persistedSession, [
+      storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+    ]);
+
+    expect(draft.location).toBe('Кухня');
+    expect(draft.locationEntityId).toBe('location-kitchen');
+
+    const payload = buildStoryScenePreparationPayload(draft, [
+      storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+    ]);
+
+    expect(payload.location).toBe('Кухня');
+    expect(payload.locationEntityId).toBe('location-kitchen');
+  });
+
+  it('derives a null locationEntityId when the scene has no persisted location binding', () => {
+    const draft = deriveStoryScenePreparationDraft(null);
+
+    expect(draft.locationEntityId).toBeNull();
+
+    const payload = buildStoryScenePreparationPayload({
+      ...draft,
+      location: 'Кухня',
+      participantsText: 'player',
+      openingSituation: 'Чайник свистит.',
+    });
+
+    expect(payload.locationEntityId).toBeNull();
+  });
+
   it('derives non-id placeholders for missing persisted story entity references', () => {
     const draft = deriveStoryScenePreparationDraft(
       session({
@@ -160,6 +217,7 @@ describe('story scene preparation model', () => {
 
     expect(payload).toEqual({
       location: 'Кухня',
+      locationEntityId: null,
       participants: ['player', 'mila'],
       actors: [
         { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },

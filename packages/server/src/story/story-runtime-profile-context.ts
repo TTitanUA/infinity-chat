@@ -49,6 +49,9 @@ export function collectStoryProfileContextSceneEntityIds(
       ...sceneSetup.participants,
       ...sceneSetup.actors.map((actor) => actor.entityId),
       ...(sceneSetup.playerRoleEntityId === null ? [] : [sceneSetup.playerRoleEntityId]),
+      // Сущность-локация сцены (gripe № 11): её профиль (visual/atmosphere/function/landmarks…)
+      // рендерится тем же блоком «Контекст профилей истории» → атрибуты места доезжают в ход.
+      ...(sceneSetup.locationEntityId === null ? [] : [sceneSetup.locationEntityId]),
       ...sceneSetup.references.storyEntityIds,
     ]),
   ];

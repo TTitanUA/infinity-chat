@@ -11,6 +11,7 @@ type PreparationPayload = IpcRequest<'storyScenes:updatePreparation'>['preparati
 
 export type StoryScenePreparationDraft = {
   readonly location: string;
+  readonly locationEntityId: string | null;
   readonly participantsText: string;
   readonly openingSituation: string;
   readonly possibleDevelopmentsText: string;
@@ -61,6 +62,7 @@ export type StoryScenePreparationPayloadOptions = {
 
 export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   location: '',
+  locationEntityId: null,
   participantsText: '',
   openingSituation: '',
   possibleDevelopmentsText: '',
@@ -95,6 +97,7 @@ export function deriveStoryScenePreparationDraft(
 
   return {
     location: getString(setup.location),
+    locationEntityId: getNullableString(setup.locationEntityId),
     participantsText: (participants.length > 0 ? participants : actorIds)
       .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
       .join('\n'),
@@ -220,6 +223,7 @@ export function buildStoryScenePreparationPayload(
 
   return {
     location: draft.location.trim(),
+    locationEntityId: draft.locationEntityId?.trim() || null,
     participants,
     actors: buildStorySceneActors({
       conditionsByEntityId: parseStorySceneListByEntityId(

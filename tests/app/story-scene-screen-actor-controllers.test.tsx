@@ -42,7 +42,7 @@ describe('StorySceneScreen actor controllers', () => {
     renderStoryScene();
 
     fireEvent.change(await screen.findByRole('combobox', { name: 'Место сцены' }), {
-      target: { value: 'Кухня' },
+      target: { value: 'location-kitchen' },
     });
     expect(screen.queryByRole('textbox', { name: 'Участники сцены' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
@@ -190,7 +190,7 @@ describe('StorySceneScreen actor controllers', () => {
     renderStoryScene();
 
     fireEvent.change(await screen.findByRole('combobox', { name: 'Место сцены' }), {
-      target: { value: 'Кухня' },
+      target: { value: 'location-kitchen' },
     });
     fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
     fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));

@@ -174,6 +174,31 @@ describe('story scene settings contracts', () => {
     expect(customWithEntityPreparation.playerRoleEntityId).toBe('hero');
   });
 
+  it('binds a scene to a location entity, defaulting/normalizing locationEntityId (gripe № 11)', () => {
+    // По умолчанию привязки нет — старое поведение (только свободный текст `location`).
+    const noBinding = storyScenePreparationSchema.parse({
+      location: 'Таверна',
+      participants: ['hero'],
+    });
+    expect(noBinding.locationEntityId).toBeNull();
+
+    // Привязка к сущности-локации сохраняется как есть.
+    const bound = storyScenePreparationSchema.parse({
+      location: 'Пёстрый Котелок',
+      participants: ['hero'],
+      locationEntityId: 'location-tavern',
+    });
+    expect(bound.locationEntityId).toBe('location-tavern');
+
+    // Пустая строка нормализуется в null (как playerRoleEntityId), а не роняет схему.
+    const blank = storyScenePreparationSchema.parse({
+      location: 'Таверна',
+      participants: ['hero'],
+      locationEntityId: '   ',
+    });
+    expect(blank.locationEntityId).toBeNull();
+  });
+
   it('requires location, participants and opening situation for confirmed preparation', () => {
     const parsed = confirmedStoryScenePreparationSchema.safeParse({
       confirmed: true,

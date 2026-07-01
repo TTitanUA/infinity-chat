@@ -5,9 +5,11 @@ import type { StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema
 import {
   buildStoryNpcProfileContextByHolder,
   buildStoryRuntimeProfileContext,
+  collectStoryProfileContextSceneEntityIds,
   STORY_OTHER_PROFILE_LINE_MAX,
   STORY_OTHER_PROFILE_VALUE_MAX,
 } from '@main/story/story-runtime-profile-context';
+import { storyScenePreparationSchema } from '@shared/story-scene-settings';
 
 const timestamp = '2026-06-12T10:00:00.000Z';
 
@@ -441,6 +443,56 @@ describe('buildStoryNpcProfileContextByHolder (scene image, Ф4.2)', () => {
     });
 
     expect(byHolder.has('character-a')).toBe(false);
+  });
+});
+
+describe('collectStoryProfileContextSceneEntityIds (location entity binding, gripe № 11)', () => {
+  it('includes the bound location entity so its profile reaches the turn', () => {
+    const withLocation = storyScenePreparationSchema.parse({
+      location: 'Пёстрый Котелок',
+      participants: ['character-a'],
+      locationEntityId: 'location-tavern',
+    });
+
+    expect(collectStoryProfileContextSceneEntityIds(withLocation)).toContain('location-tavern');
+  });
+
+  it('omits location from the set when the scene has no bound location entity', () => {
+    const withoutLocation = storyScenePreparationSchema.parse({
+      location: 'Безымянное место',
+      participants: ['character-a'],
+    });
+
+    const ids = collectStoryProfileContextSceneEntityIds(withoutLocation);
+    expect(ids).toEqual(['character-a']);
+  });
+
+  it('renders the bound location entity attributes into the profile context block', () => {
+    // Доказательство сквозного фикса: атрибуты сущности-локации (не только имя) доезжают в контекст.
+    const context = buildStoryRuntimeProfileContext({
+      entities: [
+        storyEntity({ id: 'character-a', kind_id: 'character', label: 'Alpha', ref_slug: 'CH_A_1' }),
+        storyEntity({
+          attributes_json: { atmosphere: 'уютно; пахнет пряностями' },
+          id: 'location-tavern',
+          kind_id: 'location',
+          label: 'Пёстрый Котелок',
+          ref_slug: 'LC_TAVERN_1',
+        }),
+      ],
+      profileFields: [
+        profileField({
+          key: 'atmosphere',
+          kind_id: 'location',
+          label: 'Атмосфера',
+          storage_path: 'attributes.atmosphere',
+        }),
+      ],
+      sceneEntityIds: ['character-a', 'location-tavern'],
+    });
+
+    expect(context).toContain('Пёстрый Котелок');
+    expect(context).toContain('уютно; пахнет пряностями');
   });
 });
 

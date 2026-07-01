@@ -162,6 +162,15 @@ export function validatePreparedStorySceneEntityRefs(input: {
     );
   }
 
+  // Сущность-локация сцены (gripe № 11): если привязана, она должна существовать в кодексе.
+  if (input.sceneSetup.locationEntityId !== null) {
+    assertKnownStoryEntityIds(
+      'locationEntityId',
+      [input.sceneSetup.locationEntityId],
+      entityRefIndex,
+    );
+  }
+
   assertKnownStoryEntityIds(
     'references.storyEntityIds',
     input.sceneSetup.references.storyEntityIds,

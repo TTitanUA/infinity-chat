@@ -443,6 +443,7 @@ export function preparedSceneSetup() {
     confirmed: true,
     confirmedAt: timestamp,
     location: 'Кухня',
+    locationEntityId: null,
     participants: ['hero'],
     openingSituation: 'Чайник свистит.',
     possibleDevelopments: [],

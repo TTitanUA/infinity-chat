@@ -130,6 +130,11 @@ const storyScenePreparationBaseSchema = z
     confirmed: z.boolean().default(false),
     confirmedAt: trimmedStringSchema.nullable().default(null),
     location: trimmedStringSchema.max(500).default(''),
+    // Привязка сцены к сущности-локации кодекса (gripe № 11). `location` (строка) остаётся как
+    // человекочитаемый ярлык/имя места (его читают нарратор/планнер/НПС и динамическое состояние
+    // сцены); `locationEntityId` — реальная связь с миром: по нему атрибуты локации доезжают в
+    // контекст хода. null → старое поведение (только свободный текст). См. `playerRoleEntityId`.
+    locationEntityId: storyIdSchema.nullable().default(null),
     participants: storyIdListSchema(50),
     actors: z
       .array(storySceneActorSchema)
@@ -283,8 +288,12 @@ function migrateLegacyScenePreparation(input: unknown): unknown {
       ? rest.playerRoleEntityId.trim()
       : null;
   const playerRoleMode = playerRoleEntityId === null ? 'director' : 'character';
+  const locationEntityId =
+    typeof rest.locationEntityId === 'string' && rest.locationEntityId.trim().length > 0
+      ? rest.locationEntityId.trim()
+      : null;
 
-  return { ...rest, actors, playerRoleMode };
+  return { ...rest, actors, playerRoleMode, locationEntityId };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
