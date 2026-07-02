@@ -150,6 +150,30 @@ describe('StorySessionComposer', () => {
     expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeInTheDocument();
   });
 
+  it('B4/А3: highlights «переждать» with the boiling-NPC hint label and accent class', () => {
+    render(
+      <StorySessionComposer
+        advanceHintLabel="Дорн"
+        canAdvanceScene
+        draft=""
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        onAdvanceScene={() => undefined}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    const hinted = screen.getByRole('button', {
+      name: '«Дорн» рвётся высказаться — переждать (сцена движется сама)',
+    });
+    expect(hinted).toBeInTheDocument();
+    expect(hinted.className).toContain('advanceHinted');
+    // Без подсказки лейбл — обычный (проверяется в соседних тестах), а accent-класс не навешивается.
+  });
+
   it('B4/А1: hides «переждать» when the scene has no NPC actors (canAdvanceScene=false)', () => {
     render(
       <StorySessionComposer

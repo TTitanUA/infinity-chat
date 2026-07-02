@@ -18,6 +18,7 @@ import {
 } from './story-scene-mention-model';
 
 type StorySessionComposerProps = {
+  readonly advanceHintLabel?: string | null;
   readonly canAdvanceScene?: boolean;
   readonly draft: string;
   readonly errorMessage: string | null;
@@ -35,6 +36,7 @@ type StorySessionComposerProps = {
 };
 
 export function StorySessionComposer({
+  advanceHintLabel = null,
   canAdvanceScene = false,
   draft,
   errorMessage,
@@ -232,8 +234,13 @@ export function StorySessionComposer({
               <span className={styles.composerActions}>
                 {showAdvance ? (
                   <IconButton
+                    className={advanceHintLabel ? styles.advanceHinted : undefined}
                     disabled={isBusy}
-                    label="Переждать — сцена движется сама (НПС действуют по своей повестке)"
+                    label={
+                      advanceHintLabel
+                        ? `«${advanceHintLabel}» рвётся высказаться — переждать (сцена движется сама)`
+                        : 'Переждать — сцена движется сама (НПС действуют по своей повестке)'
+                    }
                     onClick={onAdvanceScene}
                   >
                     <Hourglass aria-hidden="true" size={18} />

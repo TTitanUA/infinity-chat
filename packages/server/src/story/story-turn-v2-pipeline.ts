@@ -40,6 +40,10 @@ import {
   type StoryRerankerSelection,
 } from './story-reranker';
 import {
+  computeStoryPreemptionNudge,
+  type StoryPreemptionNudge,
+} from './story-preemption';
+import {
   buildStorySalienceInterests,
   scoreStorySalience,
   splitStorySalienceSecretText,
@@ -122,6 +126,8 @@ export type StoryTurnV2Result = {
   // #B: финальный состав/локация хода после OOC-интерпретации (null — без изменений). Персистится
   // в снапшот вызывающим, чтобы изоляция держалась между ходами.
   readonly presenceOverride: StoryOocPresenceOverride | null;
+  // B4/А3: молчащий present-НПС с «кипящей» повесткой (или null) — клиент подсветит на «переждать».
+  readonly preemptionNudge: StoryPreemptionNudge | null;
   readonly debug: StoryTurnV2Debug;
 };
 
@@ -304,6 +310,8 @@ export async function runStoryTurnV2Pipeline(input: {
     agenda: input.agendaByEntityId?.get(entityId) ?? null,
   }));
 
+  // Именованный view: нужен и планировщику, и расчёту преэмпции (А3, повисшие вопросы).
+  const plannerView = selectStoryPlannerSceneView(shared);
   let plannerTrace: StoryStageTrace | null = null;
   // B4/А1: в ambient-ходе держим мало инициаторов — кап = min(настройка сцены, STORY_AMBIENT_INITIATOR_CAP).
   const effectiveMaxReactors =
@@ -317,7 +325,7 @@ export async function runStoryTurnV2Pipeline(input: {
     providerId: input.providerId,
     model: input.model,
     settings: input.settings,
-    plannerView: selectStoryPlannerSceneView(shared),
+    plannerView,
     stimulus: publicStimulus,
     presentNpcs,
     addressedEntityIds,
@@ -470,6 +478,17 @@ export async function runStoryTurnV2Pipeline(input: {
   const addressedSilentNpcEntityIds = silentNpcEntityIds.filter((entityId) =>
     semanticAddressedSet.has(entityId),
   );
+  // B4/А3 (мягкая преэмпция): у кого из молчащих present-НПС «кипит повестка» (застой цели ≥ порога
+  // или повис свой вопрос Ф5) — детерминированно, без LLM. Клиент подсветит это на кнопке «переждать»
+  // (бейдж), не автоплей. Firewall: только label + вид повода (см. story-preemption).
+  const danglingQuestionEntityIds = plannerView.openQuestions
+    .map((question) => question.askedByEntityId)
+    .filter((entityId): entityId is string => entityId !== undefined);
+  const preemptionNudge = computeStoryPreemptionNudge({
+    presentNpcs,
+    reactorEntityIds: activeEntityIds,
+    danglingQuestionEntityIds,
+  });
   // Ф4: фоновые НПС (невербальная реакция без вызова агента) — планировщик их уже отобрал
   // (present − реакторы, кап). Агент для них не звался (не в dag); идут писателю пометкой «(фон)».
   const backgroundNpcEntityIds = planner.background ?? [];
@@ -526,6 +545,7 @@ export async function runStoryTurnV2Pipeline(input: {
     npcPublicOutputs,
     npcPrivateProposals,
     presenceOverride,
+    preemptionNudge,
     debug: {
       activeNpcEntityIds: activeEntityIds,
       candidatePoolSize: pool.length,

@@ -6,6 +6,7 @@ import {
   getStoryAgenticDebug,
   getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
+  getStoryAmbientNudge,
   getStoryChoicesFromMessage,
   getStoryMechanicsDebug,
   getStoryNarrativeQualityDebug,
@@ -168,6 +169,30 @@ describe('story session model', () => {
         message({ role: 'assistant', metadata: { story: { turnKind: 'autonomous' } } }),
       ),
     ).toBe(false);
+  });
+
+  it('B4/А3: reads the ambient preemption nudge from narrator metadata (label + reason)', () => {
+    expect(
+      getStoryAmbientNudge(
+        message({
+          role: 'assistant',
+          metadata: { story: { ambientNudge: { entityId: 'dorn', label: 'Дорн', reason: 'agenda' } } },
+        }),
+      ),
+    ).toEqual({ entityId: 'dorn', label: 'Дорн', reason: 'agenda' });
+    // reason по умолчанию 'agenda', если пришло что-то иное.
+    expect(
+      getStoryAmbientNudge(
+        message({ metadata: { story: { ambientNudge: { entityId: 'x', label: 'Икс', reason: 'weird' } } } }),
+      )?.reason,
+    ).toBe('agenda');
+    // null-нудж или отсутствие → null.
+    expect(getStoryAmbientNudge(message({ metadata: { story: { ambientNudge: null } } }))).toBeNull();
+    expect(getStoryAmbientNudge(message({ metadata: {} }))).toBeNull();
+    // Неполный нудж (без label) → null.
+    expect(
+      getStoryAmbientNudge(message({ metadata: { story: { ambientNudge: { entityId: 'x' } } } })),
+    ).toBeNull();
   });
 
   it('reads generated choices from message metadata and ignores malformed metadata', () => {

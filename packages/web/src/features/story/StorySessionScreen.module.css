@@ -309,6 +309,35 @@
   align-self: end;
 }
 
+/* B4/А3: «кипящий» НПС — акцентная подсветка кнопки «переждать» + точка-бейдж. */
+.advanceHinted {
+  position: relative;
+  color: var(--color-accent);
+}
+
+.advanceHinted::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-surface, #14181f);
+  animation: story-session-advance-hint-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes story-session-advance-hint-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .composerFinalizing {
   display: flex;
   align-items: center;

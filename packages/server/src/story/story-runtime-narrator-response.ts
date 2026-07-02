@@ -339,18 +339,25 @@ export async function createStoryNarratorResponse(input: {
       };
     }
     if (v2Result !== null) {
+      const v2Metadata = mergeStoryV2Metadata(readMessageMetadata(assistantMessageForRunner), {
+        ...v2Result.debug,
+        beatHint: v2Result.beatHint,
+        writer: {
+          ...v2Result.debug.writer,
+          status: 'pending',
+          modelId: chatModel.id,
+          providerModelId: chatModel.provider_model_id,
+        },
+      });
+      // B4/А3: молчащий present-НПС с «кипящей» повесткой → на story.ambientNudge (sibling turnKind,
+      // проверенно доставляемый клиенту путь). Только метаданные (label + вид повода), firewall-чисто.
+      const v2Story = isRecord(v2Metadata.story) ? v2Metadata.story : {};
       assistantMessageForRunner = await input.repositories.messages.updateMessage({
         id: assistantStreamingMessage.id,
-        metadata: mergeStoryV2Metadata(readMessageMetadata(assistantMessageForRunner), {
-          ...v2Result.debug,
-          beatHint: v2Result.beatHint,
-          writer: {
-            ...v2Result.debug.writer,
-            status: 'pending',
-            modelId: chatModel.id,
-            providerModelId: chatModel.provider_model_id,
-          },
-        }),
+        metadata: {
+          ...v2Metadata,
+          story: { ...v2Story, ambientNudge: v2Result.preemptionNudge },
+        },
       });
     }
     const storyCanonContext = await buildStoryCanonContext({

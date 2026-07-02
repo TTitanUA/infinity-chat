@@ -193,6 +193,28 @@ export function isStoryAmbientTurnMessage(message: StoryMessage): boolean {
   return story.turnKind === 'autonomous';
 }
 
+// B4/А3 (мягкая преэмпция): рассказчик-сообщение хода может нести `story.ambientNudge` — молчащего
+// present-НПС с «кипящей» повесткой (застой цели/повисший вопрос). Клиент подсвечивает это на кнопке
+// «переждать». Только метаданные (label + вид повода), приватного текста нет (firewall на сервере).
+export type StoryAmbientNudge = {
+  readonly entityId: string;
+  readonly label: string;
+  readonly reason: 'agenda' | 'question';
+};
+
+export function getStoryAmbientNudge(message: StoryMessage): StoryAmbientNudge | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const nudge = readRecord(story.ambientNudge);
+  const entityId = typeof nudge.entityId === 'string' ? nudge.entityId.trim() : '';
+  const label = typeof nudge.label === 'string' ? nudge.label.trim() : '';
+
+  if (entityId.length === 0 || label.length === 0) {
+    return null;
+  }
+
+  return { entityId, label, reason: nudge.reason === 'question' ? 'question' : 'agenda' };
+}
+
 export function getStoryMechanicsDebug(message: StoryMessage): StoryMechanicsDebug | null {
   const story = readRecord(readRecord(message.metadata).story);
   const mechanics = story.mechanics;

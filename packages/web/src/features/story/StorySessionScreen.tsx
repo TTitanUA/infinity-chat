@@ -15,6 +15,7 @@ import type { IpcRequest, StoryStreamEvent, UserFacingError } from '@shared/ipc'
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   getSceneLengthSignals,
+  getStoryAmbientNudge,
   getStoryCompletionReviewFromSession,
   getStorySessionState,
   type StoryChoice,
@@ -233,6 +234,16 @@ export function StorySessionScreen({
     messages
       .filter((message) => message.role === 'user' && message.status === 'complete')
       .at(-1)?.id ?? null;
+  // B4/А3: «кипящий» НПС из последнего хода рассказчика → подсветка на кнопке «переждать» (бейдж).
+  const advanceHintLabel = useMemo(() => {
+    if (latestAssistantId === null) {
+      return null;
+    }
+
+    const latest = messages.find((message) => message.id === latestAssistantId);
+
+    return latest ? (getStoryAmbientNudge(latest)?.label ?? null) : null;
+  }, [messages, latestAssistantId]);
   const contextPercent = formatContextPercent(contextQuery.data);
   const isContextActionDisabled =
     contextQuery.isPending || contextQuery.isError || contextQuery.data === undefined;
@@ -819,6 +830,8 @@ export function StorySessionScreen({
   return (
     <StorySessionScreenView
       composer={{
+        // B4/А3: подсветка «кипящего» НПС на кнопке «переждать» (или null — обычный вид).
+        advanceHintLabel,
         // B4/А1: «переждать» доступно только когда в сцене есть НПС-актёры (ai-personal) — иначе
         // двигать сцену ambient-ходом некому (тот же гейт, что серверный hasStoryAiPersonalActors).
         canAdvanceScene: samplingNpcs.length > 0,
