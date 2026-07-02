@@ -1,12 +1,14 @@
 /**
  * Концепт-прототип нового интерфейса автора (обсуждение редизайна, 2026-07-02).
  * Все данные статичны, никаких вызовов window.infinity — это кликабельный макет
- * для выбора направления: дашборд деятельности, кодекс-как-вики, подготовка,
- * inbox предложений, сквозная панель соавтора, симпл/мануал старт.
+ * для выбора направления: симпл-старт через живой черновик, дашборд деятельности,
+ * кодекс-как-вики, чек-лист подготовки, сквозная панель соавтора.
+ * Единого inbox нет: подтверждения контекстные (ревью завершения сцены — свой экран,
+ * предложения соавтора принимаются инлайн в чате).
  * См. 00docs/story-author-copilot-design.md.
  */
-import { useMemo, useState } from 'react';
-import type { JSX, ReactNode } from 'react';
+import { useState } from 'react';
+import type { JSX } from 'react';
 import {
   BookOpen,
   Bot,
@@ -15,12 +17,9 @@ import {
   CircleAlert,
   CircleCheck,
   ClipboardCheck,
-  Feather,
-  Inbox,
   Link2,
   Lock,
   Map,
-  MapPin,
   PenLine,
   PlayCircle,
   Send,
@@ -34,25 +33,16 @@ import {
 import { Badge, Button, SegmentedControl, TextInput } from '@shared/ui';
 import styles from './author-concept.module.css';
 
-type SceneId = 'start' | 'dashboard' | 'codex' | 'prepare' | 'inbox';
+type SceneId = 'start' | 'draft' | 'dashboard' | 'codex' | 'prepare';
 
 type StartMode = 'simple' | 'manual';
 
-type Proposal = {
-  readonly id: string;
-  readonly kind: string;
-  readonly title: string;
-  readonly provenance: string;
-  readonly provenanceGroup: 'scene' | 'draft' | 'copilot';
-  readonly body: ReactNode;
-};
-
 const SCENE_SEGMENTS = [
   { id: 'start', label: '0 · Старт' },
-  { id: 'dashboard', label: '1 · Проект' },
-  { id: 'codex', label: '2 · Кодекс' },
-  { id: 'prepare', label: '3 · Подготовка' },
-  { id: 'inbox', label: '4 · Inbox' },
+  { id: 'draft', label: '1 · Замысел' },
+  { id: 'dashboard', label: '2 · Проект' },
+  { id: 'codex', label: '3 · Кодекс' },
+  { id: 'prepare', label: '4 · Подготовка' },
 ] as const;
 
 const IDEA_EXAMPLES = [
@@ -72,98 +62,6 @@ const GENRE_PRESETS = [
 
 const TONE_CHIPS = ['Тёплый', 'Ироничный', 'Мрачный', 'Напряжённый', 'Лиричный'] as const;
 
-const COPILOT_PLAN = [
-  { kind: 'Параметры', text: 'Жанр: слайс-оф-лайф + городское фэнтези · тон тёплый · подача размеренная' },
-  { kind: 'Персонаж', text: 'Гризельда — хозяйка таверны, отставная авантюристка; держит место в узде' },
-  { kind: 'Персонаж', text: 'Тобиас — городской писарь; застенчив, тайно влюблён в бардессу' },
-  { kind: 'Персонаж', text: 'Лира — бардесса; собирает истории постояльцев в песни' },
-  { kind: 'Локация', text: 'Таверна «Пёстрый Котелок» — сцена почти всех событий' },
-  { kind: 'Связи', text: '3 связи: Гризельда⇄Тобиас, Тобиас→Лира (приватная), Лира⇄Гризельда' },
-  { kind: 'Сцена', text: '«Дождливый вечер» — стартовая сцена с тремя НПС' },
-] as const;
-
-const PROPOSALS: readonly Proposal[] = [
-  {
-    id: 'p1',
-    kind: 'Изменение поля',
-    title: 'Тобиас · связи',
-    provenance: 'сцена «Утро забот», ход 14',
-    provenanceGroup: 'scene',
-    body: (
-      <>
-        <span className={styles.diffOld}>дружит с Лирой; робеет в её присутствии</span>
-        <br />
-        <span className={styles.diffNew}>
-          дружит с Лирой; робеет; Лира теперь знает о его стихах
-        </span>
-      </>
-    ),
-  },
-  {
-    id: 'p2',
-    kind: 'Новый фантом',
-    title: 'Лира → Тобиас',
-    provenance: 'сцена «Утро забот», ход 17',
-    provenanceGroup: 'scene',
-    body: 'Лира воспринимает стихи Тобиаса как настоящую магию и видит в нём источник вдохновения.',
-  },
-  {
-    id: 'p3',
-    kind: 'Изменение поля',
-    title: 'Гризельда · манеры',
-    provenance: 'сцена «Утро забот», ход 21',
-    provenanceGroup: 'scene',
-    body: (
-      <>
-        <span className={styles.diffOld}>ворчит; протирает кружки до скрипа</span>
-        <br />
-        <span className={styles.diffNew}>
-          ворчит; протирает кружки до скрипа; смягчается при упоминании старого отряда
-        </span>
-      </>
-    ),
-  },
-  {
-    id: 'p4',
-    kind: 'Новая память',
-    title: 'Финеас · видел',
-    provenance: 'сцена «Утро забот», ход 9',
-    provenanceGroup: 'scene',
-    body: 'Финеас видел, как купец Дорн прятал письмо под стойку, пока Гризельда отвернулась.',
-  },
-  {
-    id: 'p5',
-    kind: 'Новая локация',
-    title: 'Рыночная площадь',
-    provenance: 'черновик, §3 «Ярмарка»',
-    provenanceGroup: 'draft',
-    body: 'Мощёная площадь у ратуши Тихого Брода; в ярмарочные дни — сердце города и слухов.',
-  },
-  {
-    id: 'p6',
-    kind: 'Новая связь',
-    title: 'Мадам Роза ⇄ Купеческая гильдия',
-    provenance: 'черновик, §5',
-    provenanceGroup: 'draft',
-    body: '«Поставляет сплетни» — Роза обменивает слухи завсегдатаев на скидки гильдии.',
-  },
-  {
-    id: 'p7',
-    kind: 'Новый персонаж',
-    title: 'Мастер Корвин',
-    provenance: 'соавтор, тред «Антагонист гильдии»',
-    provenanceGroup: 'copilot',
-    body: 'Ростовщик, скупивший долги Дорна. Вежлив, методичен, никогда не повышает голос. + 2 связи, + 1 линия.',
-  },
-];
-
-const INBOX_FILTERS = [
-  { id: 'all', label: 'Все' },
-  { id: 'scene', label: 'После сцены' },
-  { id: 'draft', label: 'Из черновика' },
-  { id: 'copilot', label: 'От соавтора' },
-] as const;
-
 export function AuthorConceptScreen(): JSX.Element {
   const [scene, setScene] = useState<SceneId>('start');
 
@@ -172,7 +70,7 @@ export function AuthorConceptScreen(): JSX.Element {
       <div className={styles.protoBar}>
         <span className={styles.protoLabel}>Концепт-прототип</span>
         <span className={styles.protoHint}>
-          Данные статичны · сцены переключаются вручную, в реальном UI это один экран проекта
+          Данные статичны · сцены 1–4 в реальном UI — это один экран проекта
         </span>
         <div className={styles.protoScenes}>
           <SegmentedControl
@@ -185,16 +83,16 @@ export function AuthorConceptScreen(): JSX.Element {
       </div>
 
       {scene === 'start' ? (
-        <StartScene />
+        <StartScene onOpenDraft={() => setScene('draft')} />
       ) : (
         <div className={styles.layout}>
           <div className={styles.main}>
+            {scene === 'draft' ? <DraftScene /> : null}
             {scene === 'dashboard' ? <DashboardScene onOpenScene={setScene} /> : null}
             {scene === 'codex' ? <CodexScene /> : null}
             {scene === 'prepare' ? <PrepareScene /> : null}
-            {scene === 'inbox' ? <InboxScene /> : null}
           </div>
-          <CopilotPanel />
+          <CopilotPanel variant={scene === 'draft' ? 'draft' : 'default'} />
         </div>
       )}
     </section>
@@ -202,16 +100,14 @@ export function AuthorConceptScreen(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
-/* Сцена 0: старт — симпл (идея) и мануал (руками), переключаемые     */
+/* Сцена 0: старт — симпл (идея → черновик) и мануал (руками)          */
 /* ------------------------------------------------------------------ */
 
-function StartScene(): JSX.Element {
+function StartScene({ onOpenDraft }: { onOpenDraft: () => void }): JSX.Element {
   const [mode, setMode] = useState<StartMode>('simple');
   const [idea, setIdea] = useState(
     'Уютная таверна в маленьком городе, где еда чуть-чуть волшебная. Хозяйка — отставная авантюристка, вокруг — завсегдатаи со своими тайнами.',
   );
-  const [planVisible, setPlanVisible] = useState(false);
-  const [trusted, setTrusted] = useState(true);
   const [preset, setPreset] = useState<string>('cozy');
   const [tones, setTones] = useState<readonly string[]>(['Тёплый']);
 
@@ -244,80 +140,42 @@ function StartScene(): JSX.Element {
       </div>
 
       {mode === 'simple' ? (
-        <>
-          <div className={styles.card}>
-            <h2 className={styles.cardTitle}>
-              <Sparkles aria-hidden size={16} /> Расскажи, о чём история
-            </h2>
-            <p className={styles.cardSub}>
-              Пары предложений достаточно. Соавтор соберёт стартовый проект, дальше уточните вместе.
-            </p>
-            <textarea
-              aria-label="Идея истории"
-              className={styles.ideaArea}
-              onChange={(event) => setIdea(event.target.value)}
-              value={idea}
-            />
-            <div className={styles.exampleRow} style={{ marginTop: 10 }}>
-              {IDEA_EXAMPLES.map((example) => (
-                <button
-                  className={styles.chip}
-                  key={example}
-                  onClick={() => setIdea(example)}
-                  type="button"
-                >
-                  {example}
-                </button>
-              ))}
-            </div>
-            <div className={styles.startActions} style={{ marginTop: 14 }}>
-              <label className={styles.trustToggle}>
-                <input
-                  checked={trusted}
-                  onChange={(event) => setTrusted(event.target.checked)}
-                  type="checkbox"
-                />
-                Доверенный режим: применять сразу, без inbox (проект пустой — цена ошибки ноль)
-              </label>
-              <Button onClick={() => setPlanVisible(true)} variant="primary">
-                <Wand2 aria-hidden size={14} /> Собрать проект
-              </Button>
-            </div>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>
+            <Sparkles aria-hidden size={16} /> Расскажи, о чём история
+          </h2>
+          <p className={styles.cardSub}>
+            Пары предложений достаточно. Соавтор не станет строить проект из голой идеи — сначала
+            он развернёт её в черновик, вы доработаете текст вместе, и только потом из него
+            извлекутся сущности.
+          </p>
+          <textarea
+            aria-label="Идея истории"
+            className={styles.ideaArea}
+            onChange={(event) => setIdea(event.target.value)}
+            value={idea}
+          />
+          <div className={styles.exampleRow} style={{ marginTop: 10 }}>
+            {IDEA_EXAMPLES.map((example) => (
+              <button
+                className={styles.chip}
+                key={example}
+                onClick={() => setIdea(example)}
+                type="button"
+              >
+                {example}
+              </button>
+            ))}
           </div>
-
-          {planVisible ? (
-            <div className={`${styles.card} ${styles.planCard}`}>
-              <h2 className={styles.cardTitle}>
-                <Bot aria-hidden size={16} /> План соавтора
-              </h2>
-              <p className={styles.planIntro}>
-                Понял: уютное городское фэнтези в таверне, тёплый тон, камерный состав. Вот что я
-                создам — вычеркни лишнее или попроси иначе:
-              </p>
-              <ul className={styles.planList}>
-                {COPILOT_PLAN.map((item) => (
-                  <li className={styles.planItem} key={item.text}>
-                    <Check aria-hidden className={styles.checkIconOk} size={15} />
-                    <span className={styles.planItemText}>
-                      <span className={styles.planItemKind}>{item.kind}</span>
-                      <br />
-                      {item.text}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className={styles.planFooter}>
-                <span className={styles.subtle}>
-                  {trusted
-                    ? 'Доверенный режим: всё уйдёт сразу в кодекс, откат — через журнал'
-                    : 'Всё уйдёт в inbox предложений, применишь сам'}
-                </span>
-                <Button>Пересобрать</Button>
-                <Button variant="primary">Создать проект</Button>
-              </div>
-            </div>
-          ) : null}
-        </>
+          <div className={styles.startActions} style={{ marginTop: 14 }}>
+            <span className={styles.subtle}>
+              Идея → черновик → доработка в диалоге → извлечение в проект
+            </span>
+            <Button onClick={onOpenDraft} variant="primary">
+              <Wand2 aria-hidden size={14} /> Развернуть в черновик
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className={styles.card}>
           <h2 className={styles.cardTitle}>
@@ -387,7 +245,60 @@ function StartScene(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
-/* Сцена 1: дашборд деятельности                                       */
+/* Сцена 1: замысел — живой черновик + доработка с соавтором           */
+/* ------------------------------------------------------------------ */
+
+function DraftScene(): JSX.Element {
+  return (
+    <>
+      <div>
+        <span className={styles.kicker}>Замысел · живой черновик</span>
+        <h1 className={styles.pageTitle}>Пёстрый Котелок — черновик</h1>
+        <p className={styles.pageSub}>
+          Соавтор развернул идею в текст. Правь руками или проси переписать куски — как в текущем
+          черновике с ассистентом. Черновик не умирает после создания проекта: новые абзацы
+          разносятся в кодекс тем же диалогом.
+        </p>
+      </div>
+
+      <article className={styles.doc}>
+        <p className={styles.draftPara}>
+          «Пёстрый Котелок» стоит на углу рыночной площади Тихого Брода — приземистая таверна с
+          вечно тёплым очагом и запахом супа, который меняет вкус под настроение гостя. Хозяйка,
+          Гризельда, отставная авантюристка с половиной уха и целой кладовой историй, держит
+          заведение в узде: здесь не дерутся, не врут по-крупному и не обижают кота.
+        </p>
+        <p className={styles.draftPara}>
+          Городской писарь Тобиас приходит каждый вечер, садится в дальний угол и что-то пишет в
+          потайной тетради. Он застенчив до заикания, но именно он замечает то, чего не видят
+          другие: кто с кем шепчется, у кого дрожат руки над кружкой.
+        </p>
+        <p className={styles.draftPara}>
+          Бардесса Лира собирает истории завсегдатаев в песни. Она недавно в городе, но уже стала
+          сердцем вечеров в Котелке. Тобиас пишет ей стихи, которые никогда не покажет.
+        </p>
+        <p className={`${styles.draftPara} ${styles.draftParaNew}`}>
+          Над таверной сгущается внешняя угроза: купеческая гильдия Тихого Брода утроила аренду
+          угловых мест на площади. Гризельда подозревает, что кто-то из гильдии хочет выжить её и
+          поставить на месте Котелка доходный дом. Завсегдатаи пока не знают, что таверна может не
+          пережить зиму.
+        </p>
+        <p className={styles.draftPara}>
+          А ещё в Котелке живёт кот Баюн, который — по слухам — умеет говорить, но делает это только
+          тогда, когда это по-настоящему важно.
+        </p>
+        <div className={styles.fieldsNote}>
+          Из черновика уже извлечено: 3 персонажа · 1 локация · 1 группа. Подсвеченный абзац —
+          новый, ещё не разнесён в кодекс: соавтор предложит извлечение справа, применится после
+          твоего подтверждения.
+        </div>
+      </article>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Сцена 2: дашборд деятельности                                       */
 /* ------------------------------------------------------------------ */
 
 function DashboardScene({ onOpenScene }: { onOpenScene: (scene: SceneId) => void }): JSX.Element {
@@ -406,6 +317,16 @@ function DashboardScene({ onOpenScene }: { onOpenScene: (scene: SceneId) => void
           <CircleAlert aria-hidden size={16} /> Что дальше
         </h2>
         <p className={styles.cardSub}>Живой чек-лист готовности (readiness audit) — вместо кнопки в тулбаре.</p>
+        <div className={styles.stepRow}>
+          <PlayCircle aria-hidden size={16} />
+          <span className={styles.stepText}>
+            Сцена <strong>«Утро забот»</strong> завершена — ревью извлечения (7 изменений) ещё не
+            подтверждено, в кодекс само ничего не падает
+          </span>
+          <span className={styles.stepActions}>
+            <Button variant="primary">К ревью сцены</Button>
+          </span>
+        </div>
         <div className={styles.stepRow}>
           <CircleAlert aria-hidden className={styles.checkIconWarn} size={16} />
           <span className={styles.stepText}>
@@ -427,29 +348,17 @@ function DashboardScene({ onOpenScene }: { onOpenScene: (scene: SceneId) => void
             <Button onClick={() => onOpenScene('prepare')}>К подготовке</Button>
           </span>
         </div>
-        <div className={styles.stepRow}>
-          <Inbox aria-hidden size={16} />
-          <span className={styles.stepText}>
-            <strong>7 предложений</strong> ждут разбора после сцены «Утро забот» и правок черновика
-          </span>
-          <span className={styles.stepActions}>
-            <Button onClick={() => onOpenScene('inbox')} variant="primary">
-              Разобрать inbox
-            </Button>
-          </span>
-        </div>
       </div>
 
       <div className={styles.activityGrid}>
-        <button className={styles.activityCard} onClick={() => onOpenScene('dashboard')} type="button">
+        <button className={styles.activityCard} onClick={() => onOpenScene('draft')} type="button">
           <span className={styles.activityHead}>
             <PenLine aria-hidden size={17} />
             <span className={styles.activityName}>Замысел</span>
-            <Badge tone="warning">2 не разобрано</Badge>
+            <Badge tone="warning">1 не разобран</Badge>
           </span>
           <span className={styles.activityMeta}>
-            Черновик · 14 абзацев · правился вчера. Два новых абзаца про ярмарку ещё не разнесены в
-            кодекс.
+            Черновик · 5 абзацев · правился сегодня. Абзац про гильдию ещё не разнесён в кодекс.
           </span>
           <span className={styles.activityFoot}>
             Открыть черновик <ChevronRight aria-hidden size={13} />
@@ -486,18 +395,18 @@ function DashboardScene({ onOpenScene }: { onOpenScene: (scene: SceneId) => void
           </span>
         </button>
 
-        <button className={styles.activityCard} onClick={() => onOpenScene('inbox')} type="button">
+        <button className={styles.activityCard} type="button">
           <span className={styles.activityHead}>
             <PlayCircle aria-hidden size={17} />
             <span className={styles.activityName}>Игра и последствия</span>
-            <Badge tone="info">7 в inbox</Badge>
+            <Badge tone="warning">ревью ждёт</Badge>
           </span>
           <span className={styles.activityMeta}>
-            Последняя сессия — «Утро забот», вчера. Сцена завершена: мир предлагает измениться в 7
-            местах.
+            Последняя сессия — «Утро забот», вчера. Извлечение из сцены подтверждается на её экране
+            завершения — как сейчас, никакого отдельного inbox.
           </span>
           <span className={styles.activityFoot}>
-            Разобрать предложения <ChevronRight aria-hidden size={13} />
+            Открыть ревью сцены <ChevronRight aria-hidden size={13} />
           </span>
         </button>
       </div>
@@ -506,10 +415,12 @@ function DashboardScene({ onOpenScene }: { onOpenScene: (scene: SceneId) => void
 }
 
 /* ------------------------------------------------------------------ */
-/* Сцена 2: кодекс — сущность как вики-страница                        */
+/* Сцена 3: кодекс — сущность как вики-страница                        */
 /* ------------------------------------------------------------------ */
 
 function CodexScene(): JSX.Element {
+  const [showAllFields, setShowAllFields] = useState(false);
+
   return (
     <div className={styles.codex}>
       <nav aria-label="Оглавление кодекса" className={styles.toc}>
@@ -562,6 +473,18 @@ function CodexScene(): JSX.Element {
           <span className={styles.seg} title="Возраст · публично">22 года</span>. Важность 3/5.
         </p>
 
+        <div className={styles.fieldsNote}>
+          У персонажа 24 атрибута в 5 группах. Заполнено 11 — пустые скрыты из документа, вместо
+          формы из 24 textarea.{' '}
+          <button
+            className={styles.chip}
+            onClick={() => setShowAllFields((current) => !current)}
+            type="button"
+          >
+            {showAllFields ? 'Скрыть пустые' : 'Показать пустые (13)'}
+          </button>
+        </div>
+
         <section className={styles.docSection}>
           <h2 className={styles.docH}>
             <User aria-hidden size={14} /> Облик <Badge>публично</Badge>
@@ -573,9 +496,19 @@ function CodexScene(): JSX.Element {
             <span className={styles.seg} title="Манеры · публично">
               Заикается от волнения, поправляет очки, прячет глаза.
             </span>{' '}
-            <span className={`${styles.seg} ${styles.subtle}`} title="Одежда · не задано">
-              + одежда…
-            </span>
+            {showAllFields ? (
+              <>
+                <span className={`${styles.seg} ${styles.subtle}`} title="Одежда · не задано">
+                  + одежда…
+                </span>{' '}
+                <span className={`${styles.seg} ${styles.subtle}`} title="Голос · не задано">
+                  + голос…
+                </span>{' '}
+                <span className={`${styles.seg} ${styles.subtle}`} title="Запах · не задано">
+                  + запах…
+                </span>
+              </>
+            ) : null}
           </p>
         </section>
 
@@ -602,6 +535,33 @@ function CodexScene(): JSX.Element {
               Тайно влюблён в бардессу Лиру: пишет ей стихи в потайной тетради, при ней теряет дар
               речи.
             </span>
+          </p>
+        </section>
+
+        <section className={styles.docSection}>
+          <h2 className={styles.docH}>
+            <PenLine aria-hidden size={14} /> Ремесло и быт <Badge>группа полей</Badge>
+          </h2>
+          <p className={styles.docText}>
+            <span className={styles.seg} title="Профессия · публично">
+              Ведёт протоколы ратуши; каллиграфия и три вида шифров.
+            </span>{' '}
+            <span className={styles.seg} title="Распорядок · публично">
+              По утрам в ратуше, вечером — всегда в Котелке, за угловым столом.
+            </span>{' '}
+            <span className={styles.seg} title="Имущество · публично">
+              Из ценного — только отцовское перо и та самая тетрадь.
+            </span>{' '}
+            {showAllFields ? (
+              <>
+                <span className={`${styles.seg} ${styles.subtle}`} title="Навыки · не задано">
+                  + навыки…
+                </span>{' '}
+                <span className={`${styles.seg} ${styles.subtle}`} title="Слабости тела · не задано">
+                  + здоровье…
+                </span>
+              </>
+            ) : null}
           </p>
         </section>
 
@@ -676,7 +636,7 @@ function CodexScene(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
-/* Сцена 3: подготовка сцены                                           */
+/* Сцена 4: подготовка сцены                                           */
 /* ------------------------------------------------------------------ */
 
 function PrepareScene(): JSX.Element {
@@ -739,123 +699,10 @@ function PrepareScene(): JSX.Element {
 }
 
 /* ------------------------------------------------------------------ */
-/* Сцена 4: inbox предложений                                          */
-/* ------------------------------------------------------------------ */
-
-function InboxScene(): JSX.Element {
-  const [filter, setFilter] = useState<string>('all');
-  const [resolved, setResolved] = useState<ReadonlySet<string>>(new Set());
-
-  const visible = useMemo(
-    () =>
-      PROPOSALS.filter((proposal) => filter === 'all' || proposal.provenanceGroup === filter),
-    [filter],
-  );
-  const pendingCount = PROPOSALS.length - resolved.size;
-
-  function resolveOne(id: string): void {
-    setResolved((current) => new Set([...current, id]));
-  }
-
-  function resolveAll(): void {
-    setResolved(new Set(PROPOSALS.map((proposal) => proposal.id)));
-  }
-
-  return (
-    <>
-      <div>
-        <span className={styles.kicker}>Inbox · единый стейджинг</span>
-        <h1 className={styles.pageTitle}>Предложения</h1>
-        <p className={styles.pageSub}>
-          Всё машинное — после сцены, из черновика, от соавтора — попадает сюда. Accept переносит в
-          кодекс как канон; в кодексе полуфабрикатов не бывает.
-        </p>
-      </div>
-
-      <div className={styles.inboxFilters}>
-        {INBOX_FILTERS.map((item) => (
-          <button
-            className={`${styles.chip} ${filter === item.id ? styles.chipActive : ''}`}
-            key={item.id}
-            onClick={() => setFilter(item.id)}
-            type="button"
-          >
-            {item.label}
-            {item.id === 'all' ? ` · ${PROPOSALS.length}` : ''}
-          </button>
-        ))}
-      </div>
-
-      {visible.map((proposal) => {
-        const isResolved = resolved.has(proposal.id);
-
-        return (
-          <div
-            className={`${styles.propCard} ${isResolved ? styles.propAccepted : ''}`}
-            key={proposal.id}
-          >
-            <div className={styles.propHead}>
-              <Badge tone={proposal.provenanceGroup === 'copilot' ? 'info' : 'default'}>
-                {proposal.kind}
-              </Badge>
-              <span className={styles.propTitle}>{proposal.title}</span>
-              <span className={styles.propProv}>
-                {proposal.provenanceGroup === 'scene' ? (
-                  <PlayCircle aria-hidden size={13} />
-                ) : proposal.provenanceGroup === 'draft' ? (
-                  <Feather aria-hidden size={13} />
-                ) : (
-                  <Sparkles aria-hidden size={13} />
-                )}
-                {proposal.provenance}
-              </span>
-            </div>
-            <div className={styles.diffBlock}>{proposal.body}</div>
-            <div className={styles.propActions}>
-              {isResolved ? (
-                <Badge tone="success">Принято · в кодексе</Badge>
-              ) : (
-                <>
-                  <Button variant="ghost">Открыть</Button>
-                  <Button>
-                    <X aria-hidden size={13} /> Отклонить
-                  </Button>
-                  <Button onClick={() => resolveOne(proposal.id)} variant="primary">
-                    <Check aria-hidden size={13} /> Принять
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
-        );
-      })}
-
-      <div className={styles.batchBar}>
-        <span className={styles.batchText}>
-          {pendingCount > 0 ? (
-            <>
-              <strong>{pendingCount}</strong> предложений ждут решения
-            </>
-          ) : (
-            'Всё разобрано — кодекс синхронизирован с игрой'
-          )}
-        </span>
-        <span className={styles.batchActions}>
-          <Button disabled={pendingCount === 0}>Отклонить все</Button>
-          <Button disabled={pendingCount === 0} onClick={resolveAll} variant="primary">
-            <Check aria-hidden size={13} /> Принять все ({pendingCount})
-          </Button>
-        </span>
-      </div>
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Панель соавтора — одна на весь проект, треды-задачи                 */
 /* ------------------------------------------------------------------ */
 
-function CopilotPanel(): JSX.Element {
+function CopilotPanel({ variant }: { variant: 'default' | 'draft' }): JSX.Element {
   return (
     <aside aria-label="Соавтор" className={styles.copilot}>
       <div className={styles.copilotHead}>
@@ -864,7 +711,14 @@ function CopilotPanel(): JSX.Element {
           <span className={styles.copilotTitle}>Соавтор</span>
           <Badge tone="info">оркестратор</Badge>
         </div>
-        <select aria-label="Тред соавтора" className={styles.threadSelect} defaultValue="thread-1">
+        <select
+          aria-label="Тред соавтора"
+          className={styles.threadSelect}
+          defaultValue={variant === 'draft' ? 'thread-draft' : 'thread-1'}
+        >
+          {variant === 'draft' ? (
+            <option value="thread-draft">Тред: Черновик из идеи · активен</option>
+          ) : null}
           <option value="thread-1">Тред: Антагонист гильдии · активен</option>
           <option value="thread-2">Тред: Прибраться после плейтеста</option>
           <option value="thread-3">Тред: Тайна Финеаса · закрыт (сводка)</option>
@@ -872,38 +726,7 @@ function CopilotPanel(): JSX.Element {
         </select>
       </div>
 
-      <div className={styles.copilotChat}>
-        <div className={`${styles.msg} ${styles.msgUser}`}>
-          Хочу антагониста, связанного с купеческой гильдией. Не карикатурного злодея — кого-то, кто
-          давит на Дорна.
-        </div>
-        <div className={`${styles.msg} ${styles.msgBot}`}>
-          В кодексе уже есть линия «Скрытое разорение Дорна» и Купеческая гильдия. Предлагаю
-          ростовщика, который скупил долги Дорна и теперь вежливо диктует условия. Собрал
-          предложение:
-        </div>
-        <div className={styles.msgProp}>
-          <div className={styles.msgPropHead}>
-            <Sparkles aria-hidden size={13} /> Операция «новый персонаж» · 4 изменения
-          </div>
-          <ul className={styles.msgPropList}>
-            <li>Персонаж: Мастер Корвин — ростовщик, методичный и тихий</li>
-            <li>Связь: Корвин → Дорн — «держит его долги» (приватная)</li>
-            <li>Связь: Корвин ⇄ Купеческая гильдия — «внештатный кредитор»</li>
-            <li>Линия: «Петля Корвина» — открытая</li>
-          </ul>
-          <div className={styles.msgPropFoot}>
-            <Badge tone="info">
-              <Inbox aria-hidden size={10} /> в inbox · ждёт решения
-            </Badge>
-            <Button variant="ghost">Открыть в inbox</Button>
-          </div>
-        </div>
-        <div className={`${styles.msg} ${styles.msgBot}`}>
-          Скрыть его влияние от завсегдатаев? Могу пометить связь с Дорном приватной — тогда в сцене
-          её можно будет раскрыть как поворот.
-        </div>
-      </div>
+      {variant === 'draft' ? <DraftChat /> : <DefaultChat />}
 
       <div className={styles.copilotComposer}>
         <div className={styles.composerRow}>
@@ -923,5 +746,90 @@ function CopilotPanel(): JSX.Element {
         </span>
       </div>
     </aside>
+  );
+}
+
+function DraftChat(): JSX.Element {
+  return (
+    <div className={styles.copilotChat}>
+      <div className={`${styles.msg} ${styles.msgUser}`}>
+        Разверни идею в полноценный черновик.
+      </div>
+      <div className={`${styles.msg} ${styles.msgBot}`}>
+        Развернул в 5 абзацев: таверна, три ключевые фигуры, кот с секретом. Читай слева — что
+        усилить, что переписать?
+      </div>
+      <div className={`${styles.msg} ${styles.msgUser}`}>
+        Мало конфликта. Добавь внешнее давление на таверну.
+      </div>
+      <div className={`${styles.msg} ${styles.msgBot}`}>
+        Добавил абзац: купеческая гильдия утроила аренду и хочет выжить Гризельду с площади. Он
+        подсвечен в черновике. Правка текста — как в нынешнем черновике, по кускам:
+      </div>
+      <div className={styles.msgProp}>
+        <div className={styles.msgPropHead}>
+          <PenLine aria-hidden size={13} /> Правка черновика · §4 новый абзац
+        </div>
+        <p className={styles.msgPropList} style={{ listStyle: 'none', paddingLeft: 0 }}>
+          <span className={styles.diffNew}>
+            «Над таверной сгущается внешняя угроза: купеческая гильдия утроила аренду…»
+          </span>
+        </p>
+        <div className={styles.msgPropFoot}>
+          <Button variant="ghost">
+            <X aria-hidden size={12} /> Убрать
+          </Button>
+          <Button>Переписать иначе</Button>
+          <Button variant="primary">
+            <Check aria-hidden size={12} /> Оставить
+          </Button>
+        </div>
+      </div>
+      <div className={`${styles.msg} ${styles.msgBot}`}>
+        Когда текст устроит — скажи «извлекай»: я разберу черновик на персонажей, локации, группы и
+        связи, покажу план, и в кодекс он попадёт только после твоего подтверждения. Проект соберём
+        из проработанного текста, а не из голой идеи.
+      </div>
+    </div>
+  );
+}
+
+function DefaultChat(): JSX.Element {
+  return (
+    <div className={styles.copilotChat}>
+      <div className={`${styles.msg} ${styles.msgUser}`}>
+        Хочу антагониста, связанного с купеческой гильдией. Не карикатурного злодея — кого-то, кто
+        давит на Дорна.
+      </div>
+      <div className={`${styles.msg} ${styles.msgBot}`}>
+        В кодексе уже есть линия «Скрытое разорение Дорна» и Купеческая гильдия. Предлагаю
+        ростовщика, который скупил долги Дорна и теперь вежливо диктует условия. Собрал
+        предложение — подтверждается прямо здесь:
+      </div>
+      <div className={styles.msgProp}>
+        <div className={styles.msgPropHead}>
+          <Sparkles aria-hidden size={13} /> Операция «новый персонаж» · 4 изменения
+        </div>
+        <ul className={styles.msgPropList}>
+          <li>Персонаж: Мастер Корвин — ростовщик, методичный и тихий</li>
+          <li>Связь: Корвин → Дорн — «держит его долги» (приватная)</li>
+          <li>Связь: Корвин ⇄ Купеческая гильдия — «внештатный кредитор»</li>
+          <li>Линия: «Петля Корвина» — открытая</li>
+        </ul>
+        <div className={styles.msgPropFoot}>
+          <Button variant="ghost">Показать диффы</Button>
+          <Button>
+            <X aria-hidden size={12} /> Отклонить
+          </Button>
+          <Button variant="primary">
+            <Check aria-hidden size={12} /> Принять всё (4)
+          </Button>
+        </div>
+      </div>
+      <div className={`${styles.msg} ${styles.msgBot}`}>
+        Скрыть его влияние от завсегдатаев? Могу пометить связь с Дорном приватной — тогда в сцене
+        её можно будет раскрыть как поворот.
+      </div>
+    </div>
   );
 }
