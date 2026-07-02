@@ -3,6 +3,7 @@ import {
   buildStoryScenePreparationPayload,
   collectStorySceneCastEntityIds,
   deriveStoryScenePreparationDraft,
+  evaluateStoryScenePreparationReadiness,
   parseStorySceneTextList,
   resolveStoryScenePresentEntities,
   validateStoryScenePreparationDraft,
@@ -661,5 +662,103 @@ describe('story scene preparation model', () => {
         entities,
       ).playerRoleEntityId,
     ).toBe('mila');
+  });
+});
+
+describe('evaluateStoryScenePreparationReadiness', () => {
+  const mila = storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' });
+  const finn = storyEntity({ id: 'finn', label: 'Финн', refSlug: 'CH_FINN_1' });
+
+  it('reports location, cast, and opening as not ready on an empty draft', () => {
+    const items = evaluateStoryScenePreparationReadiness(deriveStoryScenePreparationDraft(null), []);
+
+    expect(items.map((item) => item.id)).toEqual([
+      'location',
+      'cast',
+      'actorGoals',
+      'openingSituation',
+    ]);
+    expect(items.find((item) => item.id === 'location')?.ready).toBe(false);
+    expect(items.find((item) => item.id === 'cast')?.ready).toBe(false);
+    expect(items.find((item) => item.id === 'openingSituation')?.ready).toBe(false);
+    // actorGoals technically reads "ready" on an empty cast (no ai-actor to check) — cast=false
+    // already blocks the checklist from going green, so this is not a false positive in practice.
+    expect(items.find((item) => item.id === 'actorGoals')?.ready).toBe(true);
+  });
+
+  it('reports all four items as ready on a fully filled draft with goals set', () => {
+    const draft = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      participantsText: 'CH_MILA_1',
+      openingSituation: 'Чайник свистит.',
+      sceneGoalsByEntityId: { mila: 'не выдать тревогу' },
+    };
+
+    const items = evaluateStoryScenePreparationReadiness(draft, [mila]);
+
+    expect(items.every((item) => item.ready)).toBe(true);
+  });
+
+  it('flags only the missing location while the rest are filled', () => {
+    const draft = {
+      ...deriveStoryScenePreparationDraft(null),
+      participantsText: 'CH_MILA_1',
+      openingSituation: 'Чайник свистит.',
+      sceneGoalsByEntityId: { mila: 'цель' },
+    };
+
+    const items = evaluateStoryScenePreparationReadiness(draft, [mila]);
+
+    expect(items.find((item) => item.id === 'location')?.ready).toBe(false);
+    expect(items.find((item) => item.id === 'cast')?.ready).toBe(true);
+    expect(items.find((item) => item.id === 'actorGoals')?.ready).toBe(true);
+    expect(items.find((item) => item.id === 'openingSituation')?.ready).toBe(true);
+  });
+
+  it('flags actorGoals when an ai-personal participant has no goals', () => {
+    const draft = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      participantsText: 'CH_MILA_1,CH_FINN_1',
+      openingSituation: 'Чайник свистит.',
+      sceneGoalsByEntityId: { mila: 'цель' },
+    };
+
+    const items = evaluateStoryScenePreparationReadiness(draft, [mila, finn]);
+    const actorGoalsItem = items.find((item) => item.id === 'actorGoals');
+
+    expect(actorGoalsItem?.ready).toBe(false);
+    expect(actorGoalsItem?.detail).toContain('Финн');
+  });
+
+  it('excludes the player-controlled character from the actorGoals check', () => {
+    const draft = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      participantsText: 'CH_MILA_1',
+      openingSituation: 'Чайник свистит.',
+      playerRoleMode: 'character' as const,
+      playerRoleEntityId: 'mila',
+      sceneGoalsByEntityId: {},
+    };
+
+    const items = evaluateStoryScenePreparationReadiness(draft, [mila]);
+    const actorGoalsItem = items.find((item) => item.id === 'actorGoals');
+
+    // Мила — игрок, не ai-персонаж; чек-лист не должен требовать её цели.
+    expect(actorGoalsItem?.ready).toBe(true);
+    expect(actorGoalsItem?.detail).toBe('нет ai-персонажей в сцене');
+  });
+
+  it('reports cast as ready based on the participant count, independent of goal state', () => {
+    const draft = {
+      ...deriveStoryScenePreparationDraft(null),
+      participantsText: 'CH_MILA_1',
+    };
+
+    const items = evaluateStoryScenePreparationReadiness(draft, [mila]);
+
+    expect(items.find((item) => item.id === 'cast')?.ready).toBe(true);
   });
 });

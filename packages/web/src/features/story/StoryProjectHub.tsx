@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { NodeChange, ReactFlowInstance } from '@xyflow/react';
+import { projectSessionCompletionReviewPath } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import {
   createStoryProjectHubLayerFocusHandler,
@@ -25,9 +26,14 @@ import { storyHubLayers } from './story-project-hub-content';
 import { createStoryProjectHubDerivedState } from './story-project-hub-derived-state';
 import { StoryArchivePanel } from './StoryArchivePanel';
 import { StoryDraftBeliefExtractionDialog } from './StoryDraftBeliefExtractionDialog';
+import { StoryProjectDashboard } from './StoryProjectDashboard';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryProjectHubOverlays } from './story-project-hub-overlays';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
+import {
+  type StoryDashboardCardId,
+  type StoryDashboardChecklistNavigation,
+} from './story-project-dashboard-model';
 import {
   createFlowEdgeLabels,
   createStoryCanvasLayoutFromFlowNodes,
@@ -96,6 +102,10 @@ export function StoryProjectHub({
 }: StoryProjectHubProps): JSX.Element {
   const navigate = useNavigate();
   const [activeLayerId, setActiveLayerId] = useState<StoryHubLayerId>('characters');
+  // Ф2: дефолтный вид корня story-проекта — дашборд («Что дальше» + карточки деятельности); канвас
+  // становится отдельным видом «Карта» по кнопке. Deep-links на конкретные слои/ноды продолжают
+  // работать как раньше — они просто переключают hubView на 'map' перед фокусировкой.
+  const [hubView, setHubView] = useState<'dashboard' | 'map'>('dashboard');
   const [isSelectingTemplate, setIsSelectingTemplate] = useState(false);
   const [layerSidebarMode, setLayerSidebarMode] = useState<StoryLayerSidebarMode | null>(null);
   const [mapLoadState, setMapLoadState] = useState<StoryMapLoadState>({
@@ -358,6 +368,67 @@ export function StoryProjectHub({
       }),
     [navigate, project.id],
   );
+  const openMapOnLayer = useCallback(
+    (layerId: StoryHubLayerId): void => {
+      setHubView('map');
+      handleLayerSelect(layerId);
+    },
+    [handleLayerSelect],
+  );
+  const handleOpenDashboardCard = useCallback(
+    (cardId: StoryDashboardCardId): void => {
+      if (cardId === 'concept') {
+        routeActions.openDraft();
+        return;
+      }
+
+      if (cardId === 'world') {
+        openMapOnLayer('characters');
+        return;
+      }
+
+      openMapOnLayer('scenes');
+    },
+    [openMapOnLayer, routeActions],
+  );
+  const handleNavigateChecklistTarget = useCallback(
+    (navigationTarget: StoryDashboardChecklistNavigation): void => {
+      if (navigationTarget.type === 'completion-review') {
+        void navigate({
+          to: projectSessionCompletionReviewPath(project.id, navigationTarget.sessionId),
+        });
+        return;
+      }
+
+      if (navigationTarget.type === 'scene') {
+        routeActions.openScene(navigationTarget.sceneId);
+        return;
+      }
+
+      if (navigationTarget.type === 'draft') {
+        routeActions.openDraft();
+        return;
+      }
+
+      if (navigationTarget.type === 'entity-unresolved') {
+        // Сущность из чек-листа устарела (архивирована/удалена между загрузкой и кликом) — тихо
+        // открываем карту вместо падения на несуществующий маршрут.
+        setHubView('map');
+        return;
+      }
+
+      const openByKind: Record<string, (id: string) => void> = {
+        character: routeActions.openCharacter,
+        location: routeActions.openLocation,
+        faction: routeActions.openGroup,
+        rule: routeActions.openCanon,
+        quest: routeActions.openStoryline,
+      };
+
+      (openByKind[navigationTarget.kindId] ?? (() => setHubView('map')))(navigationTarget.entityId);
+    },
+    [navigate, project.id, routeActions],
+  );
   const screenActionHandlers =
     createStoryProjectHubScreenActionHandlers<StoryLayerAssistantSession>({
       archiveRelation: (input) => window.infinity.storyCodex.archiveRelation(input),
@@ -554,108 +625,126 @@ export function StoryProjectHub({
 
   return (
     <div className={styles.canvasHub}>
-      <StoryProjectHubCanvas
-        activeLayer={activeLayer}
-        activeLayerId={activeLayerId}
-        activeRelationsCount={activeRelations.length}
-        flowEdgeLabels={flowEdgeLabels}
-        flowEdges={flowEdges}
-        flowNodes={flowNodes}
-        isLayerAssistantOpen={layerSidebarMode === 'assistant'}
-        isLayerToolsOpen={layerSidebarMode === 'tools'}
-        isRelationsSidebarOpen={relationsSidebarOpen}
-        layerStats={layerStats}
-        mapStageRef={mapStageRef}
-        onArchiveOpen={() => setArchiveOpen(true)}
-        onDraftOpen={routeActions.openDraft}
-        onFlowInit={(instance) => {
-          flowInstanceRef.current = instance;
-        }}
-        onLayerSelect={handleLayerSelect}
-        onLayerSidebarOpen={(mode) =>
-          openStoryHubLayerSidebar({
-            mode,
-            setLayerActionStatus,
-            setLayerSidebarMode,
-            setRelationsSidebarOpen,
-            setSelectedNodeId,
-          })
-        }
-        onMemoryOpen={routeActions.openMemory}
-        onNodeDeselect={() => setSelectedNodeId(null)}
-        onNodesChange={handleNodesChange}
-        onParametersOpen={routeActions.openParameters}
-        onProjectSettingsOpen={onProjectSettingsOpen}
-        onRelationOpen={routeActions.openRelation}
-        onRelationsSidebarOpen={() =>
-          openStoryHubRelationsSidebar({
-            setLayerSidebarMode,
-            setRelationActionStatus,
-            setRelationsSidebarOpen,
-            setSelectedNodeId,
-          })
-        }
-        projectTitle={project.title}
-      />
-      <StoryProjectHubOverlays
-        activeLayer={activeLayer}
-        activeRelations={activeRelations}
-        canCreateEntity={
-          activeLayer.id === 'scenes' || getStoryLayerProfileKindId(activeLayer.id) !== null
-        }
-        canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
-        entities={mapLoadState.entities}
-        extractionDialogs={extractionDialogs}
-        isCreatingEntity={isCreatingEntity}
-        isExtractingCanon={isExtractingCanon}
-        isExtractingCharacters={isExtractingCharacters}
-        isExtractingGroups={isExtractingGroups}
-        isExtractingLocations={isExtractingLocations}
-        isExtractingRelations={isExtractingRelations}
-        isExtractingStorylines={isExtractingStorylines}
-        isRunningReadinessAudit={isRunningReadinessAudit}
-        layerActionStatus={layerActionStatus}
-        layerSidebarMode={layerSidebarMode}
-        onCanonOpen={routeActions.openCanon}
-        onCharacterOpen={routeActions.openCharacter}
-        onCloseLayerSidebar={() => setLayerSidebarMode(null)}
-        onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}
-        onCreateCanonFromDraft={() => layerExtractionHandlers.canon.openConfig()}
-        onCreateCharactersFromDraft={() => layerExtractionHandlers.characters.openConfig()}
-        onCreateEntity={() => void screenActionHandlers.handleCreateEntity(activeLayer.id)}
-        onCreateGroupsFromDraft={() => layerExtractionHandlers.groups.openConfig()}
-        onCreateLocationsFromDraft={() => layerExtractionHandlers.locations.openConfig()}
-        onCreateRelationsFromDraft={(toolId) => relationExtractionHandlers.openConfig(toolId)}
-        onCreateStorylinesFromDraft={() => layerExtractionHandlers.storylines.openConfig()}
-        onExtractCharacterBeliefs={() => setBeliefExtractionOpen(true)}
-        onGroupOpen={routeActions.openGroup}
-        onLayerSidebarModeChange={setLayerSidebarMode}
-        onLocationOpen={routeActions.openLocation}
-        onProfileFieldsOpen={() =>
-          openStoryHubProfileFields({
-            layerId: activeLayer.id,
-            navigate,
-            projectId: project.id,
-            setLayerActionStatus,
-          })
-        }
-        onReadinessAuditClose={() => setReadinessAuditState(null)}
-        onRelationDeleteCancel={screenActionHandlers.handleRelationDeleteCancel}
-        onRelationDeleteConfirm={() => void screenActionHandlers.handleRelationDeleteConfirm()}
-        onRelationDeleteRequest={screenActionHandlers.handleRelationDeleteRequest}
-        onRelationOpen={routeActions.openRelation}
-        onRunReadinessAudit={() => void screenActionHandlers.handleRunStoryReadinessAudit()}
-        onSceneOpen={routeActions.openScene}
-        onSelectedNodeClose={() => setSelectedNodeId(null)}
-        onStorylineOpen={routeActions.openStoryline}
-        readinessAuditState={readinessAuditState}
-        relationActionStatus={relationActionStatus}
-        relationDeleteErrorMessage={relationDeleteErrorMessage}
-        relationDeleteStatus={relationDeleteStatus}
-        relationDeleteTarget={relationDeleteTarget}
-        relationsSidebarOpen={relationsSidebarOpen}
-        selectedNode={selectedNode}
-      />
+      {hubView === 'dashboard' ? (
+        <StoryProjectDashboard
+          entities={mapLoadState.entities}
+          layerStats={layerStats}
+          onNavigateChecklistTarget={handleNavigateChecklistTarget}
+          onOpenCard={handleOpenDashboardCard}
+          onOpenMap={() => setHubView('map')}
+          projectId={project.id}
+          projectTitle={project.title}
+          sessions={mapLoadState.sessions}
+          storySetup={storySetup}
+        />
+      ) : null}
+      {hubView === 'map' ? (
+        <>
+          <StoryProjectHubCanvas
+            activeLayer={activeLayer}
+            activeLayerId={activeLayerId}
+            activeRelationsCount={activeRelations.length}
+            flowEdgeLabels={flowEdgeLabels}
+            flowEdges={flowEdges}
+            flowNodes={flowNodes}
+            isLayerAssistantOpen={layerSidebarMode === 'assistant'}
+            isLayerToolsOpen={layerSidebarMode === 'tools'}
+            isRelationsSidebarOpen={relationsSidebarOpen}
+            layerStats={layerStats}
+            mapStageRef={mapStageRef}
+            onArchiveOpen={() => setArchiveOpen(true)}
+            onDashboardOpen={() => setHubView('dashboard')}
+            onDraftOpen={routeActions.openDraft}
+            onFlowInit={(instance) => {
+              flowInstanceRef.current = instance;
+            }}
+            onLayerSelect={handleLayerSelect}
+            onLayerSidebarOpen={(mode) =>
+              openStoryHubLayerSidebar({
+                mode,
+                setLayerActionStatus,
+                setLayerSidebarMode,
+                setRelationsSidebarOpen,
+                setSelectedNodeId,
+              })
+            }
+            onMemoryOpen={routeActions.openMemory}
+            onNodeDeselect={() => setSelectedNodeId(null)}
+            onNodesChange={handleNodesChange}
+            onParametersOpen={routeActions.openParameters}
+            onProjectSettingsOpen={onProjectSettingsOpen}
+            onRelationOpen={routeActions.openRelation}
+            onRelationsSidebarOpen={() =>
+              openStoryHubRelationsSidebar({
+                setLayerSidebarMode,
+                setRelationActionStatus,
+                setRelationsSidebarOpen,
+                setSelectedNodeId,
+              })
+            }
+            projectTitle={project.title}
+          />
+          <StoryProjectHubOverlays
+            activeLayer={activeLayer}
+            activeRelations={activeRelations}
+            canCreateEntity={
+              activeLayer.id === 'scenes' || getStoryLayerProfileKindId(activeLayer.id) !== null
+            }
+            canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
+            entities={mapLoadState.entities}
+            extractionDialogs={extractionDialogs}
+            isCreatingEntity={isCreatingEntity}
+            isExtractingCanon={isExtractingCanon}
+            isExtractingCharacters={isExtractingCharacters}
+            isExtractingGroups={isExtractingGroups}
+            isExtractingLocations={isExtractingLocations}
+            isExtractingRelations={isExtractingRelations}
+            isExtractingStorylines={isExtractingStorylines}
+            isRunningReadinessAudit={isRunningReadinessAudit}
+            layerActionStatus={layerActionStatus}
+            layerSidebarMode={layerSidebarMode}
+            onCanonOpen={routeActions.openCanon}
+            onCharacterOpen={routeActions.openCharacter}
+            onCloseLayerSidebar={() => setLayerSidebarMode(null)}
+            onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}
+            onCreateCanonFromDraft={() => layerExtractionHandlers.canon.openConfig()}
+            onCreateCharactersFromDraft={() => layerExtractionHandlers.characters.openConfig()}
+            onCreateEntity={() => void screenActionHandlers.handleCreateEntity(activeLayer.id)}
+            onCreateGroupsFromDraft={() => layerExtractionHandlers.groups.openConfig()}
+            onCreateLocationsFromDraft={() => layerExtractionHandlers.locations.openConfig()}
+            onCreateRelationsFromDraft={(toolId) => relationExtractionHandlers.openConfig(toolId)}
+            onCreateStorylinesFromDraft={() => layerExtractionHandlers.storylines.openConfig()}
+            onExtractCharacterBeliefs={() => setBeliefExtractionOpen(true)}
+            onGroupOpen={routeActions.openGroup}
+            onLayerSidebarModeChange={setLayerSidebarMode}
+            onLocationOpen={routeActions.openLocation}
+            onProfileFieldsOpen={() =>
+              openStoryHubProfileFields({
+                layerId: activeLayer.id,
+                navigate,
+                projectId: project.id,
+                setLayerActionStatus,
+              })
+            }
+            onReadinessAuditClose={() => setReadinessAuditState(null)}
+            onRelationDeleteCancel={screenActionHandlers.handleRelationDeleteCancel}
+            onRelationDeleteConfirm={() => void screenActionHandlers.handleRelationDeleteConfirm()}
+            onRelationDeleteRequest={screenActionHandlers.handleRelationDeleteRequest}
+            onRelationOpen={routeActions.openRelation}
+            onRunReadinessAudit={() => void screenActionHandlers.handleRunStoryReadinessAudit()}
+            onSceneOpen={routeActions.openScene}
+            onSelectedNodeClose={() => setSelectedNodeId(null)}
+            onStorylineOpen={routeActions.openStoryline}
+            readinessAuditState={readinessAuditState}
+            relationActionStatus={relationActionStatus}
+            relationDeleteErrorMessage={relationDeleteErrorMessage}
+            relationDeleteStatus={relationDeleteStatus}
+            relationDeleteTarget={relationDeleteTarget}
+            relationsSidebarOpen={relationsSidebarOpen}
+            selectedNode={selectedNode}
+          />
+        </>
+      ) : null}
       {archiveOpen ? (
         <StoryArchivePanel
           onClose={() => setArchiveOpen(false)}

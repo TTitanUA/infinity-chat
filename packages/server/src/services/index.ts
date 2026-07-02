@@ -85,6 +85,7 @@ import { createSetupService } from './setup-service';
 import { createStoryAttributeLibraryService } from './story-attribute-library-service';
 import { createStoryCharacterAgentsService } from './story-character-agents-service';
 import { createStoryCodexService } from './story-codex-service';
+import { createStoryReadinessService } from './story-readiness-service';
 import { createStorySceneCheckpointsService } from './story-scene-checkpoints-service';
 import { createStoryScenesService } from './story-scenes-service';
 import type { LocalDataPaths } from '@main/db/paths';
@@ -117,6 +118,7 @@ export type BackendServices = {
   readonly storyAttributeLibrary: ReturnType<typeof createStoryAttributeLibraryService>;
   readonly storyCharacterAgents: ReturnType<typeof createStoryCharacterAgentsService>;
   readonly storyCodex: ReturnType<typeof createStoryCodexService>;
+  readonly storyReadiness: ReturnType<typeof createStoryReadinessService>;
   readonly storySceneCheckpoints: ReturnType<typeof createStorySceneCheckpointsService>;
   readonly storyScenes: ReturnType<typeof createStoryScenesService>;
   readonly storyRuntime: ReturnType<typeof createStoryRuntimeService>;
@@ -469,6 +471,7 @@ export function createBackendServices(
     storyCodex: createStoryCodexService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
     }),
+    storyReadiness: createStoryReadinessService(repositories),
     storySceneCheckpoints,
     storyScenes: createStoryScenesService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),

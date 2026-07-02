@@ -31,6 +31,7 @@ describe('story scene screen UI', () => {
         assistantOpen={false}
         deleteStatus="idle"
         isEditable
+        isReadyToStart
         loadStatus="loaded"
         onAssistantToggle={onAssistantToggle}
         onBack={onBack}
@@ -71,6 +72,7 @@ describe('story scene screen UI', () => {
         assistantOpen
         deleteStatus="deleting"
         isEditable={false}
+        isReadyToStart={false}
         loadStatus="error"
         onAssistantToggle={onAssistantToggle}
         onBack={onBack}
@@ -112,6 +114,7 @@ describe('story scene screen UI', () => {
         assistantOpen={false}
         deleteStatus="idle"
         isEditable
+        isReadyToStart
         loadStatus="loaded"
         onAssistantToggle={onAssistantToggle}
         onBack={onBack}
@@ -129,6 +132,34 @@ describe('story scene screen UI', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
+  });
+
+  it('disables the start button when the readiness checklist is not satisfied yet', () => {
+    render(
+      <StorySceneScreenHeader
+        assistantOpen={false}
+        deleteStatus="idle"
+        isEditable
+        isReadyToStart={false}
+        loadStatus="loaded"
+        onAssistantToggle={vi.fn()}
+        onBack={vi.fn()}
+        onDelete={vi.fn()}
+        onResetGenerated={vi.fn()}
+        onSave={vi.fn()}
+        onStart={vi.fn()}
+        projectTitle="Пансионат у моря"
+        resetStatus="idle"
+        saveErrorMessage=""
+        saveStatus="idle"
+        sessionLoaded
+        title="Кухня утром"
+      />,
+    );
+
+    // Гейт кнопки запуска синхронизирован с чек-листом готовности: сохранение при этом доступно.
+    expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
   });
 

@@ -216,6 +216,12 @@ export type StoryCharacterAgentsBridge = {
   ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
 };
 
+export type StoryReadinessBridge = {
+  readonly getChecklist: (
+    input: IpcRequest<'storyReadiness:getChecklist'>,
+  ) => Promise<IpcResponse<'storyReadiness:getChecklist'>>;
+};
+
 export type StoryCodexBridge = {
   readonly archiveEntity: (
     input: IpcRequest<'storyCodex:archiveEntity'>,
@@ -520,6 +526,7 @@ export type ElectronBridge = {
   readonly storyScenes: StoryScenesBridge;
   readonly storySceneCheckpoints: StorySceneCheckpointsBridge;
   readonly storyCharacterAgents: StoryCharacterAgentsBridge;
+  readonly storyReadiness: StoryReadinessBridge;
   readonly storyCodex: StoryCodexBridge;
   readonly storyLibrary: StoryAttributeLibraryBridge;
   readonly messages: MessagesBridge;

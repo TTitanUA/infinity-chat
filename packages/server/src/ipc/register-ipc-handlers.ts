@@ -377,6 +377,12 @@ export function createHandlers(
           ipcContracts['storyCharacterAgents:update'].input.parse(payload),
         ),
       ),
+    'storyReadiness:getChecklist': async (payload) =>
+      ok(
+        await services.storyReadiness.getChecklist(
+          ipcContracts['storyReadiness:getChecklist'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listEntityKinds': async (payload) => {
       ipcContracts['storyCodex:listEntityKinds'].input.parse(payload);
       return ok(await services.storyCodex.listEntityKinds());

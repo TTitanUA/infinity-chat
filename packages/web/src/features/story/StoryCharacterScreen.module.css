@@ -627,6 +627,60 @@
   }
 }
 
+/* Чек-лист готовности сцены (Ф2): компактные строки локация/кастинг/цели/опенинг в сайдбаре подготовки. */
+.readinessList {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.readinessRow {
+  align-items: flex-start;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  display: flex;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.readinessRow:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.readinessIcon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.readinessIconOk {
+  color: var(--color-success);
+}
+
+.readinessIconPending {
+  color: var(--color-text-subtle);
+}
+
+.readinessText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.readinessLabel {
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.readinessDetail {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 720px) {
   .screen {
     width: min(1280px, calc(100vw - 32px));

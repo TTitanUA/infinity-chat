@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildStoryDashboardCards,
+  countPendingCompletionReviews,
+  countStoryDraftWords,
+  groupStorySceneSessionsByPhase,
+  resolveStoryReadinessChecklistNavigation,
+  type StoryDashboardLayerStat,
+  type StoryReadinessChecklistItem,
+} from '@features/story/story-project-dashboard-model';
+import type { StoryCodexEntity, StoryHubSession } from '@features/story/story-project-hub-map-model';
+
+function scene(overrides: Partial<StoryHubSession> = {}): StoryHubSession {
+  return {
+    id: 'scene-1',
+    projectId: 'project-1',
+    title: 'Утро забот',
+    status: 'active',
+    settings: {
+      story: { sessionKind: 'scene', phase: 'draft', preparationRequired: true },
+    },
+    storyTimeOrdinal: null,
+    storyTimeLabel: null,
+    createdAt: '2026-07-01T07:00:00.000Z',
+    updatedAt: '2026-07-01T07:00:00.000Z',
+    lastMessageAt: null,
+    ...overrides,
+  };
+}
+
+function completedSceneWithReviewStatus(status: 'pending' | 'applied'): StoryHubSession {
+  return scene({
+    id: `scene-${status}`,
+    settings: {
+      story: {
+        sessionKind: 'scene',
+        phase: 'completed',
+        preparationRequired: true,
+        completionReview: { status },
+      },
+    },
+  });
+}
+
+function entity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
+  return {
+    id: 'character-1',
+    projectId: 'project-1',
+    kindId: 'character',
+    refSlug: 'CH_ANNA_1',
+    label: 'Анна',
+    summary: '',
+    visibility: 'assistant-visible',
+    status: 'active',
+    attributes: {},
+    attributeVisibility: {},
+    createdAt: '2026-07-01T07:00:00.000Z',
+    updatedAt: '2026-07-01T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function checklistItem(
+  overrides: Partial<StoryReadinessChecklistItem> = {},
+): StoryReadinessChecklistItem {
+  return {
+    id: 'item-1',
+    kind: 'no-scenes',
+    title: 'В проекте пока нет сцен',
+    description: '',
+    target: { type: 'draft' },
+    ...overrides,
+  };
+}
+
+describe('countStoryDraftWords', () => {
+  it('counts words in a non-empty draft', () => {
+    expect(countStoryDraftWords('Утро в Пёстром Котелке было тихим.')).toBe(6);
+  });
+
+  it('returns 0 for an empty or whitespace-only draft', () => {
+    expect(countStoryDraftWords('')).toBe(0);
+    expect(countStoryDraftWords('   \n\t  ')).toBe(0);
+  });
+});
+
+describe('groupStorySceneSessionsByPhase', () => {
+  it('groups scene sessions by phase and ignores non-scene sessions', () => {
+    const groups = groupStorySceneSessionsByPhase([
+      scene({ id: 'draft-1' }),
+      scene({ id: 'ready-1', settings: { story: { sessionKind: 'scene', phase: 'ready', preparationRequired: true } } }),
+      scene({ id: 'playing-1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
+      completedSceneWithReviewStatus('applied'),
+      scene({ id: 'chat-1', settings: {} }),
+    ]);
+
+    expect(groups.draft.map((session) => session.id)).toEqual(['draft-1']);
+    expect(groups.ready.map((session) => session.id)).toEqual(['ready-1']);
+    expect(groups.playing.map((session) => session.id)).toEqual(['playing-1']);
+    expect(groups.completed.map((session) => session.id)).toEqual(['scene-applied']);
+  });
+});
+
+describe('countPendingCompletionReviews', () => {
+  it('counts only sessions with a pending completion review', () => {
+    const count = countPendingCompletionReviews([
+      completedSceneWithReviewStatus('pending'),
+      completedSceneWithReviewStatus('applied'),
+      scene(),
+    ]);
+
+    expect(count).toBe(1);
+  });
+});
+
+describe('buildStoryDashboardCards', () => {
+  const layerStats: readonly StoryDashboardLayerStat[] = [
+    { count: 3, layer: { id: 'characters', label: 'Персонажи' } },
+    { count: 1, layer: { id: 'groups', label: 'Группы' } },
+    { count: 2, layer: { id: 'locations', label: 'Локации' } },
+    { count: 4, layer: { id: 'canon', label: 'Канон' } },
+    { count: 5, layer: { id: 'storylines', label: 'Линии истории' } },
+    { count: 0, layer: { id: 'scenes', label: 'Сцены' } },
+  ];
+
+  it('reports draft word count and genres on the concept card', () => {
+    const cards = buildStoryDashboardCards({
+      layerStats,
+      sessions: [],
+      storySetup: { draftMarkdown: 'Раз два три', parameters: { genres: ['Слайс-оф-лайф'] } },
+    });
+
+    expect(cards.find((card) => card.id === 'concept')).toMatchObject({
+      meta: expect.stringContaining('3 слов'),
+      badge: null,
+    });
+  });
+
+  it('flags an empty draft with a warning badge', () => {
+    const cards = buildStoryDashboardCards({
+      layerStats,
+      sessions: [],
+      storySetup: { draftMarkdown: '' },
+    });
+
+    expect(cards.find((card) => card.id === 'concept')?.badge).toEqual({
+      label: 'пусто',
+      tone: 'warning',
+    });
+  });
+
+  it('reports world entity counts from layerStats without recomputing them', () => {
+    const cards = buildStoryDashboardCards({
+      layerStats,
+      sessions: [],
+      storySetup: { draftMarkdown: '' },
+    });
+
+    expect(cards.find((card) => card.id === 'world')?.meta).toBe(
+      '3 персонажей · 1 групп · 2 локаций · 4 фактов канона · 5 линий.',
+    );
+  });
+
+  it('splits scenes between preparation and play cards by phase', () => {
+    const cards = buildStoryDashboardCards({
+      layerStats,
+      sessions: [
+        scene({ id: 'd1' }),
+        scene({ id: 'r1', settings: { story: { sessionKind: 'scene', phase: 'ready', preparationRequired: true } } }),
+        scene({ id: 'p1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
+        completedSceneWithReviewStatus('pending'),
+      ],
+      storySetup: { draftMarkdown: '' },
+    });
+
+    expect(cards.find((card) => card.id === 'preparation')).toMatchObject({
+      meta: '1 в черновике · 1 готово к игре.',
+      badge: { label: '2', tone: 'default' },
+    });
+    expect(cards.find((card) => card.id === 'play')).toMatchObject({
+      meta: '1 идёт · 1 завершено.',
+      badge: { label: 'ревью ждёт: 1', tone: 'warning' },
+    });
+  });
+
+  it('shows no play badge when there is no pending completion review', () => {
+    const cards = buildStoryDashboardCards({
+      layerStats,
+      sessions: [completedSceneWithReviewStatus('applied')],
+      storySetup: { draftMarkdown: '' },
+    });
+
+    expect(cards.find((card) => card.id === 'play')?.badge).toBeNull();
+  });
+});
+
+describe('resolveStoryReadinessChecklistNavigation', () => {
+  it('maps a completion-review target to its session id', () => {
+    const navigation = resolveStoryReadinessChecklistNavigation(
+      checklistItem({ target: { type: 'completion-review', id: 'scene-completed' } }),
+      [],
+    );
+
+    expect(navigation).toEqual({ type: 'completion-review', sessionId: 'scene-completed' });
+  });
+
+  it('maps a scene target to its scene id', () => {
+    const navigation = resolveStoryReadinessChecklistNavigation(
+      checklistItem({ target: { type: 'scene', id: 'scene-1' } }),
+      [],
+    );
+
+    expect(navigation).toEqual({ type: 'scene', sceneId: 'scene-1' });
+  });
+
+  it('maps a draft target', () => {
+    const navigation = resolveStoryReadinessChecklistNavigation(
+      checklistItem({ target: { type: 'draft' } }),
+      [],
+    );
+
+    expect(navigation).toEqual({ type: 'draft' });
+  });
+
+  it('resolves an entity target to its kind by looking it up in the codex', () => {
+    const navigation = resolveStoryReadinessChecklistNavigation(
+      checklistItem({ target: { type: 'entity', id: 'character-1' } }),
+      [entity({ id: 'character-1', kindId: 'character' })],
+    );
+
+    expect(navigation).toEqual({ type: 'entity', kindId: 'character', entityId: 'character-1' });
+  });
+
+  it('returns entity-unresolved when the entity cannot be found in the codex', () => {
+    const navigation = resolveStoryReadinessChecklistNavigation(
+      checklistItem({ target: { type: 'entity', id: 'missing' } }),
+      [entity({ id: 'character-1' })],
+    );
+
+    expect(navigation).toEqual({ type: 'entity-unresolved' });
+  });
+});

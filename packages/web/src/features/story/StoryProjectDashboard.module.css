@@ -1,0 +1,146 @@
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: calc(100vh - var(--top-bar-height));
+  padding: 20px 24px 28px;
+  width: 100%;
+}
+
+.header {
+  align-items: flex-start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.titleBlock h1 {
+  font-size: 1.6rem;
+  margin: 2px 0 0;
+}
+
+.kicker {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nextCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+}
+
+.cardTitle {
+  align-items: center;
+  display: flex;
+  font-size: 15px;
+  font-weight: 700;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.message {
+  color: var(--color-text-muted);
+  font-size: 13.5px;
+  margin: 0;
+}
+
+.allGood {
+  align-items: center;
+  color: var(--color-success);
+  display: flex;
+  font-size: 13.5px;
+  font-weight: 600;
+  gap: 8px;
+  margin: 0;
+}
+
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.checklistRow {
+  align-items: center;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  gap: 12px;
+  padding: 10px 2px;
+}
+
+.checklistRow:first-of-type {
+  border-top: none;
+}
+
+.checklistIcon {
+  color: var(--color-warning);
+  flex-shrink: 0;
+}
+
+.checklistText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  font-size: 13.5px;
+  gap: 2px;
+}
+
+.checklistText span {
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}
+
+.activityGrid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.activityCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font: inherit;
+  gap: 8px;
+  padding: 16px 18px;
+  text-align: left;
+  transition: border-color 120ms ease;
+}
+
+.activityCard:hover {
+  border-color: var(--color-accent);
+}
+
+.activityHead {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.activityName {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.activityMeta {
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .activityGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -68,6 +68,10 @@ import {
   storyProfileFieldPatchSchema,
 } from '../story-profile-fields';
 import {
+  getStoryReadinessChecklistInputSchema,
+  getStoryReadinessChecklistOutputSchema,
+} from '../story-readiness';
+import {
   storyAttributeLibraryCreateSchema,
   storyAttributeLibraryPatchSchema,
   storyAttributeLibraryTemplateDtoSchema,
@@ -2618,6 +2622,10 @@ export const ipcContracts = {
   'storyCharacterAgents:update': {
     input: updateStoryCharacterAgentInputSchema,
     output: storyCharacterAgentDtoSchema,
+  },
+  'storyReadiness:getChecklist': {
+    input: getStoryReadinessChecklistInputSchema,
+    output: getStoryReadinessChecklistOutputSchema,
   },
   'storyCodex:listEntityKinds': {
     input: emptyPayloadSchema,

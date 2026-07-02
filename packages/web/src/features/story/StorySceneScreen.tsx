@@ -106,6 +106,18 @@ export function StorySceneScreen({
     [characters, form, locations, project, sceneId],
   );
   const assistantChatKey = useMemo(() => createSceneAssistantChatKey(sceneId), [sceneId]);
+  // Гейт кнопки «Запустить сцену» синхронизирован с той же валидацией, что и реальный сабмит
+  // (saveScene({requireValid: true}) → handleStartScene) — location/участники/opening. «Цели
+  // ai-персонажей» — отдельный (некритичный) пункт полного чек-листа в сайдбаре, сервер их не
+  // требует (addConfirmedPreparationIssues тоже их не проверяет), поэтому их отсутствие не должно
+  // блокировать запуск.
+  const isReadyToStart = useMemo(
+    () =>
+      form !== null &&
+      Object.keys(validateStoryScenePreparationDraft(form, characters, { requireCoreFields: true }))
+        .length === 0,
+    [characters, form],
+  );
   const configuringActor =
     configuringActorId === null
       ? null
@@ -587,6 +599,7 @@ export function StorySceneScreen({
         assistantOpen={assistantOpen}
         deleteStatus={deleteStatus}
         isEditable={isEditable}
+        isReadyToStart={isReadyToStart}
         loadStatus={loadStatus}
         onAssistantToggle={handleAssistantToggle}
         onBack={handleBack}

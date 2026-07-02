@@ -498,8 +498,9 @@ function deferred<T>(): Deferred<T> {
   };
 }
 
-function renderProjectRoute({
+async function renderProjectRoute({
   initialEntries = ['/projects/project-1'],
+  hubView = 'map',
   projectConfigurationValue = projectConfiguration(),
   projectValue = project(),
   projectsDelete: projectsDeleteOverride,
@@ -654,6 +655,11 @@ function renderProjectRoute({
   storyCodexUpdateRelation: storyCodexUpdateRelationOverride,
 }: {
   readonly initialEntries?: readonly string[];
+  // Ф2: дефолтный вид корня story-хаба теперь дашборд, а не канвас. Существующий массив тестов
+  // проверяет канвас напрямую — по умолчанию хелпер эмулирует клик по кнопке «Карта» сразу после
+  // рендера (если она есть), чтобы не переписывать каждый it. Передай 'dashboard', чтобы явно
+  // остаться на дашборде (для тестов самого дашборда) — тогда клика не будет.
+  readonly hubView?: 'dashboard' | 'map';
   readonly projectConfigurationValue?: ProjectConfiguration;
   readonly projectValue?: Project | null;
   readonly projectsDelete?: (
@@ -1428,6 +1434,19 @@ function renderProjectRoute({
     </InfinityQueryProvider>,
   );
 
+  if (hubView === 'map') {
+    // Дашборд грузит story-хаб данные асинхронно (project/sessions/entities), поэтому кнопка
+    // «Карта» появляется не сразу. Короткий таймаут: сценарии без story-хаба (chat/roleplay,
+    // template-picker, ошибки загрузки) не должны терять ~секунду каждый впустую.
+    const mapButton = await screen
+      .findByRole('button', { name: 'Карта' }, { timeout: 300 })
+      .catch(() => null);
+
+    if (mapButton) {
+      fireEvent.click(mapButton);
+    }
+  }
+
   return {
     router,
     journalList,
@@ -1556,7 +1575,7 @@ describe('ProjectScreen', () => {
   });
 
   it('renders the project hub, metadata, scoped sessions, and top action buttons', async () => {
-    renderProjectRoute();
+    await renderProjectRoute();
 
     expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
     expect(window.infinity.projects.get).toHaveBeenCalledWith({ id: 'project-1' });
@@ -1575,7 +1594,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens project settings on the general tab', async () => {
-    renderProjectRoute();
+    await renderProjectRoute();
 
     expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
 
@@ -1598,7 +1617,7 @@ describe('ProjectScreen', () => {
   });
 
   it('renames a project and updates the NSFW flag from the general tab', async () => {
-    const { projectsUpdateDetails } = renderProjectRoute();
+    const { projectsUpdateDetails } = await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
 
@@ -1620,7 +1639,7 @@ describe('ProjectScreen', () => {
   });
 
   it('edits the project system prompt from project settings', async () => {
-    renderProjectRoute();
+    await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Промпты' }));
@@ -1649,7 +1668,7 @@ describe('ProjectScreen', () => {
   });
 
   it('refreshes the project hub after saving project configuration changes', async () => {
-    const { sessionsList } = renderProjectRoute();
+    const { sessionsList } = await renderProjectRoute();
 
     expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
     expect(sessionsList).toHaveBeenCalledTimes(1);
@@ -1674,7 +1693,7 @@ describe('ProjectScreen', () => {
   });
 
   it('archives an active project after confirmation and refreshes the hub', async () => {
-    const { projectsUpdateDetails } = renderProjectRoute();
+    const { projectsUpdateDetails } = await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
 
@@ -1707,7 +1726,7 @@ describe('ProjectScreen', () => {
   });
 
   it('restores an archived project after confirmation and refreshes the hub', async () => {
-    const { projectsUpdateDetails } = renderProjectRoute({
+    const { projectsUpdateDetails } = await renderProjectRoute({
       projectValue: project({ status: 'archived' }),
     });
 
@@ -1735,7 +1754,7 @@ describe('ProjectScreen', () => {
   });
 
   it('deletes a project after confirmation and navigates back to projects', async () => {
-    const { projectsDelete, router } = renderProjectRoute();
+    const { projectsDelete, router } = await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
 
@@ -1831,7 +1850,7 @@ describe('ProjectScreen', () => {
         sessionId: 'session-found',
       }),
     });
-    const { messagesSearch, router } = renderProjectRoute({ searchResults: [result] });
+    const { messagesSearch, router } = await renderProjectRoute({ searchResults: [result] });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Поиск по проекту' }));
 
@@ -1860,7 +1879,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens project memory in project scope without session-only extraction', async () => {
-    const { journalList, memoryListProjectMemory } = renderProjectRoute();
+    const { journalList, memoryListProjectMemory } = await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Память проекта' }));
 
@@ -1883,7 +1902,7 @@ describe('ProjectScreen', () => {
     const staleProjectRefresh = deferred<Project | null>();
     const staleSessionRefresh = deferred<IpcResponse<'sessions:list'>>();
     const callsByProject = new Map<string, number>();
-    const { router } = renderProjectRoute({
+    const { router } = await renderProjectRoute({
       projectsGet: async ({ id }) => {
         const callCount = callsByProject.get(id) ?? 0;
 
@@ -1940,7 +1959,7 @@ describe('ProjectScreen', () => {
   });
 
   it('navigates to a session route when a session row is opened', async () => {
-    const { router } = renderProjectRoute();
+    const { router } = await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('link', { name: /Основная сессия/ }));
 
@@ -1950,7 +1969,7 @@ describe('ProjectScreen', () => {
   });
 
   it('shows archived sessions through the session status filter', async () => {
-    renderProjectRoute();
+    await renderProjectRoute();
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Архивные' }));
@@ -1960,7 +1979,7 @@ describe('ProjectScreen', () => {
   });
 
   it('shows all project sessions through the all session status filter', async () => {
-    renderProjectRoute();
+    await renderProjectRoute();
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Архивная сессия/ })).not.toBeInTheDocument();
@@ -1972,13 +1991,13 @@ describe('ProjectScreen', () => {
   });
 
   it('shows an empty state when there are no sessions for the current filter', async () => {
-    renderProjectRoute({ sessionsValue: [] });
+    await renderProjectRoute({ sessionsValue: [] });
 
     expect(await screen.findByText('Сессии проекта пока не найдены.')).toBeInTheDocument();
   });
 
   it('keeps project metadata visible when the project sessions fail to load', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       sessionsList: async () => {
         throw new Error('sessions failed');
       },
@@ -1990,13 +2009,13 @@ describe('ProjectScreen', () => {
   });
 
   it('shows a load error when project data cannot be loaded', async () => {
-    renderProjectRoute({ projectValue: null });
+    await renderProjectRoute({ projectValue: null });
 
     expect(await screen.findByText('Не удалось загрузить проект.')).toBeInTheDocument();
   });
 
   it('creates a chat project session and navigates to its chat route', async () => {
-    const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute();
+    const { router, sessionsCreate, storyScenesCreate } = await renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Создать сессию' }));
 
@@ -2013,7 +2032,7 @@ describe('ProjectScreen', () => {
   });
 
   it('renders a full-screen template picker for unconfigured interactive-story projects', async () => {
-    const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute({
+    const { router, sessionsCreate, storyScenesCreate } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2041,7 +2060,7 @@ describe('ProjectScreen', () => {
   });
 
   it('selects a Story Hub template and unlocks the draft entry tile', async () => {
-    const { projectsSelectStoryTemplate } = renderProjectRoute({
+    const { projectsSelectStoryTemplate } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2062,6 +2081,9 @@ describe('ProjectScreen', () => {
         templateId: 'slice-of-life',
       });
     });
+    // Выбор шаблона снимает template-pending гейт внутри уже смонтированного StoryProjectHub —
+    // без ремаунта hubView остаётся на дефолтном 'dashboard' (Ф2), поэтому «Карта» открывается вручную.
+    fireEvent.click(await screen.findByRole('button', { name: 'Карта' }));
     expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть черновик' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть параметры истории' })).toBeInTheDocument();
@@ -2095,7 +2117,7 @@ describe('ProjectScreen', () => {
       summary: 'утвержденные факты не переписываются без ревью.',
     });
 
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2173,7 +2195,7 @@ describe('ProjectScreen', () => {
   });
 
   it('does not render demo Story Hub nodes for an empty real codex', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Пустая история',
         type: 'interactive-story',
@@ -2225,7 +2247,7 @@ describe('ProjectScreen', () => {
       }),
     );
 
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2275,7 +2297,7 @@ describe('ProjectScreen', () => {
       summary: '13 лет, ищет тайный ход в старом доме.',
     });
 
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2331,7 +2353,7 @@ describe('ProjectScreen', () => {
       summary: 'точка летних каникул и семейных тайн.',
     });
 
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2367,7 +2389,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens project settings from the configured Story Hub', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2394,7 +2416,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens layer-level tools from the Story Hub canvas toolbar', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2437,7 +2459,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens active layer profile field settings from the Story Hub tools', async () => {
-    const { router } = renderProjectRoute({
+    const { router } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2470,7 +2492,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens canon profile fields and creates a canon fact from the Story Hub layer tools', async () => {
-    const { router, storyCodexCreateEntity } = renderProjectRoute({
+    const { router, storyCodexCreateEntity } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2499,6 +2521,9 @@ describe('ProjectScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Поля профиля: Канон' })).toBeInTheDocument();
 
     await router.navigate({ to: '/projects/project-1' });
+    // Возврат на корень хаба размонтирует StoryProjectHub и монтирует заново — hubView сбрасывается
+    // на дефолтный 'dashboard' (Ф2), поэтому «Карта» нужно открыть повторно.
+    fireEvent.click(await screen.findByRole('button', { name: 'Карта' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Открыть слой: Канон' }));
     fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
     fireEvent.click(
@@ -2534,7 +2559,7 @@ describe('ProjectScreen', () => {
       projectId: 'project-1',
       summary: 'Эмоциональная арка Максима и Алины.',
     });
-    const { router, storyCodexCreateEntity } = renderProjectRoute({
+    const { router, storyCodexCreateEntity } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2579,6 +2604,9 @@ describe('ProjectScreen', () => {
     });
 
     await router.navigate({ to: '/projects/project-1' });
+    // Возврат на корень хаба размонтирует StoryProjectHub и монтирует заново — hubView сбрасывается
+    // на дефолтный 'dashboard' (Ф2), поэтому «Карта» нужно открыть повторно.
+    fireEvent.click(await screen.findByRole('button', { name: 'Карта' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Показать слой линий истории' }));
     fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
     fireEvent.click(
@@ -2595,6 +2623,7 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
 
     await router.navigate({ to: '/projects/project-1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Карта' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Показать слой линий истории' }));
     fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
     fireEvent.click(
@@ -2633,7 +2662,7 @@ describe('ProjectScreen', () => {
       label: 'Примирение брата и сестры',
       summary: 'Главная эмоциональная линия летней истории.',
     });
-    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
+    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/storylines/storyline-siblings'],
       projectValue: project({
         title: 'Тихий город',
@@ -2747,7 +2776,7 @@ describe('ProjectScreen', () => {
       label: 'Примирение брата и сестры',
       summary: 'Главная эмоциональная линия.',
     });
-    const { router, storyCodexArchiveEntity } = renderProjectRoute({
+    const { router, storyCodexArchiveEntity } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/storylines/storyline-siblings'],
       projectValue: project({
         title: 'Тихий город',
@@ -2782,7 +2811,7 @@ describe('ProjectScreen', () => {
   });
 
   it('creates a character entity from the Story Hub layer tools', async () => {
-    const { storyCodexCreateEntity } = renderProjectRoute({
+    const { storyCodexCreateEntity } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2841,7 +2870,7 @@ describe('ProjectScreen', () => {
     let sendIndex = 0;
 
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Тихий город',
           type: 'interactive-story',
@@ -3130,7 +3159,7 @@ describe('ProjectScreen', () => {
     let sendIndex = 0;
 
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Тихий город',
           type: 'interactive-story',
@@ -3446,7 +3475,7 @@ describe('ProjectScreen', () => {
     let sendIndex = 0;
 
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Тихий город',
           type: 'interactive-story',
@@ -3763,7 +3792,7 @@ describe('ProjectScreen', () => {
     });
 
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Тихий город',
           type: 'interactive-story',
@@ -4123,7 +4152,7 @@ describe('ProjectScreen', () => {
     });
 
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Летнее эхо',
           type: 'interactive-story',
@@ -4436,7 +4465,7 @@ describe('ProjectScreen', () => {
       targetEntityId: 'missing-internal-location',
     });
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Летнее эхо',
           type: 'interactive-story',
@@ -4576,7 +4605,7 @@ describe('ProjectScreen', () => {
       strength: 45,
       targetEntityId: 'character-alina',
     });
-    const { router, storyCodexArchiveRelation, storyCodexUpdateRelation } = renderProjectRoute({
+    const { router, storyCodexArchiveRelation, storyCodexUpdateRelation } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -4670,7 +4699,7 @@ describe('ProjectScreen', () => {
       sourceEntityId: 'character-maxim',
       targetEntityId: 'character-alina',
     });
-    const { storyCodexArchiveRelation } = renderProjectRoute({
+    const { storyCodexArchiveRelation } = await renderProjectRoute({
       projectValue: project({
         type: 'interactive-story',
         storySetup: {
@@ -4719,7 +4748,7 @@ describe('ProjectScreen', () => {
   });
 
   it('shows separate draft relation tools that are independent from the active layer', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         type: 'interactive-story',
         storySetup: {
@@ -4912,7 +4941,7 @@ describe('ProjectScreen', () => {
     );
     let sendIndex = 0;
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         projectValue: project({
           title: 'Тихий город',
           type: 'interactive-story',
@@ -5440,7 +5469,7 @@ describe('ProjectScreen', () => {
       },
     );
     let sendIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -5813,7 +5842,7 @@ describe('ProjectScreen', () => {
       },
     );
     let sendIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -6138,7 +6167,7 @@ describe('ProjectScreen', () => {
       },
     );
     let sendIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -6450,7 +6479,7 @@ describe('ProjectScreen', () => {
       },
     );
     let sendIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -6696,7 +6725,7 @@ describe('ProjectScreen', () => {
       }),
     );
     let sendIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       projectValue: project({
         title: 'Большой канон',
         type: 'interactive-story',
@@ -6810,7 +6839,7 @@ describe('ProjectScreen', () => {
       }),
     );
     let sendIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       projectValue: project({
         title: 'Большая карта',
         type: 'interactive-story',
@@ -6895,7 +6924,7 @@ describe('ProjectScreen', () => {
       summary: 'точка летних каникул и семейных тайн.',
     });
 
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -6941,7 +6970,7 @@ describe('ProjectScreen', () => {
       summary: '13 лет, ищет тайный ход в старом доме.',
     });
 
-    renderProjectRoute({
+    await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -7000,7 +7029,7 @@ describe('ProjectScreen', () => {
       refSlug: 'CH_ALINA_1',
       summary: 'Старшая сестра Максима.',
     });
-    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
+    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -7104,7 +7133,7 @@ describe('ProjectScreen', () => {
       label: 'Дом бабушки',
       summary: 'Деревянный дом с верандой и база летних каникул.',
     });
-    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
+    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -7222,7 +7251,7 @@ describe('ProjectScreen', () => {
       label: 'Семья Максимовых',
       summary: 'Семья, вокруг которой собирается летняя история.',
     });
-    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
+    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/groups/faction-family'],
       projectValue: project({
         title: 'Тихий город',
@@ -7329,7 +7358,7 @@ describe('ProjectScreen', () => {
       label: 'Семья Максимовых',
       summary: 'Семейный круг летней истории.',
     });
-    const { router, storyCodexArchiveEntity } = renderProjectRoute({
+    const { router, storyCodexArchiveEntity } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/groups/faction-family'],
       projectValue: project({
         title: 'Тихий город',
@@ -7372,7 +7401,7 @@ describe('ProjectScreen', () => {
       label: 'Максим',
       summary: '12 лет, прячет обиду за иронией.',
     });
-    const { router, storyCodexArchiveEntity } = renderProjectRoute({
+    const { router, storyCodexArchiveEntity } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/characters/character-maxim'],
       projectValue: project({
         title: 'Тихий город',
@@ -7435,7 +7464,7 @@ describe('ProjectScreen', () => {
         ].filter((field) => input.includeDisabled === true || field.isEnabled),
     );
 
-    renderProjectRoute({
+    await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/characters/character-maxim'],
       projectValue: project({
         title: 'Тихий город',
@@ -7476,7 +7505,7 @@ describe('ProjectScreen', () => {
       projectAiChatsUpdateSettings,
       sessionsCreate,
       sessionsUpdate,
-    } = renderProjectRoute({
+    } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/characters/character-maxim'],
       projectValue: project({
         title: 'Тихий город',
@@ -7691,7 +7720,7 @@ describe('ProjectScreen', () => {
   });
 
   it('uses the entity ref label instead of a source id for blank character assistant titles', async () => {
-    const { sessionsCreate } = renderProjectRoute({
+    const { sessionsCreate } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/characters/character-maxim'],
       projectValue: project({
         title: 'Тихий город',
@@ -7738,7 +7767,7 @@ describe('ProjectScreen', () => {
 
   it('lets the location assistant propose profile changes through flat tool calls', async () => {
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         initialEntries: ['/projects/project-1/story/locations/location-house'],
         projectValue: project({
           title: 'Тихий город',
@@ -7915,7 +7944,7 @@ describe('ProjectScreen', () => {
 
   it('lets the group assistant propose profile changes through flat tool calls', async () => {
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
-      renderProjectRoute({
+      await renderProjectRoute({
         initialEntries: ['/projects/project-1/story/groups/faction-family'],
         projectValue: project({
           title: 'Тихий город',
@@ -8099,7 +8128,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens the story draft screen from the hub without showing draft text inline', async () => {
-    const { router } = renderProjectRoute({
+    const { router } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -8130,7 +8159,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens and saves the story parameters screen from the hub', async () => {
-    const { projectsUpdateStoryParameters, router } = renderProjectRoute({
+    const { projectsUpdateStoryParameters, router } = await renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -8205,7 +8234,7 @@ describe('ProjectScreen', () => {
       projectsUpdateStoryParameters,
       sessionsCreate,
       sessionsUpdate,
-    } = renderProjectRoute({
+    } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/parameters'],
       projectValue: project({
         title: 'Тихий город',
@@ -8327,7 +8356,7 @@ describe('ProjectScreen', () => {
   });
 
   it('shows 18+ story parameter choices only for NSFW projects', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/parameters'],
       projectValue: project({
         nsfw: true,
@@ -8347,7 +8376,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens character profile field settings and disables an optional field', async () => {
-    const { storyCodexUpdateProfileField } = renderProjectRoute({
+    const { storyCodexUpdateProfileField } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/profile-fields/character'],
       projectValue: project({
         title: 'Тихий город',
@@ -8390,7 +8419,7 @@ describe('ProjectScreen', () => {
   });
 
   it('opens an existing profile field for editing and saves its typed settings', async () => {
-    const { router, storyCodexUpdateProfileField } = renderProjectRoute({
+    const { router, storyCodexUpdateProfileField } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/profile-fields/character'],
       projectValue: project({
         title: 'Тихий город',
@@ -8478,7 +8507,7 @@ describe('ProjectScreen', () => {
   });
 
   it('saves a profile field label without resending unchanged schema fields', async () => {
-    const { storyCodexUpdateProfileField } = renderProjectRoute({
+    const { storyCodexUpdateProfileField } = await renderProjectRoute({
       initialEntries: [
         '/projects/project-1/story/profile-fields/character/field-attractiveness/edit',
       ],
@@ -8538,7 +8567,7 @@ describe('ProjectScreen', () => {
   });
 
   it('lets the profile field assistant update the shared edit form', async () => {
-    const { chatRuntimeSendMessage, storyCodexUpdateProfileField } = renderProjectRoute({
+    const { chatRuntimeSendMessage, storyCodexUpdateProfileField } = await renderProjectRoute({
       initialEntries: [
         '/projects/project-1/story/profile-fields/character/field-attractiveness/edit',
       ],
@@ -8648,7 +8677,7 @@ describe('ProjectScreen', () => {
   });
 
   it('creates a custom character profile field from the profile fields screen', async () => {
-    const { router, storyCodexCreateProfileField } = renderProjectRoute({
+    const { router, storyCodexCreateProfileField } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/profile-fields/character'],
       projectValue: project({
         title: 'Тихий город',
@@ -8724,7 +8753,7 @@ describe('ProjectScreen', () => {
   });
 
   it('lets the profile field assistant fill the separate create form', async () => {
-    const { chatRuntimeSendMessage, storyCodexCreateProfileField } = renderProjectRoute({
+    const { chatRuntimeSendMessage, storyCodexCreateProfileField } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/profile-fields/character/create'],
       projectValue: project({
         title: 'Тихий город',
@@ -8811,7 +8840,7 @@ describe('ProjectScreen', () => {
   });
 
   it('saves the story draft from its own screen', async () => {
-    const { projectsUpdateStoryDraft } = renderProjectRoute({
+    const { projectsUpdateStoryDraft } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -8850,7 +8879,7 @@ describe('ProjectScreen', () => {
       projectAiChatsGetSettings,
       sessionsCreate,
       sessionsUpdate,
-    } = renderProjectRoute({
+    } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -8949,7 +8978,7 @@ describe('ProjectScreen', () => {
   it('shows a pending indicator while the draft assistant request is running', async () => {
     const pendingSend = deferred<IpcResponse<'chatRuntime:sendMessage'>>();
 
-    renderProjectRoute({
+    await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9003,7 +9032,7 @@ describe('ProjectScreen', () => {
     const originalDraft = 'Дед Имун хранит таины.';
     const revisedDraft = 'Дед Иван хранит тайны.';
     let draftAssistantSendCallIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9093,7 +9122,7 @@ describe('ProjectScreen', () => {
   });
 
   it('runs draft extraction suitability as a report instead of a patch', async () => {
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9184,7 +9213,7 @@ describe('ProjectScreen', () => {
       role: 'assistant',
       sessionId: 'draft-assistant-session',
     });
-    const { chatRuntimeRegenerateAssistantMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeRegenerateAssistantMessage, sessionsUpdate } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9264,7 +9293,7 @@ describe('ProjectScreen', () => {
       },
       title: 'Ассистент черновика',
     });
-    const { sessionsCreate, sessionsDelete } = renderProjectRoute({
+    const { sessionsCreate, sessionsDelete } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9322,7 +9351,7 @@ describe('ProjectScreen', () => {
     const originalDraft = 'Староста хранит тайны.';
     const revisedDraft = 'Староста хранит древние тайны.';
     let draftAssistantSendCallIndex = 0;
-    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9452,7 +9481,7 @@ describe('ProjectScreen', () => {
   });
 
   it('persists draft assistant provider, model, and sampling settings per project chat', async () => {
-    const { projectAiChatsUpdateSettings } = renderProjectRoute({
+    const { projectAiChatsUpdateSettings } = await renderProjectRoute({
       initialEntries: ['/projects/project-1/story/draft'],
       projectValue: project({
         title: 'Тихий город',
@@ -9543,7 +9572,7 @@ describe('ProjectScreen', () => {
   });
 
   it('does not create a generic session for a roleplay project', async () => {
-    const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute({
+    const { router, sessionsCreate, storyScenesCreate } = await renderProjectRoute({
       projectValue: project({ type: 'roleplay' }),
     });
 
@@ -9556,7 +9585,7 @@ describe('ProjectScreen', () => {
   });
 
   it('renames a session through the shared modal flow and refreshes the row', async () => {
-    const { sessionsUpdate } = renderProjectRoute();
+    const { sessionsUpdate } = await renderProjectRoute();
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Переименовать сессию: Основная сессия' }));
@@ -9576,7 +9605,7 @@ describe('ProjectScreen', () => {
   });
 
   it('keeps rename failures inside the active modal', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       sessionsUpdate: async () => {
         throw new Error('rename failed');
       },
@@ -9596,7 +9625,7 @@ describe('ProjectScreen', () => {
   });
 
   it('archives a session, hides it from active sessions, then restores it from archived sessions', async () => {
-    const { sessionsUpdate } = renderProjectRoute({
+    const { sessionsUpdate } = await renderProjectRoute({
       sessionsValue: [session()],
     });
 
@@ -9629,7 +9658,7 @@ describe('ProjectScreen', () => {
   });
 
   it('deletes a session after confirmation and stays on the project hub', async () => {
-    const { router, sessionsDelete } = renderProjectRoute();
+    const { router, sessionsDelete } = await renderProjectRoute();
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Удалить сессию: Основная сессия' }));
@@ -9645,7 +9674,7 @@ describe('ProjectScreen', () => {
   });
 
   it('keeps delete failures inside the confirmation dialog', async () => {
-    renderProjectRoute({
+    await renderProjectRoute({
       sessionsDelete: async () => {
         throw new Error('delete failed');
       },
@@ -9664,7 +9693,7 @@ describe('ProjectScreen', () => {
   it('does not reference a missing project title from loading and error states', async () => {
     const loadingProject = deferred<Project | null>();
     const loadingSessions = deferred<IpcResponse<'sessions:list'>>();
-    const view = renderProjectRoute({
+    const view = await renderProjectRoute({
       projectsGet: async () => loadingProject.promise,
       sessionsList: async () => loadingSessions.promise,
     });
@@ -9674,7 +9703,7 @@ describe('ProjectScreen', () => {
     expect(loadingSection).not.toHaveAttribute('aria-labelledby', 'project-title');
     view.unmount();
 
-    renderProjectRoute({ projectValue: null });
+    await renderProjectRoute({ projectValue: null });
 
     await screen.findByText('Не удалось загрузить проект.');
 

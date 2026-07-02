@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Bot,
   Check,
+  Circle,
+  CircleCheck,
   Play,
   RotateCcw,
   Save,
@@ -11,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { StoryScenePreparationReadinessItem } from '@features/projects/story-scene-preparation-model';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
@@ -45,6 +48,11 @@ type StorySceneScreenHeaderProps = {
   readonly assistantOpen: boolean;
   readonly deleteStatus: 'deleting' | 'error' | 'idle';
   readonly isEditable: boolean;
+  // Чек-лист готовности (Ф2, тот же evaluateStoryScenePreparationReadiness, что и сайдбар) — кнопка
+  // «Запустить сцену» визуально активируется, только когда все пункты зелёные. Реальная валидация
+  // при клике (saveScene({requireValid: true}) → handleStartScene) остаётся прежней и единственной
+  // источник правды; этот проп лишь синхронизирует disabled-состояние с тем же результатом.
+  readonly isReadyToStart: boolean;
   readonly loadStatus: StorySceneScreenLoadStatus;
   readonly onAssistantToggle: () => void;
   readonly onBack: () => void;
@@ -64,6 +72,7 @@ export function StorySceneScreenHeader({
   assistantOpen,
   deleteStatus,
   isEditable,
+  isReadyToStart,
   loadStatus,
   onAssistantToggle,
   onBack,
@@ -79,6 +88,7 @@ export function StorySceneScreenHeader({
   title,
 }: StorySceneScreenHeaderProps): JSX.Element {
   const actionDisabled = loadStatus !== 'loaded' || !isEditable || saveStatus === 'saving';
+  const startDisabled = actionDisabled || !isReadyToStart;
 
   return (
     <header className={styles.header}>
@@ -151,7 +161,7 @@ export function StorySceneScreenHeader({
           <Save size={16} aria-hidden="true" />
           Сохранить сцену
         </Button>
-        <Button disabled={actionDisabled} onClick={onStart} variant="primary">
+        <Button disabled={startDisabled} onClick={onStart} variant="primary">
           <Play size={16} aria-hidden="true" />
           Запустить сцену
         </Button>
@@ -398,6 +408,50 @@ function ActorControllerStatus({ row }: { readonly row: StorySceneAgentClarityRo
 
 function getStatusChipTone(tone: StorySceneAgentClarityTone): 'info' | 'success' | 'warning' {
   return tone === 'muted' ? 'info' : tone;
+}
+
+/**
+ * Компактный чек-лист готовности сцены (Ф2): локация/кастинг/цели ai-персонажей/опенинг, оценённые
+ * из ТЕКУЩЕГО состояния формы (не RPC) — evaluateStoryScenePreparationReadiness та же модель, что и
+ * валидация сабмита, просто без блокировки.
+ */
+export function SceneReadinessChecklist({
+  items,
+}: {
+  readonly items: readonly StoryScenePreparationReadinessItem[];
+}): JSX.Element {
+  return (
+    <section className={styles.sideBlock}>
+      <span className={styles.kicker}>
+        <Check size={15} aria-hidden="true" />
+        Готовность
+      </span>
+      <h2>Чек-лист сцены</h2>
+      <ul aria-label="Чек-лист готовности сцены" className={styles.readinessList}>
+        {items.map((item) => (
+          <li className={styles.readinessRow} key={item.id}>
+            {item.ready ? (
+              <CircleCheck
+                aria-hidden="true"
+                className={`${styles.readinessIcon} ${styles.readinessIconOk}`}
+                size={16}
+              />
+            ) : (
+              <Circle
+                aria-hidden="true"
+                className={`${styles.readinessIcon} ${styles.readinessIconPending}`}
+                size={16}
+              />
+            )}
+            <span className={styles.readinessText}>
+              <span className={styles.readinessLabel}>{item.label}</span>
+              <span className={styles.readinessDetail}>{item.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 export function SceneSummary({

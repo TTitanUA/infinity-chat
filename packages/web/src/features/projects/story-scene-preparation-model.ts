@@ -160,6 +160,77 @@ export function parseStorySceneLineList(value: string): string[] {
   return splitStorySceneList(value, STORY_SCENE_LINE_LIST_SEPARATOR);
 }
 
+export type StoryScenePreparationReadinessItemId =
+  | 'location'
+  | 'cast'
+  | 'actorGoals'
+  | 'openingSituation';
+
+export type StoryScenePreparationReadinessItem = {
+  readonly id: StoryScenePreparationReadinessItemId;
+  readonly label: string;
+  readonly detail: string;
+  readonly ready: boolean;
+};
+
+/**
+ * Компактный чек-лист готовности сцены (Ф2): локация / кастинг / цели ai-personal актёров /
+ * опенинг. Переиспользует те же примитивы, что и validateStoryScenePreparationDraft (единый
+ * источник правды о том, что нужно сцене), но возвращает читаемый статус на каждый пункт вместо
+ * ошибок формы — под UI-индикатор «зелёная галка / серый кружок», а не под блокировку сабмита.
+ */
+export function evaluateStoryScenePreparationReadiness(
+  draft: StoryScenePreparationDraft,
+  entityReferences: readonly StoryEntityRefLike[] = [],
+): StoryScenePreparationReadinessItem[] {
+  const participantIds = parseStorySceneTextList(draft.participantsText);
+  const hasCast = participantIds.length > 0;
+  const presentEntities = resolveStoryScenePresentEntities(draft, entityReferences);
+  const aiActorIds =
+    draft.playerRoleMode === 'character' && draft.playerRoleEntityId !== null
+      ? presentEntities.filter((entity) => entity.entityId !== draft.playerRoleEntityId)
+      : presentEntities;
+  // Defensive: некоторые вызывающие места (в т.ч. тестовые фикстуры) собирают частичный
+  // StorySceneForm без этого поля — draft.sceneGoalsByEntityId сам по себе может быть undefined
+  // в рантайме несмотря на непустой тип, поэтому не полагаемся на его гарантированное присутствие.
+  const goalsByEntityId = draft.sceneGoalsByEntityId ?? {};
+  const aiActorsWithoutGoals = aiActorIds.filter(
+    (entity) => parseStorySceneLineList(goalsByEntityId[entity.entityId] ?? '').length === 0,
+  );
+
+  return [
+    {
+      id: 'location',
+      label: 'Локация',
+      detail: draft.location.trim().length > 0 ? draft.location.trim() : 'не выбрана',
+      ready: draft.location.trim().length > 0,
+    },
+    {
+      id: 'cast',
+      label: 'Кастинг',
+      detail: hasCast ? `${participantIds.length} участник(ов)` : 'участники не выбраны',
+      ready: hasCast,
+    },
+    {
+      id: 'actorGoals',
+      label: 'Цели актёров',
+      detail:
+        aiActorIds.length === 0
+          ? 'нет ai-персонажей в сцене'
+          : aiActorsWithoutGoals.length === 0
+            ? 'у всех ai-персонажей заданы цели'
+            : `нет целей: ${aiActorsWithoutGoals.map((entity) => entity.label).join(', ')}`,
+      ready: aiActorsWithoutGoals.length === 0,
+    },
+    {
+      id: 'openingSituation',
+      label: 'Опенинг',
+      detail: draft.openingSituation.trim().length > 0 ? 'задан' : 'не задан',
+      ready: draft.openingSituation.trim().length > 0,
+    },
+  ];
+}
+
 export function validateStoryScenePreparationDraft(
   draft: StoryScenePreparationDraft,
   entityReferences: readonly StoryEntityRefLike[] = [],

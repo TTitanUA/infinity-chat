@@ -13,6 +13,7 @@ import {
   Bot,
   Brain,
   FileText,
+  LayoutDashboard,
   Link2,
   Network,
   Settings,
@@ -51,6 +52,7 @@ type StoryProjectHubCanvasProps = {
   readonly layerStats: readonly StoryProjectHubLayerStat[];
   readonly mapStageRef: RefObject<HTMLDivElement | null>;
   readonly onArchiveOpen: () => void;
+  readonly onDashboardOpen: () => void;
   readonly onDraftOpen: () => void;
   readonly onFlowInit: (instance: ReactFlowInstance<StoryFlowNode, StoryFlowEdge>) => void;
   readonly onLayerSelect: (layerId: StoryHubLayerId) => void;
@@ -78,6 +80,7 @@ export function StoryProjectHubCanvas({
   layerStats,
   mapStageRef,
   onArchiveOpen,
+  onDashboardOpen,
   onDraftOpen,
   onFlowInit,
   onLayerSelect,
@@ -99,6 +102,18 @@ export function StoryProjectHubCanvas({
       role="region"
     >
       <div className={styles.layerRail} role="toolbar" aria-label="Слои карты истории">
+        <button
+          aria-label="Открыть дашборд"
+          className={styles.layerButton}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDashboardOpen();
+          }}
+          title="Дашборд"
+          type="button"
+        >
+          <LayoutDashboard size={17} aria-hidden="true" />
+        </button>
         <button
           aria-label="Открыть черновик"
           className={styles.layerButton}

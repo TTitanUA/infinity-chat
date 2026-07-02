@@ -1,6 +1,9 @@
 import { type FormEvent, type JSX } from 'react';
 import { Bot, Eye, Play } from 'lucide-react';
-import { type StoryScenePreparationValidationErrors } from '@features/projects/story-scene-preparation-model';
+import {
+  evaluateStoryScenePreparationReadiness,
+  type StoryScenePreparationValidationErrors,
+} from '@features/projects/story-scene-preparation-model';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { Button, TextInput } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
@@ -17,6 +20,7 @@ import {
   ActorControllerControls,
   SceneInlineProposal,
   SceneProfileProposalPreview,
+  SceneReadinessChecklist,
   SceneReferenceChecklist,
   SceneSummary,
   SceneValidationError,
@@ -115,6 +119,7 @@ export function StorySceneScreenContent({
     playerRoleEntityId: form.playerRoleEntityId,
     playerRoleMode: form.playerRoleMode,
   });
+  const readinessItems = evaluateStoryScenePreparationReadiness(form, characters);
 
   if (!isEditable) {
     return (
@@ -343,6 +348,7 @@ export function StorySceneScreenContent({
       </form>
 
       <aside aria-label="Сводка сцены" className={styles.sidebar}>
+        <SceneReadinessChecklist items={readinessItems} />
         <SceneSummary form={form} phase={scenePhase} roleModeLabel={selectedRoleMode.label} />
         <section className={styles.sideBlock}>
           <span className={styles.kicker}>

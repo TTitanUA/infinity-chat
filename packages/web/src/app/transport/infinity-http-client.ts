@@ -127,6 +127,9 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       list: (input) => invokeDomain('storyCharacterAgents:list', input),
       update: (input) => invokeDomain('storyCharacterAgents:update', input),
     },
+    storyReadiness: {
+      getChecklist: (input) => invokeDomain('storyReadiness:getChecklist', input),
+    },
     storyCodex: {
       archiveEntity: (input) => invokeDomain('storyCodex:archiveEntity', input),
       archiveEvent: (input) => invokeDomain('storyCodex:archiveEvent', input),
