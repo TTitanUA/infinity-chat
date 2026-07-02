@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
-import { createDefaultStoryParameters, type StoryParameters } from '@shared/story-settings';
+import {
+  createDefaultStoryParameters,
+  storyParameterPresets,
+  type StoryParameters,
+} from '@shared/story-settings';
 import { StoryParametersAssistantDrawer } from './StoryParametersAssistantDrawer';
 import {
   applyStoryParametersPatch,
   type StoryParametersPatchToolCall,
 } from './story-parameters-assistant-tools';
 import {
+  applyPresetToParameters,
   createParametersProposalRows,
   createStoryParametersSummaryRows,
   filterOptionsForProject,
+  findMatchingPresetId,
   genreOptions,
   getStoryParametersErrorMessage,
   normalizeParametersForProject,
@@ -41,6 +47,7 @@ export function StoryParametersScreen({
   const activeOverlay = useUiStore(selectActiveOverlay);
   const closeOverlay = useUiStore((state) => state.closeOverlay);
   const openOverlay = useUiStore((state) => state.openOverlay);
+  const [catalogVisible, setCatalogVisible] = useState(false);
   const [loadStatus, setLoadStatus] = useState<StoryParametersScreenLoadStatus>('loading');
   const [parameters, setParameters] = useState<StoryParameters>(() =>
     createDefaultStoryParameters(),
@@ -64,6 +71,7 @@ export function StoryParametersScreen({
     [isNsfwProject],
   );
   const summaryRows = useMemo(() => createStoryParametersSummaryRows(parameters), [parameters]);
+  const activePresetId = useMemo(() => findMatchingPresetId(parameters), [parameters]);
 
   useEffect(() => {
     let cancelled = false;
@@ -199,6 +207,19 @@ export function StoryParametersScreen({
     setSaveStatus('idle');
   }
 
+  function handlePresetApply(presetId: string): void {
+    const preset = storyParameterPresets.find((entry) => entry.id === presetId);
+
+    if (!preset) {
+      return;
+    }
+
+    setParameters(applyPresetToParameters(preset, isNsfwProject));
+    setParametersProposal(null);
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
+  }
+
   function updateParameters(patch: Partial<StoryParameters>): void {
     setParameters((current) => ({ ...current, ...patch }));
     setParametersProposal(null);
@@ -299,13 +320,17 @@ export function StoryParametersScreen({
 
     return (
       <StoryParametersScreenContent
+        activePresetId={activePresetId}
         availableGenreOptions={availableGenreOptions}
         availablePaceOptions={availablePaceOptions}
         availableToneOptions={availableToneOptions}
+        catalogVisible={catalogVisible}
         onAcceptParametersProposal={handleAcceptParametersProposal}
+        onCatalogToggle={() => setCatalogVisible((current) => !current)}
         onGenreDynamicsChange={updateGenreDynamics}
         onGenreToggle={toggleGenre}
         onParametersChange={updateParameters}
+        onPresetApply={handlePresetApply}
         onRejectParametersProposal={() => setParametersProposal(null)}
         onSubmit={(event) => {
           event.preventDefault();

@@ -30,6 +30,7 @@ import {
   type StoryProjectDraftSettings,
 } from '@shared/story-settings';
 import { mapProject, mapSession } from './mappers';
+import { getDefaultSelection } from './model-selection-service';
 
 const DEFAULT_CHAT_SESSION_TITLE = 'Основная сессия';
 const STORY_PROJECT_SETTINGS_VERSION = 3;
@@ -157,10 +158,14 @@ export function createProjectsService(
 
     async createStory(input) {
       const parsed = ipcContracts['projects:createStory'].input.parse(input);
+      const defaultSelection =
+        parsed.providerId === undefined ? await getDefaultSelection(repositories) : null;
       const modelSelection = await validateChatModelSelection(repositories, {
-        providerId: parsed.providerId ?? null,
-        chatModelId: parsed.chatModelId ?? null,
-        embeddingModelId: parsed.embeddingModelId ?? null,
+        providerId: defaultSelection ? defaultSelection.providerId : (parsed.providerId ?? null),
+        chatModelId: defaultSelection ? defaultSelection.chatModelId : (parsed.chatModelId ?? null),
+        embeddingModelId: defaultSelection
+          ? defaultSelection.embeddingModelId
+          : (parsed.embeddingModelId ?? null),
       });
       const project = await repositories.projects.createProject({
         title: parsed.title,
@@ -171,16 +176,17 @@ export function createProjectsService(
         providerId: modelSelection.providerId,
         chatModelId: modelSelection.chatModelId,
         embeddingModelId: modelSelection.embeddingModelId,
+        rerankerModelId: defaultSelection?.rerankerModelId ?? null,
         settings: createDefaultStoryProjectSettings(),
       });
       await repositories.storyProfileFields.upsertFields({
         projectId: project.id,
         fields: [
-          ...createStoryCharacterSystemProfileFields(),
-          ...createStoryLocationSystemProfileFields(),
-          ...createStoryFactionSystemProfileFields(),
-          ...createStoryCanonSystemProfileFields(),
-          ...createStoryStorylineSystemProfileFields(),
+          ...createSliceOfLifeCharacterProfileFields(),
+          ...createSliceOfLifeLocationProfileFields(),
+          ...createSliceOfLifeFactionProfileFields(),
+          ...createSliceOfLifeCanonProfileFields(),
+          ...createSliceOfLifeStorylineProfileFields(),
         ],
       });
 
@@ -405,7 +411,11 @@ function createDefaultStoryProjectSettings(): Record<string, unknown> {
   return {
     createdBy: 'story-rework-project-wizard',
     settingsVersion: STORY_PROJECT_SETTINGS_VERSION,
-    story: storyProjectDraftSettingsSchema.parse({}),
+    story: {
+      ...storyProjectDraftSettingsSchema.parse({}),
+      setupPhase: 'drafting',
+      templateId: 'slice-of-life',
+    },
   };
 }
 

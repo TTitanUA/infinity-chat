@@ -8,6 +8,7 @@ import {
 
 export * from './story-scene-settings';
 export * from './story-parameters-settings';
+export * from './story-parameter-presets';
 
 export const sliceOfLifeStatDefaults = [
   { id: 'physicalCondition', label: 'Physical condition', min: -3, max: 3, value: 0 },

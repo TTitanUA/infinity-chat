@@ -34,6 +34,52 @@ function createRepositoryFixture(
   return { deletionTargets, projectRow, repositories };
 }
 
+function createStoryRepositoryFixture(
+  options: {
+    readonly defaultModels?: unknown;
+  } = {},
+) {
+  const appSettingsGet = vi.fn(async () => options.defaultModels ?? null);
+  const createProject = vi.fn(async (input: Record<string, unknown>) => ({
+    id: 'story-project-1',
+    type: input.type,
+    title: input.title,
+    language: input.language,
+    nsfw: input.nsfw,
+    tags_json: JSON.stringify(input.tags),
+    status: 'active',
+    provider_id: input.providerId ?? null,
+    chat_model_id: input.chatModelId ?? null,
+    embedding_model_id: input.embeddingModelId ?? null,
+    reranker_model_id: input.rerankerModelId ?? null,
+    settings_json: JSON.stringify(input.settings),
+    created_at: '2026-07-02T10:00:00.000Z',
+    updated_at: '2026-07-02T10:00:00.000Z',
+    last_opened_at: null,
+  }));
+  const upsertFields = vi.fn(async () => []);
+  const repositories = {
+    appSettings: {
+      get: appSettingsGet,
+    },
+    projects: {
+      createProject,
+    },
+    providers: {
+      listProviders: vi.fn(async () => [{ enabled: true, id: 'provider-1' }]),
+      listModels: vi.fn(async () => [
+        { id: 'chat-model-1', model_type: 'chat' },
+        { id: 'embedding-model-1', model_type: 'embedding', supports_embeddings: true },
+      ]),
+    },
+    storyProfileFields: {
+      upsertFields,
+    },
+  } as unknown as Repositories;
+
+  return { appSettingsGet, createProject, repositories, upsertFields };
+}
+
 describe('projects service', () => {
   it('cleans project file blobs and semantic vectors before deleting the project row', async () => {
     const { repositories } = createRepositoryFixture();
@@ -126,5 +172,98 @@ describe('projects service', () => {
       id: 'missing-project',
       cleanup: expect.any(Function),
     });
+  });
+
+  it('fills story project models from the default app selection when providerId is omitted', async () => {
+    const { appSettingsGet, createProject, repositories } = createStoryRepositoryFixture({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: 'chat-model-1',
+        embeddingModelId: 'embedding-model-1',
+        rerankerModelId: 'reranker-model-1',
+      },
+    });
+    const service = createProjectsService(repositories);
+
+    const result = await service.createStory({
+      language: 'ru',
+      nsfw: false,
+      tags: ['slice'],
+      title: 'Тихий город',
+    });
+
+    expect(appSettingsGet).toHaveBeenCalledWith('defaultModels');
+    expect(createProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatModelId: 'chat-model-1',
+        embeddingModelId: 'embedding-model-1',
+        providerId: 'provider-1',
+        rerankerModelId: 'reranker-model-1',
+        type: 'interactive-story',
+      }),
+    );
+    expect(result.project.providerId).toBe('provider-1');
+    expect(result.project.chatModelId).toBe('chat-model-1');
+  });
+
+  it('keeps the legacy explicit no-provider path without reading default models', async () => {
+    const { appSettingsGet, createProject, repositories } = createStoryRepositoryFixture({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: 'chat-model-1',
+        embeddingModelId: null,
+        rerankerModelId: null,
+      },
+    });
+    const service = createProjectsService(repositories);
+
+    await service.createStory({
+      chatModelId: null,
+      embeddingModelId: null,
+      language: 'ru',
+      nsfw: false,
+      providerId: null,
+      tags: [],
+      title: 'Легаси история',
+    });
+
+    expect(appSettingsGet).not.toHaveBeenCalled();
+    expect(createProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatModelId: null,
+        embeddingModelId: null,
+        providerId: null,
+        rerankerModelId: null,
+      }),
+    );
+  });
+
+  it('creates story projects already in the drafting phase with the slice-of-life template', async () => {
+    const { repositories, upsertFields } = createStoryRepositoryFixture();
+    const service = createProjectsService(repositories);
+
+    const result = await service.createStory({
+      language: 'ru',
+      nsfw: false,
+      tags: [],
+      title: 'Тихий город',
+    });
+
+    expect(result.project.storySetup).toEqual(
+      expect.objectContaining({
+        setupPhase: 'drafting',
+        templateId: 'slice-of-life',
+      }),
+    );
+    expect(upsertFields).toHaveBeenCalledTimes(1);
+    expect(upsertFields).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        fields: expect.arrayContaining([
+          expect.objectContaining({ isSystem: true, key: 'label' }),
+          expect.objectContaining({ isSystem: false, key: 'appearance' }),
+        ]),
+      }),
+    );
   });
 });

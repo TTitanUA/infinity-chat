@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+import { storyParameterPresets } from '@shared/story-settings';
 import { createAppRouter } from '@app/routing/router';
 
 beforeAll(() => {
@@ -207,8 +208,8 @@ function createdStoryProject() {
       type: 'interactive-story',
       updatedAt: '2026-05-18T07:20:00.000Z',
       storySetup: {
-        setupPhase: 'template-pending',
-        templateId: null,
+        setupPhase: 'drafting',
+        templateId: 'slice-of-life',
         draftMarkdown: '',
       },
     },
@@ -223,6 +224,9 @@ function mockInfinity(
     readonly createStory?: (
       input: IpcRequest<'projects:createStory'>,
     ) => Promise<IpcResponse<'projects:createStory'>>;
+    readonly updateStoryParameters?: (
+      input: IpcRequest<'projects:updateStoryParameters'>,
+    ) => Promise<IpcResponse<'projects:updateStoryParameters'>>;
     readonly getProviderSelections?: (
       input: IpcRequest<'models:getProviderSelections'>,
     ) => Promise<IpcResponse<'models:getProviderSelections'>>;
@@ -235,6 +239,8 @@ function mockInfinity(
 ): void {
   const createChat = options.createChat ?? vi.fn().mockResolvedValue(createdProject());
   const createStory = options.createStory ?? vi.fn().mockResolvedValue(createdStoryProject());
+  const updateStoryParameters =
+    options.updateStoryParameters ?? vi.fn().mockResolvedValue(createdStoryProject().project);
   const providersList =
     options.providersList ?? vi.fn().mockResolvedValue([enabledProvider, disabledProvider]);
   const listModels = options.listModels ?? vi.fn().mockResolvedValue([chatModel, embeddingModel]);
@@ -367,6 +373,7 @@ function mockInfinity(
         createStory,
         get: vi.fn().mockResolvedValue(createdProject().project),
         list: vi.fn().mockResolvedValue([]),
+        updateStoryParameters,
       },
       providers: {
         list: providersList,
@@ -514,14 +521,10 @@ describe('NewProjectScreen', () => {
     });
   });
 
-  it('creates a story project without setup fields and opens the story hub', async () => {
+  it('creates a story project from the two-step wizard without model fields', async () => {
     const createStory = vi.fn().mockResolvedValue(createdStoryProject());
-    mockInfinity();
-    (
-      window.infinity.projects as unknown as {
-        createStory: typeof createStory;
-      }
-    ).createStory = createStory;
+    const updateStoryParameters = vi.fn().mockResolvedValue(createdStoryProject().project);
+    mockInfinity({ createStory, updateStoryParameters });
     const router = renderNewProjectRoute();
 
     const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
@@ -536,34 +539,115 @@ describe('NewProjectScreen', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Теги' }), {
       target: { value: 'slice' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 
-    expect(screen.getByText('Тип: Story')).toBeInTheDocument();
+    const presetGroup = screen.getByRole('radiogroup', { name: 'Жанровый пресет' });
+
+    expect(within(presetGroup).getByRole('radio', { name: 'Без пресета' })).toBeChecked();
+    expect(within(presetGroup).getByRole('radio', { name: 'Детектив' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Модели ИИ наследуются из настроек приложения. Поменять их можно в настройках проекта.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Модели по умолчанию не настроены — задай их в настройках приложения, иначе ходы истории не запустятся.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Завязка' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Тон' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Роль игрока' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Шаблон: Slice of life')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Память включена' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Файлы включены' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать историю' }));
 
     await waitFor(() => {
       expect(createStory).toHaveBeenCalledTimes(1);
     });
     expect(createStory).toHaveBeenCalledWith({
-      chatModelId: null,
-      embeddingModelId: null,
       language: 'ru',
       nsfw: false,
-      providerId: null,
       tags: ['slice'],
       title: 'Тихий город',
+    });
+    expect(updateStoryParameters).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/story-project-1');
+    });
+  });
+
+  it('applies the selected genre preset after creating a story project', async () => {
+    const createStory = vi.fn().mockResolvedValue(createdStoryProject());
+    const updateStoryParameters = vi.fn().mockResolvedValue(createdStoryProject().project);
+    mockInfinity({ createStory, updateStoryParameters });
+    const router = renderNewProjectRoute();
+
+    const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
+    fireEvent.click(within(typeGroup).getByRole('radio', { name: 'Story' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
+      target: { value: 'Тихий город' },
+    });
+
+    const presetGroup = screen.getByRole('radiogroup', { name: 'Жанровый пресет' });
+    fireEvent.click(within(presetGroup).getByRole('radio', { name: 'Детектив' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать историю' }));
+
+    await waitFor(() => {
+      expect(createStory).toHaveBeenCalledTimes(1);
+    });
+    const detectivePreset = storyParameterPresets.find((preset) => preset.id === 'detective');
+    expect(detectivePreset).toBeDefined();
+    await waitFor(() => {
+      expect(updateStoryParameters).toHaveBeenCalledWith({
+        projectId: 'story-project-1',
+        parameters: detectivePreset!.parameters,
+      });
     });
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projects/story-project-1');
     });
+  });
+
+  it('opens the story project even when preset application fails', async () => {
+    const createStory = vi.fn().mockResolvedValue(createdStoryProject());
+    const updateStoryParameters = vi.fn().mockRejectedValue(new Error('preset failed'));
+    mockInfinity({ createStory, updateStoryParameters });
+    const router = renderNewProjectRoute();
+
+    const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
+    fireEvent.click(within(typeGroup).getByRole('radio', { name: 'Story' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
+      target: { value: 'Тихий город' },
+    });
+    fireEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Жанровый пресет' })).getByRole('radio', {
+        name: 'Хоррор',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Создать историю' }));
+
+    await waitFor(() => {
+      expect(updateStoryParameters).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/story-project-1');
+    });
+  });
+
+  it('validates the story title on the details step before creating', async () => {
+    const createStory = vi.fn().mockResolvedValue(createdStoryProject());
+    mockInfinity({ createStory });
+    renderNewProjectRoute();
+
+    const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
+    fireEvent.click(within(typeGroup).getByRole('radio', { name: 'Story' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать историю' }));
+
+    expect(screen.getByText('Название обязательно')).toBeInTheDocument();
+    expect(createStory).not.toHaveBeenCalled();
   });
 
   it('ignores stale model responses after switching providers', async () => {

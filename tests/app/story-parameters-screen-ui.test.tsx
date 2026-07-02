@@ -69,9 +69,11 @@ describe('story parameters screen UI', () => {
 
   it('renders loaded content and emits parameter, proposal and submit callbacks', () => {
     const onAcceptParametersProposal = vi.fn();
+    const onCatalogToggle = vi.fn();
     const onGenreDynamicsChange = vi.fn();
     const onGenreToggle = vi.fn();
     const onParametersChange = vi.fn();
+    const onPresetApply = vi.fn();
     const onRejectParametersProposal = vi.fn();
     const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -81,13 +83,17 @@ describe('story parameters screen UI', () => {
 
     render(
       <StoryParametersScreenContent
+        activePresetId={null}
         availableGenreOptions={filterOptionsForProject(genreOptions, true)}
         availablePaceOptions={filterOptionsForProject(paceOptions, true)}
         availableToneOptions={filterOptionsForProject(toneOptions, true)}
+        catalogVisible
         onAcceptParametersProposal={onAcceptParametersProposal}
+        onCatalogToggle={onCatalogToggle}
         onGenreDynamicsChange={onGenreDynamicsChange}
         onGenreToggle={onGenreToggle}
         onParametersChange={onParametersChange}
+        onPresetApply={onPresetApply}
         onRejectParametersProposal={onRejectParametersProposal}
         onSubmit={onSubmit}
         onToneToggle={onToneToggle}
@@ -106,7 +112,9 @@ describe('story parameters screen UI', () => {
     expect(within(summary).getByText('Фэнтези, Драма')).toBeInTheDocument();
     expect(within(summary).getByText('Не перегонять историю в экшен.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Детектив/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Уютный слайс/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Скрыть каталог' }));
+    fireEvent.click(screen.getByRole('button', { name: /Сюжет вокруг расследования/ }));
     fireEvent.click(screen.getByRole('button', { name: /Мрачный/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Быстрый/ }));
     fireEvent.change(screen.getByLabelText('Базовый режим'), {
@@ -119,6 +127,8 @@ describe('story parameters screen UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Принять все' }));
     fireEvent.submit(screen.getByLabelText('Заметки к параметрам истории').closest('form')!);
 
+    expect(onPresetApply).toHaveBeenCalledWith('cozy-slice');
+    expect(onCatalogToggle).toHaveBeenCalledTimes(1);
     expect(onGenreToggle).toHaveBeenCalledWith('Детектив');
     expect(onToneToggle).toHaveBeenCalledWith('Мрачный');
     expect(onParametersChange).toHaveBeenCalledWith({ pace: 'Быстрый' });
@@ -132,6 +142,45 @@ describe('story parameters screen UI', () => {
     expect(onRejectParametersProposal).toHaveBeenCalledTimes(1);
     expect(onAcceptParametersProposal).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the catalog behind the toggle while keeping presets and summary visible', () => {
+    const parameters = storyParameters();
+
+    render(
+      <StoryParametersScreenContent
+        activePresetId="cozy-slice"
+        availableGenreOptions={filterOptionsForProject(genreOptions, true)}
+        availablePaceOptions={filterOptionsForProject(paceOptions, true)}
+        availableToneOptions={filterOptionsForProject(toneOptions, true)}
+        catalogVisible={false}
+        onAcceptParametersProposal={vi.fn()}
+        onCatalogToggle={vi.fn()}
+        onGenreDynamicsChange={vi.fn()}
+        onGenreToggle={vi.fn()}
+        onParametersChange={vi.fn()}
+        onPresetApply={vi.fn()}
+        onRejectParametersProposal={vi.fn()}
+        onSubmit={vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault())}
+        onToneToggle={vi.fn()}
+        parameters={parameters}
+        parametersProposal={null}
+        summaryRows={createStoryParametersSummaryRows(parameters)}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Показать весь каталог' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Уютный слайс/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      screen.queryByRole('button', { name: /Сюжет вокруг расследования/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Базовый режим')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('complementary', { name: 'Сводка параметров истории' }),
+    ).toBeInTheDocument();
   });
 
   it('renders non-loaded screen messages without window-backed dependencies', () => {

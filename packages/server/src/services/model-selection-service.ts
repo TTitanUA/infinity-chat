@@ -280,7 +280,9 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
   };
 }
 
-async function getDefaultSelection(repositories: Repositories): Promise<DefaultModelSelection> {
+export async function getDefaultSelection(
+  repositories: Repositories,
+): Promise<DefaultModelSelection> {
   const stored = await repositories.appSettings.get<unknown>(DEFAULT_MODELS_KEY);
 
   if (stored === null) {

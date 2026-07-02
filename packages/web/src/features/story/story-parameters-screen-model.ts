@@ -4,7 +4,9 @@ import {
   normalizeStoryParameters,
   storyParameterGenreVocabulary,
   storyParameterPaceVocabulary,
+  storyParameterPresets,
   storyParameterToneVocabulary,
+  type StoryParameterPreset,
   type StoryParameterVocabularyEntry,
   type StoryParameters,
 } from '@shared/story-settings';
@@ -279,6 +281,19 @@ export function normalizeParametersForProject(
   };
 }
 
+export function applyPresetToParameters(
+  preset: StoryParameterPreset,
+  isNsfwProject: boolean,
+): StoryParameters {
+  return normalizeParametersForProject(preset.parameters, isNsfwProject);
+}
+
+export function findMatchingPresetId(parameters: StoryParameters): string | null {
+  return (
+    storyParameterPresets.find((preset) => parametersMatchPreset(parameters, preset))?.id ?? null
+  );
+}
+
 export function getStoryParametersErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) {
     return error.message;
@@ -293,6 +308,40 @@ function createParametersProposalRow(
   after: string,
 ): ParametersProposalRow | null {
   return before === after ? null : { after, before, label };
+}
+
+function parametersMatchPreset(parameters: StoryParameters, preset: StoryParameterPreset): boolean {
+  const presetParameters = preset.parameters;
+
+  return (
+    sameStringList(parameters.genres, presetParameters.genres) &&
+    sameStringList(parameters.toneTags, presetParameters.toneTags) &&
+    parameters.pace === presetParameters.pace &&
+    parameters.perspective === presetParameters.perspective &&
+    parameters.detailLevel === presetParameters.detailLevel &&
+    parameters.agencyMode === presetParameters.agencyMode &&
+    parameters.rating === presetParameters.rating &&
+    parameters.notes === presetParameters.notes &&
+    sameGenreDynamics(parameters.genreDynamics, presetParameters.genreDynamics)
+  );
+}
+
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && right.every((value) => left.includes(value));
+}
+
+function sameGenreDynamics(
+  left: StoryParameters['genreDynamics'],
+  right: StoryParameters['genreDynamics'],
+): boolean {
+  return (
+    left.baseline === right.baseline &&
+    left.latentLayer === right.latentLayer &&
+    left.escalationTriggers === right.escalationTriggers &&
+    left.deescalationTriggers === right.deescalationTriggers &&
+    left.upperBound === right.upperBound &&
+    left.narratorRule === right.narratorRule
+  );
 }
 
 function createVocabularyOptions<T extends string>(

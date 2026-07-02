@@ -14,12 +14,14 @@ import {
   PlugZap,
   Settings2,
   ShieldAlert,
+  Sparkles,
   Tags,
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectPath, projectSessionPath, routePaths } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
+import { storyParameterPresets } from '@shared/story-settings';
 import { Button, StatusChip, TextInput } from '@shared/ui';
 import {
   getEnabledProviders,
@@ -65,7 +67,7 @@ const wizardSteps: readonly WizardStep[] = [
   'settings',
   'confirm',
 ];
-const storyWizardSteps: readonly WizardStep[] = ['type', 'details', 'provider', 'model', 'confirm'];
+const storyWizardSteps: readonly WizardStep[] = ['type', 'details'];
 
 const stepIcons = {
   confirm: Check,
@@ -85,6 +87,7 @@ export function NewProjectScreen(): JSX.Element {
   const [title, setTitle] = useState('');
   const [tagsInput, setTagsInput] = useState('');
   const [nsfw, setNsfw] = useState(false);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [providerLoadState, setProviderLoadState] = useState<ProviderLoadState>({
     status: 'idle',
@@ -278,6 +281,10 @@ export function NewProjectScreen(): JSX.Element {
       loadDefaultSelectionIfNeeded();
     }
 
+    if (targetStep === 'details' && isStoryProject) {
+      loadDefaultSelectionIfNeeded();
+    }
+
     setCurrentStep(targetStep);
   }
 
@@ -320,7 +327,16 @@ export function NewProjectScreen(): JSX.Element {
   }
 
   async function handleCreate(): Promise<void> {
-    if (!canUseSelectedProviderModels()) {
+    if (projectType === 'interactive-story') {
+      const validationError = validateProjectTitle(title);
+
+      if (validationError === 'required') {
+        setTitleError(t('routes.newProject.validation.titleRequired'));
+        return;
+      }
+
+      setTitleError(null);
+    } else if (!canUseSelectedProviderModels()) {
       setCurrentStep('model');
       setProviderStepError(t('routes.newProject.modelRequired'));
       return;
@@ -337,14 +353,24 @@ export function NewProjectScreen(): JSX.Element {
     try {
       if (projectType === 'interactive-story') {
         const result = await window.infinity.projects.createStory({
-          chatModelId,
-          embeddingModelId: null,
           language: 'ru',
           nsfw,
-          providerId: selectedProviderId,
           tags: parsedTags,
           title: title.trim(),
         });
+        const selectedPreset =
+          storyParameterPresets.find((preset) => preset.id === selectedPresetId) ?? null;
+
+        if (selectedPreset !== null) {
+          try {
+            await window.infinity.projects.updateStoryParameters({
+              projectId: result.project.id,
+              parameters: selectedPreset.parameters,
+            });
+          } catch {
+            // Пресет — удобство, а не блокер: при ошибке всё равно открываем проект.
+          }
+        }
 
         await navigate({ to: projectPath(result.project.id) });
         return;
@@ -416,9 +442,13 @@ export function NewProjectScreen(): JSX.Element {
           <Link className={styles.cancelLink} to={routePaths.projects}>
             {t('common.cancel')}
           </Link>
-          {currentStep === 'confirm' ? (
+          {currentStepIndex === activeWizardSteps.length - 1 ? (
             <Button disabled={isCreating} onClick={() => void handleCreate()} variant="primary">
-              {isCreating ? t('routes.newProject.creating') : t('routes.newProject.create')}
+              {isCreating
+                ? t('routes.newProject.creating')
+                : isStoryProject
+                  ? t('routes.newProject.createStory')
+                  : t('routes.newProject.create')}
             </Button>
           ) : (
             <Button disabled={nextDisabled} onClick={goNext} variant="primary">
@@ -564,6 +594,70 @@ export function NewProjectScreen(): JSX.Element {
                 <span>{t('routes.newProject.fields.nsfwNote')}</span>
               </span>
             </label>
+            {isStoryProject ? (
+              <>
+                <fieldset className={styles.fieldset}>
+                  <legend className={styles.srOnly}>
+                    {t('routes.newProject.storyPreset.title')}
+                  </legend>
+                  <span className={styles.fieldLabel}>
+                    <Sparkles size={16} aria-hidden="true" />
+                    <span>{t('routes.newProject.storyPreset.title')}</span>
+                  </span>
+                  <span className={styles.fieldNotice}>
+                    {t('routes.newProject.storyPreset.description')}
+                  </span>
+                  <div
+                    className={styles.choiceGrid}
+                    role="radiogroup"
+                    aria-label={t('routes.newProject.storyPreset.title')}
+                  >
+                    <label className={styles.choice}>
+                      <input
+                        aria-label={t('routes.newProject.storyPreset.none')}
+                        checked={selectedPresetId === null}
+                        name="story-preset"
+                        onChange={() => setSelectedPresetId(null)}
+                        type="radio"
+                      />
+                      <Sparkles className={styles.choiceIcon} size={18} aria-hidden="true" />
+                      <span className={styles.choiceText}>
+                        <strong>{t('routes.newProject.storyPreset.none')}</strong>
+                        <span>{t('routes.newProject.storyPreset.noneDescription')}</span>
+                      </span>
+                    </label>
+                    {storyParameterPresets.map((preset) => (
+                      <label className={styles.choice} key={preset.id}>
+                        <input
+                          aria-label={preset.title}
+                          checked={selectedPresetId === preset.id}
+                          name="story-preset"
+                          onChange={() => setSelectedPresetId(preset.id)}
+                          type="radio"
+                        />
+                        <BookOpen className={styles.choiceIcon} size={18} aria-hidden="true" />
+                        <span className={styles.choiceText}>
+                          <strong>{preset.title}</strong>
+                          <span>{preset.tagline}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className={styles.noticeBlock}>
+                  <p className={styles.notice}>{t('routes.newProject.storyModelsNotice')}</p>
+                </div>
+                {defaultSelectionLoadState.status === 'ready' &&
+                defaultSelectionLoadState.selection.providerId === null ? (
+                  <StatusChip
+                    dotLabel={t('routes.newProject.storyModelsMissingDefaults')}
+                    tone="warning"
+                  >
+                    {t('routes.newProject.storyModelsMissingDefaults')}
+                  </StatusChip>
+                ) : null}
+              </>
+            ) : null}
           </div>
         </>
       );

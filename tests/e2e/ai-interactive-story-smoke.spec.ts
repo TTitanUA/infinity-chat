@@ -20,6 +20,7 @@ test('interactive story preparation, runtime, codex, choices and completion flow
   const projectId = await createStoryProject(page, {
     chatModelId: provider.chatModelId,
     name: 'E2E Story Smoke',
+    providerId: provider.providerId,
   });
   await seedConfiguredStoryRuntimeProject(e2eDb, projectId);
 
@@ -166,25 +167,34 @@ async function clickIfEnabled(locator: Locator): Promise<void> {
 
 async function createStoryProject(
   page: Page,
-  input: { readonly chatModelId: string; readonly name: string },
+  input: { readonly chatModelId: string; readonly name: string; readonly providerId: string },
 ): Promise<string> {
+  // Story-мастер больше не содержит шагов провайдера/модели: модели наследуются из
+  // дефолтной селекции приложения, поэтому сидим её через bridge до создания проекта.
+  await page.evaluate(
+    async ({ chatModelId, providerId }) => {
+      const api = (window as unknown as { readonly infinity: Pick<ElectronBridge, 'models'> })
+        .infinity;
+
+      await api.models.setDefaultSelection({
+        providerId,
+        chatModelId,
+        embeddingModelId: null,
+      });
+    },
+    { chatModelId: input.chatModelId, providerId: input.providerId },
+  );
+
   await page.getByRole('link', { name: /Новый проект/u }).click();
   await expect(page.getByRole('heading', { name: 'Создание проекта' })).toBeVisible();
 
   await page.getByRole('radio', { name: 'Story' }).check();
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await page.getByLabel('Название проекта').fill(input.name);
-  await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByRole('radio', { name: 'E2E Mock Provider' }).check();
-  await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByLabel('Модель чата').selectOption(input.chatModelId);
-  await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByRole('button', { name: 'Создать проект' }).click();
+  await page.getByRole('button', { name: 'Создать историю' }).click();
 
-  await expect(page.getByRole('heading', { name: input.name })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Выбор шаблона истории' })).toBeVisible();
-  await page.getByRole('button', { name: 'Slice of life' }).click();
   await expect(page.getByRole('heading', { name: 'Пульт истории' })).toBeVisible();
+  await expect(page.getByText(input.name).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Открыть черновик' })).toBeVisible();
 
   return readStoryHubRoute(page).projectId;

@@ -1,8 +1,14 @@
-import { createDefaultStoryParameters, type StoryParameters } from '@shared/story-settings';
 import {
+  createDefaultStoryParameters,
+  storyParameterPresets,
+  type StoryParameters,
+} from '@shared/story-settings';
+import {
+  applyPresetToParameters,
   createParametersProposalRows,
   createStoryParametersSummaryRows,
   filterOptionsForProject,
+  findMatchingPresetId,
   formatGenreDynamicsSummary,
   genreOptions,
   getStoryParametersErrorMessage,
@@ -102,5 +108,41 @@ describe('story parameters screen model', () => {
     ).toEqual(['Фэнтези', 'Эротика']);
     expect(getStoryParametersErrorMessage(new Error('save failed'))).toBe('save failed');
     expect(getStoryParametersErrorMessage({})).toBe('Не удалось сохранить параметры истории.');
+  });
+
+  it('applies presets as a whole parameters batch', () => {
+    const detective = storyParameterPresets.find((preset) => preset.id === 'detective');
+
+    expect(detective).toBeDefined();
+
+    const applied = applyPresetToParameters(detective!, false);
+
+    expect(applied.genres).toEqual(['Детектив', 'Нуар']);
+    expect(applied.toneTags).toEqual(['Саспенсный', 'Отстранённый']);
+    expect(applied.pace).toBe('Нарастающий');
+    expect(applied.perspective).toBe('first-person');
+    expect(applied.genreDynamics.narratorRule).toBe(detective!.parameters.genreDynamics.narratorRule);
+  });
+
+  it('finds the matching preset and returns null after a deviation', () => {
+    const horror = storyParameterPresets.find((preset) => preset.id === 'horror');
+
+    expect(horror).toBeDefined();
+
+    const applied = applyPresetToParameters(horror!, true);
+
+    expect(findMatchingPresetId(applied)).toBe('horror');
+    expect(findMatchingPresetId({ ...applied, pace: 'Медленный' })).toBeNull();
+    expect(findMatchingPresetId({ ...applied, notes: 'своя заметка' })).toBeNull();
+    expect(
+      findMatchingPresetId({
+        ...applied,
+        genreDynamics: { ...applied.genreDynamics, upperBound: 'мягче' },
+      }),
+    ).toBeNull();
+    expect(findMatchingPresetId(createDefaultStoryParameters())).toBeNull();
+    expect(
+      findMatchingPresetId({ ...applied, toneTags: [...applied.toneTags].reverse() }),
+    ).toBe('horror');
   });
 });

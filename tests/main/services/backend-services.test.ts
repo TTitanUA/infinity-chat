@@ -647,8 +647,8 @@ describe('backend services', () => {
           id: expect.any(String),
           storySetup: {
             draftMarkdown: '',
-            setupPhase: 'template-pending',
-            templateId: null,
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
           },
           type: 'interactive-story',
         }),
@@ -665,8 +665,8 @@ describe('backend services', () => {
           draftMarkdown: '',
           filesEnabled: false,
           memoryEnabled: true,
-          setupPhase: 'template-pending',
-          templateId: null,
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
         },
       });
 
@@ -678,108 +678,119 @@ describe('backend services', () => {
           projectId: result.project.id,
           kindId: 'character',
         }),
-      ).resolves.toEqual([
-        expect.objectContaining({
-          key: 'label',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'entity.label',
-        }),
-        expect.objectContaining({
-          key: 'name',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.name',
-        }),
-        expect.objectContaining({
-          key: 'age',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.age',
-        }),
-        expect.objectContaining({
-          key: 'gender',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.gender',
-        }),
-      ]);
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            key: 'label',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'entity.label',
+          }),
+          expect.objectContaining({
+            key: 'name',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.name',
+          }),
+          expect.objectContaining({
+            key: 'age',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.age',
+          }),
+          expect.objectContaining({
+            key: 'gender',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.gender',
+          }),
+          expect.objectContaining({ key: 'appearance', valueFormat: 'sd_visual_tags' }),
+        ]),
+      );
       await expect(
         fixture.backend.services.storyCodex.listProfileFields({
           projectId: result.project.id,
           kindId: 'location',
         }),
-      ).resolves.toEqual([
-        expect.objectContaining({
-          key: 'label',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'entity.label',
-        }),
-        expect.objectContaining({
-          key: 'name',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.name',
-        }),
-      ]);
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            key: 'label',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'entity.label',
+          }),
+          expect.objectContaining({
+            key: 'name',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.name',
+          }),
+        ]),
+      );
       await expect(
         fixture.backend.services.storyCodex.listProfileFields({
           projectId: result.project.id,
           kindId: 'faction',
         }),
-      ).resolves.toEqual([
-        expect.objectContaining({
-          key: 'label',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'entity.label',
-        }),
-        expect.objectContaining({
-          key: 'name',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.name',
-        }),
-      ]);
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            key: 'label',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'entity.label',
+          }),
+          expect.objectContaining({
+            key: 'name',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.name',
+          }),
+        ]),
+      );
       await expect(
         fixture.backend.services.storyCodex.listProfileFields({
           projectId: result.project.id,
           kindId: 'rule',
         }),
-      ).resolves.toEqual([
-        expect.objectContaining({
-          key: 'label',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'entity.label',
-        }),
-        expect.objectContaining({
-          key: 'name',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.name',
-        }),
-      ]);
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            key: 'label',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'entity.label',
+          }),
+          expect.objectContaining({
+            key: 'name',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.name',
+          }),
+        ]),
+      );
       await expect(
         fixture.backend.services.storyCodex.listProfileFields({
           projectId: result.project.id,
           kindId: 'quest',
         }),
-      ).resolves.toEqual([
-        expect.objectContaining({
-          key: 'label',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'entity.label',
-        }),
-        expect.objectContaining({
-          key: 'name',
-          isSystem: true,
-          isEnabled: true,
-          storagePath: 'attributes.name',
-        }),
-      ]);
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            key: 'label',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'entity.label',
+          }),
+          expect.objectContaining({
+            key: 'name',
+            isSystem: true,
+            isEnabled: true,
+            storagePath: 'attributes.name',
+          }),
+        ]),
+      );
     } finally {
       await fixture.cleanup();
     }

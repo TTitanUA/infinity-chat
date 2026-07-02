@@ -223,6 +223,14 @@
   gap: 9px;
 }
 
+.catalogToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  justify-self: start;
+}
+
 .choiceGroups {
   display: grid;
   gap: 14px;

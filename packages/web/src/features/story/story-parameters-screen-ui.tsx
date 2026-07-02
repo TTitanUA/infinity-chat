@@ -1,6 +1,16 @@
 import type { FormEventHandler, JSX, ReactNode } from 'react';
-import { ArrowLeft, Bot, Check, Gauge, Save, SlidersHorizontal, X } from 'lucide-react';
-import type { StoryParameters } from '@shared/story-settings';
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Gauge,
+  Save,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { storyParameterPresets, type StoryParameters } from '@shared/story-settings';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import {
   agencyModeOptions,
@@ -31,16 +41,20 @@ type StoryParametersScreenHeaderProps = {
 };
 
 type StoryParametersScreenContentProps = {
+  readonly activePresetId: string | null;
   readonly availableGenreOptions: readonly ParameterOption<StoryParameters['genres'][number]>[];
   readonly availablePaceOptions: readonly ParameterOption<StoryParameters['pace']>[];
   readonly availableToneOptions: readonly ParameterOption<StoryParameters['toneTags'][number]>[];
+  readonly catalogVisible: boolean;
   readonly onAcceptParametersProposal: () => void;
+  readonly onCatalogToggle: () => void;
   readonly onGenreDynamicsChange: (
     key: keyof StoryParameters['genreDynamics'],
     value: string,
   ) => void;
   readonly onGenreToggle: (genre: StoryParameters['genres'][number]) => void;
   readonly onParametersChange: (patch: Partial<StoryParameters>) => void;
+  readonly onPresetApply: (presetId: string) => void;
   readonly onRejectParametersProposal: () => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
   readonly onToneToggle: (tone: StoryParameters['toneTags'][number]) => void;
@@ -120,13 +134,17 @@ export function StoryParametersScreenHeader({
 }
 
 export function StoryParametersScreenContent({
+  activePresetId,
   availableGenreOptions,
   availablePaceOptions,
   availableToneOptions,
+  catalogVisible,
   onAcceptParametersProposal,
+  onCatalogToggle,
   onGenreDynamicsChange,
   onGenreToggle,
   onParametersChange,
+  onPresetApply,
   onRejectParametersProposal,
   onSubmit,
   onToneToggle,
@@ -145,6 +163,66 @@ export function StoryParametersScreenContent({
           />
         ) : null}
 
+        <ParameterBlock
+          description="Готовая связка жанра, тона и темпа. Выбор заполняет параметры локально — не забудьте сохранить."
+          title="Пресеты"
+        >
+          <ChoiceGrid>
+            {storyParameterPresets.map((preset) => (
+              <ChoiceChip
+                key={preset.id}
+                onClick={() => onPresetApply(preset.id)}
+                option={{ hint: preset.tagline, id: preset.id, label: preset.title }}
+                selected={activePresetId === preset.id}
+              />
+            ))}
+          </ChoiceGrid>
+        </ParameterBlock>
+
+        <Button
+          aria-expanded={catalogVisible}
+          className={styles.catalogToggle}
+          onClick={onCatalogToggle}
+          type="button"
+        >
+          {catalogVisible ? (
+            <ChevronUp size={16} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={16} aria-hidden="true" />
+          )}
+          {catalogVisible ? 'Скрыть каталог' : 'Показать весь каталог'}
+        </Button>
+
+        {catalogVisible ? renderCatalog() : null}
+      </form>
+
+      <aside aria-label="Сводка параметров истории" className={styles.summaryPanel}>
+        <span className={styles.kicker}>
+          <Gauge size={15} aria-hidden="true" />
+          Story profile
+        </span>
+        <h2>Профиль</h2>
+        <dl className={styles.summaryList}>
+          {summaryRows.map((row) => (
+            <div className={styles.summaryRow} key={row.label}>
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {parameters.notes.length > 0 ? (
+          <div className={styles.summaryNotes}>
+            <strong>Заметки</strong>
+            <p>{parameters.notes}</p>
+          </div>
+        ) : null}
+      </aside>
+    </main>
+  );
+
+  function renderCatalog(): JSX.Element {
+    return (
+      <>
         <ParameterBlock
           description="Что история обещает игроку на уровне жанровой рамки."
           title="Жанры"
@@ -267,31 +345,9 @@ export function StoryParametersScreenContent({
             value={parameters.notes}
           />
         </ParameterBlock>
-      </form>
-
-      <aside aria-label="Сводка параметров истории" className={styles.summaryPanel}>
-        <span className={styles.kicker}>
-          <Gauge size={15} aria-hidden="true" />
-          Story profile
-        </span>
-        <h2>Профиль</h2>
-        <dl className={styles.summaryList}>
-          {summaryRows.map((row) => (
-            <div className={styles.summaryRow} key={row.label}>
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-        {parameters.notes.length > 0 ? (
-          <div className={styles.summaryNotes}>
-            <strong>Заметки</strong>
-            <p>{parameters.notes}</p>
-          </div>
-        ) : null}
-      </aside>
-    </main>
-  );
+      </>
+    );
+  }
 }
 
 export function StoryParametersScreenMessage({
