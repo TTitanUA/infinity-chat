@@ -8,7 +8,6 @@ const profile = (overrides: Partial<StoryHubLayerProfile> = {}): StoryHubLayerPr
   attributes: {
     members_summary: 'Максим, Алина, бабушка и дедушка.',
     name: 'Семья Максима',
-    profileStatus: 'candidate',
   },
   candidateId: 'candidate-family',
   label: 'Семья Максима',
@@ -40,7 +39,7 @@ describe('story-project-hub-layer-profile-persistence', () => {
     const selectedProfiles = [
       profile(),
       profile({
-        attributes: { name: 'Дворовая компания', profileStatus: 'candidate' },
+        attributes: { name: 'Дворовая компания' },
         candidateId: 'candidate-friends',
         label: 'Дворовая компания',
         profileProse: 'Компания местных детей.',
@@ -80,7 +79,6 @@ describe('story-project-hub-layer-profile-persistence', () => {
       attributes: {
         members_summary: 'Максим, Алина, бабушка и дедушка.',
         name: 'Семья Максима',
-        profileStatus: 'candidate',
       },
       kindId: 'faction',
       label: 'Семья Максима',
@@ -91,7 +89,7 @@ describe('story-project-hub-layer-profile-persistence', () => {
     expect(createEntity).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        attributes: { name: 'Дворовая компания', profileStatus: 'candidate' },
+        attributes: { name: 'Дворовая компания' },
         kindId: 'faction',
         label: 'Дворовая компания',
         projectId: 'project-1',

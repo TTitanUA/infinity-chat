@@ -53,7 +53,6 @@ describe('story character screen model', () => {
         goals: 'Найти письмо',
         importance: '5',
         relations_summary: 'Доверяет герою не полностью.',
-        status: 'confirmed',
       },
       agent: {
         boundariesText: 'Не раскрывать письмо',

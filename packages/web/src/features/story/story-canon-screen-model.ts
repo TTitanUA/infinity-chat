@@ -10,7 +10,6 @@ export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type CanonEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
-export type CanonProfileStatus = 'candidate' | 'confirmed' | 'draft';
 export type CanonProfileFieldKey = string;
 
 export type CanonAttributesDraft = {
@@ -19,7 +18,6 @@ export type CanonAttributesDraft = {
   readonly extras: string;
   readonly fact: string;
   readonly implications: string;
-  readonly profileStatus: CanonProfileStatus;
   readonly scope: string;
   readonly source: string;
   readonly status: string;
@@ -43,12 +41,6 @@ export type CanonForm = {
   readonly summary: string;
   readonly visibility: StoryEntityVisibility;
 };
-
-export const profileStatusOptions = [
-  { id: 'draft', label: 'Черновик' },
-  { id: 'candidate', label: 'Кандидат' },
-  { id: 'confirmed', label: 'Подтверждено' },
-] satisfies readonly { readonly id: CanonProfileStatus; readonly label: string }[];
 
 export const canonStatusOptions = ['принято', 'секрет', 'гипотеза', 'отклонено'] as const;
 
@@ -154,14 +146,20 @@ export function createCanonAttributes({
   readonly name: string;
   readonly sourceNodeId: string;
 }): Record<string, JsonValue> {
-  return buildStoryEntityAttributes({
+  const attributes = buildStoryEntityAttributes({
     draft,
     existingAttributes,
     name,
-    profileStatus: draft.profileStatus,
+    profileStatus: '',
     sourceNodeId,
     config: storyCanonAttributeBuildConfig,
   });
+
+  // Статусная модель сущностей снесена из UI: shared-билдер всё ещё требует profileStatus на
+  // входе, поэтому передаём заглушку и удаляем ключ из результата (легаси в БД не переписываем).
+  delete attributes.profileStatus;
+
+  return attributes;
 }
 
 export function findCanonEntity(facts: readonly CanonEntity[], canonId: string): CanonEntity | null {
@@ -180,10 +178,6 @@ export function sortProfileFields(
     .sort(
       (left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label),
     );
-}
-
-export function describeProfileStatus(status: CanonProfileStatus): string {
-  return profileStatusOptions.find((option) => option.id === status)?.label ?? status;
 }
 
 export function describeVisibility(visibility: StoryEntityVisibility): string {
@@ -220,7 +214,6 @@ function normalizeCanonAttributes(value: JsonValue | undefined): CanonAttributes
     extras: getRecordString(record, 'extras'),
     fact: getRecordString(record, 'fact'),
     implications: getRecordString(record, 'implications'),
-    profileStatus: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
     scope: getRecordString(record, 'scope'),
     source: getRecordString(record, 'source'),
     status: getRecordString(record, 'status') || 'принято',
@@ -235,18 +228,6 @@ function normalizeCanonAttributes(value: JsonValue | undefined): CanonAttributes
   });
 
   return normalized;
-}
-
-function normalizeProfileStatus(value: string): CanonProfileStatus {
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return 'candidate';
 }
 
 function isKnownCanonProfileFieldKey(value: string): boolean {

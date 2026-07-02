@@ -15,7 +15,6 @@ export type GroupProfilePatch = {
   readonly description?: string;
   readonly name?: string;
   readonly profile?: Readonly<Record<string, string>>;
-  readonly status?: string;
   readonly visibility?: string;
 };
 
@@ -106,13 +105,11 @@ function readGroupProfilePatchToolCall(value: unknown): GroupProfilePatchToolCal
     readString(patchValue.groupSummary) ??
     readString(patchValue.summaryText);
   const name = readString(patchValue.name);
-  const status = readString(patchValue.status) ?? readString(patchValue.profileStatus);
   const visibility = readString(patchValue.visibility);
   const patch: GroupProfilePatch = {
     ...(description === null ? {} : { description }),
     ...(name === null ? {} : { name }),
     ...(Object.keys(profileRecord).length === 0 ? {} : { profile: profileRecord }),
-    ...(status === null ? {} : { status }),
     ...(visibility === null ? {} : { visibility }),
   };
 
@@ -120,7 +117,6 @@ function readGroupProfilePatchToolCall(value: unknown): GroupProfilePatchToolCal
     patch.description === undefined &&
     patch.name === undefined &&
     patch.profile === undefined &&
-    patch.status === undefined &&
     patch.visibility === undefined
   ) {
     return null;

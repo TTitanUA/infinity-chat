@@ -25,9 +25,7 @@ import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
   characterGenderOptions,
-  describeProfileStatus,
   describeVisibility,
-  profileStatusOptions,
   type CharacterAgentProposal,
   type CharacterAgentDraft,
   type CharacterAttributesDraft,
@@ -35,7 +33,6 @@ import {
   type CharacterProfileFieldDefinition,
   type CharacterProfileProposal,
   type CharacterProfileProposalChange,
-  type CharacterProfileStatus,
   type CharacterProposalField,
   type RelationRow,
 } from './story-character-screen-model';
@@ -116,25 +113,6 @@ export function StoryCharacterScreenContent({
                 value={form.name}
               />
               {renderInlineProposal('name')}
-            </label>
-            <label className={styles.field}>
-              <span>Статус</span>
-              <select
-                aria-label="Статус"
-                onChange={(event) =>
-                  onAttributesChange({
-                    status: event.currentTarget.value as CharacterProfileStatus,
-                  })
-                }
-                value={form.attributes.status}
-              >
-                {profileStatusOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {renderInlineProposal('status')}
             </label>
             <label className={styles.field}>
               <span>Важность (0-5)</span>
@@ -528,7 +506,6 @@ export function CharacterSummarySidebar({
         </span>
         <h2>{screenTitle}</h2>
         <dl className={styles.summaryList}>
-          <SummaryRow label="Статус" value={describeProfileStatus(form.attributes.status)} />
           <SummaryRow label="Важность" value={form.attributes.importance || '0'} />
           <SummaryRow label="Роль" value={form.attributes.role || 'не задано'} />
           <SummaryRow label="Возраст" value={form.attributes.age || 'не задано'} />

@@ -19,7 +19,6 @@ export type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 export type { CharacterProfileFieldKey } from './story-character-profile-primitives';
 
-export type CharacterProfileStatus = 'candidate' | 'confirmed' | 'draft';
 export type CharacterGenderValue = 'Мужчина' | 'Женщина' | 'Оно';
 
 export type CharacterAttributesDraft = {
@@ -35,7 +34,6 @@ export type CharacterAttributesDraft = {
   readonly personality: string;
   readonly relations_summary: string;
   readonly role: string;
-  readonly status: CharacterProfileStatus;
 } & Record<string, string>;
 
 export type CharacterProfileFieldDefinition = {
@@ -71,12 +69,6 @@ export type CharacterForm = {
   readonly summary: string;
   readonly visibility: StoryEntityVisibility;
 };
-
-export const profileStatusOptions = [
-  { id: 'draft', label: 'Черновик' },
-  { id: 'candidate', label: 'Кандидат' },
-  { id: 'confirmed', label: 'Подтверждено' },
-] satisfies readonly { readonly id: CharacterProfileStatus; readonly label: string }[];
 
 export const characterGenderOptions = [
   { label: 'Мужчина', value: 'Мужчина' },
@@ -273,7 +265,6 @@ export function createAssistantProfile(
         .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
-    status: form.attributes.status,
     visibility: form.visibility,
   };
 }
@@ -302,7 +293,6 @@ export function createCharacterAttributes({
     manners: draft.manners.trim(),
     name: name.trim(),
     personality: draft.personality.trim(),
-    profileStatus: draft.status,
     relations_summary: draft.relations_summary.trim(),
     role: draft.role.trim(),
     sourceNodeId,
@@ -322,6 +312,10 @@ export function createCharacterAttributes({
       delete attributes[key];
     }
   });
+
+  // Статусная модель сущностей снесена из UI: легаси-ключи статуса из БД не тащим в сохранение.
+  delete attributes.profileStatus;
+  delete attributes.status;
 
   return attributes;
 }
@@ -353,10 +347,6 @@ export function describeVisibility(visibility: StoryEntityVisibility): string {
   }
 
   return 'Видно ассистенту';
-}
-
-export function describeProfileStatus(status: CharacterProfileStatus): string {
-  return profileStatusOptions.find((option) => option.id === status)?.label ?? 'Черновик';
 }
 
 export function getSourceNodeId(attributes: JsonValue | undefined): string | null {
@@ -396,9 +386,6 @@ function normalizeCharacterAttributes(attributes: JsonValue | undefined): Charac
     relations_summary:
       getRecordString(record, 'relations_summary') || getRecordString(record, 'relationshipNotes'),
     role: getRecordString(record, 'role'),
-    status: normalizeProfileStatus(
-      getRecordString(record, 'profileStatus') || getRecordString(record, 'status'),
-    ),
   };
 
   Object.entries(record).forEach(([key, value]) => {
@@ -421,25 +408,6 @@ function isReservedCharacterDraftKey(key: string): boolean {
     'status',
     'storyCharacterProfileVersion',
   ].includes(key);
-}
-
-function normalizeProfileStatus(
-  value: string,
-  fallback: CharacterProfileStatus = 'draft',
-): CharacterProfileStatus {
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'candidate' || value === 'Кандидат') {
-    return 'candidate';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return fallback;
 }
 
 export function normalizeCharacterGenderInput(value: string): CharacterGenderValue {

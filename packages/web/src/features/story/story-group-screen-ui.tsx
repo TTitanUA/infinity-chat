@@ -14,16 +14,13 @@ import {
 import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
-  describeProfileStatus,
   describeVisibility,
-  profileStatusOptions,
   type GroupAttributesDraft,
   type GroupEntity,
   type GroupForm,
   type GroupProfileFieldDefinition,
   type GroupProfileProposal,
   type GroupProfileProposalChange,
-  type GroupProfileStatus,
   type GroupProposalField,
 } from './story-group-screen-model';
 
@@ -88,25 +85,6 @@ export function StoryGroupScreenContent({
             </label>
           </div>
           <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Статус</span>
-              <select
-                aria-label="Статус"
-                onChange={(event) =>
-                  onAttributesChange({
-                    status: event.currentTarget.value as GroupProfileStatus,
-                  })
-                }
-                value={form.attributes.status}
-              >
-                {profileStatusOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {renderInlineProposal('status')}
-            </label>
             <label className={styles.field}>
               <span>Видимость</span>
               <select
@@ -233,7 +211,6 @@ export function GroupSummarySidebar({
         </span>
         <h2>{screenTitle}</h2>
         <dl className={styles.summaryList}>
-          <SummaryRow label="Статус" value={describeProfileStatus(form.attributes.status)} />
           <SummaryRow label="Тип" value={form.attributes.type || 'не задано'} />
           <SummaryRow label="Роль" value={form.attributes.role || 'не задано'} />
           <SummaryRow label="Видимость" value={describeVisibility(form.visibility)} />

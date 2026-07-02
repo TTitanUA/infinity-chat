@@ -8,7 +8,6 @@ import type {
 import type {
   CharacterForm,
   CharacterProfileFieldDefinition,
-  CharacterProfileStatus,
 } from './story-character-profile-model';
 import {
   extractAgeTokenFromAppearance,
@@ -59,7 +58,6 @@ export type CharacterAgentProposalField =
 export type CharacterProposalField =
   | 'importance'
   | 'name'
-  | 'status'
   | 'summary'
   | 'visibility'
   | CharacterProfileFieldKey;
@@ -90,12 +88,6 @@ export function createCharacterProfileProposal(
     label: 'Видимость',
     nextValue: normalizeVisibilityPatch(patch.visibility),
     previousValue: form.visibility,
-  });
-  addProposalChange(changes, {
-    field: 'status',
-    label: 'Статус',
-    nextValue: normalizeProfileStatusPatch(patch.status),
-    previousValue: form.attributes.status,
   });
   addProposalChange(changes, {
     field: 'importance',
@@ -180,12 +172,6 @@ export function applyCharacterProposalChange(
     const visibility = normalizeVisibilityPatch(change.nextValue);
 
     return visibility === undefined ? form : { ...form, visibility };
-  }
-
-  if (change.field === 'status') {
-    const status = normalizeProfileStatusPatch(change.nextValue);
-
-    return status === undefined ? form : { ...form, attributes: { ...form.attributes, status } };
   }
 
   if (change.field === 'importance') {
@@ -392,28 +378,6 @@ function addAgentProposalChange(
 
 function formatAgentEnabled(value: boolean): string {
   return value ? 'Включен' : 'Выключен';
-}
-
-function normalizeProfileStatusPatch(
-  value: string | undefined,
-): CharacterProfileStatus | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'candidate' || value === 'Кандидат') {
-    return 'candidate';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return undefined;
 }
 
 function normalizeVisibilityPatch(value: string | undefined): StoryEntityVisibility | undefined {

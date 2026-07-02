@@ -2715,7 +2715,6 @@ describe('ProjectScreen', () => {
           dramatic_question: 'Смогут ли брат и сестра вернуть доверие?',
           engine: 'обида Максима; попытка Алины вернуть тепло',
           name: 'Примирение брата и сестры',
-          profileStatus: 'candidate',
           related_entities: 'Максим; Алина; Дом бабушки',
           sourceNodeId: 'storyline-siblings',
           state: 'активна',
@@ -2723,6 +2722,10 @@ describe('ProjectScreen', () => {
         }),
       });
     });
+    // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
+    expect(storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes).not.toHaveProperty(
+      'profileStatus',
+    );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
     expect(await screen.findByText('Сохранено')).toBeInTheDocument();
 
@@ -3092,7 +3095,6 @@ describe('ProjectScreen', () => {
         age: '14 лет',
         appearance: 'карие глаза; темные волосы до плеч; тонкие черты лица',
         name: 'Алиса',
-        profileStatus: 'candidate',
       }),
       kindId: 'character',
       label: 'Алиса',
@@ -3406,7 +3408,6 @@ describe('ProjectScreen', () => {
       attributes: expect.objectContaining({
         function: 'стартовая база; место семейных разговоров',
         name: 'Дом бабушки и дедушки',
-        profileStatus: 'candidate',
         type: 'дом; семейная база; деревенская локация',
         visual: 'старый деревянный дом; широкая веранда; занавески в окнах; заросший сад',
       }),
@@ -3693,7 +3694,6 @@ describe('ProjectScreen', () => {
         dynamics: 'забота; скрытое давление; старшая тайна',
         members_summary: 'Максим; Алина; взрослые родственники',
         name: 'Семья Максимовых',
-        profileStatus: 'candidate',
         sourceNodeId: expect.stringMatching(/^candidate-0-/u),
         storyGroupProfileVersion: 1,
         type: 'семья; домашний круг',
@@ -4057,7 +4057,6 @@ describe('ProjectScreen', () => {
         fact: 'Родители Максима и Алисы не едут в деревню и остаются в городе.',
         implications: 'дети свободнее действуют; дедушка и бабушка отвечают за быт',
         name: 'Родители не едут в деревню',
-        profileStatus: 'candidate',
         scope: 'стартовые условия; семья; деревня',
         sourceNodeId: expect.stringMatching(/^candidate-\d+-/u),
         status: 'принято',
@@ -4372,7 +4371,6 @@ describe('ProjectScreen', () => {
         engine: 'обида младшего брата; попытка сестры вернуть близость',
         entry_point: 'поездка в деревню',
         name: 'Примирение Максима и Алины',
-        profileStatus: 'candidate',
         related_entities: 'Максим; Алина; Дом бабушки',
         resolution_options: 'примирение через честный разговор; новая дистанция',
         sourceNodeId: expect.stringMatching(/^candidate-\d+-/u),
@@ -5269,7 +5267,6 @@ describe('ProjectScreen', () => {
     expect(storyCodexCreateRelation).toHaveBeenCalledWith(
       expect.objectContaining({
         attributes: expect.objectContaining({
-          profileStatus: 'candidate',
           sourceNodeId: expect.stringMatching(/^relation-candidate-\d+-/u),
           storyRelationProfileVersion: 1,
         }),
@@ -7081,11 +7078,14 @@ describe('ProjectScreen', () => {
             'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
           goals: 'помириться с сестрой; не признавать это напрямую',
           manners: 'колючие шутки; быстро смущается когда его слышат',
-          profileStatus: 'candidate',
           storyCharacterProfileVersion: 2,
         }),
       });
     });
+    // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
+    expect(storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes).not.toHaveProperty(
+      'profileStatus',
+    );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
     expect(await screen.findByText('Сохранено')).toBeInTheDocument();
   });
@@ -7193,7 +7193,6 @@ describe('ProjectScreen', () => {
         attributes: expect.objectContaining({
           atmosphere: 'уютное лето; скрытая тревога',
           name: 'Дом бабушки',
-          profileStatus: 'candidate',
           secrets: 'подпол под кухней; старый ключ за наличником',
           storyLocationProfileVersion: 1,
           type: 'дом; семейная база',
@@ -7201,6 +7200,10 @@ describe('ProjectScreen', () => {
         }),
       });
     });
+    // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
+    expect(storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes).not.toHaveProperty(
+      'profileStatus',
+    );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
     expect(await screen.findByText('Сохранено')).toBeInTheDocument();
   });
@@ -7292,7 +7295,6 @@ describe('ProjectScreen', () => {
           conflicts: 'Максим спорит с Алиной; взрослые скрывают старую ссору',
           members_summary: 'Максим; Алина; бабушка',
           name: 'Семья Максимовых',
-          profileStatus: 'candidate',
           role: 'летняя семья; источник давления и заботы',
           sourceNodeId: 'faction-family',
           storyGroupProfileVersion: 1,
@@ -7300,6 +7302,10 @@ describe('ProjectScreen', () => {
         }),
       });
     });
+    // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
+    expect(storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes).not.toHaveProperty(
+      'profileStatus',
+    );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
     expect(await screen.findByText('Сохранено')).toBeInTheDocument();
 

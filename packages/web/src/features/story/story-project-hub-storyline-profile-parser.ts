@@ -170,7 +170,6 @@ function createExtractedStorylineAttributes(
 ): StoryLayerProfileAttributes {
   const attributes: StoryLayerProfileAttributes = {
     name: normalizeInlineText(storyline.name),
-    profileStatus: 'candidate',
     sourceNodeId: normalizeInlineText(storyline.sourceNodeId),
     storyLineProfileVersion: 2,
   };

@@ -48,25 +48,27 @@ describe('story character profile model', () => {
       gender: 'Оно',
       goals: 'Найти письмо',
       importance: '5',
-      status: 'confirmed',
     });
+    // Статусная модель сущностей снесена: форма не читает легаси profileStatus/status из БД.
+    expect(form.attributes).not.toHaveProperty('status');
+    expect(form.attributes).not.toHaveProperty('profileStatus');
     expect(form.agent.goalsText).toBe('Проверить героя\nПроверить героя\nСохранить тайну');
 
-    expect(
-      createCharacterAttributes({
-        draft: {
-          ...form.attributes,
-          appearance: '28 лет; высокая; серые глаза; шрам',
-          attractiveness_level: '  7  ',
-          extras: '  любит чай  ',
-          importance: '9',
-          role: ' соседка ',
-        },
-        existingAttributes: { legacy: 'kept' },
-        name: ' Анна ',
-        sourceNodeId: 'node-anna',
-      }),
-    ).toMatchObject({
+    const savedAttributes = createCharacterAttributes({
+      draft: {
+        ...form.attributes,
+        appearance: '28 лет; высокая; серые глаза; шрам',
+        attractiveness_level: '  7  ',
+        extras: '  любит чай  ',
+        importance: '9',
+        role: ' соседка ',
+      },
+      existingAttributes: { legacy: 'kept', profileStatus: 'confirmed' },
+      name: ' Анна ',
+      sourceNodeId: 'node-anna',
+    });
+
+    expect(savedAttributes).toMatchObject({
       appearance: 'высокая; серые глаза; шрам',
       attractiveness_level: '7',
       extras: 'любит чай',
@@ -77,6 +79,9 @@ describe('story character profile model', () => {
       sourceNodeId: 'node-anna',
       storyCharacterProfileVersion: 2,
     });
+    // Регрессия: сериализация не пишет статусные ключи, даже если легаси лежал в existingAttributes.
+    expect(savedAttributes).not.toHaveProperty('profileStatus');
+    expect(savedAttributes).not.toHaveProperty('status');
   });
 
   it('normalizes character gender to the supported enum labels', () => {

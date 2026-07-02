@@ -10,7 +10,6 @@ export type {
   CharacterForm,
   CharacterProfileFieldDefinition,
   CharacterProfileFieldKey,
-  CharacterProfileStatus,
   ProfileFieldSchema,
 } from './story-character-profile-model';
 export {
@@ -20,12 +19,10 @@ export {
   createAssistantProfile,
   createCharacterAttributes,
   createCharacterForm,
-  describeProfileStatus,
   describeVisibility,
   filterProfileFieldDefinitionsByGender,
   getSourceNodeId,
   profileFieldDefinitions,
-  profileStatusOptions,
   sortProfileFields,
 } from './story-character-profile-model';
 export type {

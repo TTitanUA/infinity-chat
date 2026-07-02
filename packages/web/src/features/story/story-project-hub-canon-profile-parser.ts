@@ -143,7 +143,6 @@ function createExtractedCanonAttributes(
 ): StoryLayerProfileAttributes {
   const attributes: StoryLayerProfileAttributes = {
     name: normalizeInlineText(fact.name),
-    profileStatus: 'candidate',
     sourceNodeId: normalizeInlineText(fact.sourceNodeId),
     storyCanonProfileVersion: 1,
   };

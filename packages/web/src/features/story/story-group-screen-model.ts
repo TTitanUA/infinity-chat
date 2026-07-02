@@ -6,7 +6,6 @@ import type { GroupProfilePatchToolCall } from './story-group-assistant-tools';
 export type GroupEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
-export type GroupProfileStatus = 'candidate' | 'confirmed' | 'draft';
 export type GroupProfileFieldKey = string;
 
 export type GroupAttributesDraft = {
@@ -17,7 +16,6 @@ export type GroupAttributesDraft = {
   readonly relations_summary: string;
   readonly role: string;
   readonly rules: string;
-  readonly status: GroupProfileStatus;
   readonly type: string;
 } & Record<string, string>;
 
@@ -53,18 +51,7 @@ export type GroupProfileProposalChange = {
   readonly previousValue: string;
 };
 
-export type GroupProposalField =
-  | 'name'
-  | 'status'
-  | 'summary'
-  | 'visibility'
-  | GroupProfileFieldKey;
-
-export const profileStatusOptions = [
-  { id: 'draft', label: 'Черновик' },
-  { id: 'candidate', label: 'Кандидат' },
-  { id: 'confirmed', label: 'Подтверждено' },
-] satisfies readonly { readonly id: GroupProfileStatus; readonly label: string }[];
+export type GroupProposalField = 'name' | 'summary' | 'visibility' | GroupProfileFieldKey;
 
 const groupProfileFieldKeys = [
   'type',
@@ -192,7 +179,6 @@ export function createAssistantProfile(
         .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
-    status: form.attributes.status,
     visibility: form.visibility,
   };
 }
@@ -223,12 +209,6 @@ export function createGroupProfileProposal(
     label: 'Видимость',
     nextValue: normalizeVisibilityPatch(patch.visibility),
     previousValue: form.visibility,
-  });
-  addProposalChange(changes, {
-    field: 'status',
-    label: 'Статус',
-    nextValue: normalizeProfileStatusPatch(patch.status),
-    previousValue: form.attributes.status,
   });
 
   if (patch.profile !== undefined) {
@@ -270,12 +250,6 @@ export function applyGroupProposalChange(
     return visibility === undefined ? form : { ...form, visibility };
   }
 
-  if (change.field === 'status') {
-    const status = normalizeProfileStatusPatch(change.nextValue);
-
-    return status === undefined ? form : { ...form, attributes: { ...form.attributes, status } };
-  }
-
   if (isGroupProfileFieldKey(change.field)) {
     return {
       ...form,
@@ -304,7 +278,6 @@ export function createGroupAttributes({
   const attributes: Record<string, JsonValue> = {
     ...existing,
     name,
-    profileStatus: draft.status,
     sourceNodeId,
     storyGroupProfileVersion: 1,
   };
@@ -331,6 +304,10 @@ export function createGroupAttributes({
       delete attributes[key];
     }
   });
+
+  // Статусная модель сущностей снесена из UI: легаси-ключи статуса из БД не тащим в сохранение.
+  delete attributes.profileStatus;
+  delete attributes.status;
 
   return attributes;
 }
@@ -364,10 +341,6 @@ export function createGroupAssistantChatKey(groupId: string): string {
     .replace(/^-+|-+$/g, '');
 
   return `story-group-${normalized || 'entity'}`;
-}
-
-export function describeProfileStatus(status: GroupProfileStatus): string {
-  return profileStatusOptions.find((option) => option.id === status)?.label ?? status;
 }
 
 export function describeVisibility(visibility: StoryEntityVisibility): string {
@@ -406,7 +379,6 @@ function normalizeGroupAttributes(value: JsonValue): GroupAttributesDraft {
     relations_summary: getRecordString(record, 'relations_summary'),
     role: getRecordString(record, 'role'),
     rules: getRecordString(record, 'rules'),
-    status: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
     type: getRecordString(record, 'type'),
   };
 
@@ -448,38 +420,6 @@ function addProposalChange(
     nextValue: normalizedNext,
     previousValue,
   });
-}
-
-function normalizeProfileStatus(value: string): GroupProfileStatus {
-  if (value === 'confirmed') {
-    return 'confirmed';
-  }
-
-  if (value === 'draft') {
-    return 'draft';
-  }
-
-  return 'candidate';
-}
-
-function normalizeProfileStatusPatch(value: string | undefined): GroupProfileStatus | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'candidate' || value === 'Кандидат') {
-    return 'candidate';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return undefined;
 }
 
 function normalizeVisibilityPatch(value: string | undefined): StoryEntityVisibility | undefined {

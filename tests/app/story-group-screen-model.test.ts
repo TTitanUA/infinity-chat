@@ -42,10 +42,12 @@ describe('story group screen model', () => {
       attributes: {
         members_summary: 'Анна; Марта',
         rules: 'true',
-        status: 'confirmed',
         type: 'community',
       },
     });
+    // Статусная модель сущностей снесена: легаси profileStatus из БД не попадает в драфт формы.
+    expect(form.attributes).not.toHaveProperty('status');
+    expect(form.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('builds active assistant profile fields from enabled codex field schemas', () => {
@@ -124,9 +126,9 @@ describe('story group screen model', () => {
       id: 'group-node-1',
       name: 'Соседи у дороги',
       refSlug: 'GR_NEIGHBORS_1',
-      status: 'confirmed',
       visibility: 'assistant-visible',
     });
+    expect(profile).not.toHaveProperty('status');
     expect(profile.profile).toEqual({ role: 'давление на героиню' });
     expect(profile.fields).toEqual([
       expect.objectContaining({ key: 'role', includeInContext: true }),
@@ -153,7 +155,6 @@ describe('story group screen model', () => {
             conflicts: 'не менять',
             role: 'давят на Анну',
           },
-          status: 'Подтверждено',
           visibility: 'private',
         },
         summary: 'Уточнить группу.',
@@ -169,7 +170,6 @@ describe('story group screen model', () => {
       expect.arrayContaining([
         expect.objectContaining({ field: 'name', nextValue: 'Соседи у дороги' }),
         expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
-        expect.objectContaining({ field: 'status', nextValue: 'confirmed' }),
         expect.objectContaining({ field: 'role', nextValue: 'давят на Анну' }),
         expect.objectContaining({ field: 'conflicts', nextValue: 'не менять' }),
       ]),
@@ -184,7 +184,6 @@ describe('story group screen model', () => {
       attributes: {
         conflicts: 'не менять',
         role: 'давят на Анну',
-        status: 'confirmed',
       },
     });
   });
@@ -206,14 +205,18 @@ describe('story group screen model', () => {
           conflicts: '',
           role: '  держат слухи деревни  ',
         },
-        existingAttributes: { legacy: 'keep', conflicts: 'remove me' },
+        existingAttributes: {
+          legacy: 'keep',
+          conflicts: 'remove me',
+          // Легаси-ключ статусной модели: сериализация не должна переписывать его в сохранение.
+          profileStatus: 'candidate',
+        },
         name: 'Соседи у дороги',
         sourceNodeId: 'group-node-1',
       }),
     ).toEqual({
       legacy: 'keep',
       name: 'Соседи у дороги',
-      profileStatus: 'candidate',
       role: 'держат слухи деревни',
       sourceNodeId: 'group-node-1',
       storyGroupProfileVersion: 1,

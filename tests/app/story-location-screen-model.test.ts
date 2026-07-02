@@ -44,10 +44,12 @@ describe('story location screen model', () => {
         function: 'убежище',
         inhabitants: '',
         rules: 'true',
-        status: 'confirmed',
         visual: 'деревянный фасад; заросший сад',
       },
     });
+    // Статусная модель сущностей снесена: легаси profileStatus из БД не попадает в драфт формы.
+    expect(form.attributes).not.toHaveProperty('status');
+    expect(form.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('builds active assistant profile fields from enabled codex field schemas', () => {
@@ -126,9 +128,9 @@ describe('story location screen model', () => {
       id: 'map-node-1',
       name: 'Дом с мезонином',
       refSlug: 'LC_DOM_1',
-      status: 'confirmed',
       visibility: 'assistant-visible',
     });
+    expect(profile).not.toHaveProperty('status');
     expect(profile.profile).toEqual({ visual: 'желтые окна' });
     expect(profile.fields).toEqual([
       expect.objectContaining({ key: 'visual', includeInContext: true }),
@@ -155,7 +157,6 @@ describe('story location screen model', () => {
             secrets: 'не менять',
             visual: 'темные окна; красная дверь',
           },
-          status: 'Подтверждено',
           visibility: 'private',
         },
         summary: 'Уточнить локацию.',
@@ -171,7 +172,6 @@ describe('story location screen model', () => {
       expect.arrayContaining([
         expect.objectContaining({ field: 'name', nextValue: 'Дом у дороги' }),
         expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
-        expect.objectContaining({ field: 'status', nextValue: 'confirmed' }),
         expect.objectContaining({ field: 'visual', nextValue: 'темные окна; красная дверь' }),
         expect.objectContaining({ field: 'secrets', nextValue: 'не менять' }),
       ]),
@@ -184,7 +184,6 @@ describe('story location screen model', () => {
       label: 'Дом у дороги',
       visibility: 'private',
       attributes: {
-        status: 'confirmed',
         secrets: 'не менять',
         visual: 'темные окна; красная дверь',
       },
@@ -208,14 +207,18 @@ describe('story location screen model', () => {
           secrets: '',
           visual: '  новые окна  ',
         },
-        existingAttributes: { legacy: 'keep', secrets: 'remove me' },
+        existingAttributes: {
+          legacy: 'keep',
+          secrets: 'remove me',
+          // Легаси-ключ статусной модели: сериализация не должна переписывать его в сохранение.
+          profileStatus: 'candidate',
+        },
         name: 'Дом у дороги',
         sourceNodeId: 'map-node-1',
       }),
     ).toEqual({
       legacy: 'keep',
       name: 'Дом у дороги',
-      profileStatus: 'candidate',
       sourceNodeId: 'map-node-1',
       storyLocationProfileVersion: 1,
       visual: 'новые окна',

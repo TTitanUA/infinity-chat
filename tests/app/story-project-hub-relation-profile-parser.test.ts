@@ -48,7 +48,6 @@ describe('story-project-hub-relation-profile-parser', () => {
     expect(normalized).toEqual({
       attributes: {
         // Only summary is stored; a model's stray dynamics is salvaged into it.
-        profileStatus: 'candidate',
         sourceNodeId: 'candidate-relation-1',
         storyRelationProfileVersion: 1,
         summary: 'Дом задает летнюю базу Ники.',
@@ -142,7 +141,6 @@ describe('story-project-hub-relation-profile-parser', () => {
     expect(normalized).toMatchObject({
       attributes: {
         // Sparse profile stores no summary attribute; the card summary falls back to candidate evidence.
-        profileStatus: 'candidate',
         sourceNodeId: 'candidate-relation-1',
         storyRelationProfileVersion: 1,
       },
@@ -152,6 +150,7 @@ describe('story-project-hub-relation-profile-parser', () => {
       summary: 'Текст прямо связывает Нику и дом.',
       targetEntityId: 'location-house',
     });
+    expect(normalized?.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('keeps the candidate relation type when normalization repeats only endpoint labels', () => {

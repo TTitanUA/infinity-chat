@@ -234,7 +234,6 @@ function createExtractedRelationAttributes(
   fallbackCandidate: RelationExtractionCandidate,
 ): StoryLayerProfileAttributes {
   const attributes: StoryLayerProfileAttributes = {
-    profileStatus: 'candidate',
     sourceNodeId: fallbackCandidate.id,
     storyRelationProfileVersion: 1,
   };

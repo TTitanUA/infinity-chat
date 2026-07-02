@@ -7,7 +7,6 @@ export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
-export type LocationProfileStatus = 'candidate' | 'confirmed' | 'draft';
 export type LocationProfileFieldKey = string;
 
 export type LocationAttributesDraft = {
@@ -21,7 +20,6 @@ export type LocationAttributesDraft = {
   readonly relations_summary: string;
   readonly rules: string;
   readonly secrets: string;
-  readonly status: LocationProfileStatus;
   readonly type: string;
   readonly visual: string;
 } & Record<string, string>;
@@ -58,18 +56,7 @@ export type LocationProfileProposalChange = {
   readonly previousValue: string;
 };
 
-export type LocationProposalField =
-  | 'name'
-  | 'status'
-  | 'summary'
-  | 'visibility'
-  | LocationProfileFieldKey;
-
-export const profileStatusOptions = [
-  { id: 'draft', label: 'Черновик' },
-  { id: 'candidate', label: 'Кандидат' },
-  { id: 'confirmed', label: 'Подтверждено' },
-] satisfies readonly { readonly id: LocationProfileStatus; readonly label: string }[];
+export type LocationProposalField = 'name' | 'summary' | 'visibility' | LocationProfileFieldKey;
 
 const locationProfileFieldKeys = [
   'access',
@@ -221,7 +208,6 @@ export function createAssistantProfile(
         .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
-    status: form.attributes.status,
     visibility: form.visibility,
   };
 }
@@ -252,12 +238,6 @@ export function createLocationProfileProposal(
     label: 'Видимость',
     nextValue: normalizeVisibilityPatch(patch.visibility),
     previousValue: form.visibility,
-  });
-  addProposalChange(changes, {
-    field: 'status',
-    label: 'Статус',
-    nextValue: normalizeProfileStatusPatch(patch.status),
-    previousValue: form.attributes.status,
   });
 
   if (patch.profile !== undefined) {
@@ -299,12 +279,6 @@ export function applyLocationProposalChange(
     return visibility === undefined ? form : { ...form, visibility };
   }
 
-  if (change.field === 'status') {
-    const status = normalizeProfileStatusPatch(change.nextValue);
-
-    return status === undefined ? form : { ...form, attributes: { ...form.attributes, status } };
-  }
-
   if (isLocationProfileFieldKey(change.field)) {
     return {
       ...form,
@@ -333,7 +307,6 @@ export function createLocationAttributes({
   const attributes: Record<string, JsonValue> = {
     ...existing,
     name,
-    profileStatus: draft.status,
     sourceNodeId,
     storyLocationProfileVersion: 1,
   };
@@ -360,6 +333,10 @@ export function createLocationAttributes({
       delete attributes[key];
     }
   });
+
+  // Статусная модель сущностей снесена из UI: легаси-ключи статуса из БД не тащим в сохранение.
+  delete attributes.profileStatus;
+  delete attributes.status;
 
   return attributes;
 }
@@ -393,10 +370,6 @@ export function createLocationAssistantChatKey(locationId: string): string {
     .replace(/^-+|-+$/g, '');
 
   return `story-location-${normalized || 'entity'}`;
-}
-
-export function describeProfileStatus(status: LocationProfileStatus): string {
-  return profileStatusOptions.find((option) => option.id === status)?.label ?? status;
 }
 
 export function describeVisibility(visibility: StoryEntityVisibility): string {
@@ -438,7 +411,6 @@ function normalizeLocationAttributes(value: JsonValue): LocationAttributesDraft 
     relations_summary: getRecordString(record, 'relations_summary'),
     rules: getRecordString(record, 'rules'),
     secrets: getRecordString(record, 'secrets'),
-    status: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
     type: getRecordString(record, 'type'),
     visual: getRecordString(record, 'visual'),
   };
@@ -481,38 +453,6 @@ function addProposalChange(
     nextValue: normalizedNext,
     previousValue,
   });
-}
-
-function normalizeProfileStatus(value: string): LocationProfileStatus {
-  if (value === 'confirmed') {
-    return 'confirmed';
-  }
-
-  if (value === 'draft') {
-    return 'draft';
-  }
-
-  return 'candidate';
-}
-
-function normalizeProfileStatusPatch(value: string | undefined): LocationProfileStatus | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'candidate' || value === 'Кандидат') {
-    return 'candidate';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return undefined;
 }
 
 function normalizeVisibilityPatch(value: string | undefined): StoryEntityVisibility | undefined {

@@ -45,19 +45,20 @@ describe('story canon screen model', () => {
         extras: 'тихий ритуал',
         fact: 'Цель обряда — привязать Алину к деревне.',
         implications: 'ограничивает отъезд',
-        profileStatus: 'confirmed',
         scope: 'семья; деревня',
         source: 'черновик',
         status: 'секрет',
       },
     });
+    // Статусная модель сущностей снесена: легаси profileStatus из БД не попадает в драфт формы.
+    expect(form.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('defaults the canon status to "принято" when missing', () => {
     const form = createCanonForm(canonEntity({ attributes: { name: 'Новый факт' } }));
 
     expect(form.attributes.status).toBe('принято');
-    expect(form.attributes.profileStatus).toBe('candidate');
+    expect(form.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('builds active profile fields from enabled codex field schemas and skips the name field', () => {
@@ -124,6 +125,8 @@ describe('story canon screen model', () => {
           extras: 'remove me',
           fact: 'remove me',
           legacy: 'keep',
+          // Легаси-ключ статусной модели: сериализация не должна переписывать его в сохранение.
+          profileStatus: 'confirmed',
         },
         name: 'Цель обряда',
         sourceNodeId: 'canon-node-1',
@@ -132,7 +135,6 @@ describe('story canon screen model', () => {
       fact: 'новый факт',
       legacy: 'keep',
       name: 'Цель обряда',
-      profileStatus: 'draft',
       scope: 'семья',
       sourceNodeId: 'canon-node-1',
       status: 'секрет',

@@ -10,7 +10,6 @@ export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type StorylineEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
-export type StorylineProfileStatus = 'candidate' | 'confirmed' | 'draft';
 export type StorylineProfileFieldKey = string;
 
 export type StorylineAttributesDraft = {
@@ -23,7 +22,6 @@ export type StorylineAttributesDraft = {
   readonly resolution_options: string;
   readonly stakes: string;
   readonly state: string;
-  readonly status: StorylineProfileStatus;
 } & Record<string, string>;
 
 export type StorylineProfileFieldDefinition = {  readonly description: string;
@@ -44,12 +42,6 @@ export type StorylineForm = {
   readonly summary: string;
   readonly visibility: StoryEntityVisibility;
 };
-
-export const profileStatusOptions = [
-  { id: 'draft', label: 'Черновик' },
-  { id: 'candidate', label: 'Кандидат' },
-  { id: 'confirmed', label: 'Подтверждено' },
-] satisfies readonly { readonly id: StorylineProfileStatus; readonly label: string }[];
 
 export const storylineStateOptions = [
   'черновик',
@@ -171,14 +163,20 @@ export function createStorylineAttributes({
   readonly name: string;
   readonly sourceNodeId: string;
 }): Record<string, JsonValue> {
-  return buildStoryEntityAttributes({
+  const attributes = buildStoryEntityAttributes({
     draft,
     existingAttributes,
     name,
-    profileStatus: draft.status,
+    profileStatus: '',
     sourceNodeId,
     config: storyStorylineAttributeBuildConfig,
   });
+
+  // Статусная модель сущностей снесена из UI: shared-билдер всё ещё требует profileStatus на
+  // входе, поэтому передаём заглушку и удаляем ключ из результата (легаси в БД не переписываем).
+  delete attributes.profileStatus;
+
+  return attributes;
 }
 
 export function findStorylineEntity(
@@ -200,10 +198,6 @@ export function sortProfileFields(
     .sort(
       (left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label),
     );
-}
-
-export function describeProfileStatus(status: StorylineProfileStatus): string {
-  return profileStatusOptions.find((option) => option.id === status)?.label ?? status;
 }
 
 export function describeVisibility(visibility: StoryEntityVisibility): string {
@@ -252,7 +246,6 @@ function normalizeStorylineAttributes(value: JsonValue | undefined): StorylineAt
       getRecordString(record, 'resolutionHint'),
     stakes: getRecordString(record, 'stakes'),
     state: getRecordString(record, 'state') || getRecordString(record, 'status') || 'черновик',
-    status: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
   };
 
   Object.entries(record).forEach(([key, value]) => {
@@ -264,18 +257,6 @@ function normalizeStorylineAttributes(value: JsonValue | undefined): StorylineAt
   });
 
   return normalized;
-}
-
-function normalizeProfileStatus(value: string): StorylineProfileStatus {
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return 'candidate';
 }
 
 function isKnownStorylineProfileFieldKey(value: string): boolean {

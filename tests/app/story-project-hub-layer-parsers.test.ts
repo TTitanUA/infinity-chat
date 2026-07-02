@@ -153,9 +153,9 @@ describe('story-project-hub-layer-parsers', () => {
       age: '14 лет',
       appearance: 'карие глаза; темные волосы',
       name: 'Ника',
-      profileStatus: 'candidate',
       secret_note: 'знает про люк',
     });
+    expect(normalized?.attributes).not.toHaveProperty('profileStatus');
     expect(normalized?.attributes).not.toHaveProperty('clothing');
   });
 
@@ -183,8 +183,8 @@ describe('story-project-hub-layer-parsers', () => {
       favorite_color: 'нежно-голубой',
       gender: 'Женщина',
       name: 'Алиса',
-      profileStatus: 'candidate',
     });
+    expect(normalized?.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('pins group and storyline profiles to selected fallback candidates', () => {

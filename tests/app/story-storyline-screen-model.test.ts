@@ -48,9 +48,11 @@ describe('story storyline screen model', () => {
         related_entities: 'Анна; Макс',
         resolution_options: 'примирение; открытый разрыв',
         state: 'спорная',
-        status: 'confirmed',
       },
     });
+    // Статусная модель сущностей снесена: легаси profileStatus из БД не попадает в драфт формы.
+    expect(form.attributes).not.toHaveProperty('status');
+    expect(form.attributes).not.toHaveProperty('profileStatus');
   });
 
   it('builds active profile fields from enabled codex field schemas', () => {
@@ -134,6 +136,8 @@ describe('story storyline screen model', () => {
           conflict: 'legacy conflict',
           extras: 'remove me',
           legacy: 'keep',
+          // Легаси-ключ статусной модели: сериализация не должна переписывать его в сохранение.
+          profileStatus: 'confirmed',
           progression: 'legacy progression',
           resolution_hint: 'legacy resolution',
           role: 'legacy role',
@@ -146,7 +150,6 @@ describe('story storyline screen model', () => {
       engine: 'новое давление',
       legacy: 'keep',
       name: 'Доверие семьи',
-      profileStatus: 'draft',
       sourceNodeId: 'storyline-node-1',
       state: 'черновик',
       storyLineProfileVersion: 2,

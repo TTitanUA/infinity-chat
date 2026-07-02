@@ -19,7 +19,6 @@ export type LocationProfilePatch = {
   readonly description?: string;
   readonly name?: string;
   readonly profile?: Readonly<Record<string, string>>;
-  readonly status?: string;
   readonly visibility?: string;
 };
 
@@ -112,13 +111,11 @@ function readLocationProfilePatchToolCall(value: unknown): LocationProfilePatchT
     readString(patchValue.locationSummary) ??
     readString(patchValue.summaryText);
   const name = readString(patchValue.name);
-  const status = readString(patchValue.status) ?? readString(patchValue.profileStatus);
   const visibility = readString(patchValue.visibility);
   const patch: LocationProfilePatch = {
     ...(description === null ? {} : { description }),
     ...(name === null ? {} : { name }),
     ...(Object.keys(profileRecord).length === 0 ? {} : { profile: profileRecord }),
-    ...(status === null ? {} : { status }),
     ...(visibility === null ? {} : { visibility }),
   };
 
@@ -126,7 +123,6 @@ function readLocationProfilePatchToolCall(value: unknown): LocationProfilePatchT
     patch.description === undefined &&
     patch.name === undefined &&
     patch.profile === undefined &&
-    patch.status === undefined &&
     patch.visibility === undefined
   ) {
     return null;

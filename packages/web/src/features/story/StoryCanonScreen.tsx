@@ -18,17 +18,14 @@ import {
   createActiveProfileFieldDefinitions,
   createCanonAttributes,
   createCanonForm,
-  describeProfileStatus,
   describeVisibility,
   findCanonEntity,
   getErrorMessage,
   getSourceNodeId,
-  profileStatusOptions,
   sortProfileFields,
   type CanonAttributesDraft,
   type CanonEntity,
   type CanonForm,
-  type CanonProfileStatus,
   type ProfileFieldSchema,
   type StoryProject,
 } from './story-canon-screen-model';
@@ -373,24 +370,6 @@ export function StoryCanonScreen({
             </div>
             <div className={styles.twoColumns}>
               <label className={styles.field}>
-                <span>Статус профиля</span>
-                <select
-                  aria-label="Статус профиля"
-                  onChange={(event) =>
-                    updateAttributes({
-                      profileStatus: event.currentTarget.value as CanonProfileStatus,
-                    })
-                  }
-                  value={form.attributes.profileStatus}
-                >
-                  {profileStatusOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={styles.field}>
                 <span>Видимость</span>
                 <select
                   aria-label="Видимость"
@@ -463,10 +442,6 @@ export function StoryCanonScreen({
             </span>
             <h2>Редактор факта канона</h2>
             <dl className={styles.summaryList}>
-              <SummaryRow
-                label="Статус профиля"
-                value={describeProfileStatus(form.attributes.profileStatus)}
-              />
               <SummaryRow label="Статус" value={form.attributes.status || 'не задано'} />
               <SummaryRow label="Область" value={form.attributes.scope || 'не задано'} />
               <SummaryRow label="Видимость" value={describeVisibility(form.visibility)} />

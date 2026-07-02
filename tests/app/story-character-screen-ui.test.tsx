@@ -149,7 +149,8 @@ describe('story character screen UI', () => {
     );
 
     expect(screen.getByRole('complementary', { name: 'Сводка персонажа' })).toBeInTheDocument();
-    expect(screen.getByText('Подтверждено')).toBeInTheDocument();
+    // Статусная модель сущностей снесена: строки «Статус» больше нет в сводке.
+    expect(screen.queryByText('Подтверждено')).toBeNull();
     expect(screen.getByText('Видно игроку')).toBeInTheDocument();
     expect(screen.getByText('Агент включен')).toBeInTheDocument();
     expect(screen.getByText('Анна (CH_ANNA_1) -> Макс (CH_MAX_1)')).toBeInTheDocument();

@@ -11,7 +11,7 @@ import type { StoryCodexEntity } from '@features/story/story-project-hub-map-mod
 import type { StoryMapLoadState } from '@features/story/story-project-hub-map-state';
 
 const profile = (overrides: Partial<StoryHubLayerProfile> = {}): StoryHubLayerProfile => ({
-  attributes: { name: 'Алиса', profileStatus: 'candidate' },
+  attributes: { name: 'Алиса' },
   candidateId: 'candidate-alice',
   label: 'Алиса',
   profileProse: 'Алиса держит конфликт сцены.',

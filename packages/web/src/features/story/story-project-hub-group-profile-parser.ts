@@ -145,7 +145,6 @@ function createExtractedGroupAttributes(
 ): StoryLayerProfileAttributes {
   const attributes: StoryLayerProfileAttributes = {
     name: normalizeInlineText(group.name),
-    profileStatus: 'candidate',
     sourceNodeId: normalizeInlineText(group.sourceNodeId),
     storyGroupProfileVersion: 1,
   };

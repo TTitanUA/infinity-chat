@@ -6,7 +6,6 @@ import type { StoryHubRelationProfile } from '@features/story/story-project-hub-
 const profile = (overrides: Partial<StoryHubRelationProfile> = {}): StoryHubRelationProfile => ({
   attributes: {
     dynamics: 'забота и постоянное ворчание',
-    profileStatus: 'candidate',
     tension: 'семейные тайны не проговариваются',
   },
   candidateId: 'relation-grandma-grandpa',
@@ -43,7 +42,7 @@ describe('story-project-hub-relation-profile-persistence', () => {
     const selectedProfiles = [
       profile(),
       profile({
-        attributes: { dynamics: 'детская команда', profileStatus: 'candidate' },
+        attributes: { dynamics: 'детская команда' },
         candidateId: 'relation-maxim-alina',
         label: 'Максим и Алина',
         profileProse: 'Брат и сестра спорят, но прикрывают друг друга.',
@@ -84,7 +83,6 @@ describe('story-project-hub-relation-profile-persistence', () => {
     expect(createRelation).toHaveBeenNthCalledWith(1, {
       attributes: {
         dynamics: 'забота и постоянное ворчание',
-        profileStatus: 'candidate',
         tension: 'семейные тайны не проговариваются',
       },
       projectId: 'project-1',
@@ -96,7 +94,7 @@ describe('story-project-hub-relation-profile-persistence', () => {
     expect(createRelation).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        attributes: { dynamics: 'детская команда', profileStatus: 'candidate' },
+        attributes: { dynamics: 'детская команда' },
         projectId: 'project-1',
         reachJson: { all: true, holders: [] },
         relationType: 'брат и сестра',

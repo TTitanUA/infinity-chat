@@ -14,16 +14,13 @@ import {
 import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
-  describeProfileStatus,
   describeVisibility,
-  profileStatusOptions,
   type LocationAttributesDraft,
   type LocationEntity,
   type LocationForm,
   type LocationProfileFieldDefinition,
   type LocationProfileProposal,
   type LocationProfileProposalChange,
-  type LocationProfileStatus,
   type LocationProposalField,
 } from './story-location-screen-model';
 
@@ -88,25 +85,6 @@ export function StoryLocationScreenContent({
             </label>
           </div>
           <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Статус</span>
-              <select
-                aria-label="Статус"
-                onChange={(event) =>
-                  onAttributesChange({
-                    status: event.currentTarget.value as LocationProfileStatus,
-                  })
-                }
-                value={form.attributes.status}
-              >
-                {profileStatusOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {renderInlineProposal('status')}
-            </label>
             <label className={styles.field}>
               <span>Видимость</span>
               <select
@@ -237,7 +215,6 @@ export function LocationSummarySidebar({
         </span>
         <h2>{screenTitle}</h2>
         <dl className={styles.summaryList}>
-          <SummaryRow label="Статус" value={describeProfileStatus(form.attributes.status)} />
           <SummaryRow label="Тип" value={form.attributes.type || 'не задано'} />
           <SummaryRow label="Функция" value={form.attributes.function || 'не задано'} />
           <SummaryRow label="Видимость" value={describeVisibility(form.visibility)} />

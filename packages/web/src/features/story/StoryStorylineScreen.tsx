@@ -17,12 +17,10 @@ import {
   createActiveProfileFieldDefinitions,
   createStorylineAttributes,
   createStorylineForm,
-  describeProfileStatus,
   describeVisibility,
   findStorylineEntity,
   getErrorMessage,
   getSourceNodeId,
-  profileStatusOptions,
   sortProfileFields,
   storylineStateOptions,
   type ProfileFieldSchema,
@@ -30,7 +28,6 @@ import {
   type StorylineAttributesDraft,
   type StorylineEntity,
   type StorylineForm,
-  type StorylineProfileStatus,
 } from './story-storyline-screen-model';
 
 type LoadStatus = 'error' | 'loaded' | 'loading' | 'not-found' | 'template-required';
@@ -367,24 +364,6 @@ export function StoryStorylineScreen({
             </div>
             <div className={styles.twoColumns}>
               <label className={styles.field}>
-                <span>Статус профиля</span>
-                <select
-                  aria-label="Статус профиля"
-                  onChange={(event) =>
-                    updateAttributes({
-                      status: event.currentTarget.value as StorylineProfileStatus,
-                    })
-                  }
-                  value={form.attributes.status}
-                >
-                  {profileStatusOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={styles.field}>
                 <span>Видимость</span>
                 <select
                   aria-label="Видимость"
@@ -457,10 +436,6 @@ export function StoryStorylineScreen({
             </span>
             <h2>Редактор линии истории</h2>
             <dl className={styles.summaryList}>
-              <SummaryRow
-                label="Статус профиля"
-                value={describeProfileStatus(form.attributes.status)}
-              />
               <SummaryRow label="Состояние" value={form.attributes.state || 'не задано'} />
               <SummaryRow label="Движок" value={form.attributes.engine || 'не задано'} />
               <SummaryRow label="Видимость" value={describeVisibility(form.visibility)} />

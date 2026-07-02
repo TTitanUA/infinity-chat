@@ -90,7 +90,6 @@ export type StoryCharacterAssistantProfile = {
   readonly name: string;
   readonly profile: Readonly<Record<string, string>>;
   readonly refSlug: string;
-  readonly status: string;
   readonly visibility: string;
 };
 
@@ -642,7 +641,6 @@ function flattenProfileForPrompt(profile: StoryCharacterAssistantProfile): Recor
     refSlug: profile.refSlug,
     name: profile.name,
     description: profile.description,
-    status: profile.status,
     importance: profile.importance,
     visibility: profile.visibility,
     ...profile.profile,
@@ -672,7 +670,6 @@ function createCharacterToolExample(
     summary: 'короткое описание',
     name: '...',
     description: '...',
-    status: 'draft|candidate|confirmed',
     importance: '0-5',
     visibility: 'assistant-visible|user-visible|private',
     fieldVisibility: { goals: 'private' },
@@ -714,7 +711,6 @@ function createGroupToolExample(
     summary: 'короткое описание',
     name: '...',
     description: '...',
-    status: 'draft|candidate|confirmed',
     visibility: 'assistant-visible|user-visible|private',
     ...editableFieldExample,
   });
@@ -732,7 +728,6 @@ function createLocationToolExample(
     summary: 'короткое описание',
     name: '...',
     description: '...',
-    status: 'draft|candidate|confirmed',
     visibility: 'assistant-visible|user-visible|private',
     ...editableFieldExample,
   });

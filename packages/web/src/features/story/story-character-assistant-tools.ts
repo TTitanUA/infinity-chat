@@ -27,7 +27,6 @@ export type CharacterProfilePatch = {
   // Ф6: per-attribute видимость, которую ассистент может предложить вместе со значениями (T1).
   // Раньше ассистент управлял только видимостью сущности целиком — свежий секрет оставался public.
   readonly fieldVisibility?: Readonly<Record<string, CharacterFieldVisibility>>;
-  readonly status?: string;
   readonly visibility?: string;
 };
 
@@ -323,7 +322,6 @@ function readCharacterProfilePatchToolCall(value: unknown): CharacterProfilePatc
     readString(patchValue.summaryText);
   const importance = readScalarString(patchValue.importance);
   const name = readString(patchValue.name);
-  const status = readString(patchValue.status) ?? readString(patchValue.profileStatus);
   const visibility = readString(patchValue.visibility);
   const fieldVisibility = readFieldVisibilityMap(patchValue);
   const patch: CharacterProfilePatch = {
@@ -332,7 +330,6 @@ function readCharacterProfilePatchToolCall(value: unknown): CharacterProfilePatc
     ...(name === null ? {} : { name }),
     ...(Object.keys(profileRecord).length === 0 ? {} : { profile: profileRecord }),
     ...(fieldVisibility === null ? {} : { fieldVisibility }),
-    ...(status === null ? {} : { status }),
     ...(visibility === null ? {} : { visibility }),
   };
 
@@ -342,7 +339,6 @@ function readCharacterProfilePatchToolCall(value: unknown): CharacterProfilePatc
     patch.name === undefined &&
     patch.profile === undefined &&
     patch.fieldVisibility === undefined &&
-    patch.status === undefined &&
     patch.visibility === undefined
   ) {
     return null;

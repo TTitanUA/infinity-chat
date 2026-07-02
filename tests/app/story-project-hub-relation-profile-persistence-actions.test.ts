@@ -12,7 +12,6 @@ import type { StoryMapLoadState } from '@features/story/story-project-hub-map-st
 const profile = (overrides: Partial<StoryHubRelationProfile> = {}): StoryHubRelationProfile => ({
   attributes: {
     dynamics: 'поддержка через споры',
-    profileStatus: 'candidate',
   },
   candidateId: 'relation-maxim-alina',
   label: 'Максим и Алина',

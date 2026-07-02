@@ -138,7 +138,6 @@ function createExtractedCharacterAttributes(
 ): StoryLayerProfileAttributes {
   const attributes: StoryLayerProfileAttributes = {
     name: normalizeInlineText(character.name),
-    profileStatus: 'candidate',
   };
   const fieldEnabled = createProfileFieldEnabledChecker(profileFields, isCoreCharacterAttributeKey);
 

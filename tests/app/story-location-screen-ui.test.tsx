@@ -83,7 +83,8 @@ describe('story location screen UI', () => {
 
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(summary).toBeInTheDocument();
-    expect(within(summary).getByText('Черновик')).toBeInTheDocument();
+    // Статусная модель сущностей снесена: строки «Статус» больше нет в сводке.
+    expect(within(summary).queryByText('Черновик')).toBeNull();
     expect(within(summary).getByText('убежище')).toBeInTheDocument();
     expect(within(summary).getByText('Видно пользователю')).toBeInTheDocument();
     expect(within(summary).getByText('Анна прячет здесь письма.')).toBeInTheDocument();

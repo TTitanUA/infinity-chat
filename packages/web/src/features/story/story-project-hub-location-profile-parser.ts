@@ -134,7 +134,6 @@ function createExtractedLocationAttributes(
 ): StoryLayerProfileAttributes {
   const attributes: StoryLayerProfileAttributes = {
     name: normalizeInlineText(location.name),
-    profileStatus: 'candidate',
   };
   const fieldEnabled = createProfileFieldEnabledChecker(profileFields);
 
