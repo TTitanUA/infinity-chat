@@ -11,6 +11,7 @@ import {
   createProfileFieldFormWithFieldType,
   createProfileFieldKeySuggestion,
   defaultVisibilityOptions,
+  fieldGroupOptions,
   fieldTypeOptions,
   genderScopeOptions,
   getProfileFieldsErrorMessage,
@@ -23,6 +24,7 @@ import {
   type NewProfileFieldSettingsForm,
   type StoryProfileField,
 } from './story-profile-fields-screen-model';
+import type { StoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 import { applyProfileFieldCreateProposalToForm } from './story-profile-field-assistant-tools';
 import type { ProfileFieldCreateToolCall } from './story-profile-field-assistant-tools';
 import {
@@ -533,6 +535,32 @@ export function StoryProfileFieldCreateScreen({
                     </option>
                   ))}
                 </select>
+              </label>
+            ) : null}
+            {normalizedKindId === 'character' ? (
+              <label className={styles.formField}>
+                <span>Группа в вики</span>
+                <select
+                  onChange={(event) => {
+                    const value = event.currentTarget.value as StoryProfileFieldGroupKey | '';
+
+                    setNewFieldForm((current) => ({
+                      ...current,
+                      group: value,
+                    }));
+                  }}
+                  value={newFieldForm.group}
+                >
+                  {fieldGroupOptions.map((option) => (
+                    <option key={option.value || 'auto'} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <small className={styles.fieldHint}>
+                  В какую секцию вики-страницы персонажа попадёт это поле. «Авто» распределяет по
+                  ключу поля, иначе — в «Заметки».
+                </small>
               </label>
             ) : null}
             <label className={styles.formField}>

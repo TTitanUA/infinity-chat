@@ -60,6 +60,7 @@ export function libraryTemplateToProfileFieldForm(
     description: form.description,
     fieldType: form.fieldType,
     genderScope: form.genderScope,
+    group: form.group,
     includeInContext: form.includeInContext,
     isRequired: form.isRequired,
     key: form.key,

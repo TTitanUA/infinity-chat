@@ -51,6 +51,10 @@ export function projectStoryCharacterPath(projectId: string, characterId: string
   return `/projects/${projectId}/story/characters/${characterId}`;
 }
 
+export function projectStoryCharacterWikiPath(projectId: string, characterId: string): string {
+  return `/projects/${projectId}/story/characters/${characterId}/wiki`;
+}
+
 export function projectStoryGroupPath(projectId: string, groupId: string): string {
   return `/projects/${projectId}/story/groups/${groupId}`;
 }

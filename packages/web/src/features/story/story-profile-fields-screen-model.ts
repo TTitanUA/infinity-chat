@@ -1,5 +1,9 @@
 import type { IpcResponse } from '@shared/ipc';
 import { storyEntityKindIdSchema, type StoryEntityKindId } from '@shared/story-codex';
+import {
+  STORY_CHARACTER_FIELD_GROUPS,
+  type StoryProfileFieldGroupKey,
+} from '@shared/story-profile-field-groups';
 
 export type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 
@@ -17,6 +21,10 @@ export type NewProfileFieldForm = {
   readonly description: string;
   readonly fieldType: StoryProfileField['fieldType'];
   readonly genderScope: StoryProfileField['genderScope'];
+  // Группа вики-документа (Ф3b, только для kindId='character'); '' = не задано явно — вики
+  // применит собственный фолбэк по ключу (resolveStoryProfileFieldGroup). Не часть settings-подформы
+  // ниже: это ортогонально fieldType, а settings-подформа завязана на тип поля.
+  readonly group: StoryProfileFieldGroupKey | '';
   readonly includeInContext: boolean;
   readonly isRequired: boolean;
   readonly key: string;
@@ -63,6 +71,13 @@ export const defaultVisibilityOptions = [
   readonly value: StoryProfileField['defaultVisibility'];
 }[];
 
+// Опции селекта «Группа» на экране поля профиля (только kindId='character', Ф3b): пустой вариант =
+// не задано явно, вики резолвит группу по своему фолбэку (resolveStoryProfileFieldGroup).
+export const fieldGroupOptions = [
+  { label: 'Авто (по умолчанию)', value: '' },
+  ...STORY_CHARACTER_FIELD_GROUPS.map((group) => ({ label: group.label, value: group.key })),
+] satisfies readonly { readonly label: string; readonly value: StoryProfileFieldGroupKey | '' }[];
+
 const kindLabels: Record<StoryEntityKindId, string> = {
   character: 'Персонажи',
   faction: 'Группы',
@@ -93,6 +108,7 @@ export function createEmptyProfileFieldForm(): NewProfileFieldForm {
     description: '',
     fieldType: 'tag_list',
     genderScope: 'all',
+    group: '',
     includeInContext: true,
     isRequired: false,
     key: '',
@@ -165,6 +181,7 @@ export function createProfileFieldFormFromField(field: StoryProfileField): NewPr
     description: field.description,
     fieldType: field.fieldType,
     genderScope: field.genderScope,
+    group: getExplicitFieldGroup(settings),
     includeInContext: field.includeInContext,
     isRequired: field.isRequired,
     key: field.key,
@@ -173,6 +190,23 @@ export function createProfileFieldFormFromField(field: StoryProfileField): NewPr
     settings: formSettings,
     valueFormat: field.valueFormat,
   };
+}
+
+const fieldGroupKeys: ReadonlySet<string> = new Set(
+  fieldGroupOptions.map((option) => option.value).filter((value) => value.length > 0),
+);
+
+/**
+ * Явный `settings.group`, если это валидный ключ группы — БЕЗ фолбэка по ключу поля. Форма должна
+ * отличать «явно задано» от «не задано» (пусто), иначе редактирование системного/сидового поля без
+ * явной группы молча перезаписало бы фолбэк первым же сохранением.
+ */
+function getExplicitFieldGroup(settings: Record<string, unknown>): StoryProfileFieldGroupKey | '' {
+  const candidate = settings.group;
+
+  return typeof candidate === 'string' && fieldGroupKeys.has(candidate)
+    ? (candidate as StoryProfileFieldGroupKey)
+    : '';
 }
 
 export function getDefaultValueFormatForFieldType(
@@ -246,8 +280,11 @@ export function validateNewProfileFieldForm(form: NewProfileFieldForm): string |
 export function buildProfileFieldSettings(
   form: NewProfileFieldForm,
 ): Record<string, number | string | readonly string[]> {
+  // group (Ф3b) — ортогонален fieldType, поэтому вливается независимо от типоспецифичной части ниже.
+  const groupSettings = form.group === '' ? {} : { group: form.group };
+
   if (form.fieldType === 'select') {
-    return { options: parseSelectOptions(form.settings.selectOptionsText) };
+    return { options: parseSelectOptions(form.settings.selectOptionsText), ...groupSettings };
   }
 
   if (form.fieldType === 'number') {
@@ -256,14 +293,15 @@ export function buildProfileFieldSettings(
       min: parseOptionalNumber(form.settings.numberMin),
       step: parseOptionalNumber(form.settings.numberStep),
       unit: normalizeOptionalString(form.settings.numberUnit),
+      ...groupSettings,
     });
   }
 
   if (form.fieldType === 'tag_list') {
-    return { separator: form.settings.tagSeparator.trim() || '; ' };
+    return { separator: form.settings.tagSeparator.trim() || '; ', ...groupSettings };
   }
 
-  return {};
+  return { ...groupSettings };
 }
 
 export function createProfileFieldKeySuggestion(value: string): string {

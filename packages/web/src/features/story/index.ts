@@ -1,6 +1,7 @@
 export { StorySessionScreen } from './StorySessionScreen';
 export { StoryCanonScreen } from './StoryCanonScreen';
 export { StoryCharacterScreen } from './StoryCharacterScreen';
+export { StoryCharacterWikiScreen } from './StoryCharacterWikiScreen';
 export { StoryCodexDrawer } from './StoryCodexDrawer';
 export { StoryDraftScreen } from './StoryDraftScreen';
 export { StoryGroupScreen } from './StoryGroupScreen';

@@ -1,4 +1,5 @@
 import type { StoryProfileFieldInput } from '@main/db/repositories';
+import { DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY } from '@shared/story-profile-field-groups';
 
 const CHARACTER_KIND = 'character';
 
@@ -88,7 +89,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       sortOrder: 100,
       promptHint:
         'Пиши SD-подобные визуальные теги: лицо, фигура, волосы, глаза, кожа, шрамы, особые приметы. Не пиши возраст, характер, настроение и оценочные слова.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.appearance },
     },
     {
       kindId: CHARACTER_KIND,
@@ -105,7 +106,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       sortOrder: 110,
       promptHint:
         'Пиши SD-подобные теги: предметы одежды, цвета, ткань, посадка, аксессуары, износ. Не описывай эмоции или роль в сюжете.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.clothing },
     },
     {
       kindId: CHARACTER_KIND,
@@ -121,7 +122,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'private',
       sortOrder: 120,
       promptHint: 'Короткие устойчивые черты через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.personality },
     },
     {
       kindId: CHARACTER_KIND,
@@ -137,7 +138,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'public',
       sortOrder: 130,
       promptHint: 'Коротко фиксируй наблюдаемое поведение, речевые привычки и жесты.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.manners },
     },
     {
       kindId: CHARACTER_KIND,
@@ -153,7 +154,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'public',
       sortOrder: 140,
       promptHint: 'Фиксируй функцию персонажа в истории, не пересказывая всю биографию.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.role },
     },
     {
       kindId: CHARACTER_KIND,
@@ -169,7 +170,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'private',
       sortOrder: 150,
       promptHint: 'Короткие цели через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.goals },
     },
     {
       kindId: CHARACTER_KIND,
@@ -185,7 +186,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'private',
       sortOrder: 160,
       promptHint: 'Короткие страхи или уязвимости через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.fears },
     },
     {
       kindId: CHARACTER_KIND,
@@ -201,7 +202,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'public',
       sortOrder: 170,
       promptHint: 'С кем близок, с кем конфликтует, какие отношения важны для сцен.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.relations_summary },
     },
     {
       kindId: CHARACTER_KIND,
@@ -217,7 +218,7 @@ export function createSliceOfLifeCharacterProfileFields(): readonly StoryProfile
       defaultVisibility: 'private',
       sortOrder: 180,
       promptHint: 'Используй сдержанно: только важные нюансы, которых нет в других полях.',
-      settings: {},
+      settings: { group: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY.extras },
     },
   ];
 }

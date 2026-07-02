@@ -40,11 +40,12 @@ describe('story profile fields screen model', () => {
       defaultVisibility: 'private',
       description: '',
       fieldType: 'tag_list',
+      genderScope: 'all',
+      group: '',
       includeInContext: true,
       isRequired: false,
       key: '',
       label: '',
-      genderScope: 'all',
       promptHint: '',
       settings: {
         numberMax: '',
@@ -106,9 +107,10 @@ describe('story profile fields screen model', () => {
       defaultVisibility: 'private',
       description: 'Оценка внешней привлекательности персонажа.',
       fieldType: 'number',
+      genderScope: 'female',
+      group: '',
       includeInContext: false,
       isRequired: true,
-      genderScope: 'female',
       key: 'attractiveness_level',
       label: 'Уровень привлекательности',
       promptHint: 'Введите число от 1 до 10.',
@@ -132,6 +134,37 @@ describe('story profile fields screen model', () => {
         }),
       ).settings.selectOptionsText,
     ).toBe('Фехтование\nМагия');
+  });
+
+  it('reads an explicit settings.group (Ф3b) without applying the wiki default-key fallback', () => {
+    expect(
+      createProfileFieldFormFromField(
+        profileField({ key: 'goals', settings: { separator: '; ', group: 'social' } }),
+      ).group,
+    ).toBe('social');
+    // No explicit group -> '' (not the wiki's own key-based fallback, which lives in the shared
+    // resolver, not in this form-editing model).
+    expect(
+      createProfileFieldFormFromField(profileField({ key: 'goals', settings: {} })).group,
+    ).toBe('');
+    // An invalid group value in settings is treated the same as absent.
+    expect(
+      createProfileFieldFormFromField(profileField({ settings: { group: 'bogus' } })).group,
+    ).toBe('');
+  });
+
+  it('merges a chosen group into buildProfileFieldSettings regardless of fieldType', () => {
+    const tagForm = { ...createEmptyProfileFieldForm(), group: 'inner' as const };
+    const selectForm = {
+      ...createProfileFieldFormWithFieldType(createEmptyProfileFieldForm(), 'select'),
+      group: 'social' as const,
+      settings: { ...createEmptyProfileFieldForm().settings, selectOptionsText: 'A' },
+    };
+
+    expect(buildProfileFieldSettings(tagForm)).toMatchObject({ group: 'inner' });
+    expect(buildProfileFieldSettings(selectForm)).toEqual({ options: ['A'], group: 'social' });
+    // No group chosen ('') -> settings carry no group key at all.
+    expect(buildProfileFieldSettings(createEmptyProfileFieldForm())).not.toHaveProperty('group');
   });
 
   it('builds typed profile field settings and validates required type-specific values', () => {

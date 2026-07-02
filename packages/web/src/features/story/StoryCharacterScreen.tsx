@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { Archive, ArrowLeft, Bot, Save, SlidersHorizontal, UserRound, Users } from 'lucide-react';
+import {
+  Archive,
+  ArrowLeft,
+  Bot,
+  BookOpen,
+  Save,
+  SlidersHorizontal,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
@@ -65,6 +74,7 @@ type StoryCharacterScreenProps = {
   readonly characterId: string;
   readonly onBackToProject: () => Promise<void> | void;
   readonly onOpenProfileFields?: () => Promise<void> | void;
+  readonly onOpenWiki?: () => Promise<void> | void;
   readonly projectId: string;
 };
 
@@ -72,6 +82,7 @@ export function StoryCharacterScreen({
   characterId,
   onBackToProject,
   onOpenProfileFields,
+  onOpenWiki,
   projectId,
 }: StoryCharacterScreenProps): JSX.Element {
   const activeOverlay = useUiStore(selectActiveOverlay);
@@ -355,6 +366,10 @@ export function StoryCharacterScreen({
 
   function handleOpenProfileFields(): void {
     void onOpenProfileFields?.();
+  }
+
+  function handleOpenWiki(): void {
+    void onOpenWiki?.();
   }
 
   function handleDeleteRequest(): void {
@@ -654,6 +669,15 @@ export function StoryCharacterScreen({
               onClick={handleOpenProfileFields}
             >
               <SlidersHorizontal size={17} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          {onOpenWiki ? (
+            <IconButton
+              disabled={loadStatus !== 'loaded' || entity === null}
+              label="Вики"
+              onClick={handleOpenWiki}
+            >
+              <BookOpen size={17} aria-hidden="true" />
             </IconButton>
           ) : null}
           <IconButton

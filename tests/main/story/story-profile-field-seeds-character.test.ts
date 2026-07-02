@@ -65,6 +65,7 @@ describe('story profile field character seeds', () => {
         valueFormat: 'sd_visual_tags',
         storagePath: 'attributes.appearance',
         includeInContext: true,
+        settings: { separator: '; ', group: 'appearance' },
       }),
     );
     expect(getField(fields, 'extras')).toEqual(
@@ -72,8 +73,37 @@ describe('story profile field character seeds', () => {
         fieldType: 'short_text',
         storagePath: 'attributes.extras',
         sortOrder: 180,
+        settings: { group: 'notes' },
       }),
     );
+  });
+
+  it('tags every slice-of-life field with a wiki field group (Ф3b)', () => {
+    const fields = createSliceOfLifeCharacterProfileFields();
+    const groupByKey = Object.fromEntries(
+      fields.map((field) => [
+        field.key,
+        (field.settings as { readonly group?: unknown } | undefined)?.group,
+      ]),
+    );
+
+    // Системные поля (label/name/age/gender) уходят в лид вики, а не в секции — группы не несут.
+    expect(groupByKey.label).toBeUndefined();
+    expect(groupByKey.name).toBeUndefined();
+    expect(groupByKey.age).toBeUndefined();
+    expect(groupByKey.gender).toBeUndefined();
+
+    expect(groupByKey).toMatchObject({
+      appearance: 'appearance',
+      clothing: 'appearance',
+      personality: 'inner',
+      manners: 'inner',
+      role: 'social',
+      goals: 'inner',
+      fears: 'inner',
+      relations_summary: 'social',
+      extras: 'notes',
+    });
   });
 
   it('keeps the legacy seed module as a compatibility re-export', () => {
