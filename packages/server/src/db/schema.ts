@@ -61,6 +61,7 @@ export interface InfinityDatabase {
   story_character_agents: StoryCharacterAgentsTable;
   story_character_agent_runs: StoryCharacterAgentRunsTable;
   app_journal_entries: AppJournalEntriesTable;
+  copilot_proposals: CopilotProposalsTable;
 }
 
 export interface MigrationsTable {
@@ -596,6 +597,27 @@ export interface AppJournalEntriesTable {
   error_json: NullableJsonColumn;
 }
 
+// Соавтор Ф4: тред живёт как sessions (settings_json.kind = 'copilot-thread'); эта таблица —
+// только типизированные предложения треда, применяемые серверными кодекс-сервисами.
+export interface CopilotProposalsTable {
+  id: string;
+  project_id: string;
+  thread_session_id: string;
+  message_id: string | null;
+  kind: string;
+  payload_json: JsonColumn;
+  status: ColumnType<
+    'pending' | 'accepted' | 'rejected',
+    'pending' | 'accepted' | 'rejected' | undefined,
+    'pending' | 'accepted' | 'rejected'
+  >;
+  provenance_json: JsonColumn;
+  applied_at: NullableTimestampColumn;
+  error: string | null;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
 export type AppSettingRow = Selectable<AppSettingsTable>;
 export type NewAppSettingRow = Insertable<AppSettingsTable>;
 export type AppSettingUpdate = Updateable<AppSettingsTable>;
@@ -666,3 +688,6 @@ export type StoryCharacterAgentRunRow = Selectable<StoryCharacterAgentRunsTable>
 export type NewStoryCharacterAgentRunRow = Insertable<StoryCharacterAgentRunsTable>;
 export type AppJournalEntryRow = Selectable<AppJournalEntriesTable>;
 export type NewAppJournalEntryRow = Insertable<AppJournalEntriesTable>;
+export type CopilotProposalRow = Selectable<CopilotProposalsTable>;
+export type NewCopilotProposalRow = Insertable<CopilotProposalsTable>;
+export type CopilotProposalUpdate = Updateable<CopilotProposalsTable>;

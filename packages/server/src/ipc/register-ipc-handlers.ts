@@ -537,6 +537,48 @@ export function createHandlers(
           ipcContracts['storyCodex:listRelationHistory'].input.parse(payload),
         ),
       ),
+    'copilot:createThread': async (payload) =>
+      ok(
+        await services.copilot.createThread(
+          ipcContracts['copilot:createThread'].input.parse(payload),
+        ),
+      ),
+    'copilot:listThreads': async (payload) =>
+      ok(
+        await services.copilot.listThreads(
+          ipcContracts['copilot:listThreads'].input.parse(payload),
+        ),
+      ),
+    'copilot:closeThread': async (payload) =>
+      ok(
+        await services.copilot.closeThread(
+          ipcContracts['copilot:closeThread'].input.parse(payload),
+        ),
+      ),
+    'copilot:createProposal': async (payload) =>
+      ok(
+        await services.copilot.createProposal(
+          ipcContracts['copilot:createProposal'].input.parse(payload),
+        ),
+      ),
+    'copilot:listProposals': async (payload) =>
+      ok(
+        await services.copilot.listProposals(
+          ipcContracts['copilot:listProposals'].input.parse(payload),
+        ),
+      ),
+    'copilot:applyProposal': async (payload) =>
+      ok(
+        await services.copilot.applyProposal(
+          ipcContracts['copilot:applyProposal'].input.parse(payload),
+        ),
+      ),
+    'copilot:rejectProposal': async (payload) =>
+      ok(
+        await services.copilot.rejectProposal(
+          ipcContracts['copilot:rejectProposal'].input.parse(payload),
+        ),
+      ),
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(

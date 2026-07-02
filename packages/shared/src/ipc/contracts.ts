@@ -72,6 +72,13 @@ import {
   getStoryReadinessChecklistOutputSchema,
 } from '../story-readiness';
 import {
+  copilotProposalDtoSchema,
+  copilotProposalKindSchema,
+  copilotProposalStatusSchema,
+  copilotThreadDtoSchema,
+  copilotThreadScopeSchema,
+} from '../story-copilot';
+import {
   storyAttributeLibraryCreateSchema,
   storyAttributeLibraryPatchSchema,
   storyAttributeLibraryTemplateDtoSchema,
@@ -990,6 +997,69 @@ export const updateStoryCodexEntityInputSchema = z
       path: [],
     });
   });
+
+// Соавтор Ф4: тред = sessions с settings_json.kind='copilot-thread'; предложения — отдельная
+// таблица. `payload` валидируется по `jsonValueSchema` на границе транспорта — сервис проверяет
+// доменное соответствие payload↔kind строго (copilotProposalPayloadSchema, discriminated union).
+export const createCopilotThreadInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    title: nonEmptyTextSchema.max(300).optional(),
+    scope: copilotThreadScopeSchema.optional(),
+  })
+  .strict();
+
+export const listCopilotThreadsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+  })
+  .strict();
+
+export const closeCopilotThreadInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema,
+  })
+  .strict();
+
+export const createCopilotProposalInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema,
+    kind: copilotProposalKindSchema,
+    payload: jsonValueSchema,
+    provenance: jsonValueSchema.optional(),
+  })
+  .strict();
+
+export const listCopilotProposalsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema.optional(),
+    status: copilotProposalStatusSchema.optional(),
+  })
+  .strict();
+
+export const applyCopilotProposalInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    proposalId: entityIdSchema,
+  })
+  .strict();
+
+export const rejectCopilotProposalInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    proposalId: entityIdSchema,
+  })
+  .strict();
+
+export const applyCopilotProposalOutputSchema = z
+  .object({
+    proposal: copilotProposalDtoSchema,
+    result: z.object({ entityId: entityIdSchema }).strict(),
+  })
+  .strict();
 
 export const listStoryProfileFieldsInputSchema = z
   .object({
@@ -2730,6 +2800,34 @@ export const ipcContracts = {
   'storyCodex:listRelationHistory': {
     input: listStoryRelationHistoryInputSchema,
     output: z.array(storyRelationHistoryEntryDtoSchema),
+  },
+  'copilot:createThread': {
+    input: createCopilotThreadInputSchema,
+    output: copilotThreadDtoSchema,
+  },
+  'copilot:listThreads': {
+    input: listCopilotThreadsInputSchema,
+    output: z.array(copilotThreadDtoSchema),
+  },
+  'copilot:closeThread': {
+    input: closeCopilotThreadInputSchema,
+    output: copilotThreadDtoSchema,
+  },
+  'copilot:createProposal': {
+    input: createCopilotProposalInputSchema,
+    output: copilotProposalDtoSchema,
+  },
+  'copilot:listProposals': {
+    input: listCopilotProposalsInputSchema,
+    output: z.array(copilotProposalDtoSchema),
+  },
+  'copilot:applyProposal': {
+    input: applyCopilotProposalInputSchema,
+    output: applyCopilotProposalOutputSchema,
+  },
+  'copilot:rejectProposal': {
+    input: rejectCopilotProposalInputSchema,
+    output: copilotProposalDtoSchema,
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,

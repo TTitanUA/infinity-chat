@@ -35,6 +35,7 @@ import storyRelationHistorySql from '../../../../migrations/postgres/0033_story_
 import memoryStoryTimeOrdinalSql from '../../../../migrations/postgres/0034_memory_story_time_ordinal.sql?raw';
 import storyAttributeDefaultPrivateSql from '../../../../migrations/postgres/0035_story_attribute_default_private.sql?raw';
 import memoryReachSql from '../../../../migrations/postgres/0036_memory_reach.sql?raw';
+import copilotProposalsSql from '../../../../migrations/postgres/0037_copilot_proposals.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -216,5 +217,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0036_memory_reach',
     name: 'memory items + candidates: native reach (who-knows) for per-NPC isolation',
     sql: memoryReachSql,
+  },
+  {
+    id: '0037_copilot_proposals',
+    name: 'author copilot: typed proposals table (threads reuse sessions)',
+    sql: copilotProposalsSql,
   },
 ];

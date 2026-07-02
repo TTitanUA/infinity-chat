@@ -70,6 +70,7 @@ import { createStorySceneBeliefExtractor } from '@main/story/story-scene-belief-
 import { createStoryScenePhantomExtractor } from '@main/story/story-scene-phantom-extractor';
 import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
+import { createCopilotService } from './copilot-service';
 import { createFilesService } from './files-service';
 import { createHealthService } from './health-service';
 import { createJobsService } from './jobs-service';
@@ -102,6 +103,7 @@ export type BackendServicesOptions = {
 export type BackendServices = {
   readonly appSettings: ReturnType<typeof createAppSettingsService>;
   readonly chatRuntime: ReturnType<typeof createChatRuntimeService>;
+  readonly copilot: ReturnType<typeof createCopilotService>;
   readonly files: ReturnType<typeof createFilesService>;
   readonly health: ReturnType<typeof createHealthService>;
   readonly journal: ReturnType<typeof createJournalService>;
@@ -420,6 +422,12 @@ export function createBackendServices(
     adapterRegistry: providerAdapters,
   });
 
+  // Вынесен в переменную: copilot-сервис применяет предложения ТЕМИ ЖЕ методами кодекс-сервиса
+  // (createEntity/updateEntity/createRelation), а не дублирует их логику (ref_slug, canon-индексер).
+  const storyCodexService = createStoryCodexService(repositories, {
+    ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
+  });
+
   return {
     appSettings: createAppSettingsService(repositories),
     chatRuntime: createChatRuntimeService(repositories, providerAdapters, journal, {
@@ -429,6 +437,7 @@ export function createBackendServices(
       tokenizerRuntime,
       traceMode: resolveChatMessageTraceMode(),
     }),
+    copilot: createCopilotService(repositories, storyCodexService),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
       db,
@@ -468,9 +477,7 @@ export function createBackendServices(
       assistant: storyAttributeLibraryAssistant,
     }),
     storyCharacterAgents: createStoryCharacterAgentsService(repositories),
-    storyCodex: createStoryCodexService(repositories, {
-      ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
-    }),
+    storyCodex: storyCodexService,
     storyReadiness: createStoryReadinessService(repositories),
     storySceneCheckpoints,
     storyScenes: createStoryScenesService(repositories, {

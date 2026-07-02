@@ -222,6 +222,30 @@ export type StoryReadinessBridge = {
   ) => Promise<IpcResponse<'storyReadiness:getChecklist'>>;
 };
 
+export type CopilotBridge = {
+  readonly createThread: (
+    input: IpcRequest<'copilot:createThread'>,
+  ) => Promise<IpcResponse<'copilot:createThread'>>;
+  readonly listThreads: (
+    input: IpcRequest<'copilot:listThreads'>,
+  ) => Promise<IpcResponse<'copilot:listThreads'>>;
+  readonly closeThread: (
+    input: IpcRequest<'copilot:closeThread'>,
+  ) => Promise<IpcResponse<'copilot:closeThread'>>;
+  readonly createProposal: (
+    input: IpcRequest<'copilot:createProposal'>,
+  ) => Promise<IpcResponse<'copilot:createProposal'>>;
+  readonly listProposals: (
+    input: IpcRequest<'copilot:listProposals'>,
+  ) => Promise<IpcResponse<'copilot:listProposals'>>;
+  readonly applyProposal: (
+    input: IpcRequest<'copilot:applyProposal'>,
+  ) => Promise<IpcResponse<'copilot:applyProposal'>>;
+  readonly rejectProposal: (
+    input: IpcRequest<'copilot:rejectProposal'>,
+  ) => Promise<IpcResponse<'copilot:rejectProposal'>>;
+};
+
 export type StoryCodexBridge = {
   readonly archiveEntity: (
     input: IpcRequest<'storyCodex:archiveEntity'>,
@@ -527,6 +551,7 @@ export type ElectronBridge = {
   readonly storySceneCheckpoints: StorySceneCheckpointsBridge;
   readonly storyCharacterAgents: StoryCharacterAgentsBridge;
   readonly storyReadiness: StoryReadinessBridge;
+  readonly copilot: CopilotBridge;
   readonly storyCodex: StoryCodexBridge;
   readonly storyLibrary: StoryAttributeLibraryBridge;
   readonly messages: MessagesBridge;

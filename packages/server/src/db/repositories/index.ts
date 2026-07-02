@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import { createAppSettingsRepository } from './app-settings';
+import { createCopilotProposalsRepository } from './copilot-proposals';
 import { createFilesRepository } from './files';
 import { createJournalRepository } from './journal';
 import { createJobsRepository } from './jobs';
@@ -26,6 +27,7 @@ import type { InfinityDatabase } from '../schema';
 export function createRepositories(db: Kysely<InfinityDatabase>) {
   return {
     appSettings: createAppSettingsRepository(db),
+    copilotProposals: createCopilotProposalsRepository(db),
     files: createFilesRepository(db),
     journal: createJournalRepository(db),
     jobs: createJobsRepository(db),
@@ -53,6 +55,12 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
 export type Repositories = ReturnType<typeof createRepositories>;
 
 export type { AppSettingsRepository } from './app-settings';
+export type {
+  CopilotProposalsRepository,
+  CreateCopilotProposalInput,
+  ListCopilotProposalsInput,
+  UpdateCopilotProposalStatusInput,
+} from './copilot-proposals';
 export type {
   ListStoryAttributeLibraryInput,
   StoryAttributeLibraryCreateInput,
