@@ -17,7 +17,11 @@ import type { JsonValue } from '@shared/ipc';
 import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryScenePreparation } from '@shared/story-settings';
-import { formatStorySceneActiveGoalTexts, type StoryMechanicsState } from '@shared/story-state';
+import {
+  formatStorySceneActiveGoalTexts,
+  storyTurnsSinceLastSpoke,
+  type StoryMechanicsState,
+} from '@shared/story-state';
 import {
   buildStoryStageSamplingOverride,
   mergeStoryStageSamplingIntoSettings,
@@ -284,6 +288,16 @@ export async function prepareStoryV2Turn(input: {
           message.role === 'assistant' && message.id !== input.currentAssistantMessageId,
       )?.content ?? null;
 
+  // Ф1 turn-taking: «кто давно молчал» — детерминированно из scene.spokeLog по счётчику ходов сцены.
+  // Планировщик использует это для естественной ротации слова. null = НПС ещё не говорил в этой сцене.
+  const currentTurnCount = input.state.scene.turnCount ?? 0;
+  const turnsSinceLastSpokeByEntityId = new Map<string, number | null>(
+    aiPersonalEntityIds.map((entityId) => [
+      entityId,
+      storyTurnsSinceLastSpoke(input.state.scene.spokeLog, currentTurnCount, entityId),
+    ]),
+  );
+
   return runStoryTurnV2Pipeline({
     adapter: input.adapter,
     providerId: input.providerId,
@@ -304,6 +318,7 @@ export async function prepareStoryV2Turn(input: {
     entityLabels,
     perceptionLogByEntityId,
     goalsByEntityId,
+    turnsSinceLastSpokeByEntityId,
     maxReactors: input.sceneSetup.sceneDirection.maxReactors,
     // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-
     // наблюдения «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.

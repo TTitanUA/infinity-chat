@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import {
+  buildStoryPlannerMessages,
   normalizeStoryReactorPlan,
   resolveStoryAsideAddressee,
   resolveStoryReactorCap,
@@ -316,6 +317,33 @@ describe('sanitizeStoryPlannerRaw', () => {
       dag: [{ npcEntityId: 'max', dependsOn: [] }],
       beatHint: 'к развязке',
     });
+  });
+});
+
+describe('buildStoryPlannerMessages', () => {
+  it('renders a Ф1 turn-taking silence tag per NPC (молчит N / говорил в прошлом ходу / молчит всю сцену)', () => {
+    const presentNpcs: StoryActiveNpc[] = [
+      { entityId: 'anna', label: 'Анна', turnsSinceLastSpoke: 3 },
+      { entityId: 'max', label: 'Макс', turnsSinceLastSpoke: 1 },
+      { entityId: 'sam', label: 'Сэм', turnsSinceLastSpoke: null },
+      { entityId: 'kim', label: 'Ким' },
+    ];
+
+    const messages = buildStoryPlannerMessages({
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs,
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const content = typeof userMessage?.content === 'string' ? userMessage.content : '';
+
+    expect(content).toContain('anna (Анна) [инициатива: med] [молчит: 3]');
+    expect(content).toContain('max (Макс) [инициатива: med] [говорил в прошлом ходу]');
+    expect(content).toContain('sam (Сэм) [инициатива: med] [молчит всю сцену]');
+    // turnsSinceLastSpoke не задан (undefined) — трактуется так же, как «не говорил».
+    expect(content).toContain('kim (Ким) [инициатива: med] [молчит всю сцену]');
   });
 });
 

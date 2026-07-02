@@ -209,6 +209,13 @@ export const storyMechanicsSceneStateSchema = z
     goals: z
       .record(z.string(), z.array(storySceneGoalSchema).max(MAX_STORY_SCENE_GOALS_PER_ENTITY))
       .optional(),
+    // Ф1 turn-taking: номер хода (scene.turnCount), когда НПС в последний раз произвёл публичный
+    // выход (говорил/действовал). Пишется детерминированно из npcPublicOutputs (не LLM). Планировщик
+    // читает «кто давно молчал» для ротации слова.
+    spokeLog: z.record(z.string(), z.number().int().min(0)).optional(),
+    // Ф1 turn-taking: монотонный счётчик сыгранных ходов сцены (растёт ровно на 1 за ход — в отличие от
+    // beats.length, прибавляющего 0..N). Общая шкала для spokeLog и storyTurnsSinceLastSpoke.
+    turnCount: z.number().int().min(0).optional(),
   })
   .strict();
 
@@ -275,6 +282,20 @@ export const storyMechanicsSceneDeltaSchema = z
     perceptionReplace: z
       .record(z.string(), z.array(storyScenePerceptionLogEntrySchema).max(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES))
       .optional(),
+    // Ф1 turn-taking: кто произвёл публичный выход в этот ход — upsert max в scene.spokeLog (mergeStorySceneState).
+    spokeDeltas: z
+      .array(
+        z
+          .object({
+            entityId: z.string().trim().min(1).max(80),
+            turnIndex: z.number().int().min(0),
+          })
+          .strict(),
+      )
+      .max(32)
+      .optional(),
+    // Ф1 turn-taking: новое значение scene.turnCount на этот ход (write-back ставит currentTurnCount+1).
+    turnCount: z.number().int().min(0).optional(),
     // Дельты тегов-состояний за ход (add/clear), мёрж в `mergeStorySceneState`.
     conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
     // Дельты целей на сцену за ход (add/update/close), мёрж в `mergeStorySceneState`.
@@ -465,6 +486,8 @@ function mergeStorySceneState(
       ? { conditions: cloneStorySceneConditions(scene.conditions) }
       : {}),
     ...(scene.goals !== undefined ? { goals: cloneStorySceneGoals(scene.goals) } : {}),
+    ...(scene.spokeLog !== undefined ? { spokeLog: { ...scene.spokeLog } } : {}),
+    ...(scene.turnCount !== undefined ? { turnCount: scene.turnCount } : {}),
   };
 
   if (sceneDelta === undefined) {
@@ -548,6 +571,19 @@ function mergeStorySceneState(
       next.perceptionLog ?? {},
       sceneDelta.perceptionReplace,
     );
+  }
+  if (sceneDelta.spokeDeltas !== undefined) {
+    const spokeLog: Record<string, number> = { ...(next.spokeLog ?? {}) };
+
+    for (const entry of sceneDelta.spokeDeltas) {
+      const prev = spokeLog[entry.entityId];
+      spokeLog[entry.entityId] = prev === undefined ? entry.turnIndex : Math.max(prev, entry.turnIndex);
+    }
+
+    next.spokeLog = spokeLog;
+  }
+  if (sceneDelta.turnCount !== undefined) {
+    next.turnCount = sceneDelta.turnCount;
   }
   if (sceneDelta.conditionDeltas !== undefined && sceneDelta.conditionDeltas.length > 0) {
     next.conditions = applyStorySceneConditionDeltas(
@@ -772,6 +808,23 @@ function applyStorySceneGoalDeltas(
  */
 export function formatStorySceneActiveGoalTexts(goals: readonly StorySceneGoal[]): string[] {
   return goals.filter((goal) => goal.status === 'active').map((goal) => goal.text);
+}
+
+// Ф1 turn-taking: сколько «ходов» (шкала beats) НПС молчит с последнего публичного выхода.
+// null = не произносил ничего в этой сцене. Значение — мягкий сигнал ротации планировщику, не точная арифметика
+// (шкала beats: ход может добавить 0..N битов, а окно beats тримится — поэтому cap на 0 снизу).
+export function storyTurnsSinceLastSpoke(
+  spokeLog: Readonly<Record<string, number>> | undefined,
+  currentTurnIndex: number,
+  entityId: string,
+): number | null {
+  const last = spokeLog?.[entityId];
+
+  if (last === undefined) {
+    return null;
+  }
+
+  return Math.max(0, currentTurnIndex - last);
 }
 
 /**

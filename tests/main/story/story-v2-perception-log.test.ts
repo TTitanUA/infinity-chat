@@ -5,6 +5,7 @@ import {
   buildStoryV2PerceptionDeltas,
   buildStoryV2PerceptionLogByEntityId,
   withStoryV2PerceptionDeltas,
+  withStoryV2SpokeDeltas,
 } from '@main/story/story-v2-perception-log';
 import type { StoryNpcPrivateProposal } from '@shared/story-scene-memory';
 import {
@@ -93,6 +94,48 @@ describe('withStoryV2PerceptionDeltas (fold into scene delta)', () => {
       currentThread: 'Спор о наследстве.',
       perceptionDeltas: perception,
     });
+  });
+});
+
+describe('withStoryV2SpokeDeltas (fold into scene delta, Ф1 turn-taking)', () => {
+  const spoke = [{ entityId: 'anna', turnIndex: 2 }];
+
+  it('returns the scene delta untouched when there are no spoke deltas', () => {
+    const sceneDelta = sceneOnlyDelta();
+    expect(withStoryV2SpokeDeltas(sceneDelta, [])).toBe(sceneDelta);
+  });
+
+  it('builds a minimal spoke-only delta when the LLM scene extract was empty', () => {
+    const delta = withStoryV2SpokeDeltas(null, spoke);
+
+    expect(delta).toEqual({
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: { spokeDeltas: spoke },
+      debug: { mechanicsUsed: ['scene-spoke-v2'], rationale: '' },
+    });
+  });
+
+  it('folds spoke deltas into an existing scene delta without dropping other fields', () => {
+    const delta = withStoryV2SpokeDeltas(sceneOnlyDelta(), spoke);
+
+    expect(delta?.scene).toEqual({
+      currentThread: 'Спор о наследстве.',
+      spokeDeltas: spoke,
+    });
+  });
+
+  it('advances turnCount alongside spoke deltas when a next turn count is given', () => {
+    const delta = withStoryV2SpokeDeltas(null, spoke, 4);
+
+    expect(delta?.scene).toEqual({ spokeDeltas: spoke, turnCount: 4 });
+  });
+
+  it('advances turnCount even when nobody spoke this turn (silence window must not freeze)', () => {
+    const delta = withStoryV2SpokeDeltas(sceneOnlyDelta(), [], 4);
+
+    expect(delta?.scene).toEqual({ currentThread: 'Спор о наследстве.', turnCount: 4 });
   });
 });
 

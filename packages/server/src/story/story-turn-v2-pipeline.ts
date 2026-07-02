@@ -144,6 +144,9 @@ export async function runStoryTurnV2Pipeline(input: {
   // Тексты активных целей на сцену на холдера (scene.goals). Приватный слой: подаётся только в
   // dedicated-срез самого холдера (Ф4.3). Эволюционирует 9a-экстрактом (add/close).
   readonly goalsByEntityId?: ReadonlyMap<string, readonly string[]>;
+  // Ф1 turn-taking: сколько «ходов» каждый present-НПС молчит (null = не говорил в сцене). Едет в
+  // строку НПС в промпте планировщика для ротации слова.
+  readonly turnsSinceLastSpokeByEntityId?: ReadonlyMap<string, number | null>;
   readonly topK?: number;
   // № 4/B2: потолок реакторов на ход (настройка сцены `sceneDirection.maxReactors`).
   readonly maxReactors?: number;
@@ -255,6 +258,7 @@ export async function runStoryTurnV2Pipeline(input: {
     entityId,
     label: npcByEntityId.get(entityId)?.label ?? entityId,
     initiative: npcByEntityId.get(entityId)?.persona.initiative ?? 'med',
+    turnsSinceLastSpoke: input.turnsSinceLastSpokeByEntityId?.get(entityId) ?? null,
   }));
 
   let plannerTrace: StoryStageTrace | null = null;

@@ -16,6 +16,7 @@ import {
   STORY_SCENE_BEATS_RETAINED,
   STORY_SCENE_OPEN_QUESTIONS_RETAINED,
   STORY_SCENE_RESOLVED_QUESTIONS_RETAINED,
+  storyTurnsSinceLastSpoke,
 } from '@shared/story-state';
 import type { StoryMechanicsSceneState } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
@@ -1407,6 +1408,102 @@ describe('story mechanics state', () => {
     expect(conditions.b).toHaveLength(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
     // Empty actor omitted.
     expect(conditions.c).toBeUndefined();
+  });
+
+  it('applies spokeDeltas as an upsert-max into scene.spokeLog without mutating the source scene', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 2 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'First spoke.' },
+      },
+    });
+
+    expect(first.state.scene.spokeLog).toEqual({ a: 2 });
+    // Клонирование не мутирует исходный scene (у исходного state ещё нет spokeLog).
+    expect(state.scene.spokeLog).toBeUndefined();
+
+    const raised = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 5 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Spoke again, later turn.' },
+      },
+    });
+
+    // Больший turnIndex поднимает значение (upsert max).
+    expect(raised.state.scene.spokeLog).toEqual({ a: 5 });
+    // Предыдущий снапшот не мутировался.
+    expect(first.state.scene.spokeLog).toEqual({ a: 2 });
+
+    const stale = applyStoryMechanicsDelta({
+      state: raised.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 1 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Stale replay, earlier turn.' },
+      },
+    });
+
+    // Меньший turnIndex НЕ понижает значение.
+    expect(stale.state.scene.spokeLog).toEqual({ a: 5 });
+  });
+
+  it('sets scene.turnCount from a delta (monotonic per-turn counter)', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const next = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { turnCount: 3 },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Turn advanced.' },
+      },
+    });
+
+    expect(next.state.scene.turnCount).toBe(3);
+    // Исходный снапшот не мутирован.
+    expect(state.scene.turnCount).toBeUndefined();
+  });
+});
+
+describe('storyTurnsSinceLastSpoke', () => {
+  it('returns null when spokeLog is undefined', () => {
+    expect(storyTurnsSinceLastSpoke(undefined, 7, 'a')).toBeNull();
+  });
+
+  it('returns null when entityId is absent from a non-empty spokeLog', () => {
+    expect(storyTurnsSinceLastSpoke({ b: 3 }, 7, 'a')).toBeNull();
+  });
+
+  it('computes turns elapsed since the last public output', () => {
+    expect(storyTurnsSinceLastSpoke({ a: 3 }, 7, 'a')).toBe(4);
+  });
+
+  it('returns 0 when the NPC spoke on the current turn', () => {
+    expect(storyTurnsSinceLastSpoke({ a: 5 }, 5, 'a')).toBe(0);
+  });
+
+  it('clamps to 0 when the beats window trimmed and current < last', () => {
+    expect(storyTurnsSinceLastSpoke({ a: 9 }, 5, 'a')).toBe(0);
   });
 });
 

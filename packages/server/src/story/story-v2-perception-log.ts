@@ -115,3 +115,38 @@ export function withStoryV2PerceptionDeltas(
     scene: { ...(sceneDelta.scene ?? {}), perceptionDeltas: [...perceptionDeltas] },
   };
 }
+
+// Ф1 turn-taking: вкладываем «кто говорил в этот ход» + продвижение счётчика ходов в дельту сцены
+// (один снапшот за ход, как perceptionDeltas). `nextTurnCount` двигает scene.turnCount ровно на +1 за
+// ход (write-back передаёт currentTurnCount+1), чтобы шкала turnsSinceLastSpoke считала реальные ходы,
+// а не биты. Счётчик двигаем даже если в ход никто не говорил (иначе окно молчания «замерзает»).
+export function withStoryV2SpokeDeltas(
+  sceneDelta: StoryMechanicsStateDelta | null,
+  spokeDeltas: readonly { readonly entityId: string; readonly turnIndex: number }[],
+  nextTurnCount?: number,
+): StoryMechanicsStateDelta | null {
+  const sceneAdditions = {
+    ...(spokeDeltas.length > 0 ? { spokeDeltas: [...spokeDeltas] } : {}),
+    ...(nextTurnCount === undefined ? {} : { turnCount: nextTurnCount }),
+  };
+
+  // Нечего вкладывать (никто не говорил и счётчик не двигаем) — отдаём дельту как есть.
+  if (Object.keys(sceneAdditions).length === 0) {
+    return sceneDelta;
+  }
+
+  if (sceneDelta === null) {
+    return {
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: sceneAdditions,
+      debug: { mechanicsUsed: ['scene-spoke-v2'], rationale: '' },
+    };
+  }
+
+  return {
+    ...sceneDelta,
+    scene: { ...(sceneDelta.scene ?? {}), ...sceneAdditions },
+  };
+}

@@ -87,6 +87,7 @@ import { formatStoryRecentTranscriptDigest } from './story-recent-transcript';
 import {
   buildStoryV2PerceptionDeltas,
   withStoryV2PerceptionDeltas,
+  withStoryV2SpokeDeltas,
 } from './story-v2-perception-log';
 import { isStoryTurnAbort, StoryTurnCancelledError } from './story-turn-cancellation';
 import {
@@ -129,6 +130,8 @@ type StoryV2PostTurnContext = {
   // сопоставляет имя из прозы с персонажем, а не с одноимённым правилом/квестом кодекса.
   readonly entityNames: ReadonlyMap<string, string>;
   readonly turnIndex: number;
+  // Ф1 turn-taking: монотонный счётчик ходов сцены до этого хода (шкала для spokeLog/turnsSinceLastSpoke).
+  readonly turnCount: number;
   // Активные цели на сцену на холдера (из снапшота до хода). 9a-экстракт видит их, чтобы закрывать
   // достигнутые/брошенные цели (Ф4.3).
   readonly goalsByEntityId: ReadonlyMap<string, readonly string[]>;
@@ -318,6 +321,7 @@ export async function createStoryNarratorResponse(input: {
             .map((ref) => [ref.id, ref.name]),
         ),
         turnIndex: stateBefore.scene.beats?.length ?? 0,
+        turnCount: stateBefore.scene.turnCount ?? 0,
         goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
         presenceOverride: v2Result.presenceOverride,
       };
@@ -766,10 +770,19 @@ async function updateStoryV2SceneStateSafely(input: {
       input.context.npcPrivateProposals,
       input.context.turnIndex,
     );
+    // Ф1 turn-taking: кто произвёл публичный выход в этот ход → в spokeLog по номеру хода
+    // (детерминированно, не LLM).
+    const spokeDeltas = [...new Set(input.context.npcPublicOutputs.map((output) => output.entityId))].map(
+      (entityId) => ({ entityId, turnIndex: input.context.turnCount }),
+    );
     // #B: OOC-переопределение присутствия/локации — авторитетный новый состав хода; вкладываем его в
     // дельту (present = full replace в mergeStorySceneState), чтобы изоляция держалась дальше.
     const delta = mergeStoryPresenceOverrideIntoDelta(
-      withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
+      withStoryV2SpokeDeltas(
+        withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
+        spokeDeltas,
+        input.context.turnCount + 1,
+      ),
       input.context.presenceOverride,
     );
 

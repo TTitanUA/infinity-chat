@@ -36,6 +36,8 @@ export type StoryActiveNpc = {
   readonly entityId: string;
   readonly label: string;
   readonly initiative?: StoryInitiativeScale;
+  // Ф1 turn-taking: сколько «ходов» НПС молчит (null = не говорил в сцене). Рендерится в промпт планировщика.
+  readonly turnsSinceLastSpoke?: number | null;
 };
 
 type StoryFocusNpc = {
@@ -374,7 +376,7 @@ function storyPlannerHasCycle(nodes: readonly StoryPlannerDagNode[]): boolean {
 const STORY_PLANNER_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
 
-function buildStoryPlannerMessages(input: {
+export function buildStoryPlannerMessages(input: {
   readonly plannerView: StoryPlannerSceneView;
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly presentNpcs: readonly StoryActiveNpc[];
@@ -382,6 +384,16 @@ function buildStoryPlannerMessages(input: {
 }): ProviderChatMessage[] {
   const { plannerView, stimulus, presentNpcs, addressedEntityIds } = input;
   const addressed = new Set(addressedEntityIds);
+  const formatSilenceTag = (turnsSinceLastSpoke: number | null | undefined): string => {
+    if (turnsSinceLastSpoke === null || turnsSinceLastSpoke === undefined) {
+      return ' [молчит всю сцену]';
+    }
+    if (turnsSinceLastSpoke <= 1) {
+      return ' [говорил в прошлом ходу]';
+    }
+
+    return ` [молчит: ${turnsSinceLastSpoke}]`;
+  };
 
   return [
     {
@@ -396,6 +408,7 @@ function buildStoryPlannerMessages(input: {
         'dependsOn[B]=[A] означает «B реагирует после того, как услышал публичный выход A». Нет ребра — НПС независимы.',
         'initiative=true — у НПС есть пространство проявить инициативу (рекомендация, не приказ).',
         'Уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово, low молчит, если повода нет.',
+        'Давно молчащий НПС ([молчит: N]/[молчит всю сцену]) вступает, только если есть весомый повод; но при равном поводе предпочти его недавно говорившему ([говорил в прошлом ходу]) — так слово естественно ротируется, а не залипает на одном.',
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
         'OOC — авторская директива на ход (учитывай, кому реагировать и в каком порядке), но это не действие персонажа.',
         'Верни строго JSON без markdown.',
@@ -424,7 +437,7 @@ function buildStoryPlannerMessages(input: {
           (npc) =>
             `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]${
               addressed.has(npc.entityId) ? ' [адресован]' : ''
-            }`,
+            }${formatSilenceTag(npc.turnsSinceLastSpoke)}`,
         ),
       ].join('\n'),
     },
