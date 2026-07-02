@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import {
   buildStoryPlannerMessages,
+  computeStoryConversationClusters,
   normalizeStoryReactorPlan,
   resolveStoryAsideAddressee,
   resolveStoryReactorCap,
@@ -11,6 +12,7 @@ import {
   sanitizeStoryPlannerRaw,
   selectStoryReactorCandidates,
   StoryPlannerError,
+  STORY_SCHISMING_MIN_PRESENT,
   type StoryActiveNpc,
 } from '@main/story/story-v2-planner';
 import type { StoryInitiativeScale } from '@shared/story-character-agents';
@@ -408,6 +410,62 @@ describe('buildStoryPlannerMessages', () => {
     expect(userContent).not.toContain('она отравительница');
     expect(userContent).not.toContain('найти клад');
     expect(systemContent).toContain('[задет: цель]/[задет: секрет]');
+  });
+});
+
+describe('Ф7 schisming', () => {
+  it('renders the schisming nudge only when present ≥ threshold', () => {
+    const crowd: StoryActiveNpc[] = Array.from({ length: STORY_SCHISMING_MIN_PRESENT }, (_v, i) => ({
+      entityId: `n${i}`,
+      label: `Н${i}`,
+    }));
+    const small = crowd.slice(0, STORY_SCHISMING_MIN_PRESENT - 1);
+    const systemOf = (presentNpcs: StoryActiveNpc[]): string => {
+      const messages = buildStoryPlannerMessages({
+        plannerView: { ...PLANNER_VIEW, present: presentNpcs.map((npc) => npc.entityId) },
+        stimulus: STIMULUS,
+        presentNpcs,
+        addressedEntityIds: [],
+      });
+      const systemMessage = messages.find((message) => message.role === 'system');
+
+      return typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+    };
+
+    expect(systemOf(crowd)).toContain('распадается на параллельные разговоры');
+    expect(systemOf(small)).not.toContain('распадается на параллельные разговоры');
+  });
+
+  it('computes connected components (dependsOn as undirected edges), ordered by dag appearance', () => {
+    // A↔B связаны, C↔D связаны, E одиночка → три параллельные нити.
+    const clusters = computeStoryConversationClusters([
+      { npcEntityId: 'a', dependsOn: [] },
+      { npcEntityId: 'b', dependsOn: ['a'] },
+      { npcEntityId: 'c', dependsOn: [] },
+      { npcEntityId: 'd', dependsOn: ['c'] },
+      { npcEntityId: 'e', dependsOn: [] },
+    ]);
+
+    expect(clusters).toEqual([['a', 'b'], ['c', 'd'], ['e']]);
+  });
+
+  it('collapses a fully-linked crowd into a single component', () => {
+    const clusters = computeStoryConversationClusters([
+      { npcEntityId: 'a', dependsOn: [] },
+      { npcEntityId: 'b', dependsOn: ['a'] },
+      { npcEntityId: 'c', dependsOn: ['b'] },
+    ]);
+
+    expect(clusters).toEqual([['a', 'b', 'c']]);
+  });
+
+  it('treats an all-singletons dag as separate components (schisming filter decides upstream)', () => {
+    const clusters = computeStoryConversationClusters([
+      { npcEntityId: 'a', dependsOn: [] },
+      { npcEntityId: 'b', dependsOn: [] },
+    ]);
+
+    expect(clusters).toEqual([['a'], ['b']]);
   });
 });
 

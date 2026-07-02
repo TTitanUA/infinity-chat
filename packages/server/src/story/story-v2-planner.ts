@@ -132,6 +132,14 @@ const STORY_INITIATIVE_RANK: Record<StoryInitiativeScale, number> = { high: 0, m
 // Ф4 turn-taking: сколько НПС максимум держим «на фоне» (невербальная реакция без вызова агента).
 const STORY_BACKGROUND_CAP = 4;
 
+// Ф7 turn-taking (schisming): с какого числа present-участников сцена «достаточно большая», чтобы
+// предложить планировщику дробить её на параллельные разговоры. Меньше — нудж не показываем (в малой
+// сцене он только сбивал бы локальную модель).
+export const STORY_SCHISMING_MIN_PRESENT = 5;
+
+const STORY_SCHISMING_RULE =
+  'Участников много — сцена естественно распадается на параллельные разговоры. Ты можешь разбить реагирующих на независимые группы: внутри группы свяжи их через dependsOn (они слышат и отвечают друг другу), но НЕ связывай разные группы между собой — они говорят о своём одновременно. Не обязательно, только если так живее, чем один общий разговор.';
+
 // Кого взять, когда планировщик никого не выбрал и никто не назван: один с самой высокой
 // инициативой (стабильный тай-брейк — порядок present). Сцена получает ровно одного реактора,
 // а не всю толпу.
@@ -466,6 +474,68 @@ function storyPlannerHasCycle(nodes: readonly StoryPlannerDagNode[]): boolean {
   return nodes.some((node) => visit(node.npcEntityId));
 }
 
+// Ф7 turn-taking (schisming): связные компоненты реактор-DAG (dependsOn как НЕориентированные рёбра) =
+// параллельные разговоры. Планировщик, разбивая большую сцену, связывает собеседников внутри группы и
+// НЕ связывает группы между собой ⇒ каждая связная компонента = отдельная нить. Порядок компонент и
+// членов — по появлению в dag (детерминированно). Чистая функция над выходом планировщика.
+export function computeStoryConversationClusters(
+  dag: readonly StoryPlannerDagNode[],
+): string[][] {
+  const ids = dag.map((node) => node.npcEntityId);
+  const idSet = new Set(ids);
+  const parent = new Map<string, string>(ids.map((id) => [id, id]));
+
+  const find = (start: string): string => {
+    let root = start;
+
+    for (
+      let next = parent.get(root);
+      next !== undefined && next !== root;
+      next = parent.get(root)
+    ) {
+      root = next;
+    }
+
+    return root;
+  };
+  const union = (left: string, right: string): void => {
+    const rootLeft = find(left);
+    const rootRight = find(right);
+
+    if (rootLeft !== rootRight) {
+      parent.set(rootLeft, rootRight);
+    }
+  };
+
+  for (const node of dag) {
+    for (const dep of node.dependsOn) {
+      if (idSet.has(dep)) {
+        union(node.npcEntityId, dep);
+      }
+    }
+  }
+
+  const byRoot = new Map<string, string[]>();
+
+  for (const id of ids) {
+    const root = find(id);
+    const members = byRoot.get(root);
+
+    if (members === undefined) {
+      byRoot.set(root, [id]);
+    } else {
+      members.push(id);
+    }
+  }
+
+  // Порядок компонент — по минимальному индексу их члена в dag (стабильно и детерминированно).
+  return [...byRoot.values()].sort(
+    (left, right) =>
+      Math.min(...left.map((id) => ids.indexOf(id))) -
+      Math.min(...right.map((id) => ids.indexOf(id))),
+  );
+}
+
 const STORY_PLANNER_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
 
@@ -529,6 +599,7 @@ export function buildStoryPlannerMessages(input: {
         'НПС с пометкой [задет: цель]/[задет: секрет] — стимул задевает его цель или секрет (скрытую мотивацию): это сильный повод для самовыбора, он скорее вступит — словом (задета цель) или заметным уклонением/защитой (задет секрет). Не раскрывай саму мотивацию в beatHint — это скрытое знание.',
         'Разбери стимул игрока в stimulusRead: speechAct (question|accusation|request|greeting|statement|other) и targets — id тех present-НПС, к кому стимул обращён ПО СМЫСЛУ, даже без имени (напр. «кто из вас взял ключ?» → все, кто мог; обвинение → обвиняемый). Вопрос/обвинение/просьба обязывают смыслового адресата отреагировать — словом или заметным уклонением; включи его в dag.',
         'background — id present-НПС, которые НЕ берут слово (их НЕТ в dag), но заметно реагируют НЕВЕРБАЛЬНО на фоне (кивок, усмешка, переглядывание). Так двор остаётся живым без реплик. Обычно 0–4; не дублируй с dag.',
+        ...(presentNpcs.length >= STORY_SCHISMING_MIN_PRESENT ? [STORY_SCHISMING_RULE] : []),
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
         'OOC — авторская директива на ход (учитывай, кому реагировать и в каком порядке), но это не действие персонажа.',
         'Верни строго JSON без markdown.',

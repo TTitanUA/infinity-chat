@@ -45,6 +45,7 @@ import {
   type StorySalienceTag,
 } from './story-salience';
 import {
+  computeStoryConversationClusters,
   resolveStoryAsideAddressee,
   runStoryScenePlanner,
   selectStoryReactorCandidates,
@@ -458,6 +459,15 @@ export async function runStoryTurnV2Pipeline(input: {
   // Ф4: фоновые НПС (невербальная реакция без вызова агента) — планировщик их уже отобрал
   // (present − реакторы, кап). Агент для них не звался (не в dag); идут писателю пометкой «(фон)».
   const backgroundNpcEntityIds = planner.background ?? [];
+  // Ф7 turn-taking (schisming): связные компоненты реактор-DAG = параллельные разговоры. Писателю
+  // отдаём их ТОЛЬКО при реальном расколе: ≥2 групп И хотя бы одна связана в разговор (≥2 членов).
+  // Все-одиночки (нет ни одного ребра) — это НЕ схизм, а просто независимые реакторы (локальная
+  // модель часто опускает рёбра) → не подаём, чтобы блок не сыпался ложно каждый ход.
+  const conversationClusters = computeStoryConversationClusters(planner.dag);
+  const schismingClusters =
+    conversationClusters.length >= 2 && conversationClusters.some((cluster) => cluster.length >= 2)
+      ? conversationClusters
+      : undefined;
 
   // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
   // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.
@@ -490,6 +500,7 @@ export async function runStoryTurnV2Pipeline(input: {
     silentNpcEntityIds,
     addressedSilentNpcEntityIds,
     backgroundNpcEntityIds,
+    ...(schismingClusters === undefined ? {} : { conversationClusters: schismingClusters }),
     stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),

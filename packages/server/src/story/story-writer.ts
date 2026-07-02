@@ -45,6 +45,10 @@ export type StoryWriterTurnInput = {
   // Ф4: подмножество silentNpcEntityIds, выбранное планировщиком «на фоне» — помечаются «(фон)»,
   // писатель даёт им короткий невербальный штрих без реплик.
   readonly backgroundNpcEntityIds?: readonly string[];
+  // Ф7 turn-taking (schisming): параллельные разговоры в этот ход (связные компоненты реактор-DAG).
+  // Подаётся ТОЛЬКО когда сцена реально распалась (≥2 группы) — иначе undefined (блок не печатается),
+  // чтобы малые сцены получали байт-в-байт прежний промпт. Группы = списки entityId собеседников.
+  readonly conversationClusters?: readonly (readonly string[])[];
 };
 
 // Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
@@ -93,6 +97,7 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     '',
     'Публичные выходы НПС в этот ход (только это видно снаружи):',
     formatStoryWriterPublicOutputs(input.npcPublicOutputs, labelOf),
+    ...formatStoryWriterClusterBlock(input.conversationClusters ?? [], labelOf),
     '',
     'Присутствуют, но промолчали в этот ход (в кадре, реплик им не придумывай):',
     formatStoryWriterSilentNpcs(
@@ -156,6 +161,26 @@ function formatStoryWriterSilentNpcs(
           return backgroundSet.has(entityId) ? `${label} (фон)` : label;
         })
         .join(' | ');
+}
+
+// Ф7 turn-taking (schisming): параллельные разговоры — писателю отдельным блоком, чтобы он не сливал
+// независимые нити в один общий обмен репликами. Печатаем ТОЛЬКО при реальном расколе сцены (≥2 групп);
+// иначе пустой массив (блок отсутствует, промпт не меняется). Ведущая пустая строка отделяет блок.
+function formatStoryWriterClusterBlock(
+  clusters: readonly (readonly string[])[],
+  labelOf: (entityId: string) => string,
+): string[] {
+  if (clusters.length < 2) {
+    return [];
+  }
+
+  return [
+    '',
+    'Параллельные разговоры в этот ход (разные группы говорят о своём одновременно — покажи их как отдельные нити, НЕ сливай в один общий обмен репликами):',
+    ...clusters.map(
+      (cluster, index) => `- разговор ${index + 1}: ${cluster.map(labelOf).join(', ')}`,
+    ),
+  ];
 }
 
 function formatStoryWriterObjectStates(

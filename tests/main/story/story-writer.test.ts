@@ -183,4 +183,36 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(instruction).toContain('Макс (к нему обратились)');
     expect(instruction).not.toContain('Макс (фон)');
   });
+
+  it('renders parallel conversation clusters when the scene schisms (Ф7)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        conversationClusters: [
+          ['anna', 'max'],
+          ['sam', 'kim'],
+        ],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+          ['kim', 'Ким'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Параллельные разговоры в этот ход');
+    expect(instruction).toContain('НЕ сливай в один общий обмен');
+    expect(instruction).toContain('- разговор 1: Анна, Макс');
+    expect(instruction).toContain('- разговор 2: Сэм, Ким');
+  });
+
+  it('omits the cluster block for a single (non-schismed) conversation (Ф7)', () => {
+    const single = buildStoryWriterTurnInstruction(turnInput({ conversationClusters: [['anna', 'max']] }));
+    const none = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(single).not.toContain('Параллельные разговоры');
+    // Малая сцена без кластеров — байт-в-байт прежний промпт (блок отсутствует).
+    expect(none).not.toContain('Параллельные разговоры');
+    expect(single).toBe(none);
+  });
 });
