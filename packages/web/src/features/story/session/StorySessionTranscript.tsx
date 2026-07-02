@@ -1,10 +1,11 @@
-import { Bug, Pencil, RefreshCw, RotateCcw, Route, Sparkles } from 'lucide-react';
+import { Bug, Hourglass, Pencil, RefreshCw, RotateCcw, Route, Sparkles } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, type JSX } from 'react';
 import { formatMessageTime, type ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { Button, EmptyState, IconButton, StatusChip } from '@shared/ui';
 import {
   getStoryChoicesFromMessage,
+  isStoryAmbientTurnMessage,
   type SceneLengthSignals,
   type StoryChoice,
 } from '../story-session-model';
@@ -115,28 +116,35 @@ export function StorySessionTranscript({
           title={emptyState.title}
         />
       ) : (
-        messages.map((message, index) => (
-          <StoryMessageItem
-            choicePendingForMessageId={choicePendingForMessageId}
-            editPendingForMessageId={editPendingForMessageId}
-            hasLaterMessages={index < messages.length - 1}
-            isReadOnly={isReadOnly}
-            isTurnBusy={isTurnBusy}
-            key={message.id}
-            latestAssistantId={latestAssistantId}
-            latestUserId={latestUserId}
-            message={message}
-            onEditUserTurn={onEditUserTurn}
-            onGenerateChoices={onGenerateChoices}
-            onOpenDebug={onOpenDebug}
-            onOpenTrace={onOpenTrace}
-            onRegenerateNarratorTurn={onRegenerateNarratorTurn}
-            onRetryNarratorTurn={onRetryNarratorTurn}
-            onSelectChoice={onSelectChoice}
-            regeneratePendingForMessageId={regeneratePendingForMessageId}
-            retryPendingForMessageId={retryPendingForMessageId}
-          />
-        ))
+        messages.map((message, index) =>
+          // B4/А1: ambient-ход — синтетическое user-сообщение с пустым вводом. Вместо пузыря «Ход
+          // игрока» показываем тонкий разделитель «время идёт»; следующая за ним проза нарратора
+          // (НПС двигают сцену сами) рендерится обычным ассистент-сообщением.
+          isStoryAmbientTurnMessage(message) ? (
+            <StoryAmbientTurnDivider createdAt={message.createdAt} key={message.id} />
+          ) : (
+            <StoryMessageItem
+              choicePendingForMessageId={choicePendingForMessageId}
+              editPendingForMessageId={editPendingForMessageId}
+              hasLaterMessages={index < messages.length - 1}
+              isReadOnly={isReadOnly}
+              isTurnBusy={isTurnBusy}
+              key={message.id}
+              latestAssistantId={latestAssistantId}
+              latestUserId={latestUserId}
+              message={message}
+              onEditUserTurn={onEditUserTurn}
+              onGenerateChoices={onGenerateChoices}
+              onOpenDebug={onOpenDebug}
+              onOpenTrace={onOpenTrace}
+              onRegenerateNarratorTurn={onRegenerateNarratorTurn}
+              onRetryNarratorTurn={onRetryNarratorTurn}
+              onSelectChoice={onSelectChoice}
+              regeneratePendingForMessageId={regeneratePendingForMessageId}
+              retryPendingForMessageId={retryPendingForMessageId}
+            />
+          ),
+        )
       )}
     </div>
   );
@@ -387,6 +395,19 @@ function StoryMessageItem({
         </section>
       ) : null}
     </article>
+  );
+}
+
+// B4/А1: разделитель ambient-хода — тонкая центрированная строка «время идёт» вместо реплики игрока.
+function StoryAmbientTurnDivider({ createdAt }: { readonly createdAt: string }): JSX.Element {
+  return (
+    <div aria-label="Сцена движется сама" className={styles.ambientDivider} role="separator">
+      <span className={styles.ambientDividerLabel}>
+        <Hourglass aria-hidden="true" size={13} />
+        время идёт
+      </span>
+      <span className={styles.ambientDividerTime}>{formatMessageTime(createdAt)}</span>
+    </div>
   );
 }
 

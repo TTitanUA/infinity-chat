@@ -132,6 +132,37 @@
   font-weight: 700;
 }
 
+/* B4/А1: разделитель ambient-хода «время идёт» — тонкая центрированная строка вместо реплики игрока. */
+.ambientDivider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 2px 0;
+  color: var(--color-text-muted, rgb(238 243 248 / 55%));
+  font-size: 0.76rem;
+}
+
+.ambientDivider::before,
+.ambientDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgb(255 255 255 / 10%);
+}
+
+.ambientDividerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  letter-spacing: 0.02em;
+}
+
+.ambientDividerTime {
+  color: rgb(238 243 248 / 42%);
+  font-variant-numeric: tabular-nums;
+}
+
 .messageContent {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -272,6 +303,9 @@
 }
 
 .composerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   align-self: end;
 }
 

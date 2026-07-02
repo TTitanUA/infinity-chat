@@ -395,6 +395,10 @@ export type ChatRuntimeBridge = {
 };
 
 export type StoryRuntimeBridge = {
+  // B4/А1: ambient-ход (сцена движется сама, без реплики игрока). Синхронный (не стрим).
+  readonly advanceScene: (
+    input: IpcRequest<'storyRuntime:advanceScene'>,
+  ) => Promise<IpcResponse<'storyRuntime:advanceScene'>>;
   readonly applySubjectiveProposal: (
     input: IpcRequest<'storyRuntime:applySubjectiveProposal'>,
   ) => Promise<IpcResponse<'storyRuntime:applySubjectiveProposal'>>;

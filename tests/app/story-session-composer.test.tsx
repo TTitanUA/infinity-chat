@@ -70,9 +70,10 @@ describe('StorySessionComposer', () => {
 
     expect(surface?.className).toContain('composerSurface');
     expect(input.className).not.toContain('composerSurface');
-    expect(screen.getByRole('button', { name: 'Отправить действие' }).className).toContain(
-      'composerActions',
-    );
+    // Класс выравнивания actions живёт на слоте trailingActions (обёртке кнопок), не на самой кнопке.
+    expect(
+      screen.getByRole('button', { name: 'Отправить действие' }).parentElement?.className,
+    ).toContain('composerActions');
     expect(storySessionScreenCss).toMatch(
       /\.composerSurface\s*{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*auto;/s,
     );
@@ -120,6 +121,82 @@ describe('StorySessionComposer', () => {
     // Проза уже дописана — «Стоп» не предлагаем (ход дожимается), и «Отправить» не активируем.
     expect(screen.queryByRole('button', { name: 'Остановить генерацию' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Отправить действие' })).not.toBeInTheDocument();
+  });
+
+  it('B4/А1: renders the «переждать» action when the scene has NPC actors and emits advance', () => {
+    const onAdvanceScene = vi.fn();
+
+    render(
+      <StorySessionComposer
+        canAdvanceScene
+        draft=""
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        onAdvanceScene={onAdvanceScene}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    const advanceButton = screen.getByRole('button', {
+      name: 'Переждать — сцена движется сама (НПС действуют по своей повестке)',
+    });
+    fireEvent.click(advanceButton);
+
+    expect(onAdvanceScene).toHaveBeenCalledTimes(1);
+    // Отправка рядом остаётся доступной (у сцены есть и игрок, и НПС).
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeInTheDocument();
+  });
+
+  it('B4/А1: hides «переждать» when the scene has no NPC actors (canAdvanceScene=false)', () => {
+    render(
+      <StorySessionComposer
+        canAdvanceScene={false}
+        draft=""
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        onAdvanceScene={() => undefined}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'Переждать — сцена движется сама (НПС действуют по своей повестке)',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('B4/А1: shows the ambient status and hides both actions while the scene advances', () => {
+    render(
+      <StorySessionComposer
+        canAdvanceScene
+        draft=""
+        errorMessage={null}
+        isAdvancing
+        isReadOnly={false}
+        isSending={false}
+        onAdvanceScene={() => undefined}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.getByText('Сцена движется сама…')).toBeInTheDocument();
+    // Пока ambient-ход идёт — ни «переждать», ни «отправить», и поле заблокировано.
+    expect(
+      screen.queryByRole('button', {
+        name: 'Переждать — сцена движется сама (НПС действуют по своей повестке)',
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Отправить действие' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
   });
 
   it('opens the @-mention menu and inserts a character name via keyboard and click', () => {

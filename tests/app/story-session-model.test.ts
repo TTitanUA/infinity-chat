@@ -10,6 +10,7 @@ import {
   getStoryMechanicsDebug,
   getStoryNarrativeQualityDebug,
   getStorySessionState,
+  isStoryAmbientTurnMessage,
 } from '@features/story/story-session-model';
 
 type Message = IpcResponse<'messages:listRecent'>[number];
@@ -144,6 +145,29 @@ describe('story session model', () => {
       id: 'review-1',
       status: 'pending',
     });
+  });
+
+  it('B4/А1: detects the ambient (autonomous) user turn for the «время идёт» divider', () => {
+    // Синтетическое user-сообщение ambient-хода: пустой ввод + turnKind:'autonomous'.
+    expect(
+      isStoryAmbientTurnMessage(
+        message({ role: 'user', content: '', metadata: { story: { turnKind: 'autonomous' } } }),
+      ),
+    ).toBe(true);
+    // Обычный ход игрока — не ambient.
+    expect(
+      isStoryAmbientTurnMessage(
+        message({ role: 'user', content: 'Я вхожу.', metadata: { story: { turnKind: 'player-action' } } }),
+      ),
+    ).toBe(false);
+    // Нет story-метаданных — не ambient.
+    expect(isStoryAmbientTurnMessage(message({ role: 'user', metadata: {} }))).toBe(false);
+    // Ассистент с autonomous в метаданных не считается ambient-разделителем (гейт по роли user).
+    expect(
+      isStoryAmbientTurnMessage(
+        message({ role: 'assistant', metadata: { story: { turnKind: 'autonomous' } } }),
+      ),
+    ).toBe(false);
   });
 
   it('reads generated choices from message metadata and ignores malformed metadata', () => {

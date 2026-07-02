@@ -188,6 +188,7 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       },
     },
     storyRuntime: {
+      advanceScene: (input) => invokeDomain('storyRuntime:advanceScene', input),
       applySubjectiveProposal: (input) =>
         invokeDomain('storyRuntime:applySubjectiveProposal', input),
       approveSubjectiveProposal: (input) =>

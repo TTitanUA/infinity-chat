@@ -315,6 +315,28 @@ export function StorySessionScreen({
   const cancelTurnMutation = useMutation({
     mutationFn: () => window.infinity.storyRuntime.cancelTurn({ projectId, sessionId }),
   });
+  // B4/А1: ambient-ход — сцена движется сама, без реплики игрока. Синхронный RPC (не стрим): по
+  // завершении апсертим синтетическое user-сообщение (turnKind:'autonomous', рендерится разделителем
+  // «время идёт») + прозу нарратора, как обычный ход. Гейт «есть НПС-актёры» — на сервере (прекек до
+  // создания сообщения) и в UI (кнопку показываем только при samplingNpcs).
+  const advanceSceneMutation = useMutation({
+    mutationFn: () => window.infinity.storyRuntime.advanceScene({ projectId, sessionId }),
+    onMutate: () => {
+      setRuntimeError(null);
+    },
+    onError: (error) => {
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось продвинуть сцену.'));
+    },
+    onSuccess: (data) => {
+      setRuntimeError(null);
+      invalidateContextState();
+      void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertStoryRuntimeTurnMessages(current, data.result),
+      );
+    },
+  });
   const choicesMutation = useMutation({
     mutationFn: (message: ChatMessage) =>
       window.infinity.storyRuntime.generateChoices({
@@ -571,12 +593,13 @@ export function StorySessionScreen({
     sessionId,
   });
 
-  // Любой ход в полёте (отправка/перегенерация/правка/варианты) — блокируем конкурентные действия.
+  // Любой ход в полёте (отправка/перегенерация/правка/варианты/ambient) — блокируем конкурентные действия.
   const isTurnBusy =
     sendMutation.isPending ||
     regenerateNarratorMutation.isPending ||
     editTurnMutation.isPending ||
-    choicesMutation.isPending;
+    choicesMutation.isPending ||
+    advanceSceneMutation.isPending;
   // Фаза фонового извлечения: проза уже дописана (stream 'completed'), но RPC хода ещё дожимает
   // 9a/9b. Показываем это в композере, а не «немой» блок (#4).
   const isFinalizingTurn =
@@ -592,6 +615,16 @@ export function StorySessionScreen({
     }
 
     sendMutation.mutate({ content });
+  }
+
+  function handleAdvanceScene(): void {
+    // «Переждать» — двигаем сцену без реплики игрока (НПС действуют по своей повестке). Черновик в
+    // поле не трогаем: игрок может дописать реакцию после того, как посмотрит ambient-ход.
+    if (isReadOnly || isTurnBusy) {
+      return;
+    }
+
+    advanceSceneMutation.mutate();
   }
 
   function handleChoiceSelect(choice: StoryChoice): void {
@@ -786,8 +819,12 @@ export function StorySessionScreen({
   return (
     <StorySessionScreenView
       composer={{
+        // B4/А1: «переждать» доступно только когда в сцене есть НПС-актёры (ai-personal) — иначе
+        // двигать сцену ambient-ходом некому (тот же гейт, что серверный hasStoryAiPersonalActors).
+        canAdvanceScene: samplingNpcs.length > 0,
         draft,
         errorMessage: runtimeError?.message ?? null,
+        isAdvancing: advanceSceneMutation.isPending,
         isCancelling: cancelTurnMutation.isPending,
         isFinalizing: isFinalizingTurn,
         isReadOnly,
@@ -796,6 +833,7 @@ export function StorySessionScreen({
           regenerateNarratorMutation.isPending ||
           editTurnMutation.isPending,
         mentionNames,
+        onAdvanceScene: handleAdvanceScene,
         onCancel: handleCancelTurn,
         onDraftChange: setDraft,
         onSubmit: handleSubmit,

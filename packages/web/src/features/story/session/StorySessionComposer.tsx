@@ -1,4 +1,4 @@
-import { LoaderCircle, Send, Square } from 'lucide-react';
+import { Hourglass, LoaderCircle, Send, Square } from 'lucide-react';
 import {
   useLayoutEffect,
   useRef,
@@ -18,13 +18,16 @@ import {
 } from './story-scene-mention-model';
 
 type StorySessionComposerProps = {
+  readonly canAdvanceScene?: boolean;
   readonly draft: string;
   readonly errorMessage: string | null;
+  readonly isAdvancing?: boolean;
   readonly isCancelling?: boolean;
   readonly isFinalizing?: boolean;
   readonly isReadOnly: boolean;
   readonly isSending: boolean;
   readonly mentionNames?: readonly string[];
+  readonly onAdvanceScene?: () => void;
   readonly onCancel?: () => void;
   readonly onDraftChange: (draft: string) => void;
   readonly onSubmit: () => void;
@@ -32,19 +35,27 @@ type StorySessionComposerProps = {
 };
 
 export function StorySessionComposer({
+  canAdvanceScene = false,
   draft,
   errorMessage,
+  isAdvancing = false,
   isCancelling = false,
   isFinalizing = false,
   isReadOnly,
   isSending,
   mentionNames = [],
+  onAdvanceScene,
   onCancel,
   onDraftChange,
   onSubmit,
   playerRole,
 }: StorySessionComposerProps): JSX.Element {
-  const isSubmitDisabled = isReadOnly || isSending || draft.trim().length === 0;
+  // Ход в полёте — обычный (isSending) ИЛИ ambient (isAdvancing): блокируем ввод и обе кнопки.
+  const isBusy = isSending || isAdvancing;
+  const isSubmitDisabled = isReadOnly || isBusy || draft.trim().length === 0;
+  // «Переждать» доступно, когда в сцене есть НПС-актёры (canAdvanceScene) и никакой ход не идёт.
+  const showAdvance =
+    canAdvanceScene && !isReadOnly && onAdvanceScene !== undefined && !isBusy;
   // Пока проза генерируется — «Отправить» превращается в «Стоп» (полный откат хода на сервере).
   // На фазе фонового извлечения (проза уже готова) «Стоп» убираем — ход дожимается, не прерываем.
   const showStop = isSending && !isFinalizing && onCancel !== undefined;
@@ -168,6 +179,12 @@ export function StorySessionComposer({
           Обновляю состояние сцены…
         </p>
       ) : null}
+      {isAdvancing ? (
+        <p className={styles.composerFinalizing} role="status">
+          <LoaderCircle aria-hidden="true" className={styles.composerFinalizingSpinner} size={15} />
+          Сцена движется сама…
+        </p>
+      ) : null}
       <div className={styles.composerField} ref={fieldRef}>
         {isMentionOpen ? (
           <ul aria-label="Персонажи сцены" className={styles.mentionMenu} role="listbox">
@@ -190,7 +207,7 @@ export function StorySessionComposer({
         ) : null}
         <ComposerBase
           aria-label="Действие игрока"
-          disabled={isReadOnly || isSending}
+          disabled={isReadOnly || isBusy}
           onChange={handleChange}
           onClick={(event) => refreshMention(event.currentTarget)}
           onKeyDown={handleKeyDown}
@@ -207,19 +224,29 @@ export function StorySessionComposer({
               >
                 <Square aria-hidden="true" size={18} />
               </IconButton>
-            ) : isFinalizing ? (
+            ) : isFinalizing || isAdvancing ? (
               <span aria-hidden="true" className={styles.composerActions}>
                 <LoaderCircle className={styles.composerFinalizingSpinner} size={18} />
               </span>
             ) : (
-              <IconButton
-                className={styles.composerActions}
-                disabled={isSubmitDisabled}
-                label="Отправить действие"
-                onClick={onSubmit}
-              >
-                <Send aria-hidden="true" size={18} />
-              </IconButton>
+              <span className={styles.composerActions}>
+                {showAdvance ? (
+                  <IconButton
+                    disabled={isBusy}
+                    label="Переждать — сцена движется сама (НПС действуют по своей повестке)"
+                    onClick={onAdvanceScene}
+                  >
+                    <Hourglass aria-hidden="true" size={18} />
+                  </IconButton>
+                ) : null}
+                <IconButton
+                  disabled={isSubmitDisabled}
+                  label="Отправить действие"
+                  onClick={onSubmit}
+                >
+                  <Send aria-hidden="true" size={18} />
+                </IconButton>
+              </span>
             )
           }
           value={draft}

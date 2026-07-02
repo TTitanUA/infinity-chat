@@ -180,6 +180,19 @@ export function getStoryChoicesFromMessage(message: StoryMessage): StoryChoice[]
   return parsed.success ? parsed.data : [];
 }
 
+// B4/А1+А2: ambient-ход («сцена движется сама», advanceScene) персистит синтетическое user-сообщение
+// с `turnKind:'autonomous'` и пустым публичным вводом. В транскрипте его НЕ рендерим как реплику
+// игрока — вместо пузыря показываем тонкий разделитель «время идёт» (см. StorySessionTranscript).
+export function isStoryAmbientTurnMessage(message: StoryMessage): boolean {
+  if (message.role !== 'user') {
+    return false;
+  }
+
+  const story = readRecord(readRecord(message.metadata).story);
+
+  return story.turnKind === 'autonomous';
+}
+
 export function getStoryMechanicsDebug(message: StoryMessage): StoryMechanicsDebug | null {
   const story = readRecord(readRecord(message.metadata).story);
   const mechanics = story.mechanics;
