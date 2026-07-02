@@ -12,6 +12,7 @@ import {
   type StoryPlannerOutput,
 } from '@shared/story-scene-memory';
 import type { StoryPlannerSceneView, StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
+import type { StoryNpcAgenda } from '@shared/story-state';
 import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
 import type { StorySalienceTag } from './story-salience';
 
@@ -42,6 +43,9 @@ export type StoryActiveNpc = {
   // Ф6 turn-taking: стимул задел цель/секрет НПС (пре-пасс салиентности). В промпт идёт ТОЛЬКО вид
   // мотива (цель/секрет), текст — для наблюдаемости/тестов, в промпт не рендерится (firewall).
   readonly salientInterest?: StorySalienceTag | null;
+  // B4/А0 (автономия): стоячая повестка НПС (счётчики целей/застой/драйв) — стимул-НЕзависимый повод
+  // действовать. Только метаданные, приватный текст цели/драйва в промпт не идёт (firewall, как Ф6).
+  readonly agenda?: StoryNpcAgenda | null;
 };
 
 type StoryFocusNpc = {
@@ -580,6 +584,25 @@ export function buildStoryPlannerMessages(input: {
 
     return interest.kind === 'goal' ? ' [задет: цель]' : ' [задет: секрет]';
   };
+  // B4/А0: стоячая повестка НПС — только метаданные (сколько активных целей + флаг драйва), приватный
+  // текст цели/драйва в промпт НЕ идёт (firewall). Тег показываем, когда есть повод: активные цели или
+  // драйв. (Застой «N ходов без сдвига» отложен до А2 — см. коммент к StoryNpcAgenda.)
+  const formatAgendaTag = (agenda: StoryNpcAgenda | null | undefined): string => {
+    if (agenda === null || agenda === undefined) {
+      return '';
+    }
+
+    const parts: string[] = [];
+
+    if (agenda.activeGoalCount > 0) {
+      parts.push(`целей ${agenda.activeGoalCount}`);
+    }
+    if (agenda.hasDrive) {
+      parts.push('драйв');
+    }
+
+    return parts.length === 0 ? '' : ` [повестка: ${parts.join(', ')}]`;
+  };
 
   return [
     {
@@ -597,6 +620,7 @@ export function buildStoryPlannerMessages(input: {
         'Давно молчащий НПС ([молчит: N]/[молчит всю сцену]) вступает, только если есть весомый повод; но при равном поводе предпочти его недавно говорившему ([говорил в прошлом ходу]) — так слово естественно ротируется, а не залипает на одном.',
         'НПС с пометкой [твой вопрос повис: «…»] задал вопрос, оставшийся без ответа — это веский повод дать ему слово снова, чтобы он вернулся к своей нити (повторил/переформулировал вопрос или отреагировал на то, что его проигнорировали).',
         'НПС с пометкой [задет: цель]/[задет: секрет] — стимул задевает его цель или секрет (скрытую мотивацию): это сильный повод для самовыбора, он скорее вступит — словом (задета цель) или заметным уклонением/защитой (задет секрет). Не раскрывай саму мотивацию в beatHint — это скрытое знание.',
+        'НПС с пометкой [повестка: …] — у него есть незакрытая цель или волевой драйв: своя повестка, толкающая действовать даже без прямого повода в стимуле. При равном раскладе предпочти дать слово тому, у кого есть повестка, — он не просто реагирует, а преследует своё.',
         'Разбери стимул игрока в stimulusRead: speechAct (question|accusation|request|greeting|statement|other) и targets — id тех present-НПС, к кому стимул обращён ПО СМЫСЛУ, даже без имени (напр. «кто из вас взял ключ?» → все, кто мог; обвинение → обвиняемый). Вопрос/обвинение/просьба обязывают смыслового адресата отреагировать — словом или заметным уклонением; включи его в dag.',
         'background — id present-НПС, которые НЕ берут слово (их НЕТ в dag), но заметно реагируют НЕВЕРБАЛЬНО на фоне (кивок, усмешка, переглядывание). Так двор остаётся живым без реплик. Обычно 0–4; не дублируй с dag.',
         ...(presentNpcs.length >= STORY_SCHISMING_MIN_PRESENT ? [STORY_SCHISMING_RULE] : []),
@@ -628,7 +652,7 @@ export function buildStoryPlannerMessages(input: {
           (npc) =>
             `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]${
               addressed.has(npc.entityId) ? ' [адресован]' : ''
-            }${formatSilenceTag(npc.turnsSinceLastSpoke)}${formatDanglingTag(npc.entityId)}${formatSalienceTag(npc.salientInterest)}`,
+            }${formatSilenceTag(npc.turnsSinceLastSpoke)}${formatDanglingTag(npc.entityId)}${formatSalienceTag(npc.salientInterest)}${formatAgendaTag(npc.agenda)}`,
         ),
       ].join('\n'),
     },

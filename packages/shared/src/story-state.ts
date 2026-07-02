@@ -815,6 +815,35 @@ export function formatStorySceneActiveGoalTexts(goals: readonly StorySceneGoal[]
   return goals.filter((goal) => goal.status === 'active').map((goal) => goal.text);
 }
 
+// B4/А0 (автономия): «стоячая повестка» НПС — детерминированный сигнал планировщику, есть ли у НПС
+// незакрытый драйв к действию НЕЗАВИСИМО от текущего стимула (в отличие от стимул-относительной
+// салиентности Ф6). Только МЕТАДАННЫЕ (число активных целей + флаг драйва) — приватный текст цели/драйва
+// сюда НЕ входит: он не должен течь в промпт планировщика → beatHint → писатель/НПС (firewall, как в Ф6).
+//
+// ЗАСТОЙ («N ходов без сдвига») ОСОЗНАННО ОТЛОЖЕН до А2: `goal.since` штампуется по шкале turnIndex =
+// `beats.length` (0..N бит/ход, тримится), а не по монотонному `turnCount` (+1/ход) — вычесть их нельзя
+// (получается мусор: свежая цель показывает большой «застой» или наоборот). Корректный застой требует
+// монотонного timestamp прогресса цели, который вводит А2. В А0 сигнал = «есть незакрытая повестка».
+export type StoryNpcAgenda = {
+  // Сколько активных целей у холдера в этой сцене (закрытые/снятые не считаем).
+  readonly activeGoalCount: number;
+  // Есть ли активный волевой драйв (subjective drive) — короткий флаг, сам текст драйва приватен.
+  readonly hasDrive: boolean;
+};
+
+/**
+ * Считает «стоячую повестку» НПС из его активных целей сцены и наличия драйва (B4/А0). Чистый хелпер
+ * (тестируется в shared). Без арифметики ходов — см. коммент к StoryNpcAgenda про отложенный застой.
+ */
+export function computeStoryNpcAgenda(input: {
+  readonly goals: readonly StorySceneGoal[];
+  readonly hasDrive: boolean;
+}): StoryNpcAgenda {
+  const activeGoalCount = input.goals.filter((goal) => goal.status === 'active').length;
+
+  return { activeGoalCount, hasDrive: input.hasDrive };
+}
+
 // Ф1 turn-taking: сколько «ходов» (шкала beats) НПС молчит с последнего публичного выхода.
 // null = не произносил ничего в этой сцене. Значение — мягкий сигнал ротации планировщику, не точная арифметика
 // (шкала beats: ход может добавить 0..N битов, а окно beats тримится — поэтому cap на 0 снизу).

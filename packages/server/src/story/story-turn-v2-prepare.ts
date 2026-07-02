@@ -18,9 +18,11 @@ import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import {
+  computeStoryNpcAgenda,
   formatStorySceneActiveGoalTexts,
   storyTurnsSinceLastSpoke,
   type StoryMechanicsState,
+  type StoryNpcAgenda,
 } from '@shared/story-state';
 import {
   buildStoryStageSamplingOverride,
@@ -298,6 +300,19 @@ export async function prepareStoryV2Turn(input: {
     ]),
   );
 
+  // B4/А0 (автономия): стоячая повестка каждого НПС — число активных целей сцены + флаг драйва.
+  // Детерминированно из уже собранных scene.goals и focus.drive. Планировщик использует это как
+  // стимул-НЕзависимый повод дать НПС слово (он преследует своё, а не только реагирует).
+  const agendaByEntityId = new Map<string, StoryNpcAgenda>(
+    aiPersonalEntityIds.map((entityId) => [
+      entityId,
+      computeStoryNpcAgenda({
+        goals: sceneGoals[entityId] ?? [],
+        hasDrive: (npcFocusByHolder.get(entityId)?.drive ?? '').trim().length > 0,
+      }),
+    ]),
+  );
+
   return runStoryTurnV2Pipeline({
     adapter: input.adapter,
     providerId: input.providerId,
@@ -319,6 +334,7 @@ export async function prepareStoryV2Turn(input: {
     perceptionLogByEntityId,
     goalsByEntityId,
     turnsSinceLastSpokeByEntityId,
+    agendaByEntityId,
     maxReactors: input.sceneSetup.sceneDirection.maxReactors,
     // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-
     // наблюдения «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.

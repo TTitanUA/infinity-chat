@@ -10,6 +10,7 @@ import {
   type StoryScenePerceptionLogEntry,
   type StoryScenePrivateMemory,
 } from '@shared/story-scene-memory';
+import type { StoryNpcAgenda } from '@shared/story-state';
 import type { StoryStageTrace } from './story-llm-json';
 import {
   selectStoryDedicatedNpcSceneView,
@@ -154,6 +155,9 @@ export async function runStoryTurnV2Pipeline(input: {
   // Ф1 turn-taking: сколько «ходов» каждый present-НПС молчит (null = не говорил в сцене). Едет в
   // строку НПС в промпте планировщика для ротации слова.
   readonly turnsSinceLastSpokeByEntityId?: ReadonlyMap<string, number | null>;
+  // B4/А0 (автономия): стоячая повестка каждого present-НПС (цели/застой/драйв). Едет в строку НПС
+  // промпта планировщика как стимул-НЕзависимый повод действовать.
+  readonly agendaByEntityId?: ReadonlyMap<string, StoryNpcAgenda>;
   readonly topK?: number;
   // № 4/B2: потолок реакторов на ход (настройка сцены `sceneDirection.maxReactors`).
   readonly maxReactors?: number;
@@ -294,6 +298,7 @@ export async function runStoryTurnV2Pipeline(input: {
     initiative: npcByEntityId.get(entityId)?.persona.initiative ?? 'med',
     turnsSinceLastSpoke: input.turnsSinceLastSpokeByEntityId?.get(entityId) ?? null,
     salientInterest: salienceByEntityId.get(entityId) ?? null,
+    agenda: input.agendaByEntityId?.get(entityId) ?? null,
   }));
 
   let plannerTrace: StoryStageTrace | null = null;

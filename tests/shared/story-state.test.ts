@@ -4,6 +4,7 @@ import {
   buildInitialStorySceneConditions,
   buildInitialStorySceneGoals,
   buildInitialStoryScenePositions,
+  computeStoryNpcAgenda,
   createInitialStoryMechanicsState,
   deriveStorySceneGoalId,
   formatStorySceneActiveGoalTexts,
@@ -1530,6 +1531,38 @@ describe('storyTurnsSinceLastSpoke', () => {
 
   it('clamps to 0 when the beats window trimmed and current < last', () => {
     expect(storyTurnsSinceLastSpoke({ a: 9 }, 5, 'a')).toBe(0);
+  });
+});
+
+describe('computeStoryNpcAgenda (B4/А0 autonomy)', () => {
+  it('counts only active goals (done/dropped excluded)', () => {
+    const agenda = computeStoryNpcAgenda({
+      goals: [
+        { id: 'g1', text: 'выгородить брата', status: 'active', since: 2 },
+        { id: 'g2', text: 'найти письмо', status: 'active', since: 5 },
+        { id: 'g3', text: 'старое дело', status: 'done', since: 0 },
+        { id: 'g4', text: 'брошено', status: 'dropped', since: 1 },
+      ],
+      hasDrive: false,
+    });
+
+    expect(agenda).toEqual({ activeGoalCount: 2, hasDrive: false });
+  });
+
+  it('is empty (no pressure) when there are no active goals and no drive', () => {
+    expect(
+      computeStoryNpcAgenda({
+        goals: [{ id: 'g1', text: 'сделано', status: 'done', since: 0 }],
+        hasDrive: false,
+      }),
+    ).toEqual({ activeGoalCount: 0, hasDrive: false });
+  });
+
+  it('carries the drive flag independently of goals', () => {
+    expect(computeStoryNpcAgenda({ goals: [], hasDrive: true })).toEqual({
+      activeGoalCount: 0,
+      hasDrive: true,
+    });
   });
 });
 

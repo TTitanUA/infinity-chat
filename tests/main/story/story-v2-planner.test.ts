@@ -411,6 +411,48 @@ describe('buildStoryPlannerMessages', () => {
     expect(userContent).not.toContain('найти клад');
     expect(systemContent).toContain('[задет: цель]/[задет: секрет]');
   });
+
+  it('B4/А0: renders the standing-agenda tag (metadata only, no private text) and includes the rule', () => {
+    const presentNpcs: StoryActiveNpc[] = [
+      {
+        entityId: 'anna',
+        label: 'Анна',
+        turnsSinceLastSpoke: 4,
+        agenda: { activeGoalCount: 2, hasDrive: true },
+      },
+      {
+        entityId: 'max',
+        label: 'Макс',
+        turnsSinceLastSpoke: 4,
+        agenda: { activeGoalCount: 1, hasDrive: false },
+      },
+      {
+        entityId: 'sam',
+        label: 'Сэм',
+        turnsSinceLastSpoke: 4,
+        agenda: { activeGoalCount: 0, hasDrive: false },
+      },
+    ];
+
+    const messages = buildStoryPlannerMessages({
+      plannerView: { ...PLANNER_VIEW, present: ['anna', 'max', 'sam'] },
+      stimulus: STIMULUS,
+      presentNpcs,
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const systemMessage = messages.find((message) => message.role === 'system');
+    const userContent = typeof userMessage?.content === 'string' ? userMessage.content : '';
+    const systemContent = typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+
+    // anna: цели+драйв; max: одна цель; sam: нет повестки → нет тега.
+    expect(userContent).toContain('anna (Анна) [инициатива: med] [молчит: 4] [повестка: целей 2, драйв]');
+    expect(userContent).toContain('max (Макс) [инициатива: med] [молчит: 4] [повестка: целей 1]');
+    expect(userContent).toContain('sam (Сэм) [инициатива: med] [молчит: 4]');
+    expect(userContent).not.toContain('sam (Сэм) [инициатива: med] [молчит: 4] [повестка');
+    expect(systemContent).toContain('[повестка: …]');
+  });
 });
 
 describe('Ф7 schisming', () => {
