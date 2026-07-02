@@ -226,7 +226,16 @@ per-`chat_key` с nullable-моделью (наследует проект) и s
 - **Тесты:** сборка документа из фикстуры полей (группировка, скрытие пустых,
   visibility-метки), инлайн-патч поля через существующий канал.
 
-### Ф4 — Треды соавтора + предложения (M/L)
+### Ф4 — Треды соавтора + предложения (M/L) — ✅ ВЫПОЛНЕНА (2026-07-03, хранение)
+
+> `06cd7931`. Миграция 0037 copilot_proposals + репозиторий; тред = сессия
+> kind='copilot-thread'; каналы copilot:* (createThread/listThreads/closeThread/
+> createProposal/listProposals/applyProposal/rejectProposal); применение серверным
+> кодекс-сервисом (entity.patch мержит attributes — репозиторный updateEntity затирает,
+> готча; entity.create валидирует связи до записей); идемпотентный apply через
+> appliedEntityId в provenance; детерминированная сводка closeThread. Live-smoke:
+> полный цикл на живом сервере. LLM-часть (sendTurn/диспетчер/LLM-сводки) — Ф5;
+> долгие операции через PostgresJobQueue — тоже Ф5, когда появятся сами операции.
 
 - **Хранение (решено по разведке):** тред = существующая сессия с
   `settings_json.kind = 'copilot-thread'` (+ scope, `closedSummary`) — сообщения,
