@@ -109,4 +109,27 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(instruction).not.toContain('psyche');
     expect(instruction).not.toContain('currentThought');
   });
+
+  it('lists silent present NPCs and warns not to fabricate their lines (Ф3 turn-taking)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        silentNpcEntityIds: ['max'],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Присутствуют, но промолчали в этот ход');
+    expect(instruction).toContain('в кадре, реплик им не придумывай):\nМакс');
+    // Правило: молчащих не оживлять репликой и не делать центром.
+    expect(instruction).toContain('придумывай им реплик');
+  });
+
+  it('renders «none» for the silent block when nobody stayed silent (Ф3 turn-taking)', () => {
+    const instruction = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(instruction).toContain('в кадре, реплик им не придумывай):\nnone');
+  });
 });

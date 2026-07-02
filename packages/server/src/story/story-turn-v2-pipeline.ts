@@ -411,6 +411,11 @@ export async function runStoryTurnV2Pipeline(input: {
     .map((entityId) => publicByEntityId.get(entityId))
     .filter((output): output is StoryNpcPublicOutput => output !== undefined);
 
+  // Ф3 turn-taking: present-НПС, которых планировщик НЕ выбрал в этот ход — писателю отдельным блоком,
+  // чтобы они не исчезали из кадра (и им не выдумывались реплики). Игрок сюда не попадает (не в npcs).
+  const reactorSet = new Set(activeEntityIds);
+  const silentNpcEntityIds = presentNpcEntityIds.filter((entityId) => !reactorSet.has(entityId));
+
   // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
   // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.
   const writerOmniscientVisibleAction = [
@@ -439,6 +444,7 @@ export async function runStoryTurnV2Pipeline(input: {
     sceneView: selectStoryWriterSceneView(shared),
     topK: writerRerank.selected.map((entry) => entry.candidate),
     npcPublicOutputs,
+    silentNpcEntityIds,
     stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),

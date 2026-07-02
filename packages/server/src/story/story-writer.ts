@@ -36,6 +36,9 @@ export type StoryWriterTurnInput = {
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly priorAssistantMessage: string | null;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  // Ф3 turn-taking: present-НПС, которых планировщик НЕ выбрал в этот ход (говорили другие). Идут
+  // писателю отдельным блоком, чтобы они не исчезали из кадра и им не выдумывались реплики.
+  readonly silentNpcEntityIds?: readonly string[];
 };
 
 // Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
@@ -58,6 +61,7 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     'Не выдумывай скрытые мотивации или факты сверх данного. Реакции НПС бери только из их публичных выходов ниже — у тебя нет доступа к их приватным мыслям.',
     'Ни один персонаж не обращается к самому себе и не отвечает на собственную реплику: реплики, взгляды и реакции всегда направлены на ДРУГИХ участников. Каждую реплику приписывай ровно тому персонажу, чей это публичный выход.',
     'Не давай каждому присутствующему персонажу действие или реплику каждый ход; часть может оставаться на фоне. Избегай дословного повтора недавних жестов.',
+    'Промолчавшие в этот ход НПС (список ниже) НЕ исчезли — они по-прежнему в сцене. Можешь отметить их присутствие лёгким штрихом (жест, взгляд, продолжение прежнего занятия) или оставить на фоне, но НЕ придумывай им реплик и не делай молчащего центром. Молчание — часть сцены, а не «персонажа тут нет».',
     'OOC — авторская директива на ход: учитывай направление, но не превращай её в реплику или действие персонажа.',
     '',
     'Состояние сцены:',
@@ -83,6 +87,9 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     '',
     'Публичные выходы НПС в этот ход (только это видно снаружи):',
     formatStoryWriterPublicOutputs(input.npcPublicOutputs, labelOf),
+    '',
+    'Присутствуют, но промолчали в этот ход (в кадре, реплик им не придумывай):',
+    formatStoryWriterSilentNpcs(input.silentNpcEntityIds ?? [], labelOf),
     '',
     'Релевантная память (top-k):',
     input.topK.length === 0
@@ -115,6 +122,16 @@ function formatStoryWriterPublicOutputs(
       }`;
     })
     .join('\n');
+}
+
+// Ф3 turn-taking: present-НПС, промолчавшие в этот ход — писателю списком, чтобы не исчезали из кадра.
+function formatStoryWriterSilentNpcs(
+  silentNpcEntityIds: readonly string[],
+  labelOf: (entityId: string) => string,
+): string {
+  return silentNpcEntityIds.length === 0
+    ? 'none'
+    : silentNpcEntityIds.map((entityId) => labelOf(entityId)).join(' | ');
 }
 
 function formatStoryWriterObjectStates(
