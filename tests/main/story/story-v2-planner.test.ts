@@ -385,6 +385,7 @@ describe('runStoryScenePlanner', () => {
       dag: [{ npcEntityId: 'anna', dependsOn: [] }],
       beatHint: null,
       stimulusRead: null,
+      background: [],
     });
     expect(adapter.completeChat).not.toHaveBeenCalled();
   });
@@ -619,5 +620,65 @@ describe('Ф2 stimulusRead — смысловой адресат', () => {
 
     expect(result.stimulusRead).toEqual({ speechAct: 'accusation', targets: ['anna'] });
     expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
+  });
+});
+
+describe('Ф4 background — фоновая реакция без агента', () => {
+  const present = ['anna', 'max', 'sam', 'kim'];
+  const initiative = initiativeMap([
+    ['anna', 'med'],
+    ['max', 'med'],
+    ['sam', 'med'],
+    ['kim', 'med'],
+  ]);
+
+  it('normalize: background = present минус реакторы, дедуп, исключает узлы dag', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'anna', dependsOn: [] }],
+      beatHint: null,
+      background: ['max', 'sam', 'anna', 'max'], // anna в dag → дроп; max дубль → один
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna']);
+    expect([...(normalized.background ?? [])].sort()).toEqual(['max', 'sam']);
+  });
+
+  it('normalize: режет background до STORY_BACKGROUND_CAP (4)', () => {
+    const crowd = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const crowdInit = initiativeMap(crowd.map((id) => [id, 'med'] as const));
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'a', dependsOn: [] }],
+      beatHint: null,
+      background: ['b', 'c', 'd', 'e', 'f', 'g'],
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, crowd, [], crowdInit, 1);
+
+    expect(normalized.background).toHaveLength(4);
+  });
+
+  it('normalize: без background возвращает пустой массив', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+    };
+
+    expect(normalizeStoryReactorPlan(parsed, present, [], initiative).background).toEqual([]);
+  });
+
+  it('sanitize: принимает и строки-id, и объекты {npcEntityId} в background', () => {
+    const raw = {
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+      background: ['sam', { npcEntityId: 'kim' }, { junk: true }, 42],
+    };
+
+    expect(sanitizeStoryPlannerRaw(raw)).toEqual({
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+      background: ['sam', 'kim'],
+    });
   });
 });

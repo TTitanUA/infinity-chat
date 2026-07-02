@@ -151,4 +151,36 @@ describe('buildStoryWriterTurnInstruction', () => {
     // Правило: молчание задетого — заметный бит, а не игнор.
     expect(instruction).toContain('покажи его молчание как заметный бит');
   });
+
+  it('annotates a planner-chosen background NPC as «(фон)» (Ф4 back-channel)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        silentNpcEntityIds: ['max', 'sam'],
+        backgroundNpcEntityIds: ['max'],
+        entityLabels: new Map([
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Макс (фон)');
+    expect(instruction).not.toContain('Сэм (фон)');
+    // Правило: фоновому — короткий невербальный штрих.
+    expect(instruction).toContain('короткий НЕВЕРБАЛЬНЫЙ штрих');
+  });
+
+  it('prefers «(к нему обратились)» over «(фон)» when an NPC is both (Ф2/Ф4)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        silentNpcEntityIds: ['max'],
+        addressedSilentNpcEntityIds: ['max'],
+        backgroundNpcEntityIds: ['max'],
+        entityLabels: new Map([['max', 'Макс']]),
+      }),
+    );
+
+    expect(instruction).toContain('Макс (к нему обратились)');
+    expect(instruction).not.toContain('Макс (фон)');
+  });
 });

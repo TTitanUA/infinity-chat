@@ -421,6 +421,9 @@ export async function runStoryTurnV2Pipeline(input: {
   const addressedSilentNpcEntityIds = silentNpcEntityIds.filter((entityId) =>
     semanticAddressedSet.has(entityId),
   );
+  // Ф4: фоновые НПС (невербальная реакция без вызова агента) — планировщик их уже отобрал
+  // (present − реакторы, кап). Агент для них не звался (не в dag); идут писателю пометкой «(фон)».
+  const backgroundNpcEntityIds = planner.background ?? [];
 
   // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
   // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.
@@ -452,6 +455,7 @@ export async function runStoryTurnV2Pipeline(input: {
     npcPublicOutputs,
     silentNpcEntityIds,
     addressedSilentNpcEntityIds,
+    backgroundNpcEntityIds,
     stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),

@@ -127,6 +127,9 @@ export const storyPlannerOutputSchema = z
     // optional (не default null): чтобы конструирование StoryPlannerOutput без stimulusRead
     // оставалось валидным по типам; отсутствие/null → нет смыслового пола (нормализатор чистит).
     stimulusRead: storyPlannerStimulusReadSchema.nullable().optional(),
+    // Ф4 turn-taking: present-НПС, которые НЕ берут слово (не в dag), но заметно реагируют невербально
+    // «на фоне» (кивок, усмешка). Агент для них НЕ зовётся — это подсказка писателю. optional (см. выше).
+    background: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
   })
   .strict();
 

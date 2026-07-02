@@ -125,6 +125,9 @@ export function resolveStoryAsideAddressee(
 
 const STORY_INITIATIVE_RANK: Record<StoryInitiativeScale, number> = { high: 0, med: 1, low: 2 };
 
+// Ф4 turn-taking: сколько НПС максимум держим «на фоне» (невербальная реакция без вызова агента).
+const STORY_BACKGROUND_CAP = 4;
+
 // Кого взять, когда планировщик никого не выбрал и никто не назван: один с самой высокой
 // инициативой (стабильный тай-брейк — порядок present). Сцена получает ровно одного реактора,
 // а не всю толпу.
@@ -169,6 +172,7 @@ export async function runStoryScenePlanner(input: {
       dag: presentIds.map((entityId) => ({ npcEntityId: entityId, dependsOn: [] })),
       beatHint: null,
       stimulusRead: null,
+      background: [],
     };
   }
 
@@ -298,6 +302,10 @@ export function normalizeStoryReactorPlan(
   });
   const react = ordered.slice(0, cap);
   const reactSet = new Set(react);
+  // Ф4: фоновые НПС — из выбора планировщика, только present, НЕ реакторы (не в dag), дедуп, кап.
+  const background = [
+    ...new Set((parsed.background ?? []).filter((id) => present.has(id) && !reactSet.has(id))),
+  ].slice(0, STORY_BACKGROUND_CAP);
   const byId = new Map(
     parsed.dag.filter((node) => reactSet.has(node.npcEntityId)).map((node) => [node.npcEntityId, node]),
   );
@@ -327,6 +335,7 @@ export function normalizeStoryReactorPlan(
               ...new Set((parsed.stimulusRead.targets ?? []).filter((id) => present.has(id))),
             ],
           },
+    background,
   };
 }
 
@@ -363,11 +372,13 @@ export function sanitizeStoryPlannerRaw(raw: unknown): unknown {
     : raw.dag;
 
   const stimulusRead = sanitizeStoryStimulusRead(raw.stimulusRead);
+  const background = sanitizeStoryBackground(raw.background);
 
   return {
     ...(dag !== undefined ? { dag } : {}),
     beatHint: typeof raw.beatHint === 'string' ? raw.beatHint : nodeBeatHint,
     ...(stimulusRead === undefined ? {} : { stimulusRead }),
+    ...(background === undefined ? {} : { background }),
   };
 }
 
@@ -399,6 +410,26 @@ function sanitizeStoryStimulusRead(
     : [];
 
   return { speechAct, targets };
+}
+
+// Ф4: background может прийти как ["id"] или как [{npcEntityId:"id"}] (план описывал объекты) — берём
+// id из обеих форм, прочее отбрасываем. Не-массив/отсутствие → undefined (схема оставит поле пустым).
+function sanitizeStoryBackground(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+
+  return raw
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        return entry;
+      }
+
+      return isStoryPlannerRecord(entry) && typeof entry.npcEntityId === 'string'
+        ? entry.npcEntityId
+        : null;
+    })
+    .filter((id): id is string => id !== null);
 }
 
 function storyPlannerHasCycle(nodes: readonly StoryPlannerDagNode[]): boolean {
@@ -468,10 +499,11 @@ export function buildStoryPlannerMessages(input: {
         'Уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово, low молчит, если повода нет.',
         'Давно молчащий НПС ([молчит: N]/[молчит всю сцену]) вступает, только если есть весомый повод; но при равном поводе предпочти его недавно говорившему ([говорил в прошлом ходу]) — так слово естественно ротируется, а не залипает на одном.',
         'Разбери стимул игрока в stimulusRead: speechAct (question|accusation|request|greeting|statement|other) и targets — id тех present-НПС, к кому стимул обращён ПО СМЫСЛУ, даже без имени (напр. «кто из вас взял ключ?» → все, кто мог; обвинение → обвиняемый). Вопрос/обвинение/просьба обязывают смыслового адресата отреагировать — словом или заметным уклонением; включи его в dag.',
+        'background — id present-НПС, которые НЕ берут слово (их НЕТ в dag), но заметно реагируют НЕВЕРБАЛЬНО на фоне (кивок, усмешка, переглядывание). Так двор остаётся живым без реплик. Обычно 0–4; не дублируй с dag.',
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
         'OOC — авторская директива на ход (учитывай, кому реагировать и в каком порядке), но это не действие персонажа.',
         'Верни строго JSON без markdown.',
-        'JSON shape: {"dag":[{"npcEntityId":"...","dependsOn":["..."],"initiative":false}],"beatHint":null,"stimulusRead":{"speechAct":"question","targets":["..."]}}',
+        'JSON shape: {"dag":[{"npcEntityId":"...","dependsOn":["..."],"initiative":false}],"beatHint":null,"stimulusRead":{"speechAct":"question","targets":["..."]},"background":["..."]}',
       ].join('\n'),
     },
     {
