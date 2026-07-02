@@ -19,6 +19,7 @@ import {
   routePaths,
 } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
+import { AuthorConceptScreen } from '@features/author-concept/AuthorConceptScreen';
 import { HealthScreen } from '@features/health/HealthScreen';
 import { StoryAttributeLibraryScreen } from '@features/library/StoryAttributeLibraryScreen';
 import { StoryAttributeLibraryTemplateScreen } from '@features/library/StoryAttributeLibraryTemplateScreen';
@@ -58,6 +59,12 @@ const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup',
   component: SetupRouteScreen,
+});
+
+const authorConceptRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/author-concept',
+  component: AuthorConceptScreen,
 });
 
 const healthRoute = createRoute({
@@ -635,6 +642,7 @@ function ProjectSessionCompletionReviewRouteScreen(): JSX.Element {
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   setupRoute,
+  authorConceptRoute,
   healthRoute,
   healthStartupRoute,
   projectsRoute,

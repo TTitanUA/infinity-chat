@@ -1,4 +1,5 @@
 export const routePaths = {
+  authorConcept: '/author-concept',
   health: '/health',
   healthStartup: '/health/startup',
   home: '/',
