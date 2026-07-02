@@ -1,6 +1,7 @@
 import type { ProviderAdapter } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
+import type { StoryStageCall } from './story-stage-model-selection';
 import {
   type StoryNpcPrivateProposal,
   type StoryNpcPublicOutput,
@@ -80,9 +81,10 @@ export type StoryV2Npc = {
   // Текущий фокус для rerank-запроса (B3): сырые summary активной скрытой мысли и драйва, либо null.
   readonly currentThought: string | null;
   readonly drive: string | null;
-  // Per-NPC settings провайдера с наложенным sampling этого НПС (temperature/top_p/…). Если у НПС
-  // нет своей строки настроек — это базовые settings провайдера (наследование модели проекта).
-  readonly samplingSettings: JsonValue;
+  // Ф1 model roles: фактический вызов этого НПС (adapter/providerId/model/settings). Если у НПС нет
+  // своей строки настроек ИЛИ строка не задаёт модель — это набор проекта (+ сэмплинг-оверлей строки,
+  // если она есть); resolveStoryStageCall уже собрал это поле в prepare.
+  readonly call: StoryStageCall;
   // Retrieval Top-K этого НПС (№ 9 п.2): сколько фрагментов реранкер выбирает ему под запрос.
   // RAG-параметр (не sampling), настраивается в диалоге генерации; дефолт STORY_V2_DEFAULT_TOP_K.
   readonly retrievalTopK: number;
@@ -136,6 +138,9 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly providerId: string;
   readonly model: string;
   readonly settings: JsonValue;
+  // Ф1 model roles: фактический вызов планировщика (story-planner роль или fallback на модель
+  // проекта/settings выше). Omit — вызывающий ещё не прокинул резолюцию (использует набор проекта).
+  readonly plannerCall?: StoryStageCall;
   readonly signal?: AbortSignal;
   readonly reranker: StoryReranker;
   readonly rerankerSelection: StoryRerankerSelection | undefined;
@@ -320,11 +325,18 @@ export async function runStoryTurnV2Pipeline(input: {
       : input.maxReactors;
   // Планировщик выбирает реагирующих среди present (dag = реакторы) и их порядок; адресованные —
   // гарантированный пол. Финальный активный набор — узлы dag (см. story-v2-planner).
-  const planner = await runStoryScenePlanner({
+  // Ф1 model roles: своя модель story-planner (если резолвер её собрал), иначе набор проекта.
+  const plannerCall: StoryStageCall = input.plannerCall ?? {
     adapter: input.adapter,
     providerId: input.providerId,
     model: input.model,
     settings: input.settings,
+  };
+  const planner = await runStoryScenePlanner({
+    adapter: plannerCall.adapter,
+    providerId: plannerCall.providerId,
+    model: plannerCall.model,
+    settings: plannerCall.settings,
     plannerView,
     stimulus: publicStimulus,
     presentNpcs,
@@ -423,12 +435,13 @@ export async function runStoryTurnV2Pipeline(input: {
           : undefined;
 
     const outcome = await runStoryNpcAgent({
-      adapter: input.adapter,
-      providerId: input.providerId,
-      model: input.model,
-      // Per-NPC sampling (temperature/top_p/…) поверх модели проекта; при отсутствии своей строки
-      // настроек — базовые settings провайдера (см. samplingSettings в prepare).
-      settings: npc.samplingSettings,
+      // Ф1 model roles: свой вызов этого НПС (провайдер+модель+сэмплинг story-npc-<id>, если строка
+      // задаёт модель; иначе набор проекта + сэмплинг-оверлей) — resolveStoryStageCall уже собрал его
+      // в prepare (см. npc.call).
+      adapter: npc.call.adapter,
+      providerId: npc.call.providerId,
+      model: npc.call.model,
+      settings: npc.call.settings,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       persona: npc.persona,
       sceneView,

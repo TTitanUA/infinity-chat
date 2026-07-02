@@ -118,6 +118,7 @@ describe('story runtime narrator trace diagnostics', () => {
     recordStoryV2TraceGraph(recorder, {
       debug: storyTurnV2DebugFixture(),
       writerOutput: 'Финальная проза хода.',
+      writerModel: { providerId: 'writer-provider', model: 'writer-model' },
       extractMetadata: {
         status: 'ok',
         perceptionLogged: 2,
@@ -126,6 +127,7 @@ describe('story runtime narrator trace diagnostics', () => {
           systemPrompt: 'EXTRACT_SYSTEM',
           userPrompt: 'EXTRACT_USER',
           rawResponse: 'EXTRACT_RAW',
+          model: { providerId: 'extraction-provider', model: 'extraction-model' },
         },
       },
       subjectiveExtractMetadata: {
@@ -137,12 +139,14 @@ describe('story runtime narrator trace diagnostics', () => {
             systemPrompt: 'PSY_ANNA_SYS',
             userPrompt: 'PSY_ANNA_USER',
             rawResponse: 'PSY_ANNA_RAW',
+            model: { providerId: 'extraction-provider', model: 'extraction-model' },
           },
           {
             holderEntityId: 'max',
             systemPrompt: 'PSY_MAX_SYS',
             userPrompt: 'PSY_MAX_USER',
             rawResponse: 'PSY_MAX_RAW',
+            model: { providerId: 'extraction-provider', model: 'extraction-model' },
           },
         ],
       },
@@ -213,6 +217,26 @@ describe('story runtime narrator trace diagnostics', () => {
     };
     expect(annaPayload.input.systemPrompt).toBe('ANNA_SYSTEM');
     expect(annaPayload.output.rawResponse).toBe('ANNA_RAW');
+
+    // Ф1 model roles (live-gate condition): planner/npc/writer/extraction/psyche узлы должны нести
+    // ФАКТИЧЕСКУЮ модель этой стадии в details — иначе трасса не отличима от общей модели проекта.
+    expect(nodeById.get('storyPlanner')?.details).toMatchObject({
+      model: { providerId: 'planner-provider', model: 'planner-model' },
+    });
+    expect(nodeById.get('npcAgent:anna')?.details).toMatchObject({
+      model: { providerId: 'anna-provider', model: 'anna-model' },
+    });
+    // Max degraded → trace null → узел не несёт model (fail-soft: нет данных, не выдумываем).
+    expect(nodeById.get('npcAgent:max')?.details).not.toHaveProperty('model');
+    expect(nodeById.get('storyWriter')?.details).toMatchObject({
+      model: { providerId: 'writer-provider', model: 'writer-model' },
+    });
+    expect(nodeById.get('sceneExtraction')?.details).toMatchObject({
+      model: { providerId: 'extraction-provider', model: 'extraction-model' },
+    });
+    expect(nodeById.get('psycheExtract:anna')?.details).toMatchObject({
+      model: { providerId: 'extraction-provider', model: 'extraction-model' },
+    });
   });
 });
 
@@ -240,6 +264,7 @@ function storyTurnV2DebugFixture(): StoryTurnV2Debug {
         systemPrompt: 'PLANNER_SYSTEM',
         userPrompt: 'PLANNER_USER',
         rawResponse: '{"dag":[]}',
+        model: { providerId: 'planner-provider', model: 'planner-model' },
       },
     },
     npcs: [
@@ -255,6 +280,7 @@ function storyTurnV2DebugFixture(): StoryTurnV2Debug {
           systemPrompt: 'ANNA_SYSTEM',
           userPrompt: 'ANNA_USER',
           rawResponse: 'ANNA_RAW',
+          model: { providerId: 'anna-provider', model: 'anna-model' },
         },
       },
       {

@@ -18,8 +18,7 @@ import {
 import { mapMessage } from '@main/services/mappers';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import {
-  buildStoryStageSamplingOverride,
-  mergeStoryStageSamplingIntoSettings,
+  STORY_EXTRACTION_SAMPLING_CHAT_KEY,
   STORY_NARRATOR_SAMPLING_CHAT_KEY,
 } from '@shared/story-stage-sampling';
 import { parseMemorySettings } from '@shared/memory-settings';
@@ -83,6 +82,7 @@ import {
 import type { StoryReranker } from './story-reranker';
 import type { StoryTurnV2Debug } from './story-turn-v2-pipeline';
 import { prepareStoryV2Turn } from './story-turn-v2-prepare';
+import { resolveStoryStageCall, type StoryStageCall } from './story-stage-model-selection';
 import { formatStoryRecentTranscriptDigest } from './story-recent-transcript';
 import {
   buildStoryV2PerceptionDeltas,
@@ -295,6 +295,7 @@ export async function createStoryNarratorResponse(input: {
         ? await prepareStoryV2Turn({
             repositories: input.repositories,
             adapter,
+            adapterRegistry: input.adapterRegistry,
             providerId: provider.id,
             model: chatModel.provider_model_id,
             settings: providerSettings,
@@ -312,6 +313,7 @@ export async function createStoryNarratorResponse(input: {
             recentTranscript: recentTranscriptDigest,
             ...(input.ambient === true ? { ambient: true } : {}),
             ...(input.signal === undefined ? {} : { signal: input.signal }),
+            ...(input.journal === undefined ? {} : { journal: input.journal }),
           })
         : null;
     if (v2Result !== null) {
@@ -483,37 +485,44 @@ export async function createStoryNarratorResponse(input: {
     throw error;
   }
 
-  // Рассказчик (story-narrator): свой sampling поверх модели проекта для стрима прозы. Нет строки →
-  // базовые settings провайдера. Применяется и к v2-писателю, и к легаси-нарратору (оба — проза).
+  // Рассказчик (story-narrator, Ф1 model roles): своя модель+sampling поверх модели проекта для
+  // стрима прозы. Нет строки ИЛИ строка не задаёт модель → модель проекта (+ сэмплинг-оверлей, если
+  // строка есть) — байт-в-байт прежнее поведение; и легаси-нарратор, и v2-писатель используют его
+  // одинаково (runProviderConversation ниже — общий вызов для обоих путей). Строка задаёт модель →
+  // своя пара провайдер+модель (fail-soft на протухшей строке — см. resolveStoryStageCall).
   const narratorSamplingRow = await input.repositories.projectAiChatSettings.getSettings({
     projectId: input.project.id,
     chatKey: STORY_NARRATOR_SAMPLING_CHAT_KEY,
   });
-  const narratorSettings = mergeStoryStageSamplingIntoSettings(
-    providerSettings,
-    narratorSamplingRow === null
-      ? null
-      : buildStoryStageSamplingOverride({
-          temperature: narratorSamplingRow.temperature,
-          topP: narratorSamplingRow.top_p,
-          settings: decodeJson<JsonValue>(narratorSamplingRow.settings_json),
-        }),
-  );
+  const narratorCall = await resolveStoryStageCall({
+    repositories: input.repositories,
+    adapterRegistry: input.adapterRegistry,
+    ...(input.journal === undefined ? {} : { journal: input.journal }),
+    stageRow: narratorSamplingRow,
+    fallback: {
+      adapter,
+      providerId: provider.id,
+      model: chatModel.provider_model_id,
+      settings: providerSettings,
+    },
+  });
 
   const result = await runProviderConversation({
     repositories: input.repositories,
-    adapter,
+    adapter: narratorCall.adapter,
     runId,
     userMessage: input.userMessage,
     assistantMessage: assistantMessageForRunner,
     providerInput: {
-      providerId: provider.id,
-      model: chatModel.provider_model_id,
+      providerId: narratorCall.providerId,
+      model: narratorCall.model,
       messages: providerMessages,
-      settings: narratorSettings,
+      settings: narratorCall.settings,
     },
     tokenizerRuntime,
-    tokenizerProfile,
+    // Бюджет контекста писателя (сколько сообщений влезает) должен считаться токенизатором ЕГО
+    // модели, а не проектной, когда narratorCall резолвил свою модель (см. StoryStageCall.tokenizerProfile).
+    tokenizerProfile: narratorCall.tokenizerProfile ?? tokenizerProfile,
     emit: input.emit,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     emitStarted: false,
@@ -571,17 +580,39 @@ export async function createStoryNarratorResponse(input: {
       }),
     });
   }
+  // Ф1 model roles: постадийная экстракция (9a сцена + 9b психика) — одна роль story-extraction на
+  // оба прохода после прозы (у 9b есть несколько параллельных под-вызовов per-holder, все едут на
+  // этой же модели). Резолвится только когда v2-извлечение реально нужно (v2PostTurnContext !== null).
+  const extractionCall: StoryStageCall | null =
+    useV2 && v2PostTurnContext !== null
+      ? await resolveStoryStageCall({
+          repositories: input.repositories,
+          adapterRegistry: input.adapterRegistry,
+          ...(input.journal === undefined ? {} : { journal: input.journal }),
+          stageRow: await input.repositories.projectAiChatSettings.getSettings({
+            projectId: input.project.id,
+            chatKey: STORY_EXTRACTION_SAMPLING_CHAT_KEY,
+          }),
+          fallback: {
+            adapter,
+            providerId: provider.id,
+            model: chatModel.provider_model_id,
+            settings: providerSettings,
+          },
+        })
+      : null;
   // v2 pass 9b: NPC durable psyche is extracted from the FINAL PROSE (the v2 agent returns only
   // public output), review-gated through the shared subjective machinery. Non-agentic scenes have
-  // no AI characters, so they get no subjective extraction.
+  // no AI characters, so they get no subjective extraction. extractionCall !== null здесь эквивалентно
+  // `useV2 && v2PostTurnContext !== null` (см. его резолюцию выше) — явно ради TS narrowing.
   let assistantMessage =
-    useV2 && v2PostTurnContext !== null
+    useV2 && v2PostTurnContext !== null && extractionCall !== null
       ? await updateStoryV2SubjectiveProposalMetadata({
           repositories: input.repositories,
-          adapter,
-          providerId: provider.id,
-          model: chatModel.provider_model_id,
-          settings: providerSettings,
+          adapter: extractionCall.adapter,
+          providerId: extractionCall.providerId,
+          model: extractionCall.model,
+          settings: extractionCall.settings,
           project: input.project,
           session: input.session,
           userMessage: input.userMessage,
@@ -605,16 +636,18 @@ export async function createStoryNarratorResponse(input: {
             agenticActors.find((actor) => actor.controller === 'player')?.entityId ?? null,
         })
       : completedAssistantMessage;
-  if (useV2 && v2PostTurnContext !== null) {
+  // extractionCall !== null здесь эквивалентно `useV2 && v2PostTurnContext !== null` (см. его
+  // резолюцию выше) — оставлено явно ради TS narrowing на extractionCall.*, а не как отдельное условие.
+  if (useV2 && v2PostTurnContext !== null && extractionCall !== null) {
     // v2 owns scene-state write-back: the 2-pass extract replaces the legacy continuity pass and
     // accumulates beats/openQuestions/positions across turns (the drift fix).
     assistantMessage = await updateStoryV2SceneStateSafely({
       repositories: input.repositories,
       journal: input.journal,
-      adapter,
-      providerId: provider.id,
-      model: chatModel.provider_model_id,
-      settings: providerSettings,
+      adapter: extractionCall.adapter,
+      providerId: extractionCall.providerId,
+      model: extractionCall.model,
+      settings: extractionCall.settings,
       runId,
       projectId: input.project.id,
       sessionId: input.session.id,
@@ -652,6 +685,7 @@ export async function createStoryNarratorResponse(input: {
     recordStoryV2TraceGraph(traceRecorder, {
       debug: v2TraceDebug,
       writerOutput: assistantMessage.content,
+      writerModel: { providerId: narratorCall.providerId, model: narratorCall.model },
       extractMetadata: finalV2.extract,
       subjectiveExtractMetadata: finalV2.subjectiveExtract,
     });

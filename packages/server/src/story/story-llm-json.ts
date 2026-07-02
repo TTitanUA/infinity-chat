@@ -3,16 +3,22 @@ import type { ProviderChatMessage } from '@main/providers/types';
 /**
  * What an LLM stage actually sent and received this turn — for the turn trace / debug view.
  * Captured by planner and NPC agents so the author can see the concrete per-agent data.
+ *
+ * `model` — фактические provider/model этого вызова (Ф1 model roles): стадия могла говорить своей
+ * ролевой моделью, а не моделью проекта, поэтому трасса несёт её явно, а не читает из общего плана
+ * хода. Omit допустим только для мест, которые ещё не прокинули стадийный вызов (переходный период).
  */
 export type StoryStageTrace = {
   readonly systemPrompt: string;
   readonly userPrompt: string;
   readonly rawResponse: string;
+  readonly model?: { readonly providerId: string; readonly model: string };
 };
 
 export function toStoryStageTrace(
   messages: readonly ProviderChatMessage[],
   rawResponse: string,
+  model?: { readonly providerId: string; readonly model: string },
 ): StoryStageTrace {
   return {
     systemPrompt: messages
@@ -25,6 +31,7 @@ export function toStoryStageTrace(
         .map((message) => message.content)
         .join('\n---\n') || '',
     rawResponse,
+    ...(model === undefined ? {} : { model }),
   };
 }
 

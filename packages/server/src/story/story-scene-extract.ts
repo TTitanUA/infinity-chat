@@ -114,7 +114,12 @@ export async function extractStorySceneState(
         messages,
         signal: input.signal ?? new AbortController().signal,
       });
-      input.captureTrace?.(toStoryStageTrace(messages, completion.content));
+      input.captureTrace?.(
+        toStoryStageTrace(messages, completion.content, {
+          providerId: input.providerId,
+          model: input.model,
+        }),
+      );
       lastContent = completion.content;
 
       const draft = parseStorySceneExtraction(completion.content);

@@ -208,7 +208,12 @@ export async function runStoryNpcAgent(input: {
         settings: input.settings,
         signal: input.signal ?? new AbortController().signal,
       });
-      input.captureTrace?.(toStoryStageTrace(messages, completion.content));
+      input.captureTrace?.(
+        toStoryStageTrace(messages, completion.content, {
+          providerId: input.providerId,
+          model: input.model,
+        }),
+      );
       lastContent = completion.content;
       const extracted = extractStoryJsonObject(completion.content);
 

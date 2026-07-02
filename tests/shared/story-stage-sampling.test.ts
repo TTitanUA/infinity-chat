@@ -6,7 +6,11 @@ import {
   mergeStoryStageSamplingIntoSettings,
   parseStoryNpcSamplingChatKey,
   parseStoryRetrievalTopK,
+  STORY_COPILOT_DISPATCHER_CHAT_KEY,
+  STORY_COPILOT_EXECUTOR_CHAT_KEY,
+  STORY_EXTRACTION_SAMPLING_CHAT_KEY,
   STORY_NARRATOR_SAMPLING_CHAT_KEY,
+  STORY_PLANNER_SAMPLING_CHAT_KEY,
   storyNpcSamplingChatKey,
 } from '@shared/story-stage-sampling';
 
@@ -25,6 +29,19 @@ describe('story stage sampling chat keys', () => {
     expect(parseStoryNpcSamplingChatKey('story-narrator')).toBeNull();
     expect(isStoryStageSamplingChatKey('story-draft')).toBe(false);
     expect(parseStoryNpcSamplingChatKey('story-relations')).toBeNull();
+  });
+
+  // Ф1 model roles: реестр ролей-ключей расширен планировщиком/экстракцией/копилотом (задел).
+  it('recognizes the Ф1 model-roles keys (planner, extraction, copilot dispatcher/executor)', () => {
+    expect(STORY_PLANNER_SAMPLING_CHAT_KEY).toBe('story-planner');
+    expect(STORY_EXTRACTION_SAMPLING_CHAT_KEY).toBe('story-extraction');
+    expect(STORY_COPILOT_DISPATCHER_CHAT_KEY).toBe('copilot-dispatcher');
+    expect(STORY_COPILOT_EXECUTOR_CHAT_KEY).toBe('copilot-executor');
+
+    expect(isStoryStageSamplingChatKey(STORY_PLANNER_SAMPLING_CHAT_KEY)).toBe(true);
+    expect(isStoryStageSamplingChatKey(STORY_EXTRACTION_SAMPLING_CHAT_KEY)).toBe(true);
+    expect(isStoryStageSamplingChatKey(STORY_COPILOT_DISPATCHER_CHAT_KEY)).toBe(true);
+    expect(isStoryStageSamplingChatKey(STORY_COPILOT_EXECUTOR_CHAT_KEY)).toBe(true);
   });
 });
 

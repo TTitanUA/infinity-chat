@@ -66,6 +66,10 @@ export function recordStoryV2TraceGraph(
   input: {
     readonly debug: StoryTurnV2Debug;
     readonly writerOutput: string;
+    // Ф1 model roles: фактические provider/model писателя (своя роль story-narrator или fallback на
+    // модель проекта) — в отличие от planner/npc/extraction трасс, писатель не пишет trace через
+    // captureTrace (стрим прозы идёт через отдельный runner), поэтому модель приходит явным полем.
+    readonly writerModel: { readonly providerId: string; readonly model: string };
     readonly extractMetadata: unknown;
     readonly subjectiveExtractMetadata: unknown;
   },
@@ -110,6 +114,7 @@ export function recordStoryV2TraceGraph(
     details: {
       beatHint: debug.planner.beatHint,
       dagNodeCount: debug.planner.dag.length,
+      ...(debug.planner.trace?.model === undefined ? {} : { model: debug.planner.trace.model }),
     },
     payload: {
       input:
@@ -142,6 +147,7 @@ export function recordStoryV2TraceGraph(
         label: npc.label,
         topK: npc.topKCount,
         ...(npc.error === undefined ? {} : { error: npc.error }),
+        ...(npc.trace?.model === undefined ? {} : { model: npc.trace.model }),
       },
       payload: {
         input: {
@@ -188,6 +194,7 @@ export function recordStoryV2TraceGraph(
     details: {
       contentLength: input.writerOutput.length,
       rerankQuery: debug.writer.rerankQuery,
+      model: input.writerModel,
     },
     payload: {
       input: { turnInstruction: debug.writer.turnInstruction },
@@ -213,6 +220,7 @@ export function recordStoryV2TraceGraph(
         status: sceneExtract.status,
         ...(sceneExtract.applied === undefined ? {} : { applied: sceneExtract.applied }),
         ...(sceneExtract.error === undefined ? {} : { error: sceneExtract.error }),
+        ...(sceneExtract.trace?.model === undefined ? {} : { model: sceneExtract.trace.model }),
       },
       payload: {
         input:
@@ -237,7 +245,10 @@ export function recordStoryV2TraceGraph(
       kind: 'storyPsycheExtraction',
       title: `Экстракция психики: ${npcLabelsByEntityId.get(trace.holderEntityId) ?? trace.holderEntityId}`,
       status: 'success',
-      details: { holderEntityId: trace.holderEntityId },
+      details: {
+        holderEntityId: trace.holderEntityId,
+        ...(trace.model === undefined ? {} : { model: trace.model }),
+      },
       payload: {
         input: { systemPrompt: trace.systemPrompt, userPrompt: trace.userPrompt },
         output: { rawResponse: trace.rawResponse },
@@ -474,10 +485,14 @@ function formatErrorMessage(error: unknown): string {
   return String(error);
 }
 
+type StoryV2StageTraceModel = { readonly providerId: string; readonly model: string };
+
 type StoryV2StageTrace = {
   readonly systemPrompt: string;
   readonly userPrompt: string;
   readonly rawResponse: string;
+  // Ф1 model roles: фактические provider/model этого прохода, если стадия их прокинула в trace.
+  readonly model?: StoryV2StageTraceModel;
 };
 
 type StoryV2ExtractBlock = {
@@ -545,11 +560,22 @@ function readStoryV2StageTrace(value: unknown): StoryV2StageTrace | null {
     return null;
   }
 
+  const model = readStoryV2StageTraceModel(value.model);
+
   return {
     rawResponse: value.rawResponse,
     systemPrompt: value.systemPrompt,
     userPrompt: value.userPrompt,
+    ...(model === null ? {} : { model }),
   };
+}
+
+function readStoryV2StageTraceModel(value: unknown): StoryV2StageTraceModel | null {
+  if (!isTraceRecord(value) || typeof value.providerId !== 'string' || typeof value.model !== 'string') {
+    return null;
+  }
+
+  return { providerId: value.providerId, model: value.model };
 }
 
 function isTraceRecord(value: unknown): value is Record<string, unknown> {

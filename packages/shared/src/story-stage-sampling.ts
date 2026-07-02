@@ -2,15 +2,27 @@ import { parseAssistantModelExtraSettings } from './assistant-model-settings';
 import type { JsonValue } from './ipc';
 
 /**
- * Per-stage sampling истории (НПС / рассказчик): свои параметры генерации (temperature, top_p, …)
- * поверх модели проекта. Храним в той же таблице `project_ai_chat_settings`, что и настройки
- * тулзов-ассистентов (черновик/связи), но под отдельными `chat_key` и БЕЗ модели (provider/model
- * null → берётся модель проекта). Строка есть = оверрайд сэмплинга; нет = наследование.
+ * Per-stage роли истории (НПС / рассказчик / планировщик / экстракция / копилот): своя МОДЕЛЬ
+ * (provider_id/chat_model_id, Ф1 model roles) и параметры генерации (temperature, top_p, …) поверх
+ * модели проекта. Храним в той же таблице `project_ai_chat_settings`, что и настройки тулзов-
+ * ассистентов (черновик/связи), под отдельными well-known `chat_key`. Строки нет ИЛИ модель строки
+ * не задана (provider/model null) → стадия наследует модель проекта; сэмплинг-оверлей строки (если
+ * есть) накладывается поверх неё. Модель задана → стадия говорит этой моделью (см.
+ * `resolveStoryStageCall` в `packages/server/src/story/story-stage-model-selection.ts`).
  *
  * `chat_key` ограничен схемой `^[a-z][a-z0-9-]*$` (без двоеточий), поэтому id сущности (lowercase
- * UUID) кладём через дефис: `story-npc-<entityId>`. Рассказчик — фиксированный `story-narrator`.
+ * UUID) кладём через дефис: `story-npc-<entityId>`. Остальные роли — фиксированные строки.
  */
 export const STORY_NARRATOR_SAMPLING_CHAT_KEY = 'story-narrator';
+// Ф1 model roles: планировщик сцены (выбор реагирующих/битов) и постадийная экстракция (9a сцена +
+// 9b психика) после прозы — те же per-stage роли, что и рассказчик/НПС.
+export const STORY_PLANNER_SAMPLING_CHAT_KEY = 'story-planner';
+export const STORY_EXTRACTION_SAMPLING_CHAT_KEY = 'story-extraction';
+// Задел под соавтора (00docs/story-author-copilot-design.md): диспетчер операций и исполнитель
+// конкретной операции. В рантайм v2 пока не врезаны — ключи зарезервированы заранее, чтобы UI и
+// storage-слой не меняли схему повторно, когда копилот появится.
+export const STORY_COPILOT_DISPATCHER_CHAT_KEY = 'copilot-dispatcher';
+export const STORY_COPILOT_EXECUTOR_CHAT_KEY = 'copilot-executor';
 
 const STORY_NPC_SAMPLING_CHAT_KEY_PREFIX = 'story-npc-';
 
@@ -27,6 +39,10 @@ export function parseStoryNpcSamplingChatKey(chatKey: string): string | null {
 export function isStoryStageSamplingChatKey(chatKey: string): boolean {
   return (
     chatKey === STORY_NARRATOR_SAMPLING_CHAT_KEY ||
+    chatKey === STORY_PLANNER_SAMPLING_CHAT_KEY ||
+    chatKey === STORY_EXTRACTION_SAMPLING_CHAT_KEY ||
+    chatKey === STORY_COPILOT_DISPATCHER_CHAT_KEY ||
+    chatKey === STORY_COPILOT_EXECUTOR_CHAT_KEY ||
     parseStoryNpcSamplingChatKey(chatKey) !== null
   );
 }

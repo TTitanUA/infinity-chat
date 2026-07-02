@@ -417,6 +417,8 @@ function buildStoryV2SubjectiveExtractDebug(input: {
       systemPrompt: trace.systemPrompt,
       userPrompt: trace.userPrompt,
       rawResponse: trace.rawResponse,
+      // Ф1 model roles: без этого поля узел psycheExtract в messageTraces теряет фактическую модель.
+      model: trace.model,
     })),
   };
 }

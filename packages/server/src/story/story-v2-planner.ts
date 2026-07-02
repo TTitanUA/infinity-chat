@@ -219,7 +219,12 @@ export async function runStoryScenePlanner(input: {
       settings: input.settings,
       signal: input.signal ?? new AbortController().signal,
     });
-    input.captureTrace?.(toStoryStageTrace(messages, completion.content));
+    input.captureTrace?.(
+      toStoryStageTrace(messages, completion.content, {
+        providerId: input.providerId,
+        model: input.model,
+      }),
+    );
     const parsed = storyPlannerOutputSchema.safeParse(
       sanitizeStoryPlannerRaw(extractStoryJsonObject(completion.content)),
     );

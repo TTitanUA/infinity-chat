@@ -6,6 +6,7 @@ import {
   runStoryTurnV2Pipeline,
   type StoryV2Npc,
 } from '@main/story/story-turn-v2-pipeline';
+import type { StoryStageCall } from '@main/story/story-stage-model-selection';
 import {
   StoryRerankerUnavailableError,
   type StoryReranker,
@@ -33,7 +34,16 @@ const SHARED: StorySceneSharedMemory = {
   beats: [],
 };
 
-function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, 'currentThought' | 'drive'>>): StoryV2Npc {
+// Ф1 model roles: НПС теперь несёт полноценный StoryStageCall (adapter/providerId/model/settings),
+// а не голые settings. Дефолт — общий adapter/providerId('p')/model('m') хода (тот же, что baseInput
+// передаёт как input.adapter), чтобы существующие ассерты `adapter.completeChat` по-прежнему видели
+// ВСЕ вызовы (planner + per-NPC), если тест не проверяет собственную модель конкретного НПС явно.
+function npc(
+  adapter: ProviderAdapter,
+  entityId: string,
+  label: string,
+  focus?: Partial<Pick<StoryV2Npc, 'currentThought' | 'drive'>> & { readonly call?: StoryStageCall },
+): StoryV2Npc {
   return {
     entityId,
     label,
@@ -50,7 +60,7 @@ function npc(entityId: string, label: string, focus?: Partial<Pick<StoryV2Npc, '
     subjectiveContextBlock: 'Субъективный контекст персонажа:\nnone',
     currentThought: focus?.currentThought ?? null,
     drive: focus?.drive ?? null,
-    samplingSettings: {},
+    call: focus?.call ?? { adapter, providerId: 'p', model: 'm', settings: {} },
     retrievalTopK: 12,
   };
 }
@@ -105,7 +115,7 @@ function baseInput(adapter: ProviderAdapter, reranker: StoryReranker) {
     relations: [
       { id: 'r1@anna', text: 'Анна → Макс: бывшие', subjectEntityId: 'anna' },
     ],
-    npcs: [npc('anna', 'Анна'), npc('max', 'Макс')],
+    npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'max', 'Макс')],
     priorAssistantMessage: 'Утро было тихим.',
     recentTranscript: '',
   };
@@ -138,6 +148,72 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);
     // Ф6 салиентность (1) + per-NPC rerank (2) + writer rerank (1) = 4 rerank calls
     expect(reranker.rerank).toHaveBeenCalledTimes(4);
+  });
+
+  it('Ф1 model roles: a planner with its own model calls ONLY that adapter, NPCs stay on their own', async () => {
+    // Планировщик (story-planner) говорит своей моделью (plannerAdapter); НПС держат общий adapter
+    // хода. Трасса планировщика должна нести providerId/model этой стадии — не общего набора.
+    // present ≥ 2 обязательно: планировщик короткозамыкается (без вызова модели) при ≤1 present-НПС.
+    const plannerAdapter = adapterReturning(
+      JSON.stringify({
+        dag: [
+          { npcEntityId: 'anna', dependsOn: [] },
+          { npcEntityId: 'max', dependsOn: [] },
+        ],
+        beatHint: 'своя модель',
+      }),
+    );
+    const npcAdapter = adapterReturning(
+      JSON.stringify({ line: 'Доброе утро.' }),
+      JSON.stringify({ line: 'И тебе.' }),
+    );
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline({
+      ...baseInput(npcAdapter, reranker),
+      plannerCall: { adapter: plannerAdapter, providerId: 'planner-provider', model: 'planner-model', settings: {} },
+      npcs: [npc(npcAdapter, 'anna', 'Анна'), npc(npcAdapter, 'max', 'Макс')],
+    });
+
+    expect(plannerAdapter.completeChat).toHaveBeenCalledTimes(1);
+    expect(npcAdapter.completeChat).toHaveBeenCalledTimes(2);
+    expect(result.debug.planner.trace?.model).toEqual({
+      providerId: 'planner-provider',
+      model: 'planner-model',
+    });
+  });
+
+  it('Ф1 model roles: an NPC with its own model call is invoked on that adapter, not the shared one', async () => {
+    // Планировщик отбирает обоих реакторов; Анна говорит на общем наборе, Макс — своей моделью
+    // (story-npc-max). Каждый chat-вызов должен уйти на СВОЙ adapter, а не быть смешанным.
+    const sharedAdapter = adapterReturning(
+      JSON.stringify({
+        dag: [
+          { npcEntityId: 'anna', dependsOn: [] },
+          { npcEntityId: 'max', dependsOn: [] },
+        ],
+        beatHint: null,
+      }),
+      JSON.stringify({ line: 'Доброе утро.' }),
+    );
+    const maxAdapter = adapterReturning(JSON.stringify({ line: 'И тебе.' }));
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline({
+      ...baseInput(sharedAdapter, reranker),
+      npcs: [
+        npc(sharedAdapter, 'anna', 'Анна'),
+        npc(sharedAdapter, 'max', 'Макс', {
+          call: { adapter: maxAdapter, providerId: 'max-provider', model: 'max-model', settings: {} },
+        }),
+      ],
+    });
+
+    // planner (1) + Anna на общем наборе (1) = 2; Max НЕ должен попасть на sharedAdapter.
+    expect(sharedAdapter.completeChat).toHaveBeenCalledTimes(2);
+    expect(maxAdapter.completeChat).toHaveBeenCalledTimes(1);
+    const maxDebug = result.debug.npcs.find((entry) => entry.entityId === 'max');
+    expect(maxDebug?.trace?.model).toEqual({ providerId: 'max-provider', model: 'max-model' });
   });
 
   it('Ф6: feeds the salience tag into the planner prompt when the stimulus hits a goal', async () => {
@@ -195,7 +271,7 @@ describe('runStoryTurnV2Pipeline', () => {
 
     const result = await runStoryTurnV2Pipeline({
       ...baseInput(adapter, reranker),
-      npcs: [npc('anna', 'Анна'), npc('max', 'Макс'), npc('sam', 'Сэм')],
+      npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'max', 'Макс'), npc(adapter, 'sam', 'Сэм')],
       shared: { ...SHARED, present: ['anna', 'max', 'sam'] },
       ambient: true,
     });
@@ -219,7 +295,7 @@ describe('runStoryTurnV2Pipeline', () => {
       ...baseInput(adapter, reranker),
       shared: { ...SHARED, present: ['anna'] },
       npcs: [
-        npc('anna', 'Анна', {
+        npc(adapter, 'anna', 'Анна', {
           currentThought: 'не выдать страх',
           drive: 'защитить брата',
         }),
@@ -245,7 +321,7 @@ describe('runStoryTurnV2Pipeline', () => {
       ...baseInput(adapter, reranker),
       // Only Anna is addressed, so only her agent runs; her prior observation must reach her prompt.
       shared: { ...SHARED, present: ['anna'] },
-      npcs: [npc('anna', 'Анна')],
+      npcs: [npc(adapter, 'anna', 'Анна')],
       perceptionLogByEntityId: new Map([
         ['anna', [{ turnIndex: 0, text: 'Записку оставил Макс.' }]],
       ]),
@@ -271,7 +347,7 @@ describe('runStoryTurnV2Pipeline', () => {
     await runStoryTurnV2Pipeline({
       ...baseInput(adapter, reranker),
       shared: { ...SHARED, present: ['anna'] },
-      npcs: [npc('anna', 'Анна')],
+      npcs: [npc(adapter, 'anna', 'Анна')],
       goalsByEntityId: new Map([['anna', ['выведать тайну Макса']]]),
     });
 
@@ -305,7 +381,7 @@ describe('runStoryTurnV2Pipeline', () => {
         privateAsides: [],
       },
       // hero — игрок (не в npcs); anna+max — НПС.
-      npcs: [npc('anna', 'Анна'), npc('max', 'Макс')],
+      npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'max', 'Макс')],
       entityLabels: new Map([
         ['hero', 'Артём'],
         ['anna', 'Анна'],
@@ -385,7 +461,7 @@ describe('runStoryTurnV2Pipeline', () => {
     await runStoryTurnV2Pipeline({
       ...baseInput(adapter, reranker),
       shared: { ...SHARED, present: ['anna'] },
-      npcs: [npc('anna', 'Анна')],
+      npcs: [npc(adapter, 'anna', 'Анна')],
       inputSplit: {
         rawInput: 'Я оглядываюсь. (Приватно Незнакомец: ты следующий.)',
         playerAction: 'Я оглядываюсь.',

@@ -12,6 +12,7 @@ import type {
   StoryEntityRow,
   StoryRelationRow,
 } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import { normalizeStoryReach } from '@shared/story-knowledge-reach';
@@ -25,9 +26,8 @@ import {
   type StoryNpcAgenda,
 } from '@shared/story-state';
 import {
-  buildStoryStageSamplingOverride,
-  mergeStoryStageSamplingIntoSettings,
   parseStoryRetrievalTopK,
+  STORY_PLANNER_SAMPLING_CHAT_KEY,
   STORY_RETRIEVAL_TOP_K_DEFAULT,
   storyNpcSamplingChatKey,
 } from '@shared/story-stage-sampling';
@@ -49,6 +49,8 @@ import type { StoryNpcAgentPersona } from './story-npc-agent';
 import { resolveStoryRerankerSelection } from './story-reranker-selection';
 import type { StoryReranker } from './story-reranker';
 import { buildStorySceneSharedMemory } from './story-scene-memory-assembly';
+import { resolveStoryStageCall, type StoryStageCall } from './story-stage-model-selection';
+import type { StoryRuntimeJournal } from './story-runtime-narrator-journal';
 import {
   buildStoryNpcFocusByHolder,
   buildStorySubjectiveContextByHolder,
@@ -76,10 +78,12 @@ export async function prepareStoryV2Turn(input: {
     | 'projectAiChatSettings'
   >;
   readonly adapter: ProviderAdapter;
+  readonly adapterRegistry: ProviderAdapterRegistry;
   readonly providerId: string;
   readonly model: string;
   readonly settings: JsonValue;
   readonly signal?: AbortSignal;
+  readonly journal?: StoryRuntimeJournal;
   readonly reranker: StoryReranker;
   readonly project: ProjectRow;
   readonly session: SessionRow;
@@ -129,24 +133,40 @@ export async function prepareStoryV2Turn(input: {
     input.repositories.projectAiChatSettings.listSettings({ projectId: input.project.id }),
   ]);
 
-  // Per-NPC sampling (story-npc-<entityId>): свои temperature/top_p/… поверх модели проекта. Строки
-  // нет → НПС наследует базовые settings провайдера. Карта по chat_key для O(1) поиска per holder.
+  // Ф1 model roles: набор проекта — общий fallback для всех стадий, у которых нет своей модели.
+  const projectCall: StoryStageCall = {
+    adapter: input.adapter,
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+  };
+  // Per-stage резолюция (story-npc-<entityId> / story-planner): своя модель+сэмплинг поверх модели
+  // проекта, если строка задаёт модель; иначе — набор проекта + сэмплинг-оверлей строки (если строка
+  // есть); нет строки вовсе → набор проекта как есть. Карта по chat_key для O(1) поиска per holder.
   const stageSamplingByChatKey = new Map(stageSamplingRows.map((row) => [row.chat_key, row]));
-  const npcSamplingByEntityId = new Map(
-    aiPersonalEntityIds.map((entityId) => {
-      const row = stageSamplingByChatKey.get(storyNpcSamplingChatKey(entityId));
-      const override =
-        row === undefined
-          ? null
-          : buildStoryStageSamplingOverride({
-              temperature: row.temperature,
-              topP: row.top_p,
-              settings: decodeJson<JsonValue>(row.settings_json),
-            });
-
-      return [entityId, mergeStoryStageSamplingIntoSettings(input.settings, override)];
+  const [callByEntityId, plannerCall] = await Promise.all([
+    Promise.all(
+      aiPersonalEntityIds.map(
+        async (entityId): Promise<readonly [string, StoryStageCall]> => [
+          entityId,
+          await resolveStoryStageCall({
+            repositories: input.repositories,
+            adapterRegistry: input.adapterRegistry,
+            ...(input.journal === undefined ? {} : { journal: input.journal }),
+            stageRow: stageSamplingByChatKey.get(storyNpcSamplingChatKey(entityId)) ?? null,
+            fallback: projectCall,
+          }),
+        ],
+      ),
+    ).then((entries) => new Map(entries)),
+    resolveStoryStageCall({
+      repositories: input.repositories,
+      adapterRegistry: input.adapterRegistry,
+      ...(input.journal === undefined ? {} : { journal: input.journal }),
+      stageRow: stageSamplingByChatKey.get(STORY_PLANNER_SAMPLING_CHAT_KEY) ?? null,
+      fallback: projectCall,
     }),
-  );
+  ]);
 
   const subjectiveContextBlocks = buildStorySubjectiveContextByHolder({
     holderEntityIds: aiPersonalEntityIds,
@@ -210,7 +230,7 @@ export async function prepareStoryV2Turn(input: {
       profileContextBlock: profileContextByHolder.get(entityId) ?? '',
       currentThought: focus?.currentThought ?? null,
       drive: focus?.drive ?? null,
-      samplingSettings: npcSamplingByEntityId.get(entityId) ?? input.settings,
+      call: callByEntityId.get(entityId) ?? projectCall,
       retrievalTopK,
     };
   });
@@ -323,6 +343,7 @@ export async function prepareStoryV2Turn(input: {
     providerId: input.providerId,
     model: input.model,
     settings: input.settings,
+    plannerCall,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
     reranker: input.reranker,
     rerankerSelection,

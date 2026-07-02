@@ -24,6 +24,8 @@ export type StoryV2PlayerSelfReportTrace = {
   readonly userPrompt: string;
   readonly rawResponse: string;
   readonly parseStats: StorySubjectiveProposalParseStats;
+  // Ф1 model roles: фактические provider/model этого прохода (story-extraction роль или её fallback).
+  readonly model: { readonly providerId: string; readonly model: string };
 };
 
 export type RunStoryV2PlayerSelfReportExtractorInput = {
@@ -63,6 +65,7 @@ export async function runStoryV2PlayerSelfReportExtractor(
     userPrompt: messages.find((message) => message.role === 'user')?.content ?? '',
     rawResponse: completion.content,
     parseStats: stats,
+    model: { providerId: input.providerId, model: input.model },
   });
 
   // Изоляция: заметка игрока пишет durable-психику только его персонажу, не НПС.

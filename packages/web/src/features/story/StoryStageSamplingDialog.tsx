@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type JSX } from 'react';
 import {
   ASSISTANT_MODEL_SAMPLING_PRESETS,
   parseAssistantModelExtraSettings,
@@ -10,7 +10,9 @@ import {
   mergeStoryRetrievalTopKIntoSettings,
   parseStoryNpcSamplingChatKey,
   parseStoryRetrievalTopK,
+  STORY_EXTRACTION_SAMPLING_CHAT_KEY,
   STORY_NARRATOR_SAMPLING_CHAT_KEY,
+  STORY_PLANNER_SAMPLING_CHAT_KEY,
   STORY_RETRIEVAL_TOP_K_DEFAULT,
   STORY_RETRIEVAL_TOP_K_MAX,
   STORY_RETRIEVAL_TOP_K_MIN,
@@ -27,18 +29,25 @@ import {
 import { NumberSliderControl } from './StoryAssistantModelSettingsDialog';
 import {
   createStoryAssistantExtraSettingsPatch,
+  createStoryAssistantModelSelectionPatch,
   createStoryAssistantPresetPatch,
+  createStoryAssistantProviderSelectionPatch,
   createStoryAssistantTemperaturePatch,
   createStoryAssistantTopPPatch,
 } from './story-assistant-model-settings';
+import { loadChatModels } from './story-draft-assistant-runtime';
 import draftStyles from './StoryDraftAssistantDrawer.module.css';
 import styles from './StoryStageSamplingDialog.module.css';
 
 type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
+type Provider = IpcResponse<'providers:list'>[number];
+type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 type SettingsPatch = {
   readonly temperature?: number;
   readonly topP?: number;
   readonly settings?: JsonValue;
+  readonly providerId?: string | null;
+  readonly chatModelId?: string | null;
 };
 type LoadStatus = 'loading' | 'loaded' | 'error';
 
@@ -88,6 +97,16 @@ export function StoryStageSamplingDialog({
         label: 'Рассказчик',
         hint: 'Писатель прозы сцены',
       },
+      {
+        chatKey: STORY_PLANNER_SAMPLING_CHAT_KEY,
+        label: 'Планировщик',
+        hint: 'Выбор реагирующих и битов сцены',
+      },
+      {
+        chatKey: STORY_EXTRACTION_SAMPLING_CHAT_KEY,
+        label: 'Экстракция',
+        hint: 'Извлечение состояния сцены и психики после хода',
+      },
       ...npcs.map((npc) => ({
         chatKey: storyNpcSamplingChatKey(npc.entityId),
         label: npc.label,
@@ -102,20 +121,25 @@ export function StoryStageSamplingDialog({
   const [selectedKey, setSelectedKey] = useState<string>(STORY_NARRATOR_SAMPLING_CHAT_KEY);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [providers, setProviders] = useState<readonly Provider[]>([]);
+  const [models, setModels] = useState<readonly ProviderModel[]>([]);
 
   useEffect(() => {
     let cancelled = false;
 
     // Начальный статус — 'loading' (useState); диалог монтируется заново на каждое открытие, поэтому
     // синхронный сброс здесь не нужен (и запрещён react-hooks/set-state-in-effect).
-    window.infinity.projectAiChats
-      .listSettings({ projectId })
-      .then((rows) => {
+    Promise.all([
+      window.infinity.projectAiChats.listSettings({ projectId }),
+      window.infinity.providers.list(),
+    ])
+      .then(([rows, loadedProviders]) => {
         if (cancelled) {
           return;
         }
 
         setRowByKey(new Map(rows.map((row) => [row.chatKey, row])));
+        setProviders(loadedProviders);
         setLoadStatus('loaded');
       })
       .catch(() => {
@@ -136,6 +160,31 @@ export function StoryStageSamplingDialog({
   const activePresetId = resolveActivePreset(effectiveSettings);
   const disabled = loadStatus !== 'loaded' || isSaving;
 
+  // Модели селектора зависят от провайдера ВЫБРАННОЙ стадии (Ф1 model roles) — перезагружаем при
+  // смене стадии/провайдера, а не только один раз при монтировании (как у остальных полей формы).
+  // providerId === null резолвится через тот же Promise-путь (не синхронный setState в теле эффекта —
+  // react-hooks/set-state-in-effect запрещает его даже на раннем return).
+  useEffect(() => {
+    let cancelled = false;
+    const providerId = effectiveSettings.providerId;
+
+    (providerId === null ? Promise.resolve([]) : loadChatModels(providerId))
+      .then((loadedModels) => {
+        if (!cancelled) {
+          setModels(loadedModels);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError('Не удалось загрузить модели провайдера.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveSettings.providerId]);
+
   async function applyPatch(patch: SettingsPatch | null): Promise<void> {
     if (patch === null) {
       return;
@@ -148,8 +197,9 @@ export function StoryStageSamplingDialog({
       const saved = await window.infinity.projectAiChats.updateSettings({
         projectId,
         chatKey: selectedKey,
-        providerId: null,
-        chatModelId: null,
+        providerId: patch.providerId !== undefined ? patch.providerId : effectiveSettings.providerId,
+        chatModelId:
+          patch.chatModelId !== undefined ? patch.chatModelId : effectiveSettings.chatModelId,
         temperature: patch.temperature ?? effectiveSettings.temperature,
         topP: patch.topP ?? effectiveSettings.topP,
         settings: patch.settings ?? effectiveSettings.settings,
@@ -161,6 +211,36 @@ export function StoryStageSamplingDialog({
     } finally {
       setIsSaving(false);
     }
+  }
+
+  async function handleProviderChange(event: ChangeEvent<HTMLSelectElement>): Promise<void> {
+    const providerId = event.currentTarget.value.length === 0 ? null : event.currentTarget.value;
+
+    if (providerId === null) {
+      const selection = createStoryAssistantProviderSelectionPatch(null, [], effectiveSettings);
+
+      setModels(selection.models);
+      await applyPatch(selection.patch);
+      return;
+    }
+
+    try {
+      const providerModels = await loadChatModels(providerId);
+      const selection = createStoryAssistantProviderSelectionPatch(
+        providerId,
+        providerModels,
+        effectiveSettings,
+      );
+
+      setModels(selection.models);
+      await applyPatch(selection.patch);
+    } catch {
+      setError('Не удалось загрузить модели провайдера.');
+    }
+  }
+
+  function handleModelChange(event: ChangeEvent<HTMLSelectElement>): void {
+    void applyPatch(createStoryAssistantModelSelectionPatch(event.currentTarget.value));
   }
 
   async function resetStage(): Promise<void> {
@@ -239,6 +319,46 @@ export function StoryStageSamplingDialog({
                 </div>
 
                 {error !== null ? <p className={styles.errorNote}>{error}</p> : null}
+
+                <section className={draftStyles.settingsSection} aria-label="Модель стадии">
+                  <div className={draftStyles.sectionHeader}>
+                    <h3>Модель</h3>
+                  </div>
+                  <div className={draftStyles.settingsGrid}>
+                    <label className={draftStyles.field}>
+                      <span>Провайдер</span>
+                      <select
+                        aria-label="Провайдер"
+                        disabled={disabled}
+                        onChange={(event) => void handleProviderChange(event)}
+                        value={effectiveSettings.providerId ?? ''}
+                      >
+                        <option value="">Наследует модель проекта</option>
+                        {providers.map((provider) => (
+                          <option disabled={!provider.enabled} key={provider.id} value={provider.id}>
+                            {provider.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className={draftStyles.field}>
+                      <span>Модель</span>
+                      <select
+                        aria-label="Модель"
+                        disabled={disabled || effectiveSettings.providerId === null}
+                        onChange={handleModelChange}
+                        value={effectiveSettings.chatModelId ?? ''}
+                      >
+                        <option value="">Не выбрана</option>
+                        {models.map((chatModel) => (
+                          <option key={chatModel.id} value={chatModel.id}>
+                            {chatModel.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </section>
 
                 <section className={draftStyles.settingsSection} aria-label="Быстрые пресеты генерации">
                   <div className={draftStyles.sectionHeader}>
