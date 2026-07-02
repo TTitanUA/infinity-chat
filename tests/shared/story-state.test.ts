@@ -674,6 +674,32 @@ describe('story mechanics state', () => {
     ]);
   });
 
+  it('carries askedByEntityId on an open question through apply/merge (Ф5)', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const next = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          openQuestions: [
+            { id: 'q-mine', text: 'Куда делись деньги', status: 'open', askedByEntityId: 'roommate' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Tagged question.' },
+      },
+    });
+
+    expect(next.state.scene.openQuestions).toEqual([
+      { id: 'q-mine', text: 'Куда делись деньги', status: 'open', askedByEntityId: 'roommate' },
+    ]);
+  });
+
   it('appends beats and caps to the most recent STORY_SCENE_BEATS_RETAINED entries', () => {
     let current = createInitialStoryMechanicsState({
       projectSettings: storyProjectSettings(),

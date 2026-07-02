@@ -193,6 +193,55 @@ describe('buildStorySceneStateDelta', () => {
     expect(opened?.id).toMatch(/^q-/u);
   });
 
+  it('Ф5: attributes a new open question to the sole reactor whose line asked (has «?»)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, newQuestions: ['Куда делись деньги?'] },
+      turnIndex: 1,
+      npcPublicOutputs: [
+        { entityId: 'max', action: null, line: 'Куда делись деньги?', visibleEmotion: null },
+        { entityId: 'anna', action: 'пожимает плечами', line: null, visibleEmotion: null },
+      ],
+    });
+
+    const opened = (delta?.scene?.openQuestions ?? []).find((entry) => entry.status === 'open');
+    expect(opened?.askedByEntityId).toBe('max');
+  });
+
+  it('Ф5: does not attribute an asker when zero or multiple reactors asked', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, newQuestions: ['Что теперь будет?'] },
+      turnIndex: 1,
+      npcPublicOutputs: [
+        { entityId: 'max', action: null, line: 'Куда делись деньги?', visibleEmotion: null },
+        { entityId: 'anna', action: null, line: 'А кто их считал?', visibleEmotion: null },
+      ],
+    });
+
+    const opened = (delta?.scene?.openQuestions ?? []).find((entry) => entry.status === 'open');
+    expect(opened?.askedByEntityId).toBeUndefined();
+  });
+
+  it('Ф5: falls back to the sole reactor when nobody asked with «?» (ambient intrigue)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, newQuestions: ['Что скрывает Фенвик?'] },
+      turnIndex: 1,
+      npcPublicOutputs: [
+        {
+          entityId: 'max',
+          action: 'требует показать варево',
+          line: 'Давай уже, старый чернокнижник!',
+          visibleEmotion: null,
+        },
+      ],
+    });
+
+    const opened = (delta?.scene?.openQuestions ?? []).find((entry) => entry.status === 'open');
+    expect(opened?.askedByEntityId).toBe('max');
+  });
+
   it('does not re-open a question whose text already exists as open', () => {
     const delta = buildStorySceneStateDelta({
       shared: SHARED,

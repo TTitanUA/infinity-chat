@@ -182,6 +182,8 @@ export function buildStorySceneStateDelta(input: {
   readonly turnIndex: number;
   readonly entityLabels?: ReadonlyMap<string, string>;
   readonly entityNames?: ReadonlyMap<string, string>;
+  // Ф5 turn-taking: публичные выходы НПС этого хода — для детерминированной атрибуции «кто задал вопрос».
+  readonly npcPublicOutputs?: readonly StoryNpcPublicOutput[];
 }): StoryMechanicsStateDelta | null {
   const { shared, draft } = input;
   const turnIndex = Number.isFinite(input.turnIndex) && input.turnIndex >= 0 ? input.turnIndex : 0;
@@ -212,11 +214,14 @@ export function buildStorySceneStateDelta(input: {
     scene.beats = beats;
   }
 
+  // Ф5 turn-taking: кто задал вопрос в этот ход — детерминированно (единственный реактор с «?» в line).
+  const askerEntityId = resolveStoryQuestionAsker(input.npcPublicOutputs ?? []);
   const openQuestions = buildStorySceneOpenQuestionsDelta(
     shared,
     draft,
     input.entityNames,
     input.entityLabels,
+    askerEntityId,
   );
   if (openQuestions.length > 0) {
     scene.openQuestions = openQuestions;
@@ -279,11 +284,32 @@ function buildStorySceneBeatsDelta(
   return beats.slice(0, 8);
 }
 
+// Ф5 turn-taking: детерминированный «автор реплики, породившей вопрос».
+// 1) Явный вопрос («?») ровно у ОДНОГО реактора → он автор. Несколько спросили → неоднозначно.
+// 2) Никто не оформил через «?», но реактор РОВНО ОДИН → он автор любой поднятой в этот ход нити
+//    (интрига чаще всего его — он единственный активный НПС). При нескольких реакторах → без атрибуции.
+// Так атрибуция срабатывает и на «амбиентных» интригах одиночного реактора, а не только на буквальном «?».
+function resolveStoryQuestionAsker(
+  npcPublicOutputs: readonly StoryNpcPublicOutput[],
+): string | undefined {
+  const askers = npcPublicOutputs.filter((output) => (output.line ?? '').includes('?'));
+
+  if (askers.length === 1) {
+    return askers[0]?.entityId;
+  }
+  if (askers.length > 1) {
+    return undefined;
+  }
+
+  return npcPublicOutputs.length === 1 ? npcPublicOutputs[0]?.entityId : undefined;
+}
+
 function buildStorySceneOpenQuestionsDelta(
   shared: StorySceneSharedMemory,
   draft: StorySceneExtractionDraft,
   entityNames: ReadonlyMap<string, string> | undefined,
   entityLabels: ReadonlyMap<string, string> | undefined,
+  askerEntityId: string | undefined,
 ): StorySceneOpenQuestion[] {
   const existingById = new Map(shared.openQuestions.map((question) => [question.id, question]));
   const openTexts = new Set(
@@ -307,6 +333,10 @@ function buildStorySceneOpenQuestionsDelta(
         ...(existing.aboutEntityIds !== undefined && existing.aboutEntityIds.length > 0
           ? { aboutEntityIds: existing.aboutEntityIds }
           : {}),
+        // Ф5: сохраняем автора вопроса при закрытии (для чистоты read-model/истории).
+        ...(existing.askedByEntityId === undefined
+          ? {}
+          : { askedByEntityId: existing.askedByEntityId }),
       });
     }
   }
@@ -335,6 +365,8 @@ function buildStorySceneOpenQuestionsDelta(
       text: trimmed,
       status: 'open',
       ...(aboutEntityIds.length > 0 ? { aboutEntityIds } : {}),
+      // Ф5: кто задал вопрос — если ход дал однозначного «спрашивающего» реактора.
+      ...(askerEntityId === undefined ? {} : { askedByEntityId: askerEntityId }),
     });
   }
 

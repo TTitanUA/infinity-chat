@@ -763,6 +763,8 @@ async function updateStoryV2SceneStateSafely(input: {
       turnIndex: input.context.turnIndex,
       entityLabels: input.context.entityLabels,
       entityNames: input.context.entityNames,
+      // Ф5 turn-taking: выходы НПС хода → детерминированная атрибуция «кто задал вопрос».
+      npcPublicOutputs: input.context.npcPublicOutputs,
     });
     // perceptionLog пишется детерминированно из NpcPrivateProposal.perceptionDeltas (не из LLM):
     // вкладываем его в ту же дельту сцены, чтобы за ход был один новый снапшот.

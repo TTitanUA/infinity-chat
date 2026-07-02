@@ -217,6 +217,40 @@ describe('runStoryNpcAgent', () => {
     expect(userPrompt).not.toContain('Что скрывает Макс');
   });
 
+  it('Ф5: shows the asker their own dangling question past the aboutEntityIds gate and nudges to return', async () => {
+    let captured: { userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Угу.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: {
+        shared: {
+          ...SHARED,
+          // Задан Анной (persona), но помечен «про Макса» — гейт aboutEntityIds исключил бы её,
+          // однако как АВТОР она видит свой вопрос всё равно.
+          openQuestions: [
+            {
+              id: 'q-mine',
+              text: 'Куда делись деньги',
+              status: 'open',
+              aboutEntityIds: ['max'],
+              askedByEntityId: 'anna',
+            },
+          ],
+        },
+        self: SELF,
+      },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    expect(userPrompt).toContain('Куда делись деньги');
+    expect(userPrompt).toContain('тебе так и не ответили');
+  });
+
   it('redacts private-notes fragments that leak into public fields', async () => {
     const adapter = adapterReturning(
       JSON.stringify({ action: null, line: 'Я не отравила деда!', visibleEmotion: null }),

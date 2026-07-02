@@ -345,6 +345,29 @@ describe('buildStoryPlannerMessages', () => {
     // turnsSinceLastSpoke не задан (undefined) — трактуется так же, как «не говорил».
     expect(content).toContain('kim (Ким) [инициатива: med] [молчит всю сцену]');
   });
+
+  it('Ф5: tags the asker of a dangling open question and includes the boost rule', () => {
+    const messages = buildStoryPlannerMessages({
+      plannerView: {
+        ...PLANNER_VIEW,
+        openQuestions: [
+          { id: 'q1', text: 'Куда делись деньги', status: 'open', askedByEntityId: 'anna' },
+        ],
+      },
+      stimulus: STIMULUS,
+      presentNpcs: PRESENT,
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const systemMessage = messages.find((message) => message.role === 'system');
+    const userContent = typeof userMessage?.content === 'string' ? userMessage.content : '';
+    const systemContent = typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+
+    expect(userContent).toContain('anna (Анна)');
+    expect(userContent).toContain('[твой вопрос повис: «Куда делись деньги»]');
+    expect(systemContent).toContain('вернулся к своей нити');
+  });
 });
 
 describe('runStoryScenePlanner', () => {

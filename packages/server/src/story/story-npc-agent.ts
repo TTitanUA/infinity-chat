@@ -408,21 +408,36 @@ function buildStoryNpcAgentMessages(input: {
     userLines.push('', 'Чего ты сейчас добиваешься в этой сцене:', ...sceneGoals.map((goal) => `- ${goal}`));
   }
 
-  const openQuestions = sceneView.shared.openQuestions
-    .filter((question) => question.status === 'open')
+  const openQuestionRows = sceneView.shared.openQuestions.filter(
+    (question) => question.status === 'open',
+  );
+  const openQuestions = openQuestionRows
     // № 9 п.6: вопрос с тегом адресатов (aboutEntityIds) показываем только релевантному НПС; без
     // тега — сцен-широкий (виден всем). Так из хвоста уходят «вопросы не про этого персонажа».
+    // Ф5: свой заданный вопрос автор видит ВСЕГДА (мимо гейта aboutEntityIds).
     // Планировщик/писатель (всеведущие) фильтр не проходят — видят все вопросы.
     .filter(
       (question) =>
         question.aboutEntityIds === undefined ||
         question.aboutEntityIds.length === 0 ||
-        question.aboutEntityIds.includes(persona.entityId),
+        question.aboutEntityIds.includes(persona.entityId) ||
+        question.askedByEntityId === persona.entityId,
     )
     .map((question) => question.text);
 
   if (openQuestions.length > 0) {
     userLines.push(`Открытые вопросы: ${openQuestions.join('; ')}.`);
+  }
+  // Ф5 turn-taking: свой повисший вопрос — прямой нудж вернуться к нити (он в state с прошлого хода ⇒
+  // ответа так и не было).
+  const myDanglingQuestions = openQuestionRows
+    .filter((question) => question.askedByEntityId === persona.entityId)
+    .map((question) => question.text);
+
+  if (myDanglingQuestions.length > 0) {
+    userLines.push(
+      `Ты недавно спросил, но тебе так и не ответили: ${myDanglingQuestions.join('; ')}. Если уместно — вернись к этому: повтори/переформулируй вопрос или отреагируй на то, что тебя проигнорировали.`,
+    );
   }
   if (input.topK.length > 0) {
     userLines.push('', 'Что стоит помнить:', ...input.topK.map((candidate) => `- ${candidate.text}`));

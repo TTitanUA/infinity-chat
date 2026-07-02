@@ -483,6 +483,20 @@ export function buildStoryPlannerMessages(input: {
 
     return ` [молчит: ${turnsSinceLastSpoke}]`;
   };
+  // Ф5: повисший вопрос на автора — открытый вопрос с askedByEntityId (в plannerView только open).
+  // 9a пишет openQuestions ПОСЛЕ хода ⇒ вопрос в state с прошлого хода ⇒ автор его так и не закрыл ⇒
+  // он повис (не нужно отдельного штампа времени).
+  const danglingByEntityId = new Map<string, string>();
+  for (const question of plannerView.openQuestions) {
+    if (question.askedByEntityId !== undefined && !danglingByEntityId.has(question.askedByEntityId)) {
+      danglingByEntityId.set(question.askedByEntityId, question.text);
+    }
+  }
+  const formatDanglingTag = (entityId: string): string => {
+    const text = danglingByEntityId.get(entityId);
+
+    return text === undefined ? '' : ` [твой вопрос повис: «${text}»]`;
+  };
 
   return [
     {
@@ -498,6 +512,7 @@ export function buildStoryPlannerMessages(input: {
         'initiative=true — у НПС есть пространство проявить инициативу (рекомендация, не приказ).',
         'Уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово, low молчит, если повода нет.',
         'Давно молчащий НПС ([молчит: N]/[молчит всю сцену]) вступает, только если есть весомый повод; но при равном поводе предпочти его недавно говорившему ([говорил в прошлом ходу]) — так слово естественно ротируется, а не залипает на одном.',
+        'НПС с пометкой [твой вопрос повис: «…»] задал вопрос, оставшийся без ответа — это веский повод дать ему слово снова, чтобы он вернулся к своей нити (повторил/переформулировал вопрос или отреагировал на то, что его проигнорировали).',
         'Разбери стимул игрока в stimulusRead: speechAct (question|accusation|request|greeting|statement|other) и targets — id тех present-НПС, к кому стимул обращён ПО СМЫСЛУ, даже без имени (напр. «кто из вас взял ключ?» → все, кто мог; обвинение → обвиняемый). Вопрос/обвинение/просьба обязывают смыслового адресата отреагировать — словом или заметным уклонением; включи его в dag.',
         'background — id present-НПС, которые НЕ берут слово (их НЕТ в dag), но заметно реагируют НЕВЕРБАЛЬНО на фоне (кивок, усмешка, переглядывание). Так двор остаётся живым без реплик. Обычно 0–4; не дублируй с dag.',
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
@@ -528,7 +543,7 @@ export function buildStoryPlannerMessages(input: {
           (npc) =>
             `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]${
               addressed.has(npc.entityId) ? ' [адресован]' : ''
-            }${formatSilenceTag(npc.turnsSinceLastSpoke)}`,
+            }${formatSilenceTag(npc.turnsSinceLastSpoke)}${formatDanglingTag(npc.entityId)}`,
         ),
       ].join('\n'),
     },

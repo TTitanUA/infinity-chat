@@ -65,6 +65,11 @@ export const storySceneOpenQuestionSchema = z
     // Непусто → in-scene НПС видит вопрос в СВОЁМ промпте только если он в списке; планировщик и
     // писатель (всеведущие) по-прежнему видят все вопросы. Гейт — в `story-npc-agent.ts`.
     aboutEntityIds: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
+    // Ф5 turn-taking: КТО задал вопрос (present-НПС). Проставляется детерминированно на экстракте —
+    // если ровно один реактор хода задал вопрос (его line с «?»). Планировщик даёт этому НПС повод
+    // вступить снова, если вопрос повис; сам НПС видит свою нить, даже если aboutEntityIds её гейтит.
+    // optional → старые снапшоты живут.
+    askedByEntityId: z.string().trim().min(1).max(80).optional(),
   })
   .strict();
 
