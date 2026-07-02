@@ -17,7 +17,6 @@ Use these documents for new Story architecture and product decisions:
   state direction.
 - `00docs/ai-interactive-story-story-first-guardrails.md` - product boundary after the mechanics audit.
 - `00docs/domain-architecture-and-test-scope.md` - Story domain ownership and verification lanes.
-- `00plans/ai-interactive-story-rework-plan.md` - retained completed repair/product-quality index.
 
 ## Original MVP Intent
 
@@ -85,9 +84,8 @@ The detailed rough plans, old MVP stage plans, agentic runtime phase plans, subj
 per-slice implementation plans were removed from active `00plans` after the rework closed. They are retained
 in git history only. Treat them as implementation history, not active approval for new work.
 
-The only retained active-plan file is:
-
-- `00plans/ai-interactive-story-rework-plan.md` - completed rework index and final status record.
+No active-plan file is retained. The completed rework index and final status record remain in git history
+only, alongside the archived stage plans.
 
 ## Next Planning Rule
 

@@ -5,7 +5,8 @@
 > (конец §5) и нарезать шаги в `00plans/`. Цель документа — зафиксировать идею автора
 > цельно, сверить с кодом (что есть/чего нет) и держать журнал решений.
 >
-> Связано с: [story-turn-loop-v2-plan.md](../00plans/story-turn-loop-v2-plan.md),
+> Связано с: turn-loop v2 (реализован, ветка v2; остаточный беклог — раздел
+> «Turn-loop v2 — оставшийся беклог» в [backlog.md](backlog.md)),
 > [backlog.md](backlog.md) (пункты «Двухсторонние связи с перспективами»,
 > «Цели персонажей на сцену», «shared-режим НПС», «rel+canon в candidate pool»),
 > [ai-interactive-story-psyche-v1.md](ai-interactive-story-psyche-v1.md),

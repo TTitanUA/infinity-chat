@@ -170,9 +170,10 @@ location, others present, relationFacts, objectStates, positions, **conditions �
    планом по фазам (как living-world) или одним заходом?
 
 ## 8. Связанные доки
-- `00plans/story-turn-loop-v2-plan.md` — текущий turn-loop.
+- turn-loop v2 — реализован на ветке v2; остаточный беклог в `00docs/backlog.md`
+  («Turn-loop v2 — оставшийся беклог»). План-файл удалён (git history).
 - `00docs/story-scene-memory-consolidation-design.md` — прежнее мышление про память сцены.
 - `00docs/ai-interactive-story-subjective-runtime-roadmap.md`, `ai-interactive-story-psyche-v1.md` —
   психо/субъективный слой (дом для эмоции).
-- `00plans/story-scene-quality-audit-2026-06-21.md`, `story-turn-quality-fix-plan.md` — прошлые аудиты.
+- Прошлые аудиты (`story-scene-quality-audit-2026-06-21`, `story-turn-quality-fix-plan`) — только в git history.
 - Память агента: `story-circling-conditions-and-profile.md`.

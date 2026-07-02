@@ -14,7 +14,6 @@
 - `F:\projects\simple-story\00docs\NPC_PSYCHE_AND_KNOWLEDGE_DESIGN.md`
 - `F:\projects\simple-story\00docs\CONTEXT_AND_NPC_DESIGN.md`
 - `00docs/ai-interactive-story-story-first-guardrails.md`
-- `00plans/ai-interactive-story-rework-plan.md` as the retained completed rework index.
 
 ## 1. Pivot Summary
 
@@ -327,8 +326,7 @@ character-agent isolation tests
 
 После утверждения pivot-а legacy routing был зафиксирован в
 `00docs/ai-interactive-story-legacy-summary.md`. После завершения Story rework подробные stage-планы удалены
-из активного `00plans`; их история остается в git history, а текущий retained index - это
-`00plans/ai-interactive-story-rework-plan.md`.
+из активного `00plans`; их история (включая rework index) остается только в git history.
 
 Итоговое правило:
 
