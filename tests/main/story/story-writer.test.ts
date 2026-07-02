@@ -132,4 +132,23 @@ describe('buildStoryWriterTurnInstruction', () => {
 
     expect(instruction).toContain('в кадре, реплик им не придумывай):\nnone');
   });
+
+  it('annotates a semantically-addressed but silent NPC as «(к нему обратились)» (Ф2→Ф3)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        silentNpcEntityIds: ['max', 'sam'],
+        addressedSilentNpcEntityIds: ['max'],
+        entityLabels: new Map([
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Макс (к нему обратились)');
+    // sam молчит, но не был адресован смыслово → без пометки.
+    expect(instruction).not.toContain('Сэм (к нему обратились)');
+    // Правило: молчание задетого — заметный бит, а не игнор.
+    expect(instruction).toContain('покажи его молчание как заметный бит');
+  });
 });

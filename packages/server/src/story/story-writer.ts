@@ -39,6 +39,9 @@ export type StoryWriterTurnInput = {
   // Ф3 turn-taking: present-НПС, которых планировщик НЕ выбрал в этот ход (говорили другие). Идут
   // писателю отдельным блоком, чтобы они не исчезали из кадра и им не выдумывались реплики.
   readonly silentNpcEntityIds?: readonly string[];
+  // Ф2→Ф3: подмножество silentNpcEntityIds, к кому стимул был обращён по смыслу (stimulusRead.targets),
+  // но кап оставил молчащими — помечаются «(к нему обратились)», их молчание = заметный бит.
+  readonly addressedSilentNpcEntityIds?: readonly string[];
 };
 
 // Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
@@ -61,7 +64,7 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     'Не выдумывай скрытые мотивации или факты сверх данного. Реакции НПС бери только из их публичных выходов ниже — у тебя нет доступа к их приватным мыслям.',
     'Ни один персонаж не обращается к самому себе и не отвечает на собственную реплику: реплики, взгляды и реакции всегда направлены на ДРУГИХ участников. Каждую реплику приписывай ровно тому персонажу, чей это публичный выход.',
     'Не давай каждому присутствующему персонажу действие или реплику каждый ход; часть может оставаться на фоне. Избегай дословного повтора недавних жестов.',
-    'Промолчавшие в этот ход НПС (список ниже) НЕ исчезли — они по-прежнему в сцене. Можешь отметить их присутствие лёгким штрихом (жест, взгляд, продолжение прежнего занятия) или оставить на фоне, но НЕ придумывай им реплик и не делай молчащего центром. Молчание — часть сцены, а не «персонажа тут нет».',
+    'Промолчавшие в этот ход НПС (список ниже) НЕ исчезли — они по-прежнему в сцене. Можешь отметить их присутствие лёгким штрихом (жест, взгляд, продолжение прежнего занятия) или оставить на фоне, но НЕ придумывай им реплик и не делай молчащего центром. Молчание — часть сцены, а не «персонажа тут нет». Если промолчавший помечен «(к нему обратились)» — покажи его молчание как заметный бит (пауза, отведённый взгляд, уклонение): это осмысленный отказ ответить, а не игнор.',
     'OOC — авторская директива на ход: учитывай направление, но не превращай её в реплику или действие персонажа.',
     '',
     'Состояние сцены:',
@@ -89,7 +92,11 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     formatStoryWriterPublicOutputs(input.npcPublicOutputs, labelOf),
     '',
     'Присутствуют, но промолчали в этот ход (в кадре, реплик им не придумывай):',
-    formatStoryWriterSilentNpcs(input.silentNpcEntityIds ?? [], labelOf),
+    formatStoryWriterSilentNpcs(
+      input.silentNpcEntityIds ?? [],
+      new Set(input.addressedSilentNpcEntityIds ?? []),
+      labelOf,
+    ),
     '',
     'Релевантная память (top-k):',
     input.topK.length === 0
@@ -125,13 +132,21 @@ function formatStoryWriterPublicOutputs(
 }
 
 // Ф3 turn-taking: present-НПС, промолчавшие в этот ход — писателю списком, чтобы не исчезали из кадра.
+// Смыслово адресованные, но молчащие (Ф2) помечаются «(к нему обратились)» — их молчание = бит.
 function formatStoryWriterSilentNpcs(
   silentNpcEntityIds: readonly string[],
+  addressedSilentSet: ReadonlySet<string>,
   labelOf: (entityId: string) => string,
 ): string {
   return silentNpcEntityIds.length === 0
     ? 'none'
-    : silentNpcEntityIds.map((entityId) => labelOf(entityId)).join(' | ');
+    : silentNpcEntityIds
+        .map((entityId) => {
+          const label = labelOf(entityId);
+
+          return addressedSilentSet.has(entityId) ? `${label} (к нему обратились)` : label;
+        })
+        .join(' | ');
 }
 
 function formatStoryWriterObjectStates(

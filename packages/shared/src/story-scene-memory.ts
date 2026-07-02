@@ -101,15 +101,38 @@ export const storyPlannerDagNodeSchema = z
   })
   .strict();
 
+// Ф2 turn-taking: разбор стимула игрока планировщиком. Речевой акт + смысловые адресаты (present-НПС,
+// к кому стимул обращён по смыслу — даже без имени). targets = МЯГКИЙ пол реакции в
+// normalizeStoryReactorPlan (идут после именных адресатов, но кап не поднимают).
+export const storyStimulusSpeechActSchema = z.enum([
+  'question',
+  'accusation',
+  'request',
+  'greeting',
+  'statement',
+  'other',
+]);
+
+export const storyPlannerStimulusReadSchema = z
+  .object({
+    speechAct: storyStimulusSpeechActSchema.default('other'),
+    targets: z.array(z.string().trim().min(1).max(80)).max(16).default([]),
+  })
+  .strict();
+
 export const storyPlannerOutputSchema = z
   .object({
     dag: z.array(storyPlannerDagNodeSchema).max(32),
     beatHint: z.string().trim().min(1).max(600).nullable().default(null),
+    // optional (не default null): чтобы конструирование StoryPlannerOutput без stimulusRead
+    // оставалось валидным по типам; отсутствие/null → нет смыслового пола (нормализатор чистит).
+    stimulusRead: storyPlannerStimulusReadSchema.nullable().optional(),
   })
   .strict();
 
 export type StoryPlannerDagNode = z.output<typeof storyPlannerDagNodeSchema>;
 export type StoryPlannerOutput = z.output<typeof storyPlannerOutputSchema>;
+export type StoryPlannerStimulusRead = z.output<typeof storyPlannerStimulusReadSchema>;
 
 // --- Память сцены (read-model, собирается на ход) ----------------------------
 // Общий слой собирается из snapshot.scene + статичного sceneSetup (тон/темп);

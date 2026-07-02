@@ -415,6 +415,12 @@ export async function runStoryTurnV2Pipeline(input: {
   // чтобы они не исчезали из кадра (и им не выдумывались реплики). Игрок сюда не попадает (не в npcs).
   const reactorSet = new Set(activeEntityIds);
   const silentNpcEntityIds = presentNpcEntityIds.filter((entityId) => !reactorSet.has(entityId));
+  // Ф2→Ф3: смысловые адресаты (stimulusRead.targets), которых кап всё же оставил молчащими — писателю
+  // как «к ним обратились напрямую», чтобы молчание задетого читалось битом, а не игнором.
+  const semanticAddressedSet = new Set(planner.stimulusRead?.targets ?? []);
+  const addressedSilentNpcEntityIds = silentNpcEntityIds.filter((entityId) =>
+    semanticAddressedSet.has(entityId),
+  );
 
   // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
   // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.
@@ -445,6 +451,7 @@ export async function runStoryTurnV2Pipeline(input: {
     topK: writerRerank.selected.map((entry) => entry.candidate),
     npcPublicOutputs,
     silentNpcEntityIds,
+    addressedSilentNpcEntityIds,
     stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),

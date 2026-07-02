@@ -381,7 +381,11 @@ describe('runStoryScenePlanner', () => {
       presentNpcs: [{ entityId: 'anna', label: 'Анна' }],
     });
 
-    expect(result).toEqual({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null });
+    expect(result).toEqual({
+      dag: [{ npcEntityId: 'anna', dependsOn: [] }],
+      beatHint: null,
+      stimulusRead: null,
+    });
     expect(adapter.completeChat).not.toHaveBeenCalled();
   });
 
@@ -507,5 +511,113 @@ describe('runStoryScenePlanner', () => {
       }),
     ).rejects.toBeInstanceOf(StoryPlannerError);
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('Ф2 stimulusRead — смысловой адресат', () => {
+  const present = ['anna', 'max', 'sam'];
+  const initiative = initiativeMap([
+    ['anna', 'med'],
+    ['max', 'med'],
+    ['sam', 'med'],
+  ]);
+
+  it('normalize: смысловой адресат реагирует, порядок после именных и до выбора планировщика', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+      stimulusRead: { speechAct: 'question', targets: ['sam'] },
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['sam', 'max']);
+  });
+
+  it('normalize: именной адресат поднимает кап, а смысловой — НЕТ', () => {
+    const crowd = ['anna', 'max', 'sam', 'kim'];
+    const crowdInit = initiativeMap([
+      ['anna', 'med'],
+      ['max', 'med'],
+      ['sam', 'med'],
+      ['kim', 'med'],
+    ]);
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+      stimulusRead: { speechAct: 'accusation', targets: ['sam', 'kim'] },
+    };
+
+    // cap base = 1; именной 'anna' поднимает до max(1,1)=1; смысловые sam/kim кап НЕ поднимают → срезаны.
+    const normalized = normalizeStoryReactorPlan(parsed, crowd, ['anna'], crowdInit, 1);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['anna']);
+  });
+
+  it('normalize: смысловые адресаты не режутся капом, когда влезают', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [],
+      beatHint: null,
+      stimulusRead: { speechAct: 'question', targets: ['sam', 'max'] },
+    };
+
+    // дефолтный cap 3, present 3 → оба смысловых выживают.
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
+
+    expect(normalized.dag.map((node) => node.npcEntityId).sort()).toEqual(['max', 'sam']);
+  });
+
+  it('normalize: проносит stimulusRead наружу, фильтруя targets до present', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'anna', dependsOn: [] }],
+      beatHint: null,
+      stimulusRead: { speechAct: 'question', targets: ['sam', 'ghost'] },
+    };
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative);
+
+    expect(normalized.stimulusRead).toEqual({ speechAct: 'question', targets: ['sam'] });
+  });
+
+  it('normalize: без stimulusRead возвращает null', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+    };
+
+    expect(normalizeStoryReactorPlan(parsed, present, [], initiative).stimulusRead).toBeNull();
+  });
+
+  it('sanitize: кривой speechAct → «other», не-строковые targets и лишние ключи выброшены', () => {
+    const raw = {
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+      stimulusRead: { speechAct: 'yelling', targets: ['a', 123, 'b'], mood: 'angry' },
+    };
+
+    expect(sanitizeStoryPlannerRaw(raw)).toEqual({
+      dag: [{ npcEntityId: 'max', dependsOn: [] }],
+      beatHint: null,
+      stimulusRead: { speechAct: 'other', targets: ['a', 'b'] },
+    });
+  });
+
+  it('runStoryScenePlanner: парсит stimulusRead и форсит смыслового адресата в реакторы', async () => {
+    const adapter = adapterReturning(
+      '{"dag":[{"npcEntityId":"max","dependsOn":[]}],"beatHint":null,"stimulusRead":{"speechAct":"accusation","targets":["anna"]}}',
+    );
+
+    const result = await runStoryScenePlanner({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: PRESENT,
+    });
+
+    expect(result.stimulusRead).toEqual({ speechAct: 'accusation', targets: ['anna'] });
+    expect(result.dag.map((node) => node.npcEntityId)).toEqual(['anna', 'max']);
   });
 });

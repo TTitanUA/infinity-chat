@@ -168,6 +168,7 @@ export async function runStoryScenePlanner(input: {
     return {
       dag: presentIds.map((entityId) => ({ npcEntityId: entityId, dependsOn: [] })),
       beatHint: null,
+      stimulusRead: null,
     };
   }
 
@@ -245,6 +246,14 @@ export function normalizeStoryReactorPlan(
 ): StoryPlannerOutput {
   const present = new Set(presentIds);
   const addressed = [...new Set(addressedIds.filter((id) => present.has(id)))];
+  const addressedSet = new Set(addressed);
+  // Ф2: смысловые адресаты (present, не совпадают с именными) — МЯГКИЙ пол: идут после именных, но
+  // кап НЕ поднимают (в отличие от именных). Кривой id отфильтрован present-set.
+  const semanticTargets = [
+    ...new Set(
+      (parsed.stimulusRead?.targets ?? []).filter((id) => present.has(id) && !addressedSet.has(id)),
+    ),
+  ];
 
   // Выбор планировщика (в порядке dag), только внутри present, без дублей.
   const chosen: string[] = [];
@@ -257,8 +266,15 @@ export function normalizeStoryReactorPlan(
     }
   }
 
-  // Адресованные — впереди (переживают кап), затем выбор планировщика.
+  // Именные адресаты — впереди (переживают кап); затем смысловые адресаты (мягкий пол, кап не
+  // поднимают); затем выбор планировщика.
   const ordered = [...addressed];
+
+  for (const id of semanticTargets) {
+    if (!ordered.includes(id)) {
+      ordered.push(id);
+    }
+  }
 
   for (const id of chosen) {
     if (!ordered.includes(id)) {
@@ -302,6 +318,15 @@ export function normalizeStoryReactorPlan(
   return {
     dag: storyPlannerHasCycle(nodes) ? nodes.map((node) => ({ ...node, dependsOn: [] })) : nodes,
     beatHint: parsed.beatHint,
+    stimulusRead:
+      parsed.stimulusRead === null || parsed.stimulusRead === undefined
+        ? null
+        : {
+            speechAct: parsed.stimulusRead.speechAct,
+            targets: [
+              ...new Set((parsed.stimulusRead.targets ?? []).filter((id) => present.has(id))),
+            ],
+          },
   };
 }
 
@@ -337,10 +362,43 @@ export function sanitizeStoryPlannerRaw(raw: unknown): unknown {
       })
     : raw.dag;
 
+  const stimulusRead = sanitizeStoryStimulusRead(raw.stimulusRead);
+
   return {
     ...(dag !== undefined ? { dag } : {}),
     beatHint: typeof raw.beatHint === 'string' ? raw.beatHint : nodeBeatHint,
+    ...(stimulusRead === undefined ? {} : { stimulusRead }),
   };
+}
+
+const STORY_STIMULUS_SPEECH_ACTS = new Set([
+  'question',
+  'accusation',
+  'request',
+  'greeting',
+  'statement',
+  'other',
+]);
+
+// Ф2: локалка кладёт в stimulusRead мусор/лишние ключи (schema strict) — срезаем до {speechAct,
+// targets}: кривой speechAct → 'other', targets → только строки. Не-объект/отсутствие → undefined
+// (схема даст null). Фильтр targets ∩ present делает normalizeStoryReactorPlan (там есть present-set).
+function sanitizeStoryStimulusRead(
+  raw: unknown,
+): { speechAct: string; targets: string[] } | undefined {
+  if (!isStoryPlannerRecord(raw)) {
+    return undefined;
+  }
+
+  const speechAct =
+    typeof raw.speechAct === 'string' && STORY_STIMULUS_SPEECH_ACTS.has(raw.speechAct)
+      ? raw.speechAct
+      : 'other';
+  const targets = Array.isArray(raw.targets)
+    ? raw.targets.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+
+  return { speechAct, targets };
 }
 
 function storyPlannerHasCycle(nodes: readonly StoryPlannerDagNode[]): boolean {
@@ -409,10 +467,11 @@ export function buildStoryPlannerMessages(input: {
         'initiative=true — у НПС есть пространство проявить инициативу (рекомендация, не приказ).',
         'Уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово, low молчит, если повода нет.',
         'Давно молчащий НПС ([молчит: N]/[молчит всю сцену]) вступает, только если есть весомый повод; но при равном поводе предпочти его недавно говорившему ([говорил в прошлом ходу]) — так слово естественно ротируется, а не залипает на одном.',
+        'Разбери стимул игрока в stimulusRead: speechAct (question|accusation|request|greeting|statement|other) и targets — id тех present-НПС, к кому стимул обращён ПО СМЫСЛУ, даже без имени (напр. «кто из вас взял ключ?» → все, кто мог; обвинение → обвиняемый). Вопрос/обвинение/просьба обязывают смыслового адресата отреагировать — словом или заметным уклонением; включи его в dag.',
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
         'OOC — авторская директива на ход (учитывай, кому реагировать и в каком порядке), но это не действие персонажа.',
         'Верни строго JSON без markdown.',
-        'JSON shape: {"dag":[{"npcEntityId":"...","dependsOn":["..."],"initiative":false}],"beatHint":null}',
+        'JSON shape: {"dag":[{"npcEntityId":"...","dependsOn":["..."],"initiative":false}],"beatHint":null,"stimulusRead":{"speechAct":"question","targets":["..."]}}',
       ].join('\n'),
     },
     {
