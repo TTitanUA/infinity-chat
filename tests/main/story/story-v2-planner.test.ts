@@ -368,6 +368,47 @@ describe('buildStoryPlannerMessages', () => {
     expect(userContent).toContain('[твой вопрос повис: «Куда делись деньги»]');
     expect(systemContent).toContain('вернулся к своей нити');
   });
+
+  it('Ф6: renders the salience tag as motive-kind only (no private text) and includes the rule', () => {
+    const presentNpcs: StoryActiveNpc[] = [
+      {
+        entityId: 'anna',
+        label: 'Анна',
+        turnsSinceLastSpoke: 2,
+        salientInterest: { kind: 'secret', text: 'она отравительница' },
+      },
+      {
+        entityId: 'max',
+        label: 'Макс',
+        turnsSinceLastSpoke: 1,
+        salientInterest: { kind: 'goal', text: 'найти клад' },
+      },
+      { entityId: 'sam', label: 'Сэм', turnsSinceLastSpoke: 3, salientInterest: null },
+    ];
+
+    const messages = buildStoryPlannerMessages({
+      plannerView: { ...PLANNER_VIEW, present: ['anna', 'max', 'sam'] },
+      stimulus: STIMULUS,
+      presentNpcs,
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const systemMessage = messages.find((message) => message.role === 'system');
+    const userContent = typeof userMessage?.content === 'string' ? userMessage.content : '';
+    const systemContent = typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+
+    // Ярлык салиентности идёт последним в строке НПС — после тега молчания Ф1.
+    expect(userContent).toContain('anna (Анна) [инициатива: med] [молчит: 2] [задет: секрет]');
+    expect(userContent).toContain('max (Макс) [инициатива: med] [говорил в прошлом ходу] [задет: цель]');
+    expect(userContent).toContain('sam (Сэм) [инициатива: med] [молчит: 3]');
+    expect(userContent).not.toContain('[задет: секрет] [задет');
+    expect(userContent).not.toContain('sam (Сэм) [инициатива: med] [молчит: 3] [задет');
+    // Приватный текст мотива в промпт не течёт (firewall) — только вид.
+    expect(userContent).not.toContain('она отравительница');
+    expect(userContent).not.toContain('найти клад');
+    expect(systemContent).toContain('[задет: цель]/[задет: секрет]');
+  });
 });
 
 describe('runStoryScenePlanner', () => {

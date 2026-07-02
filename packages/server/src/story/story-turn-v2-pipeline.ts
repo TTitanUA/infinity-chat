@@ -39,6 +39,12 @@ import {
   type StoryRerankerSelection,
 } from './story-reranker';
 import {
+  buildStorySalienceInterests,
+  scoreStorySalience,
+  splitStorySalienceSecretText,
+  type StorySalienceTag,
+} from './story-salience';
+import {
   resolveStoryAsideAddressee,
   runStoryScenePlanner,
   selectStoryReactorCandidates,
@@ -254,11 +260,39 @@ export async function runStoryTurnV2Pipeline(input: {
   const addressedEntityIds = [
     ...new Set([...namedAddressedEntityIds, ...forcedAsideAddresseeIds]),
   ];
+  // Ф6 turn-taking (эпистемика): детерминированный пре-пасс салиентности стимул↔интересы НПС.
+  // Карта интересов каждого present-НПС собрана ТОЛЬКО из его собственных источников (persona-цели,
+  // приватные атрибуты, scene.goals) — firewall держится. Реранкер (не chat) скорит; выше порога →
+  // ярлык планировщику. Fail-soft внутри scoreStorySalience: сбой/нет скоров → пустая карта. Только
+  // при present ≥ 2 (иначе планировщик и так не вызывается — не тратим вызов реранкера).
+  const salienceByEntityId: ReadonlyMap<string, StorySalienceTag> =
+    presentNpcEntityIds.length >= 2
+      ? await scoreStorySalience({
+          reranker: input.reranker,
+          selection,
+          query: effectivePublicVisibleAction,
+          interests: buildStorySalienceInterests(
+            presentNpcEntityIds.map((entityId) => {
+              const npc = npcByEntityId.get(entityId);
+
+              return {
+                entityId,
+                goals: [
+                  ...(npc?.persona.goals ?? []),
+                  ...(input.goalsByEntityId?.get(entityId) ?? []),
+                ],
+                secrets: splitStorySalienceSecretText(npc?.persona.privateRedactionText ?? ''),
+              };
+            }),
+          ),
+        })
+      : new Map();
   const presentNpcs: StoryActiveNpc[] = presentNpcEntityIds.map((entityId) => ({
     entityId,
     label: npcByEntityId.get(entityId)?.label ?? entityId,
     initiative: npcByEntityId.get(entityId)?.persona.initiative ?? 'med',
     turnsSinceLastSpoke: input.turnsSinceLastSpokeByEntityId?.get(entityId) ?? null,
+    salientInterest: salienceByEntityId.get(entityId) ?? null,
   }));
 
   let plannerTrace: StoryStageTrace | null = null;

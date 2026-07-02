@@ -134,10 +134,47 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(result.writerTurnInstruction).toContain('кивает Анне');
     expect(result.writerTurnInstruction).toContain('я вхожу на кухню');
     expect(result.debug.activeNpcEntityIds).toEqual(['anna', 'max']);
-    // planner (1) + two NPC agents (2) = 3 model calls
+    // planner (1) + two NPC agents (2) = 3 model calls (Ф6 салиентность — реранк, не chat)
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);
-    // per-NPC rerank (2) + writer rerank (1) = 3 rerank calls
-    expect(reranker.rerank).toHaveBeenCalledTimes(3);
+    // Ф6 салиентность (1) + per-NPC rerank (2) + writer rerank (1) = 4 rerank calls
+    expect(reranker.rerank).toHaveBeenCalledTimes(4);
+  });
+
+  it('Ф6: feeds the salience tag into the planner prompt when the stimulus hits a goal', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),
+      JSON.stringify({ line: 'Что тебе нужно?' }),
+    );
+    // Скоринговый реранкер (логит-шкала): цель Анны сильно задета стимулом (+1.2), цель Макса — нет (−8).
+    const scoreByText: Record<string, number> = { 'Анна: цель': 1.2, 'Макс: цель': -8 };
+    const reranker: StoryReranker = {
+      rerank: vi.fn(async (input) => {
+        const ranked = [...input.candidates]
+          .map((candidate) => ({ candidate, score: scoreByText[candidate.text] ?? 0 }))
+          .sort((left, right) => right.score - left.score)
+          .slice(0, input.topK);
+
+        return {
+          selected: ranked,
+          debug: {
+            modelId: 'r',
+            query: input.query,
+            candidateCount: input.candidates.length,
+            topK: input.topK,
+            ranked: ranked.map((entry) => ({ id: entry.candidate.id, score: entry.score })),
+          },
+        };
+      }),
+    };
+
+    const result = await runStoryTurnV2Pipeline(baseInput(adapter, reranker));
+
+    const plannerPrompt = result.debug.planner.trace?.userPrompt ?? '';
+    expect(plannerPrompt).toContain('anna (Анна)');
+    expect(plannerPrompt).toContain('[задет: цель]');
+    // Макс ниже порога — без ярлыка; приватный текст цели в промпт не течёт (только вид мотива).
+    expect(plannerPrompt).not.toContain('max (Макс) [инициатива: med] [молчит всю сцену] [задет');
+    expect(plannerPrompt).not.toContain('Анна: цель');
   });
 
   it("feeds a persona's currentThought/drive focus into its per-NPC rerank query", async () => {
