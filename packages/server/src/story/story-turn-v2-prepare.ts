@@ -303,15 +303,17 @@ export async function prepareStoryV2Turn(input: {
     ]),
   );
 
-  // B4/А0 (автономия): стоячая повестка каждого НПС — число активных целей сцены + флаг драйва.
-  // Детерминированно из уже собранных scene.goals и focus.drive. Планировщик использует это как
-  // стимул-НЕзависимый повод дать НПС слово (он преследует своё, а не только реагирует).
+  // B4/А0 (автономия): стоячая повестка каждого НПС — число активных целей сцены + флаг драйва + застой
+  // (А2). Детерминированно из уже собранных scene.goals, focus.drive и монотонного currentTurnCount.
+  // Планировщик использует это как стимул-НЕзависимый повод дать НПС слово (он преследует своё, а не
+  // только реагирует), а застой обнуляется, когда НПС берёт слово → ambient-инициатива ротируется.
   const agendaByEntityId = new Map<string, StoryNpcAgenda>(
     aiPersonalEntityIds.map((entityId) => [
       entityId,
       computeStoryNpcAgenda({
         goals: sceneGoals[entityId] ?? [],
         hasDrive: (npcFocusByHolder.get(entityId)?.drive ?? '').trim().length > 0,
+        currentTurnCount,
       }),
     ]),
   );

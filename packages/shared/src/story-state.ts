@@ -144,6 +144,17 @@ export const storySceneGoalSchema = z
     text: z.string().trim().min(1).max(240),
     status: z.enum(storySceneGoalStatusValues).default('active'),
     since: z.number().int().min(0),
+    // B4/А2 (автономия): монотонный timestamp последнего прогресса цели по ПОСТ-инкрементной шкале
+    // `scene.turnCount` (+1/ход) — тому же кадру, что читает prepare, — а НЕ по `since` (= turnIndex =
+    // beats.length, 0..N/ход, тримится). Штампуется детерминированно на записи снапшота автором
+    // инициирующего бита хода (кто произвёл публичный выход = spokeDeltas), без правки 9a-LLM-экстракта.
+    // Посев/старт = 0; цель, добавленная по ходу, получает базовый штамп = turnCount появления (иначе
+    // её застой никогда не считался бы). Позволяет считать «застой N ходов без сдвига» на ЕДИНОЙ
+    // монотонной шкале (то, что в А0 отложили из-за смешения шкал): только что двинутая цель читается
+    // застоем 0 (гасится порогом показа), молчащий холдер — ≥1 → agenda-pressure затухает после того,
+    // как НПС взял слово → в ambient инициатива ротируется с первого же цикла. optional → старые
+    // снапшоты без поля живут (тогда застой по этой цели неизвестен, не давит).
+    lastProgressTurn: z.number().int().min(0).optional(),
   })
   .strict();
 
@@ -597,7 +608,24 @@ function mergeStorySceneState(
     );
   }
   if (sceneDelta.goalDeltas !== undefined && sceneDelta.goalDeltas.length > 0) {
-    next.goals = applyStorySceneGoalDeltas(scene.goals ?? {}, sceneDelta.goalDeltas);
+    // next.turnCount уже обновлён sceneDelta.turnCount выше (пост-инкрементный кадр хода) — им и
+    // штампуем базовый lastProgressTurn новых целей, на той же шкале, что читает prepare.
+    next.goals = applyStorySceneGoalDeltas(scene.goals ?? {}, sceneDelta.goalDeltas, next.turnCount);
+  }
+  // B4/А2 (автономия): «цель продвинута» = автор инициирующего бита хода (кто произвёл публичный
+  // выход = spokeDeltas Ф1). Штампуем lastProgressTurn на активные цели этих НПС ПОСТ-инкрементным
+  // scene.turnCount (next.turnCount) — тем же кадром, что читает prepare, чтобы только что двинутая
+  // цель читалась застоем 0 (гасится), а молчащий сразу ≥1. Отдельного LLM-сигнала нет — прогресс
+  // детерминирован по автору. Идёт ПОСЛЕ goalDeltas, чтобы цель, добавленная тем же НПС в этот же ход,
+  // тоже проштамповалась. Без turnCount (не-turn дельта) прогресс не штампуем (кадр неизвестен).
+  if (
+    sceneDelta.spokeDeltas !== undefined &&
+    sceneDelta.spokeDeltas.length > 0 &&
+    next.goals !== undefined &&
+    next.turnCount !== undefined
+  ) {
+    const speakerEntityIds = new Set(sceneDelta.spokeDeltas.map((delta) => delta.entityId));
+    next.goals = applyStorySceneGoalProgress(next.goals, speakerEntityIds, next.turnCount);
   }
 
   // Безусловная гигиена окон (beats/openQuestions) на каждую запись снапшота.
@@ -726,12 +754,17 @@ function cloneStorySceneGoals(
   );
 }
 
-// add — upsert по (entityId, id): сохраняет исходный `since`, обновляет текст/статус; новая цель
-// берёт `since` из дельты. update — меняет текст/статус существующей по id (если нет — пропуск).
-// close — снимает цель по id; опустевший владелец удаляется. Цель не «испаряется» — снимается явно.
+// add — upsert по (entityId, id): сохраняет исходный `since` И накопленный `lastProgressTurn`
+// (А2-монотонность), обновляет текст/статус; НОВАЯ цель берёт `since` из дельты и базовый
+// `lastProgressTurn = currentTurnCount`, чтобы застой по ней начал считаться сразу (иначе цель,
+// добавленная по ходу молчащему НПС, навсегда осталась бы без прогресса → без agenda-pressure).
+// update — меняет текст/статус существующей по id (если нет — пропуск). close — снимает цель по id;
+// опустевший владелец удаляется. Цель не «испаряется» — снимается явно. `currentTurnCount` —
+// пост-инкрементный кадр хода (scene.turnCount после write-back), та же шкала, что читает prepare.
 function applyStorySceneGoalDeltas(
   existing: Readonly<Record<string, readonly StorySceneGoal[]>>,
   deltas: readonly StorySceneGoalDelta[],
+  currentTurnCount: number | undefined,
 ): Record<string, StorySceneGoal[]> {
   const next = cloneStorySceneGoals(existing);
 
@@ -789,11 +822,16 @@ function applyStorySceneGoalDeltas(
       continue;
     }
 
+    // А2: существующая цель сохраняет накопленный lastProgressTurn (монотонность — не сбрасываем
+    // прогресс при повторном add того же id); новая цель получает базовый штамп currentTurnCount.
+    // Без turnCount (не-turn дельта, напр. GM-правка на легаси-снапшоте) поле опускаем (back-compat).
+    const lastProgressTurn = existingGoal?.lastProgressTurn ?? currentTurnCount;
     const merged: StorySceneGoal = {
       id,
       text,
       status: delta.status ?? existingGoal?.status ?? 'active',
       since: existingGoal?.since ?? delta.since ?? 0,
+      ...(lastProgressTurn === undefined ? {} : { lastProgressTurn }),
     };
 
     const others = window.filter((entry) => entry.id !== id);
@@ -802,6 +840,37 @@ function applyStorySceneGoalDeltas(
       updated.length <= MAX_STORY_SCENE_GOALS_PER_ENTITY
         ? updated
         : updated.slice(updated.length - MAX_STORY_SCENE_GOALS_PER_ENTITY);
+  }
+
+  return next;
+}
+
+// B4/А2 (автономия): штамп прогресса активных целей автором инициирующего бита. Для каждого НПС,
+// взявшего слово в этот ход (`speakerEntityIds` = из spokeDeltas / npcPublicOutputs), ставим на его
+// АКТИВНЫЕ цели lastProgressTurn = max(текущий, progressTurn); done/dropped не трогаем, владельцы без
+// активных целей — no-op. `progressTurn` — ПОСТ-инкрементный scene.turnCount этого хода (тот же кадр,
+// что читает prepare), поэтому только что двинутая цель на следующем ходу читается застоем 0 (гасится
+// порогом показа), а молчащий НПС сразу читается ≥1 — так анти-луп различает их с первого же цикла.
+// Монотонно (max) — прошлый штамп не понижаем.
+function applyStorySceneGoalProgress(
+  goals: Readonly<Record<string, readonly StorySceneGoal[]>>,
+  speakerEntityIds: ReadonlySet<string>,
+  progressTurn: number,
+): Record<string, StorySceneGoal[]> {
+  const next = cloneStorySceneGoals(goals);
+
+  for (const entityId of speakerEntityIds) {
+    const window = next[entityId];
+
+    if (window === undefined) {
+      continue;
+    }
+
+    next[entityId] = window.map((goal) =>
+      goal.status === 'active'
+        ? { ...goal, lastProgressTurn: Math.max(goal.lastProgressTurn ?? progressTurn, progressTurn) }
+        : goal,
+    );
   }
 
   return next;
@@ -817,31 +886,52 @@ export function formatStorySceneActiveGoalTexts(goals: readonly StorySceneGoal[]
 
 // B4/А0 (автономия): «стоячая повестка» НПС — детерминированный сигнал планировщику, есть ли у НПС
 // незакрытый драйв к действию НЕЗАВИСИМО от текущего стимула (в отличие от стимул-относительной
-// салиентности Ф6). Только МЕТАДАННЫЕ (число активных целей + флаг драйва) — приватный текст цели/драйва
-// сюда НЕ входит: он не должен течь в промпт планировщика → beatHint → писатель/НПС (firewall, как в Ф6).
-//
-// ЗАСТОЙ («N ходов без сдвига») ОСОЗНАННО ОТЛОЖЕН до А2: `goal.since` штампуется по шкале turnIndex =
-// `beats.length` (0..N бит/ход, тримится), а не по монотонному `turnCount` (+1/ход) — вычесть их нельзя
-// (получается мусор: свежая цель показывает большой «застой» или наоборот). Корректный застой требует
-// монотонного timestamp прогресса цели, который вводит А2. В А0 сигнал = «есть незакрытая повестка».
+// салиентности Ф6). Только МЕТАДАННЫЕ (число активных целей + флаг драйва + застой) — приватный текст
+// цели/драйва сюда НЕ входит: он не должен течь в промпт планировщика → beatHint → писатель/НПС
+// (firewall, как в Ф6).
 export type StoryNpcAgenda = {
   // Сколько активных целей у холдера в этой сцене (закрытые/снятые не считаем).
   readonly activeGoalCount: number;
   // Есть ли активный волевой драйв (subjective drive) — короткий флаг, сам текст драйва приватен.
   readonly hasDrive: boolean;
+  // B4/А2: «застой» — сколько ходов (шкала turnCount) активная цель холдера НЕ двигалась. Берём
+  // максимум по активным целям с известным lastProgressTurn (самая запущенная нить). undefined —
+  // застой неизвестен (нет currentTurnCount, нет активных целей, или у целей нет lastProgressTurn:
+  // старый снапшот). Высокий застой = стоячая повестка «перезрела» → сильнее повод дать слово; после
+  // того как НПС взял слово, застой обнуляется → в ambient инициатива ротируется к другим.
+  readonly turnsSinceGoalProgress?: number;
 };
 
 /**
- * Считает «стоячую повестку» НПС из его активных целей сцены и наличия драйва (B4/А0). Чистый хелпер
- * (тестируется в shared). Без арифметики ходов — см. коммент к StoryNpcAgenda про отложенный застой.
+ * Считает «стоячую повестку» НПС из его активных целей сцены и наличия драйва (B4/А0+А2). Чистый
+ * хелпер (тестируется в shared). Если дан `currentTurnCount` — добавляет застой самой запущенной
+ * активной цели (max по turnCount − lastProgressTurn среди целей с известным прогрессом), на единой
+ * монотонной шкале turnCount (не смешивая со шкалой `since`/beats). Без currentTurnCount застой не
+ * считается (поведение А0 — только число целей + драйв).
  */
 export function computeStoryNpcAgenda(input: {
   readonly goals: readonly StorySceneGoal[];
   readonly hasDrive: boolean;
+  readonly currentTurnCount?: number;
 }): StoryNpcAgenda {
-  const activeGoalCount = input.goals.filter((goal) => goal.status === 'active').length;
+  const activeGoals = input.goals.filter((goal) => goal.status === 'active');
+  const activeGoalCount = activeGoals.length;
 
-  return { activeGoalCount, hasDrive: input.hasDrive };
+  if (input.currentTurnCount === undefined) {
+    return { activeGoalCount, hasDrive: input.hasDrive };
+  }
+
+  const currentTurnCount = input.currentTurnCount;
+  const stalenesses = activeGoals
+    .map((goal) => goal.lastProgressTurn)
+    .filter((turn): turn is number => turn !== undefined)
+    .map((turn) => Math.max(0, currentTurnCount - turn));
+
+  return {
+    activeGoalCount,
+    hasDrive: input.hasDrive,
+    ...(stalenesses.length > 0 ? { turnsSinceGoalProgress: Math.max(...stalenesses) } : {}),
+  };
 }
 
 // Ф1 turn-taking: сколько «ходов» (шкала beats) НПС молчит с последнего публичного выхода.
@@ -912,7 +1002,9 @@ export function buildInitialStorySceneGoals(
       const id = deriveStorySceneGoalId(text);
 
       if (!byId.has(id)) {
-        byId.set(id, { id, text, status: 'active', since: 0 });
+        // lastProgressTurn: 0 — цель посеяна на старте сцены (turnCount = 0). Дальше застой растёт с
+        // каждым ходом, пока НПС её не двинет (A2), давая стоячей повестке пул к слову в ambient.
+        byId.set(id, { id, text, status: 'active', since: 0, lastProgressTurn: 0 });
       }
     }
 

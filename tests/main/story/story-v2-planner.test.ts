@@ -454,6 +454,44 @@ describe('buildStoryPlannerMessages', () => {
     expect(systemContent).toContain('[повестка: …]');
   });
 
+  it('B4/А2: renders goal-staleness (застой N) in the agenda tag and includes the rotation rule', () => {
+    const presentNpcs: StoryActiveNpc[] = [
+      {
+        entityId: 'anna',
+        label: 'Анна',
+        turnsSinceLastSpoke: 4,
+        // Запущенная нить: 5 ходов без сдвига → рендерим число.
+        agenda: { activeGoalCount: 2, hasDrive: false, turnsSinceGoalProgress: 5 },
+      },
+      {
+        entityId: 'max',
+        label: 'Макс',
+        turnsSinceLastSpoke: 0,
+        // Только что двинул цель (застой 0) → число не шумит, но «целей 1» остаётся.
+        agenda: { activeGoalCount: 1, hasDrive: false, turnsSinceGoalProgress: 0 },
+      },
+    ];
+
+    const messages = buildStoryPlannerMessages({
+      plannerView: { ...PLANNER_VIEW, present: ['anna', 'max'] },
+      stimulus: STIMULUS,
+      presentNpcs,
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const systemMessage = messages.find((message) => message.role === 'system');
+    const userContent = typeof userMessage?.content === 'string' ? userMessage.content : '';
+    const systemContent = typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+
+    expect(userContent).toContain('anna (Анна) [инициатива: med] [молчит: 4] [повестка: целей 2, застой 5]');
+    expect(userContent).toContain('max (Макс) [инициатива: med] [говорил в прошлом ходу] [повестка: целей 1]');
+    // застой 0 (только что двинул) не рендерится — шум.
+    expect(userContent).not.toContain('застой 0');
+    // Правило учит планировщика повышать приоритет по застою и обнулять его после реплики.
+    expect(systemContent).toContain('застой');
+  });
+
   it('B4/А1: adds the ambient-mode directive only when ambient=true', () => {
     const systemOf = (ambient: boolean): string => {
       const messages = buildStoryPlannerMessages({

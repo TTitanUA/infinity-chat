@@ -1297,8 +1297,9 @@ describe('story mechanics state', () => {
     });
 
     expect(state.scene.goals?.roommate).toEqual([
-      { id: deriveStorySceneGoalId('разговорить героя'), text: 'разговорить героя', status: 'active', since: 0 },
-      { id: deriveStorySceneGoalId('скрыть пропажу денег'), text: 'скрыть пропажу денег', status: 'active', since: 0 },
+      // A2: посев штампует lastProgressTurn: 0 (turnCount на старте сцены) — база для расчёта застоя.
+      { id: deriveStorySceneGoalId('разговорить героя'), text: 'разговорить героя', status: 'active', since: 0, lastProgressTurn: 0 },
+      { id: deriveStorySceneGoalId('скрыть пропажу денег'), text: 'скрыть пропажу денег', status: 'active', since: 0, lastProgressTurn: 0 },
     ]);
     // An actor with no goals contributes no holder key.
     expect(state.scene.goals?.hero).toBeUndefined();
@@ -1512,6 +1513,235 @@ describe('story mechanics state', () => {
   });
 });
 
+describe('story scene goal progress via spokeDeltas (B4/А2 autonomy)', () => {
+  const sceneWithGoals = () =>
+    createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: {
+        ...confirmedSceneSetup(),
+        actors: [
+          { entityId: 'a', controller: 'ai-personal', roleLabel: '', instructions: '', goals: ['продать сукно'] },
+          { entityId: 'b', controller: 'ai-personal', roleLabel: '', instructions: '', goals: ['найти брата'] },
+        ],
+      },
+    });
+
+  // Прогресс штампуется ПОСТ-инкрементным scene.turnCount хода (next.turnCount), а не spokeDeltas.turnIndex
+  // (тот пре-инкрементный, для Ф1 spokeLog). Так только что двинутая цель на след. ходу читается застоем 0.
+  it('stamps lastProgressTurn on the speaker active goals using the post-increment turnCount', () => {
+    const state = sceneWithGoals();
+    // Sanity: посев штампует 0.
+    expect(state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(0);
+
+    const next = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        // Реальный ход: spokeDeltas (пре-инкремент 3) + новый scene.turnCount (пост-инкремент 4).
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 3 }], turnCount: 4 },
+        debug: { mechanicsUsed: ['scene'], rationale: 'A took the floor.' },
+      },
+    });
+
+    // Автор бита A → его активная цель проштампована turnCount-кадром 4 (не turnIndex 3).
+    expect(next.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(4);
+    // Молчавший B не тронут — застой у него копится (ротация инициативы).
+    expect(next.state.scene.goals?.b?.[0]?.lastProgressTurn).toBe(0);
+    // Источник не мутирован.
+    expect(state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(0);
+  });
+
+  it('does not stamp goal progress when the delta carries no turnCount (frame unknown)', () => {
+    // spokeDeltas без turnCount — не-turn/легаси дельта: кадр прогресса неизвестен, штамп пропускаем.
+    const next = applyStoryMechanicsDelta({
+      state: sceneWithGoals(),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 6 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+    // Цель сохраняет посевной штамп 0 (не проштампована).
+    expect(next.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(0);
+  });
+
+  it('does not lower an existing progress stamp (monotonic max)', () => {
+    const raised = applyStoryMechanicsDelta({
+      state: sceneWithGoals(),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 6 }], turnCount: 6 },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+    expect(raised.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(6);
+
+    const replay = applyStoryMechanicsDelta({
+      state: raised.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        // Меньший кадр (3) не должен понизить накопленный прогресс (6).
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 3 }], turnCount: 3 },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+    expect(replay.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(6);
+  });
+
+  it('stamps only active goals (done goal keeps its stamp when its holder speaks)', () => {
+    const doneState = applyStoryMechanicsDelta({
+      state: sceneWithGoals(),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [
+            { entityId: 'a', op: 'update', id: deriveStorySceneGoalId('продать сукно'), status: 'done' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+
+    const spoke = applyStoryMechanicsDelta({
+      state: doneState.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 9 }], turnCount: 9 },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+
+    expect(spoke.state.scene.goals?.a?.[0]?.status).toBe('done');
+    // done-цель НЕ продвигается — сохраняет исходный штамп 0, несмотря на turnCount 9.
+    expect(spoke.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(0);
+  });
+
+  it('stamps a goal added in the same turn by the speaker (progress runs after goalDeltas)', () => {
+    const next = applyStoryMechanicsDelta({
+      state: sceneWithGoals(),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [{ entityId: 'a', op: 'add', id: 'goal-new', text: 'новая цель', since: 1 }],
+          spokeDeltas: [{ entityId: 'a', turnIndex: 5 }],
+          turnCount: 5,
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+
+    const added = next.state.scene.goals?.a?.find((goal) => goal.id === 'goal-new');
+    // Новая цель получает базовый штамп turnCount-кадра (5) и остаётся 5 после прогресса того же хода.
+    expect(added?.lastProgressTurn).toBe(5);
+  });
+
+  // Finding 1 (ревью diff): re-add существующей цели тем же id НЕ должен терять накопленный
+  // lastProgressTurn (иначе застой циклящейся цели обнуляется в 'неизвестно' → анти-луп ломается).
+  it('preserves an accumulated lastProgressTurn when the same goal is re-added by a silent holder', () => {
+    // Ход 1: A двигает свою цель (кадр 4).
+    const moved = applyStoryMechanicsDelta({
+      state: sceneWithGoals(),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 3 }], turnCount: 4 },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+    expect(moved.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(4);
+
+    // Ход 2: 9a повторно заявляет ту же цель A (op:'add', тот же id), но A В ЭТОТ ХОД МОЛЧИТ
+    // (в spokeDeltas только B). Прогресс A не штампуется — значит перенос должен сохранить кадр 4.
+    const reAdded = applyStoryMechanicsDelta({
+      state: moved.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [
+            { entityId: 'a', op: 'add', id: deriveStorySceneGoalId('продать сукно'), text: 'продать сукно', since: 2 },
+          ],
+          spokeDeltas: [{ entityId: 'b', turnIndex: 5 }],
+          turnCount: 6,
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+
+    // lastProgressTurn A сохранён (4), не сброшен в undefined и не переписан на 6.
+    expect(reAdded.state.scene.goals?.a?.[0]?.lastProgressTurn).toBe(4);
+  });
+
+  // Finding 3 (ревью diff): цель, добавленная ПО ХОДУ молчащему НПС, получает базовый lastProgressTurn
+  // = turnCount появления, чтобы её застой начал считаться (иначе agenda-pressure по ней никогда не растёт).
+  it('baselines a mid-scene goal added for a silent holder so its staleness accrues', () => {
+    // Пустая сцена без посева целей; на ходу B добавляют цель НПС 'c', которого нет в spokeDeltas.
+    const added = applyStoryMechanicsDelta({
+      state: createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      }),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [{ entityId: 'c', op: 'add', id: 'goal-c', text: 'цель C', since: 1 }],
+          spokeDeltas: [{ entityId: 'b', turnIndex: 3 }],
+          turnCount: 4,
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+
+    const goalC = added.state.scene.goals?.c?.[0];
+    // Базовый штамп = кадр появления (4), НЕ undefined — иначе застой навсегда «неизвестен».
+    expect(goalC?.lastProgressTurn).toBe(4);
+
+    // На последующем ходу застой по цели C растёт и виден agenda-хелперу.
+    const agenda = computeStoryNpcAgenda({
+      goals: added.state.scene.goals?.c ?? [],
+      hasDrive: false,
+      currentTurnCount: 7,
+    });
+    expect(agenda.turnsSinceGoalProgress).toBe(3);
+  });
+
+  it('is a no-op for a speaker who holds no goals (no goals map created)', () => {
+    const next = applyStoryMechanicsDelta({
+      state: createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      }),
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { spokeDeltas: [{ entityId: 'a', turnIndex: 3 }], turnCount: 4 },
+        debug: { mechanicsUsed: ['scene'], rationale: '' },
+      },
+    });
+
+    expect(next.state.scene.goals).toBeUndefined();
+  });
+});
+
 describe('storyTurnsSinceLastSpoke', () => {
   it('returns null when spokeLog is undefined', () => {
     expect(storyTurnsSinceLastSpoke(undefined, 7, 'a')).toBeNull();
@@ -1563,6 +1793,66 @@ describe('computeStoryNpcAgenda (B4/А0 autonomy)', () => {
       activeGoalCount: 0,
       hasDrive: true,
     });
+  });
+
+  it('omits turnsSinceGoalProgress without currentTurnCount (А0 back-compat)', () => {
+    const agenda = computeStoryNpcAgenda({
+      goals: [{ id: 'g1', text: 'цель', status: 'active', since: 0, lastProgressTurn: 0 }],
+      hasDrive: false,
+    });
+
+    expect(agenda).toEqual({ activeGoalCount: 1, hasDrive: false });
+    expect(agenda.turnsSinceGoalProgress).toBeUndefined();
+  });
+
+  it('А2: computes staleness of the most-neglected active goal on the turnCount scale', () => {
+    const agenda = computeStoryNpcAgenda({
+      goals: [
+        { id: 'g1', text: 'свежая', status: 'active', since: 0, lastProgressTurn: 4 },
+        { id: 'g2', text: 'запущенная', status: 'active', since: 0, lastProgressTurn: 1 },
+      ],
+      hasDrive: false,
+      currentTurnCount: 6,
+    });
+
+    // max(6-4, 6-1) = 5 — самая запущенная нить задаёт давление.
+    expect(agenda).toEqual({ activeGoalCount: 2, hasDrive: false, turnsSinceGoalProgress: 5 });
+  });
+
+  it('А2: ignores lastProgressTurn of done/dropped goals when computing staleness', () => {
+    const agenda = computeStoryNpcAgenda({
+      goals: [
+        { id: 'g1', text: 'активная', status: 'active', since: 0, lastProgressTurn: 5 },
+        { id: 'g2', text: 'закрытая давно', status: 'done', since: 0, lastProgressTurn: 0 },
+      ],
+      hasDrive: false,
+      currentTurnCount: 7,
+    });
+
+    // Застой только по активной цели (7-5=2); закрытая (7-0=7) не участвует.
+    expect(agenda.turnsSinceGoalProgress).toBe(2);
+    expect(agenda.activeGoalCount).toBe(1);
+  });
+
+  it('А2: omits turnsSinceGoalProgress when active goals lack lastProgressTurn (old snapshot)', () => {
+    const agenda = computeStoryNpcAgenda({
+      goals: [{ id: 'g1', text: 'цель', status: 'active', since: 3 }],
+      hasDrive: false,
+      currentTurnCount: 9,
+    });
+
+    expect(agenda).toEqual({ activeGoalCount: 1, hasDrive: false });
+    expect(agenda.turnsSinceGoalProgress).toBeUndefined();
+  });
+
+  it('А2: clamps staleness to 0 when the progress stamp is ahead of currentTurnCount', () => {
+    const agenda = computeStoryNpcAgenda({
+      goals: [{ id: 'g1', text: 'цель', status: 'active', since: 0, lastProgressTurn: 8 }],
+      hasDrive: false,
+      currentTurnCount: 5,
+    });
+
+    expect(agenda.turnsSinceGoalProgress).toBe(0);
   });
 });
 
