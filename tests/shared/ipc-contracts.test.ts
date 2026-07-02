@@ -2863,6 +2863,37 @@ describe('shared IPC contracts', () => {
       }).success,
     ).toBe(false);
 
+    // B4/А1: advanceScene — ambient-ход без обязательного content, с опциональным OOC-нуджем.
+    expect(isIpcChannel('storyRuntime:advanceScene')).toBe(true);
+    expect(
+      ipcContracts['storyRuntime:advanceScene'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({ projectId: 'project-1', sessionId: 'session-1' });
+    expect(
+      ipcContracts['storyRuntime:advanceScene'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        oocDirective: 'пусть Дорн психанёт',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      oocDirective: 'пусть Дорн психанёт',
+    });
+    // content не принимается (это не игроцкий ход).
+    expect(
+      ipcContracts['storyRuntime:advanceScene'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'привет',
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['storyRuntime:advanceScene'].output.parse({ result: sendResult, trace: null }),
+    ).toEqual({ result: sendResult, trace: null });
+
     expect(
       ipcContracts['storyRuntime:generateChoices'].input.parse({
         projectId: 'project-1',

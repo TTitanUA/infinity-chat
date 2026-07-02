@@ -8,6 +8,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { MessageRow, ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import { storyChoiceDtoSchema, type IpcResponse } from '@shared/ipc';
 import { splitStoryAgenticInput } from '@shared/story-agentic-input';
+import { hasStoryAiPersonalActors } from './story-agentic-runtime';
 import {
   validatePreparedStoryScene,
   validatePreparedStorySceneEntityRefs,
@@ -44,6 +45,12 @@ export type PrepareStorySendTurnInput = {
   readonly selectedChoiceId?: string;
   readonly sessionId: string;
   readonly tokenizerRuntime?: TokenizerRuntime;
+  // B4/А1: вид хода. 'player-action' (дефолт) — ход игрока; 'autonomous' — ambient-ход (сцена сама),
+  // синтетическое user-сообщение с пустым публичным вводом.
+  readonly turnKind?: 'player-action' | 'autonomous';
+  // B4/А1: требовать agentic-сцену (НПС-акторы) ДО создания сообщения. Для ambient-хода — не-agentic
+  // сцену двигать нечем; бросаем здесь, чтобы не оставить осиротевшее синтетическое user-сообщение.
+  readonly requireAgenticRuntime?: boolean;
 };
 
 export async function prepareStorySendTurn(
@@ -61,6 +68,18 @@ export async function prepareStorySendTurn(
     sceneSetup: preparedSceneContext.sceneSetup,
     storyEntityRefs,
   });
+
+  // B4/А1: ambient-ход требует хотя бы одного НПС-актёра (`ai-personal`) — того, кто может инициировать.
+  // Проверяем ДО создания синтетического user-сообщения, чтобы на сцене без НПС (legacy или только
+  // игрок) не осталось осиротевшей пустой реплики.
+  if (
+    input.requireAgenticRuntime === true &&
+    !hasStoryAiPersonalActors(preparedSceneContext.sceneSetup)
+  ) {
+    throw new RangeError(
+      'Ambient-ход (сцена сама) доступен только в сцене с НПС-актёрами (ai-personal).',
+    );
+  }
 
   const inputSplit = splitStoryAgenticInput(input.content);
 
@@ -92,7 +111,7 @@ export async function prepareStorySendTurn(
       story: {
         mode: 'interactive-story',
         inputSplit,
-        turnKind: 'player-action',
+        turnKind: input.turnKind ?? 'player-action',
         ...(input.selectedChoiceId === undefined
           ? {}
           : { selectedChoiceId: input.selectedChoiceId }),

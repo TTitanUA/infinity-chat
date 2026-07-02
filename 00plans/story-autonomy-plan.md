@@ -173,6 +173,29 @@ typecheck+lint чисто. **Live-gate пройден (локалка, 3 НПС,
   игроцкий ход, затем `advanceScene` → НПС с активной целью инициирует действие к ней без ввода игрока;
   повторить — сцена живёт сама 2–3 хода.
 
+**✅ РЕАЛИЗОВАНО + live-gated (2026-07-02).** Новый sync-RPC `storyRuntime:advanceScene`
+`{projectId, sessionId, oocDirective?}` (контракт без `content`; выход `{result, trace}` как playTurnSync;
+НЕ в STREAMING_CHANNELS). Сервис: `executeSendTurn` обобщён в `runStoryTurn(opts{turnKind, ambient}, emit)`;
+`advanceScene` строит синтетический ввод (пустой action или `(OOC: …)`), зовёт с `turnKind:'autonomous'`,
+`ambient:true`, no-op emit. Флаг `ambient` протянут advanceScene→runStoryTurn→createStoryNarratorResponse→
+prepareStoryV2Turn→pipeline→planner. Ambient-режим планировщика (нудж «хода игрока НЕТ — выбери 1–2 НПС
+с повесткой, пусть ИНИЦИИРУЮТ») + кап инициаторов `STORY_AMBIENT_INITIATOR_CAP=2`. `turnKind` — свободный
+JSON metadata (не типизирован, нигде не ветвится → 'autonomous' безопасен). **ГОТЧА (поймал adversarial-
+workflow-ревью диффа):** первый вариант отката (удалять user-сообщение на ЛЮБОЙ ambient-ошибке) орфанил
+ассистента — на не-abort ошибке (планировщик упал / писатель) `createStoryNarratorResponse` помечает
+ассистента `status:'error'` и ОСТАВЛЯЕТ, а удаление user-сообщения роняло пару. Фикс: (1) прекек «есть
+ai-personal НПС» в `prepareStorySendTurn` (`requireAgenticRuntime`) + прекек реранкера в `advanceScene`
+— ОБА ДО создания сообщения (не-agentic/no-NPC/no-reranker → throw, сообщение не рождается); (2) откат
+только на `StoryTurnCancelledError` → на mid-turn ошибке user+assistant держатся парой. **Второй готча
+(live):** гейт `hasStoryAgenticActors` пропускал player-only сцену (агентна по актёрам, но НПС нет) —
+добавлен `hasStoryAiPersonalActors` (нужен ≥1 `ai-personal`). Юниты: контракт advanceScene (ipc-contracts),
+planner (ambient-нудж), pipeline (кап=2 + нудж), мок сервиса. runtime 676 / shared 160 зелёные, typecheck+
+lint чисто. **Live-gate пройден (локалка, 3 НПС с сидом целей, cap 3):** обычный ход → player-action; затем
+`advanceScene` без ввода → `turnKind=autonomous`, `content=""`, ambient-директива в промпте планировщика,
+инициаторов ровно 2, **Дорн САМ инициирует** действие к своей засеянной цели («развернул сукно, показать
+товар» = «продать сукно»); OOC-нудж «дай слово Аглае» доехал в промпт; негатив: `advanceScene` на сцене
+без НПС → `ok=false` (validation), сообщений 0→0 (сироты нет). Трассы: `scratchpad/tavern/ambient-*.log`.
+
 ### А2 — Прогресс/затухание повестки (M)
 
 **Проблема:** без прогресса целей ambient-НПС зациклится (та же назревшая цель → тот же выбор каждый
@@ -200,7 +223,7 @@ typecheck+lint чисто. **Live-gate пройден (локалка, 3 НПС,
 | Фаза | Размер | Статус |
 | --- | --- | --- |
 | А0 планировщик видит стоячую повестку | S/M | ✅ (2026-07-02, live-gated; застой→А2 после ревью) |
-| А1 ambient-ход (advanceScene + отбор инициатора) | M/L | ⬜ |
+| А1 ambient-ход (advanceScene + отбор инициатора) | M/L | ✅ (2026-07-02, live-gated; НПС сам инициирует) |
 | А2 прогресс/затухание повестки | M | ⬜ |
 | А3 преэмпция / ход времени | L | ⬜ опц. |
 

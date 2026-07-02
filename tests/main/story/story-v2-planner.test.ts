@@ -453,6 +453,25 @@ describe('buildStoryPlannerMessages', () => {
     expect(userContent).not.toContain('sam (Сэм) [инициатива: med] [молчит: 4] [повестка');
     expect(systemContent).toContain('[повестка: …]');
   });
+
+  it('B4/А1: adds the ambient-mode directive only when ambient=true', () => {
+    const systemOf = (ambient: boolean): string => {
+      const messages = buildStoryPlannerMessages({
+        plannerView: PLANNER_VIEW,
+        stimulus: STIMULUS,
+        presentNpcs: PRESENT,
+        addressedEntityIds: [],
+        ...(ambient ? { ambient: true } : {}),
+      });
+      const systemMessage = messages.find((message) => message.role === 'system');
+
+      return typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+    };
+
+    expect(systemOf(true)).toContain('хода игрока в этот момент НЕТ');
+    expect(systemOf(true)).toContain('ИНИЦИИРУЮТ');
+    expect(systemOf(false)).not.toContain('хода игрока в этот момент НЕТ');
+  });
 });
 
 describe('Ф7 schisming', () => {

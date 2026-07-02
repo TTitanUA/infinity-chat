@@ -1576,6 +1576,16 @@ export const sendStoryTurnInputSchema = z
   })
   .strict();
 
+// B4/А1 (автономия): ambient-ход без реплики игрока — сцена движется сама. НЕТ обязательного
+// `content` (в отличие от sendTurn); опциональный `oocDirective` — режиссёрский нудж на ход.
+export const advanceStorySceneInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    oocDirective: z.string().trim().min(1).max(2000).optional(),
+  })
+  .strict();
+
 export const storyChoiceDtoSchema = z
   .object({
     id: entityIdSchema,
@@ -2767,6 +2777,17 @@ export const ipcContracts = {
   },
   'storyRuntime:playTurnSync': {
     input: sendStoryTurnInputSchema,
+    output: z
+      .object({
+        result: sendChatMessageResultSchema,
+        trace: chatMessageTraceDtoSchema.nullable(),
+      })
+      .strict(),
+  },
+  // B4/А1: ambient-ход (сцена движется сама, без реплики игрока). Синхронный (как playTurnSync):
+  // возвращает {result, trace}. НПС инициируют по своей повестке (агенда А0 + молчание Ф1 + повис Ф5).
+  'storyRuntime:advanceScene': {
+    input: advanceStorySceneInputSchema,
     output: z
       .object({
         result: sendChatMessageResultSchema,

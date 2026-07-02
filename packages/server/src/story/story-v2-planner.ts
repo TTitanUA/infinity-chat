@@ -136,6 +136,10 @@ const STORY_INITIATIVE_RANK: Record<StoryInitiativeScale, number> = { high: 0, m
 // Ф4 turn-taking: сколько НПС максимум держим «на фоне» (невербальная реакция без вызова агента).
 const STORY_BACKGROUND_CAP = 4;
 
+// B4/А1 (автономия): в ambient-ходе (сцена сама) держим МАЛО инициаторов — сцену двигают 1–2 НПС с
+// самой сильной повесткой, а не толпа. Кап применяется поверх настройки maxReactors (берётся минимум).
+export const STORY_AMBIENT_INITIATOR_CAP = 2;
+
 // Ф7 turn-taking (schisming): с какого числа present-участников сцена «достаточно большая», чтобы
 // предложить планировщику дробить её на параллельные разговоры. Меньше — нудж не показываем (в малой
 // сцене он только сбивал бы локальную модель).
@@ -171,6 +175,8 @@ export async function runStoryScenePlanner(input: {
   readonly addressedEntityIds?: readonly string[];
   // № 4/B2: потолок числа реакторов на ход (настройка сцены `sceneDirection.maxReactors`, дефолт 3).
   readonly maxReactors?: number;
+  // B4/А1 (автономия): ambient-ход — добавляет ambient-нудж в промпт (отбор инициатора по повестке).
+  readonly ambient?: boolean;
   readonly signal?: AbortSignal;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryPlannerOutput> {
@@ -197,6 +203,7 @@ export async function runStoryScenePlanner(input: {
     stimulus: input.stimulus,
     presentNpcs: input.presentNpcs,
     addressedEntityIds,
+    ...(input.ambient === true ? { ambient: true } : {}),
   });
   let lastError: unknown;
 
@@ -548,8 +555,11 @@ export function buildStoryPlannerMessages(input: {
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly presentNpcs: readonly StoryActiveNpc[];
   readonly addressedEntityIds: readonly string[];
+  // B4/А1 (автономия): ambient-ход — нет реплики игрока, сцену двигают НПС по своей повестке.
+  readonly ambient?: boolean;
 }): ProviderChatMessage[] {
   const { plannerView, stimulus, presentNpcs, addressedEntityIds } = input;
+  const ambient = input.ambient === true;
   const addressed = new Set(addressedEntityIds);
   const formatSilenceTag = (turnsSinceLastSpoke: number | null | undefined): string => {
     if (turnsSinceLastSpoke === null || turnsSinceLastSpoke === undefined) {
@@ -610,6 +620,11 @@ export function buildStoryPlannerMessages(input: {
       content: [
         'запрос планировщика интерактивной сцены',
         'Ты планировщик. Не пиши прозу и не играй за персонажей.',
+        ...(ambient
+          ? [
+              'ВАЖНО: хода игрока в этот момент НЕТ — сцена движется сама (visibleAction: none). НЕ жди реплики игрока и не выдумывай её за него. Выбери 1–2 НПС с самой сильной СОБСТВЕННОЙ повесткой прямо сейчас — у кого назрела цель ([повестка: …]), повис вопрос ([твой вопрос повис: …]) или кто давно молчит и имеет повод ([молчит: N]) — и пусть они ИНИЦИИРУЮТ действие/реплику к своей цели, а не реагируют на пустоту. Если явного повода нет ни у кого — слово берёт самый инициативный, продвигая свою линию.',
+            ]
+          : []),
         'Из присутствующих НПС выбери, кто РЕАЛЬНО реагирует в этот ход, и упорядочь их.',
         'Реагируют только те, у кого есть весомый повод действовать или говорить прямо сейчас — обычно немного, не вся сцена разом: в живой сцене большинство молчит или остаётся на фоне. Но не срезай искусственно до одного-двух: включи всех, кто реально вовлечён в этот момент.',
         'Кто не реагирует — НЕ добавляй его в dag (он промолчит). Каждый узел dag = один реагирующий НПС.',

@@ -50,6 +50,7 @@ import {
   resolveStoryAsideAddressee,
   runStoryScenePlanner,
   selectStoryReactorCandidates,
+  STORY_AMBIENT_INITIATOR_CAP,
   type StoryActiveNpc,
 } from './story-v2-planner';
 import type { StoryNpcAgentPlayerAside } from './story-npc-agent';
@@ -161,6 +162,8 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly topK?: number;
   // № 4/B2: потолок реакторов на ход (настройка сцены `sceneDirection.maxReactors`).
   readonly maxReactors?: number;
+  // B4/А1 (автономия): ambient-ход (сцена сама) — ambient-режим планировщика + урезанный кап инициаторов.
+  readonly ambient?: boolean;
   // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-наблюдения
   // «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.
   readonly playerRoleEntityId?: string | null;
@@ -302,6 +305,11 @@ export async function runStoryTurnV2Pipeline(input: {
   }));
 
   let plannerTrace: StoryStageTrace | null = null;
+  // B4/А1: в ambient-ходе держим мало инициаторов — кап = min(настройка сцены, STORY_AMBIENT_INITIATOR_CAP).
+  const effectiveMaxReactors =
+    input.ambient === true
+      ? Math.min(input.maxReactors ?? STORY_AMBIENT_INITIATOR_CAP, STORY_AMBIENT_INITIATOR_CAP)
+      : input.maxReactors;
   // Планировщик выбирает реагирующих среди present (dag = реакторы) и их порядок; адресованные —
   // гарантированный пол. Финальный активный набор — узлы dag (см. story-v2-planner).
   const planner = await runStoryScenePlanner({
@@ -313,7 +321,8 @@ export async function runStoryTurnV2Pipeline(input: {
     stimulus: publicStimulus,
     presentNpcs,
     addressedEntityIds,
-    ...(input.maxReactors === undefined ? {} : { maxReactors: input.maxReactors }),
+    ...(effectiveMaxReactors === undefined ? {} : { maxReactors: effectiveMaxReactors }),
+    ...(input.ambient === true ? { ambient: true } : {}),
     captureTrace: (trace) => {
       plannerTrace = trace;
     },

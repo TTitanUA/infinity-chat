@@ -177,6 +177,37 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(plannerPrompt).not.toContain('Анна: цель');
   });
 
+  it('B4/А1: ambient caps initiators to 2 and feeds the ambient directive to the planner', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        dag: [
+          { npcEntityId: 'anna', dependsOn: [] },
+          { npcEntityId: 'max', dependsOn: [] },
+          { npcEntityId: 'sam', dependsOn: [] },
+        ],
+        beatHint: null,
+      }),
+      JSON.stringify({ line: 'Мне пора идти.' }),
+      JSON.stringify({ line: 'Постой.' }),
+      JSON.stringify({ line: 'never reached' }),
+    );
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      npcs: [npc('anna', 'Анна'), npc('max', 'Макс'), npc('sam', 'Сэм')],
+      shared: { ...SHARED, present: ['anna', 'max', 'sam'] },
+      ambient: true,
+    });
+
+    // ambient cap = 2 → планировщик отдал 3, но инициаторов ровно 2.
+    expect(result.debug.activeNpcEntityIds).toHaveLength(2);
+    // planner (1) + 2 NPC-агента = 3 chat-вызова (третий НПС не звался).
+    expect(adapter.completeChat).toHaveBeenCalledTimes(3);
+    // ambient-директива в системном промпте планировщика.
+    expect(result.debug.planner.trace?.systemPrompt ?? '').toContain('хода игрока в этот момент НЕТ');
+  });
+
   it("feeds a persona's currentThought/drive focus into its per-NPC rerank query", async () => {
     const adapter = adapterReturning(
       JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),

@@ -639,6 +639,16 @@ export function createHandlers(
 
       return ok({ result, trace });
     },
+    'storyRuntime:advanceScene': async (payload) => {
+      const input = ipcContracts['storyRuntime:advanceScene'].input.parse(payload);
+      const result = await services.storyRuntime.advanceScene(input);
+      const trace = await services.messageTraces.get({
+        sessionId: input.sessionId,
+        assistantMessageId: result.assistantMessage.id,
+      });
+
+      return ok({ result, trace });
+    },
     'storyRuntime:cancelTurn': async (payload) =>
       ok(
         await services.storyRuntime.cancelTurn(

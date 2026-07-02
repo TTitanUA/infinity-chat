@@ -85,6 +85,9 @@ export type StoryRuntimeService = {
   playTurnSync(
     input: IpcRequest<'storyRuntime:playTurnSync'>,
   ): Promise<IpcResponse<'storyRuntime:sendTurn'>>;
+  advanceScene(
+    input: IpcRequest<'storyRuntime:advanceScene'>,
+  ): Promise<IpcResponse<'storyRuntime:sendTurn'>>;
 };
 
 export function createStoryRuntimeService(
@@ -106,22 +109,30 @@ export function createStoryRuntimeService(
       : { storyReranker: contextDependencies.storyReranker }),
   };
 
-  // Общее тело хода для `sendTurn` (стриминговый emit) и `playTurnSync` (no-op emit,
-  // синхронный JSON-ответ): планировщик → НПС-агенты → писатель → извлечение, включая
-  // регистрацию в `turnRegistry` (отмена «Стоп») и постановку scene-checkpoint.
-  async function executeSendTurn(
-    input: IpcRequest<'storyRuntime:sendTurn'>,
+  // Общее тело хода для `sendTurn`/`playTurnSync` (ход игрока) и `advanceScene` (B4/А1: ambient-ход,
+  // сцена движется сама): планировщик → НПС-агенты → писатель → извлечение, включая регистрацию в
+  // `turnRegistry` (отмена «Стоп») и постановку scene-checkpoint. Параметризован `turnKind`/`ambient`:
+  // ambient-ход создаёт синтетическое user-сообщение `turnKind:'autonomous'` (пустой публичный ввод) и
+  // включает ambient-режим планировщика (отбор инициатора по повестке).
+  async function runStoryTurn(
+    opts: {
+      readonly projectId: string;
+      readonly sessionId: string;
+      readonly content: string;
+      readonly selectedChoiceId?: string;
+      readonly turnKind: 'player-action' | 'autonomous';
+      readonly ambient: boolean;
+    },
     emit: StoryRuntimeEventEmitter,
   ): Promise<IpcResponse<'storyRuntime:sendTurn'>> {
-    const parsed = ipcContracts['storyRuntime:sendTurn'].input.parse(input);
     const preparedTurn = await prepareStorySendTurn({
       repositories,
-      projectId: parsed.projectId,
-      sessionId: parsed.sessionId,
-      content: parsed.content,
-      ...(parsed.selectedChoiceId === undefined
-        ? {}
-        : { selectedChoiceId: parsed.selectedChoiceId }),
+      projectId: opts.projectId,
+      sessionId: opts.sessionId,
+      content: opts.content,
+      turnKind: opts.turnKind,
+      ...(opts.ambient ? { requireAgenticRuntime: true } : {}),
+      ...(opts.selectedChoiceId === undefined ? {} : { selectedChoiceId: opts.selectedChoiceId }),
       ...(contextDependencies.tokenizerRuntime === undefined
         ? {}
         : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
@@ -129,7 +140,7 @@ export function createStoryRuntimeService(
 
     try {
       const result = await turnRegistry.run(
-        storyTurnKey(parsed.projectId, parsed.sessionId),
+        storyTurnKey(opts.projectId, opts.sessionId),
         (signal) =>
           createStoryNarratorResponse({
             repositories,
@@ -144,29 +155,54 @@ export function createStoryRuntimeService(
             runId: preparedTurn.runId,
             storyEntities: preparedTurn.storyEntities,
             storyEntityRefs: preparedTurn.storyEntityRefs,
+            ...(opts.ambient ? { ambient: true } : {}),
             ...(journal === undefined ? {} : { journal }),
           }),
       );
 
       await enqueueStorySceneCheckpointSafely(contextDependencies.storySceneCheckpoints, journal, {
-        projectId: parsed.projectId,
-        sessionId: parsed.sessionId,
+        projectId: opts.projectId,
+        sessionId: opts.sessionId,
         runId: result.runId,
       });
 
       return result;
     } catch (error) {
       if (error instanceof StoryTurnCancelledError) {
-        // Полный откат: недописанный ответ уже удалён в createStoryNarratorResponse, убираем и
-        // только что созданный ход игрока — он вернётся в поле ввода на клиенте.
+        // Полный откат «Стоп»: недописанный ответ уже удалён в createStoryNarratorResponse, убираем и
+        // только что созданное user-сообщение (ход игрока вернётся в поле ввода; ambient — просто снят).
+        // На НЕ-cancel ошибке сообщение НЕ трогаем: ассистент помечается status:'error' и остаётся —
+        // user+assistant держатся парой (иначе осиротел бы error-ответ). Не-agentic ambient не доходит
+        // сюда: `prepareStorySendTurn` с `requireAgenticRuntime` бросает ДО создания сообщения.
         await repositories.messages.deleteMessage({
           id: preparedTurn.userMessage.id,
-          sessionId: parsed.sessionId,
+          sessionId: opts.sessionId,
         });
       }
 
       throw error;
     }
+  }
+
+  async function executeSendTurn(
+    input: IpcRequest<'storyRuntime:sendTurn'>,
+    emit: StoryRuntimeEventEmitter,
+  ): Promise<IpcResponse<'storyRuntime:sendTurn'>> {
+    const parsed = ipcContracts['storyRuntime:sendTurn'].input.parse(input);
+
+    return runStoryTurn(
+      {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        content: parsed.content,
+        ...(parsed.selectedChoiceId === undefined
+          ? {}
+          : { selectedChoiceId: parsed.selectedChoiceId }),
+        turnKind: 'player-action',
+        ambient: false,
+      },
+      emit,
+    );
   }
 
   return {
@@ -301,6 +337,30 @@ export function createStoryRuntimeService(
     async playTurnSync(input) {
       const parsed = ipcContracts['storyRuntime:playTurnSync'].input.parse(input);
       return executeSendTurn(parsed, () => {});
+    },
+
+    async advanceScene(input) {
+      const parsed = ipcContracts['storyRuntime:advanceScene'].input.parse(input);
+      // Ambient-ход идёт только по agentic-пути v2, а тот требует реранкер. Проверяем ЗДЕСЬ (до создания
+      // синтетического сообщения), чтобы на несконфигурированном реранкере не осталось осиротевшей реплики
+      // (agentic-ность проверит `prepareStorySendTurn` тоже до создания). Так ни один путь не орфанит.
+      if (contextDependencies.storyReranker === undefined) {
+        throw new RangeError('Ambient-ход недоступен: реранкер сцены не сконфигурирован.');
+      }
+      // Синтетический ввод ambient-хода: публичное действие ПУСТОЕ; опциональный режиссёрский нудж
+      // едет через OOC-канал (splitStoryAgenticInput распарсит `(OOC: …)`). Синхронный (no-op emit).
+      const content = parsed.oocDirective === undefined ? '' : `(OOC: ${parsed.oocDirective})`;
+
+      return runStoryTurn(
+        {
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId,
+          content,
+          turnKind: 'autonomous',
+          ambient: true,
+        },
+        () => {},
+      );
     },
 
     async rollbackToMessage(input, emit) {

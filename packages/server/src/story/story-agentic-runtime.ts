@@ -18,6 +18,15 @@ export function hasStoryAgenticActors(sceneSetup: StoryScenePreparation): boolea
   return readStoryAgenticActors(sceneSetup).length > 0;
 }
 
+/**
+ * Есть ли в сцене хотя бы один НПС-актёр (`ai-personal`) — тот, кто МОЖЕТ инициировать действие сам.
+ * B4/А1: ambient-ход (сцена сама) имеет смысл только при наличии такого НПС; сцена из одного игрока
+ * агентна (`hasStoryAgenticActors` = true), но двигать её ambient-ходом некому.
+ */
+export function hasStoryAiPersonalActors(sceneSetup: StoryScenePreparation): boolean {
+  return readStoryAgenticActors(sceneSetup).some((actor) => actor.controller === 'ai-personal');
+}
+
 export function readStoryAgenticActors(sceneSetup: StoryScenePreparation): StoryAgenticActor[] {
   const actors = (sceneSetup as { readonly actors?: unknown }).actors;
 

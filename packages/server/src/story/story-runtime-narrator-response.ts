@@ -157,6 +157,9 @@ export async function createStoryNarratorResponse(input: {
   readonly transientInstruction?: string;
   readonly storyEntities?: readonly StoryEntityRow[];
   readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
+  // B4/А1 (автономия): ambient-ход — сцена движется сама (нет реплики игрока). Планировщик выбирает
+  // инициатора по повестке (агенда А0 / молчание Ф1 / повис Ф5). Гейт: только agentic-путь (v2).
+  readonly ambient?: boolean;
 }): Promise<IpcResponse<'storyRuntime:sendTurn'>> {
   const responsePlan =
     input.responsePlan ??
@@ -180,6 +183,14 @@ export async function createStoryNarratorResponse(input: {
   // Turn-loop v2 owns the agentic (NPC) path when a reranker is wired; the legacy
   // planner -> character-agents -> composer path stays only as the fallback.
   const useV2 = isAgenticRuntime && input.contextDependencies.storyReranker !== undefined;
+  // B4/А1: ambient-ход имеет смысл только на agentic-пути v2 (там планировщик отбирает инициатора по
+  // повестке). На legacy-сцене (нет НПС-акторов/реранкера) двигать сцену без реплики игрока нечем —
+  // fail-loud с внятной причиной, а не молчаливый пустой ход.
+  if (input.ambient === true && !useV2) {
+    throw new RangeError(
+      'Ambient-ход (сцена сама) доступен только в agentic-сцене с НПС-акторами и настроенным реранкером.',
+    );
+  }
   const runtimeUserMessage = {
     ...input.userMessage,
     content: inputProjection.publicTranscript,
@@ -299,6 +310,7 @@ export async function createStoryNarratorResponse(input: {
             publicRecentMessages,
             currentAssistantMessageId: assistantStreamingMessage.id,
             recentTranscript: recentTranscriptDigest,
+            ...(input.ambient === true ? { ambient: true } : {}),
             ...(input.signal === undefined ? {} : { signal: input.signal }),
           })
         : null;

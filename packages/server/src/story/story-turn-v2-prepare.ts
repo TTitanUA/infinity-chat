@@ -93,6 +93,9 @@ export async function prepareStoryV2Turn(input: {
   readonly publicRecentMessages: readonly MessageRow[];
   readonly currentAssistantMessageId: string;
   readonly recentTranscript: string;
+  // B4/А1 (автономия): ambient-ход (сцена сама). Включает ambient-режим планировщика (отбор инициатора
+  // по повестке) и урезанный кап инициаторов.
+  readonly ambient?: boolean;
 }): Promise<StoryTurnV2Result> {
   const aiPersonalEntityIds = readStoryAgenticActors(input.sceneSetup)
     .filter((actor) => actor.controller === 'ai-personal')
@@ -335,6 +338,7 @@ export async function prepareStoryV2Turn(input: {
     goalsByEntityId,
     turnsSinceLastSpokeByEntityId,
     agendaByEntityId,
+    ...(input.ambient === true ? { ambient: true } : {}),
     maxReactors: input.sceneSetup.sceneDirection.maxReactors,
     // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-
     // наблюдения «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.

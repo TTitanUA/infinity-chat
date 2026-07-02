@@ -223,6 +223,13 @@ type PlayStoryRuntimeTurnSyncMock = ReturnType<
     ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>
   >
 >;
+type AdvanceStorySceneMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:advanceScene'>,
+    ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>
+  >
+>;
 type GenerateStoryRuntimeChoicesMock = ReturnType<
   typeof vi.fn<
     (
@@ -487,6 +494,7 @@ type ServicesMock = Omit<
     rollbackToMessage: RollbackStoryRuntimeMessageMock;
     sendTurn: SendStoryRuntimeTurnMock;
     playTurnSync: PlayStoryRuntimeTurnSyncMock;
+    advanceScene: AdvanceStorySceneMock;
   };
 };
 
@@ -3194,6 +3202,35 @@ function createServicesMock(): ServicesMock {
           role: 'assistant',
           status: 'complete',
           content: 'Шторы шевельнулись от прохладного воздуха.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
+      advanceScene: vi.fn().mockResolvedValue({
+        runId: 'story-run-2',
+        userMessage: {
+          id: 'story-message-3',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 2,
+          role: 'user',
+          status: 'complete',
+          content: '',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'story-message-4',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 3,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Дорн нервно пересчитывает монеты у стойки.',
           metadata: {},
           tokenCount: null,
           createdAt: '2026-05-18T10:00:00.000Z',
