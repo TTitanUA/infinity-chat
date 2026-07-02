@@ -356,7 +356,7 @@ export function StoryCanonScreen({
           <section className={styles.block}>
             <header>
               <h2>Карточка</h2>
-              <p>Шапка факта: название, статус профиля и короткое описание.</p>
+              <p>Шапка факта: название и короткое описание.</p>
             </header>
             <div className={styles.twoColumns}>
               <label className={styles.field}>

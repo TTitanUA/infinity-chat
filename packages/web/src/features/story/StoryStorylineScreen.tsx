@@ -350,7 +350,7 @@ export function StoryStorylineScreen({
           <section className={styles.block}>
             <header>
               <h2>Карточка</h2>
-              <p>Шапка линии: название, статус профиля и короткое описание.</p>
+              <p>Шапка линии: название и короткое описание.</p>
             </header>
             <div className={styles.twoColumns}>
               <label className={styles.field}>

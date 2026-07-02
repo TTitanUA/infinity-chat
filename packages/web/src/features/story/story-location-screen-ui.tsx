@@ -71,7 +71,7 @@ export function StoryLocationScreenContent({
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
-            <p>Минимальная шапка локации: название, статус и описание.</p>
+            <p>Минимальная шапка локации: название и описание.</p>
           </header>
           <div className={styles.twoColumns}>
             <label className={styles.field}>

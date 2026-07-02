@@ -71,7 +71,7 @@ export function StoryGroupScreenContent({
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
-            <p>Минимальная шапка группы: название, статус и описание.</p>
+            <p>Минимальная шапка группы: название и описание.</p>
           </header>
           <div className={styles.twoColumns}>
             <label className={styles.field}>

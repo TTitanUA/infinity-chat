@@ -102,7 +102,7 @@ export function StoryCharacterScreenContent({
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
-            <p>Минимальная шапка персонажа: имя, статус, важность и описание.</p>
+            <p>Минимальная шапка персонажа: имя, важность и описание.</p>
           </header>
           <div className={styles.twoColumns}>
             <label className={styles.field}>
