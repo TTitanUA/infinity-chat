@@ -304,7 +304,7 @@ describe('CopilotPanel', () => {
     );
   });
 
-  it('клик «Принять» зовёт applyProposal и переводит карточку в приглушённый статус', async () => {
+  it('клик «Принять» зовёт applyProposal, решённая карточка исчезает из секции', async () => {
     installInfinityMock({ threads: [thread()], proposals: [proposal()] });
 
     render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
@@ -318,12 +318,12 @@ describe('CopilotPanel', () => {
         proposalId: 'proposal-1',
       }),
     );
-    // Решённые карточки сворачиваются за тогл — статус виден после раскрытия «Решённые (N)».
-    fireEvent.click(await screen.findByRole('button', { name: /Решённые \(1\)/u }));
-    expect(await screen.findByText('Принято')).toBeInTheDocument();
+    // С решённым предложением делать больше нечего — карточка уходит из панели целиком.
+    await waitFor(() => expect(screen.queryByText('Мастер Корвин')).not.toBeInTheDocument());
+    expect(screen.queryByText('Принято')).not.toBeInTheDocument();
   });
 
-  it('клик «Отклонить» зовёт rejectProposal', async () => {
+  it('клик «Отклонить» зовёт rejectProposal, карточка исчезает из секции', async () => {
     installInfinityMock({ threads: [thread()], proposals: [proposal()] });
 
     render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
@@ -337,8 +337,7 @@ describe('CopilotPanel', () => {
         proposalId: 'proposal-1',
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: /Решённые \(1\)/u }));
-    expect(await screen.findByText('Отклонено')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Мастер Корвин')).not.toBeInTheDocument());
   });
 
   it('архивный тред показывает closedSummary баннером и блокирует композер', async () => {
