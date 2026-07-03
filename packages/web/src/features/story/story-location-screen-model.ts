@@ -1,7 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
-import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
-import type { LocationProfilePatchToolCall } from './story-location-assistant-tools';
+import type { StoryCharacterAssistantProfile } from './story-character-profile-model';
 
 export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
@@ -42,21 +41,6 @@ export type LocationForm = {
   readonly summary: string;
   readonly visibility: StoryEntityVisibility;
 };
-
-export type LocationProfileProposal = {
-  readonly changes: readonly LocationProfileProposalChange[];
-  readonly summary: string;
-};
-
-export type LocationProfileProposalChange = {
-  readonly field: LocationProposalField;
-  readonly id: string;
-  readonly label: string;
-  readonly nextValue: string;
-  readonly previousValue: string;
-};
-
-export type LocationProposalField = 'name' | 'summary' | 'visibility' | LocationProfileFieldKey;
 
 const locationProfileFieldKeys = [
   'access',
@@ -212,86 +196,6 @@ export function createAssistantProfile(
   };
 }
 
-export function createLocationProfileProposal(
-  toolCall: LocationProfilePatchToolCall,
-  form: LocationForm,
-  profileDefinitions: readonly LocationProfileFieldDefinition[],
-): LocationProfileProposal | null {
-  const changes: LocationProfileProposalChange[] = [];
-  const patch = toolCall.patch;
-  const activeFieldKeys = profileDefinitions.map((field) => field.key);
-
-  addProposalChange(changes, {
-    field: 'name',
-    label: 'Название',
-    nextValue: patch.name,
-    previousValue: form.name,
-  });
-  addProposalChange(changes, {
-    field: 'summary',
-    label: 'Описание',
-    nextValue: patch.description,
-    previousValue: form.summary,
-  });
-  addProposalChange(changes, {
-    field: 'visibility',
-    label: 'Видимость',
-    nextValue: normalizeVisibilityPatch(patch.visibility),
-    previousValue: form.visibility,
-  });
-
-  if (patch.profile !== undefined) {
-    activeFieldKeys.forEach((fieldKey) => {
-      addProposalChange(changes, {
-        field: fieldKey,
-        label: fieldKey,
-        nextValue: getPatchProfileValue(patch.profile ?? {}, fieldKey),
-        previousValue: form.attributes[fieldKey] ?? '',
-      });
-    });
-  }
-
-  if (changes.length === 0) {
-    return null;
-  }
-
-  return {
-    changes,
-    summary: toolCall.summary,
-  };
-}
-
-export function applyLocationProposalChange(
-  form: LocationForm,
-  change: LocationProfileProposalChange,
-): LocationForm {
-  if (change.field === 'name') {
-    return { ...form, label: change.nextValue, name: change.nextValue };
-  }
-
-  if (change.field === 'summary') {
-    return { ...form, summary: change.nextValue };
-  }
-
-  if (change.field === 'visibility') {
-    const visibility = normalizeVisibilityPatch(change.nextValue);
-
-    return visibility === undefined ? form : { ...form, visibility };
-  }
-
-  if (isLocationProfileFieldKey(change.field)) {
-    return {
-      ...form,
-      attributes: {
-        ...form.attributes,
-        [change.field]: change.nextValue,
-      },
-    };
-  }
-
-  return form;
-}
-
 export function createLocationAttributes({
   draft,
   existingAttributes,
@@ -362,16 +266,6 @@ export function sortProfileFields(
     );
 }
 
-export function createLocationAssistantChatKey(locationId: string): string {
-  const normalized = locationId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return `story-location-${normalized || 'entity'}`;
-}
-
 export function describeVisibility(visibility: StoryEntityVisibility): string {
   switch (visibility) {
     case 'assistant-visible':
@@ -424,54 +318,6 @@ function normalizeLocationAttributes(value: JsonValue): LocationAttributesDraft 
   });
 
   return normalized;
-}
-
-function addProposalChange(
-  changes: LocationProfileProposalChange[],
-  {
-    field,
-    label,
-    nextValue,
-    previousValue,
-  }: {
-    readonly field: LocationProposalField;
-    readonly label: string;
-    readonly nextValue: string | undefined;
-    readonly previousValue: string;
-  },
-): void {
-  const normalizedNext = (nextValue ?? '').trim();
-
-  if (normalizedNext.length === 0 || normalizedNext === previousValue.trim()) {
-    return;
-  }
-
-  changes.push({
-    field,
-    id: `${field}-${changes.length}`,
-    label,
-    nextValue: normalizedNext,
-    previousValue,
-  });
-}
-
-function normalizeVisibilityPatch(value: string | undefined): StoryEntityVisibility | undefined {
-  if (value === 'assistant-visible' || value === 'user-visible' || value === 'private') {
-    return value;
-  }
-
-  return undefined;
-}
-
-function getPatchProfileValue(
-  profilePatch: Readonly<Record<string, string>>,
-  key: LocationProfileFieldKey,
-): string | undefined {
-  return profilePatch[key] ?? profilePatch[key.replace('_', '-')];
-}
-
-function isLocationProfileFieldKey(value: string): value is LocationProfileFieldKey {
-  return value.trim().length > 0;
 }
 
 function isKnownLocationProfileFieldKey(value: string): boolean {

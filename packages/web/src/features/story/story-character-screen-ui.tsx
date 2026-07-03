@@ -1,5 +1,5 @@
 import type { FormEventHandler, JSX } from 'react';
-import { Archive, Bot, Check, Eye, EyeOff, X } from 'lucide-react';
+import { Archive, Bot, Eye, EyeOff } from 'lucide-react';
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
@@ -9,10 +9,6 @@ import {
   type StoryPerspectiveGroup,
 } from './story-character-perspectives-model';
 import {
-  describeBeliefVerdict,
-  type CharacterBeliefProposal,
-} from './story-character-belief-proposal-model';
-import {
   Button,
   ModalBackdrop,
   ModalBody,
@@ -21,83 +17,45 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
-import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
   characterGenderOptions,
   describeVisibility,
-  type CharacterAgentProposal,
   type CharacterAgentDraft,
   type CharacterAttributesDraft,
   type CharacterForm,
   type CharacterProfileFieldDefinition,
-  type CharacterProfileProposal,
-  type CharacterProfileProposalChange,
-  type CharacterProposalField,
   type RelationRow,
 } from './story-character-screen-model';
 
 export function StoryCharacterScreenContent({
   activeProfileFieldDefinitions,
-  agentProposal,
   form,
   isCodexEntity,
   onAgentChange,
-  onAgentProposalChangeStatus,
-  onAllAgentProposalChanges,
-  onAllProposalChanges,
   onAttributesChange,
   onFieldVisibilityChange,
   onFormChange,
-  onProposalChangeStatus,
   onSubmit,
   perspectives,
-  profileProposal,
   relationRows,
   screenTitle,
 }: {
   readonly activeProfileFieldDefinitions: readonly CharacterProfileFieldDefinition[];
-  readonly agentProposal: CharacterAgentProposal | null;
   readonly form: CharacterForm;
   readonly isCodexEntity: boolean;
   readonly onAgentChange: (patch: Partial<CharacterAgentDraft>) => void;
-  readonly onAgentProposalChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly onAllAgentProposalChanges: (accepted: boolean) => void;
-  readonly onAllProposalChanges: (accepted: boolean) => void;
   readonly onAttributesChange: (patch: Partial<CharacterAttributesDraft>) => void;
   readonly onFieldVisibilityChange: (fieldKey: string, visibility: StoryAttributeVisibility) => void;
   readonly onFormChange: (patch: Partial<CharacterForm>) => void;
-  readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
   readonly perspectives: StoryCharacterPerspectives;
-  readonly profileProposal: CharacterProfileProposal | null;
   readonly relationRows: readonly RelationRow[];
   readonly screenTitle: string;
 }): JSX.Element {
-  function renderInlineProposal(field: CharacterProposalField): JSX.Element | null {
-    // Только value-кандидаты ведут инлайн-индикатор у поля; visibility-кандидаты (Ф6) с тем же
-    // `field` показываются отдельной карточкой в превью, без коллизии с инлайн-значением.
-    const change = profileProposal?.changes.find(
-      (item) => item.field === field && item.kind !== 'visibility',
-    );
-
-    if (change === undefined) {
-      return null;
-    }
-
-    return <CharacterInlineProposal change={change} onChangeStatus={onProposalChangeStatus} />;
-  }
-
   return (
     <main className={styles.layout}>
       <form className={styles.form} onSubmit={onSubmit}>
-        {profileProposal !== null ? (
-          <CharacterProfileProposalPreview
-            onAllChangesStatus={onAllProposalChanges}
-            onChangeStatus={onProposalChangeStatus}
-            proposal={profileProposal}
-          />
-        ) : null}
 
         <section className={styles.block}>
           <header>
@@ -112,7 +70,6 @@ export function StoryCharacterScreenContent({
                 onChange={(event) => onFormChange({ name: event.currentTarget.value })}
                 value={form.name}
               />
-              {renderInlineProposal('name')}
             </label>
             <label className={styles.field}>
               <span>Важность (0-5)</span>
@@ -124,7 +81,6 @@ export function StoryCharacterScreenContent({
                 type="number"
                 value={form.attributes.importance}
               />
-              {renderInlineProposal('importance')}
             </label>
             <label className={styles.field}>
               <span>Видимость</span>
@@ -139,7 +95,6 @@ export function StoryCharacterScreenContent({
                 <option value="user-visible">Видно игроку</option>
                 <option value="private">Приватно</option>
               </select>
-              {renderInlineProposal('visibility')}
             </label>
           </div>
           <label className={styles.field}>
@@ -150,7 +105,6 @@ export function StoryCharacterScreenContent({
               onChange={(event) => onFormChange({ summary: event.currentTarget.value })}
               value={form.summary}
             />
-            {renderInlineProposal('summary')}
           </label>
         </section>
 
@@ -167,7 +121,6 @@ export function StoryCharacterScreenContent({
                 key={field.key}
                 onAttributesChange={onAttributesChange}
                 onFieldVisibilityChange={onFieldVisibilityChange}
-                renderInlineProposal={renderInlineProposal}
                 value={form.attributes[field.key] ?? ''}
               />
             ))}
@@ -179,13 +132,6 @@ export function StoryCharacterScreenContent({
             <h2>Агент персонажа</h2>
             <p>Конфигурация отдельного персонажного агента для сцен.</p>
           </header>
-          {agentProposal !== null ? (
-            <CharacterAgentProposalPreview
-              onAllChangesStatus={onAllAgentProposalChanges}
-              onChangeStatus={onAgentProposalChangeStatus}
-              proposal={agentProposal}
-            />
-          ) : null}
           <label className={styles.checkField}>
             <input
               aria-label="Включить агента персонажа"
@@ -272,14 +218,12 @@ function ProfileFieldControl({
   field,
   onAttributesChange,
   onFieldVisibilityChange,
-  renderInlineProposal,
   value,
 }: {
   readonly attributeVisibility: CharacterForm['attributeVisibility'];
   readonly field: CharacterProfileFieldDefinition;
   readonly onAttributesChange: (patch: Partial<CharacterAttributesDraft>) => void;
   readonly onFieldVisibilityChange: (fieldKey: string, visibility: StoryAttributeVisibility) => void;
-  readonly renderInlineProposal: (field: CharacterProposalField) => JSX.Element | null;
   readonly value: string;
 }): JSX.Element {
   const selectOptions = getProfileFieldSelectOptions(field);
@@ -337,7 +281,6 @@ function ProfileFieldControl({
           value={value}
         />
       )}
-      {renderInlineProposal(field.key)}
     </label>
   );
 }
@@ -544,256 +487,6 @@ export function CharacterSummarySidebar({
         )}
       </section>
     </aside>
-  );
-}
-
-export function CharacterInlineProposal({
-  change,
-  onChangeStatus,
-}: {
-  readonly change: CharacterProfileProposalChange;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-}): JSX.Element {
-  return (
-    <div className={proposalStyles.inlineProposal}>
-      <div>
-        <strong>AI предлагает</strong>
-        <p>{change.nextValue || 'пусто'}</p>
-      </div>
-      <div className={proposalStyles.inlineProposalActions}>
-        <Button
-          aria-label={`Отклонить поле ${change.label}`}
-          onClick={() => onChangeStatus(change.id, false)}
-          type="button"
-          variant="ghost"
-        >
-          <X size={14} aria-hidden="true" />
-          Отклонить
-        </Button>
-        <Button
-          aria-label={`Принять поле ${change.label}`}
-          onClick={() => onChangeStatus(change.id, true)}
-          type="button"
-          variant="primary"
-        >
-          <Check size={14} aria-hidden="true" />
-          Принять
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function CharacterProfileProposalPreview({
-  onAllChangesStatus,
-  onChangeStatus,
-  proposal,
-}: {
-  readonly onAllChangesStatus: (accepted: boolean) => void;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly proposal: CharacterProfileProposal;
-}): JSX.Element {
-  return (
-    <section
-      aria-label="Предложенные правки профиля персонажа"
-      className={proposalStyles.proposal}
-      role="region"
-    >
-      <header className={proposalStyles.proposalHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.changes.length} полей ожидают решения</span>
-        </div>
-        <div className={proposalStyles.proposalActions}>
-          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить все
-          </Button>
-          <Button onClick={() => onAllChangesStatus(true)} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={proposalStyles.proposalList}>
-        {proposal.changes.map((change) => (
-          <article className={proposalStyles.proposalChange} key={change.id}>
-            <header>
-              <strong>
-                {change.label}
-                <span className={proposalStyles.proposalTier}>
-                  {change.kind === 'visibility' ? 'видимость' : 'атрибут · T1'}
-                </span>
-              </strong>
-              <div className={proposalStyles.proposalActions}>
-                <Button
-                  aria-label={`Отклонить поле ${change.label}`}
-                  onClick={() => onChangeStatus(change.id, false)}
-                  type="button"
-                  variant="ghost"
-                >
-                  <X size={15} aria-hidden="true" />
-                  Отклонить
-                </Button>
-                <Button
-                  aria-label={`Принять поле ${change.label}`}
-                  onClick={() => onChangeStatus(change.id, true)}
-                  type="button"
-                  variant="primary"
-                >
-                  <Check size={15} aria-hidden="true" />
-                  Принять
-                </Button>
-              </div>
-            </header>
-            <div className={proposalStyles.proposalDiff}>
-              <p className={proposalStyles.proposalBefore}>
-                <span>Было</span>
-                {change.previousValue || 'пусто'}
-              </p>
-              <p className={proposalStyles.proposalAfter}>
-                <span>Стало</span>
-                {change.nextValue || 'пусто'}
-              </p>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-export function CharacterBeliefProposalBanner({
-  errorMessage,
-  onResolve,
-  proposal,
-}: {
-  readonly errorMessage: string;
-  readonly onResolve: (accepted: boolean) => void;
-  readonly proposal: CharacterBeliefProposal;
-}): JSX.Element {
-  const verdict = describeBeliefVerdict(proposal.verdict);
-
-  return (
-    <section
-      aria-label="Предложенное убеждение персонажа"
-      className={proposalStyles.proposal}
-      role="region"
-    >
-      <header className={proposalStyles.proposalHeader}>
-        <div>
-          <strong>
-            {proposal.summary}
-            <span className={proposalStyles.proposalTier}>убеждение · T3</span>
-          </strong>
-          <span>
-            О: {proposal.targetLabel}
-            {proposal.aboutAttribute === null ? '' : ` · атрибут «${proposal.aboutAttribute}»`}
-            {` · уверенность ${Math.round(proposal.confidence * 100)}%`}
-            {verdict === null ? '' : ` · ${verdict}`}
-          </span>
-        </div>
-        <div className={proposalStyles.proposalActions}>
-          <Button onClick={() => onResolve(false)} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить
-          </Button>
-          <Button onClick={() => onResolve(true)} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Сохранить убеждение
-          </Button>
-        </div>
-      </header>
-      <div className={proposalStyles.proposalList}>
-        <article className={proposalStyles.proposalChange}>
-          <div className={proposalStyles.proposalDiff}>
-            <p className={proposalStyles.proposalAfter}>
-              <span>Думает</span>
-              {proposal.belief || 'пусто'}
-            </p>
-          </div>
-        </article>
-        {errorMessage.length > 0 ? (
-          <p className={proposalStyles.proposalBefore} role="alert">
-            {errorMessage}
-          </p>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-export function CharacterAgentProposalPreview({
-  onAllChangesStatus,
-  onChangeStatus,
-  proposal,
-}: {
-  readonly onAllChangesStatus: (accepted: boolean) => void;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly proposal: CharacterAgentProposal;
-}): JSX.Element {
-  return (
-    <section
-      aria-label="Предложенные правки агента персонажа"
-      className={proposalStyles.proposal}
-      role="region"
-    >
-      <header className={proposalStyles.proposalHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.changes.length} полей агента ожидают решения</span>
-        </div>
-        <div className={proposalStyles.proposalActions}>
-          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить все
-          </Button>
-          <Button onClick={() => onAllChangesStatus(true)} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={proposalStyles.proposalList}>
-        {proposal.changes.map((change) => (
-          <article className={proposalStyles.proposalChange} key={change.id}>
-            <header>
-              <strong>{change.label}</strong>
-              <div className={proposalStyles.proposalActions}>
-                <Button
-                  aria-label={`Отклонить поле агента ${change.label}`}
-                  onClick={() => onChangeStatus(change.id, false)}
-                  type="button"
-                  variant="ghost"
-                >
-                  <X size={15} aria-hidden="true" />
-                  Отклонить
-                </Button>
-                <Button
-                  aria-label={`Принять поле агента ${change.label}`}
-                  onClick={() => onChangeStatus(change.id, true)}
-                  type="button"
-                  variant="primary"
-                >
-                  <Check size={15} aria-hidden="true" />
-                  Принять
-                </Button>
-              </div>
-            </header>
-            <div className={proposalStyles.proposalDiff}>
-              <p className={proposalStyles.proposalBefore}>
-                <span>Было</span>
-                {change.previousValue || 'пусто'}
-              </p>
-              <p className={proposalStyles.proposalAfter}>
-                <span>Стало</span>
-                {change.nextValue || 'пусто'}
-              </p>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
   );
 }
 

@@ -10,12 +10,6 @@ import {
   type CharacterEntity,
   type ProfileFieldSchema,
 } from '@features/story/story-character-profile-model';
-import {
-  applyCharacterAgentProposalChange,
-  applyCharacterProposalChange,
-  createCharacterAgentProposal,
-  createCharacterProfileProposal,
-} from '@features/story/story-character-profile-proposal-model';
 
 type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 
@@ -219,81 +213,6 @@ describe('story character profile model', () => {
     ).toEqual(['gender', 'extras']);
   });
 
-  it('turns assistant profile patches into proposals without duplicating age', () => {
-    const form = createCharacterForm(
-      characterEntity({
-        attributes: {
-          appearance: 'темные волосы',
-          name: 'Анна',
-        },
-      }),
-      null,
-    );
-
-    const proposal = createCharacterProfileProposal(
-      {
-        patch: {
-          profile: {
-            appearance: '30 лет; темные волосы; шрам на щеке',
-          },
-        },
-        summary: 'Уточнить возраст и внешность.',
-      },
-      form,
-      profileFieldDefinitions,
-    );
-
-    expect(proposal?.changes).toEqual([
-      expect.objectContaining({ field: 'age', nextValue: '30 лет' }),
-      expect.objectContaining({
-        field: 'appearance',
-        nextValue: 'темные волосы; шрам на щеке',
-      }),
-    ]);
-
-    const nextForm = proposal!.changes.reduce(applyCharacterProposalChange, form);
-
-    expect(nextForm.attributes.age).toBe('30 лет');
-    expect(nextForm.attributes.appearance).toBe('темные волосы; шрам на щеке');
-  });
-
-  it('turns assistant agent patches into separate proposals and applies them to agent draft', () => {
-    const form = createCharacterForm(
-      characterEntity({
-        attributes: { name: 'Артем' },
-        summary: 'Главный герой.',
-      }),
-      null,
-    );
-
-    const proposal = createCharacterAgentProposal(
-      {
-        patch: {
-          boundaries: 'Не раскрывать тайну без сцены.',
-          displayName: 'Артем',
-          enabled: true,
-          goals: 'Защищать сестру\nДержать внутренний конфликт активным',
-        },
-        summary: 'Заполнить агента Артема.',
-      },
-      form,
-    );
-
-    expect(proposal?.changes).toEqual([
-      expect.objectContaining({ field: 'enabled', nextValue: 'Включен' }),
-      expect.objectContaining({ field: 'goalsText' }),
-      expect.objectContaining({ field: 'boundariesText' }),
-    ]);
-
-    const nextForm = proposal!.changes.reduce(applyCharacterAgentProposalChange, form);
-
-    expect(nextForm.agent).toMatchObject({
-      boundariesText: 'Не раскрывать тайну без сцены.',
-      displayName: 'Артем',
-      enabled: true,
-      goalsText: 'Защищать сестру\nДержать внутренний конфликт активным',
-    });
-  });
 });
 
 function characterEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {

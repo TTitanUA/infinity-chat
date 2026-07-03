@@ -25,20 +25,6 @@ export {
   profileFieldDefinitions,
   sortProfileFields,
 } from './story-character-profile-model';
-export type {
-  CharacterAgentProposal,
-  CharacterAgentProposalChange,
-  CharacterAgentProposalField,
-  CharacterProfileProposal,
-  CharacterProfileProposalChange,
-  CharacterProposalField,
-} from './story-character-profile-proposal-model';
-export {
-  applyCharacterAgentProposalChange,
-  applyCharacterProposalChange,
-  createCharacterAgentProposal,
-  createCharacterProfileProposal,
-} from './story-character-profile-proposal-model';
 
 export type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
 
@@ -98,16 +84,6 @@ export function upsertCharacter(
   }
 
   return [...characters, savedEntity];
-}
-
-export function createCharacterAssistantChatKey(sourceNodeId: string): string {
-  const normalized = sourceNodeId
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 86);
-
-  return `story-character-${normalized || 'entity'}`;
 }
 
 export function getErrorMessage(error: unknown): string {

@@ -4,7 +4,7 @@ import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-charac
 import type { StoryAttributeVisibilityMap, StoryEntityVisibility } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
-import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
+import type { StoryProfilePromptJsonValue } from '@shared/story-profile-field-prompts';
 import {
   extractAgeTokenFromAppearance,
   isKnownCharacterProfileFieldKey,
@@ -18,6 +18,40 @@ export type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 export type { CharacterProfileFieldKey } from './story-character-profile-primitives';
+
+// Ф7b: перенесено из снесённого entity-drawer-model.ts (тип используется живым createAssistantProfile
+// здесь же и в story-group-screen-model.ts/story-location-screen-model.ts — оба реализуют такой же
+// профиль для своей сущности, поэтому тип живёт в общем модуле, а не в модуле конкретного экрана).
+export type StoryCharacterAssistantAgentProfile = {
+  readonly boundariesText: string;
+  readonly displayName: string;
+  readonly enabled: boolean;
+  readonly goalsText: string;
+};
+
+export type StoryCharacterAssistantProfile = {
+  readonly agent?: StoryCharacterAssistantAgentProfile;
+  readonly description: string;
+  readonly fields: readonly StoryCharacterAssistantProfileField[];
+  readonly displayName: string;
+  readonly id: string;
+  readonly importance: string;
+  readonly name: string;
+  readonly profile: Readonly<Record<string, string>>;
+  readonly refSlug: string;
+  readonly visibility: string;
+};
+
+export type StoryCharacterAssistantProfileField = {
+  readonly description: string;
+  readonly fieldType?: string;
+  readonly genderScope?: string;
+  readonly includeInContext: boolean;
+  readonly key: string;
+  readonly promptHint: string;
+  readonly settings?: StoryProfilePromptJsonValue;
+  readonly valueFormat?: string;
+};
 
 export type CharacterGenderValue = 'Мужчина' | 'Женщина' | 'Оно';
 

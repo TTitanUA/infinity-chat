@@ -31,6 +31,7 @@ import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-p
 import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
 import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
 import { runBeliefsExtractOperation } from '@main/story/copilot-operations/beliefs-extract';
+import { runParametersPatchOperation } from '@main/story/copilot-operations/parameters-patch';
 import { recordCopilotTraceGraph } from '@main/story/copilot-trace';
 import type { StoryStageTrace } from '@main/story/story-llm-json';
 import { resolveStoryStageCall, type StoryStageCall } from '@main/story/story-stage-model-selection';
@@ -52,6 +53,7 @@ import {
   copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
+  copilotParametersPatchPayloadSchema,
   copilotProposalPayloadSchema,
   copilotProposalProvenanceSchema,
   copilotSceneProposePayloadSchema,
@@ -69,6 +71,12 @@ import {
 } from '@shared/story-stage-sampling';
 import { storySceneDraftPreparationInputSchema } from '@shared/story-scene-settings';
 import { storyCharacterAgentConfigSchema } from '@shared/story-character-agents';
+import {
+  createDefaultStoryParameters,
+  normalizeStoryParameters,
+  storyProjectDraftSettingsSchema,
+  type StoryParameters,
+} from '@shared/story-settings';
 
 // Соавтор: Ф4 построил хранение (треды/предложения, без LLM); Ф5 добавляет диспетчер+операции
 // (sendTurn), LLM-сводку закрытия треда (closeThread) и аппликатор для scene.propose + секции
@@ -633,7 +641,11 @@ async function runCopilotOperation(
     return runDraftExtractOperation(ctx);
   }
 
-  return runBeliefsExtractOperation(ctx);
+  if (operation === 'beliefs.extract') {
+    return runBeliefsExtractOperation(ctx);
+  }
+
+  return runParametersPatchOperation(ctx);
 }
 
 // История треда для промпта диспетчера/сводки закрытия: последние сообщения треда в
@@ -769,6 +781,10 @@ async function applyPendingProposal(
 
   if (row.kind === 'belief.author') {
     return applyBeliefAuthorProposal(storyCodex, row.project_id, payload);
+  }
+
+  if (row.kind === 'parameters.patch') {
+    return applyParametersPatchProposal(repositories, projects, row.project_id, payload);
   }
 
   throw new RangeError(`Неизвестный тип предложения: ${row.kind}.`);
@@ -1012,6 +1028,65 @@ async function applyBeliefAuthorProposal(
   return belief.holderEntityId;
 }
 
+// Ф7b: parameters.patch применяется ТЕМ ЖЕ сервисным методом, что канал
+// projects:updateStoryParameters — но тот канал ЗАМЕНЯЕТ parameters ЦЕЛИКОМ (полная перезапись
+// story.parameters, не мерж), поэтому мерж патча с ТЕКУЩИМИ параметрами проекта делаем здесь, ДО
+// вызова сервисного метода: скалярные поля — замена, genres/toneTags — замена массивом целиком
+// (та же семантика патча, что у клиентского снесённого applyStoryParametersPatch), genreDynamics —
+// мерж по-ключево (частичный патч дополняет, а не переписывает весь блок динамики).
+async function applyParametersPatchProposal(
+  repositories: Repositories,
+  projects: ProjectsService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string> {
+  const parsed = copilotParametersPatchPayloadSchema.parse(rawPayload);
+  const project = await repositories.projects.getProject(projectId);
+
+  if (project === null) {
+    throw new RangeError('Проект недоступен.');
+  }
+
+  const currentParameters = readCurrentStoryParameters(project.settings_json);
+  const patch = parsed.patch;
+  const mergedParameters = normalizeStoryParameters({
+    ...currentParameters,
+    ...patch,
+    ...(patch.genreDynamics === undefined
+      ? {}
+      : { genreDynamics: { ...currentParameters.genreDynamics, ...patch.genreDynamics } }),
+    ...(patch.genres === undefined ? {} : { genres: [...patch.genres] }),
+    ...(patch.toneTags === undefined ? {} : { toneTags: [...patch.toneTags] }),
+  });
+
+  const updated = await projects.updateStoryParameters({
+    projectId,
+    parameters: mergedParameters,
+  });
+
+  return updated.id;
+}
+
+// Копия узкого среза читателя параметров из copilot-operations/parameters-patch.ts (та же операция
+// читает settings_json.story.parameters ДО генерации патча) — здесь тот же путь нужен ПОСЛЕ, на
+// применении, чтобы смержить патч с актуальным состоянием проекта на момент apply (могло измениться
+// с момента, когда операция сформировала payload).
+function readCurrentStoryParameters(settingsJson: JsonValue): StoryParameters {
+  const settings = decodeJson<unknown>(settingsJson);
+  const storySettings = isRecord(settings) && isRecord(settings.story) ? settings.story : {};
+  const parsedSettings = storyProjectDraftSettingsSchema.safeParse(storySettings);
+
+  if (!parsedSettings.success || parsedSettings.data.parameters === undefined) {
+    return createDefaultStoryParameters();
+  }
+
+  return normalizeStoryParameters(parsedSettings.data.parameters);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function asStringRecord(value: JsonValue): Record<string, string> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return {};
@@ -1144,6 +1219,10 @@ function describeProposalForSummary(proposal: CopilotProposalRow): string {
     const parsed = copilotBeliefAuthorPayloadSchema.safeParse(payload);
 
     return parsed.success ? `убеждение ${parsed.data.holderEntityId}` : 'убеждение персонажа';
+  }
+
+  if (proposal.kind === 'parameters.patch') {
+    return 'параметры истории';
   }
 
   return proposal.kind;

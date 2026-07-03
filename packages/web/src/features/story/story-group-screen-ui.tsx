@@ -1,9 +1,8 @@
 import type { FormEventHandler, JSX } from 'react';
-import { Archive, Bot, Check, Eye, X } from 'lucide-react';
+import { Archive, Bot, Eye } from 'lucide-react';
 import type { StoryEntityVisibility } from '@shared/story-codex';
 import {
   Button,
-  IconButton,
   ModalBackdrop,
   ModalBody,
   ModalDialog,
@@ -11,7 +10,6 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
-import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
   describeVisibility,
@@ -19,55 +17,28 @@ import {
   type GroupEntity,
   type GroupForm,
   type GroupProfileFieldDefinition,
-  type GroupProfileProposal,
-  type GroupProfileProposalChange,
-  type GroupProposalField,
 } from './story-group-screen-model';
 
 export function StoryGroupScreenContent({
   activeProfileFieldDefinitions,
   entity,
   form,
-  onAllProposalChanges,
   onAttributesChange,
   onFormChange,
-  onProposalChangeStatus,
   onSubmit,
-  profileProposal,
   screenTitle,
 }: {
   readonly activeProfileFieldDefinitions: readonly GroupProfileFieldDefinition[];
   readonly entity: GroupEntity | null;
   readonly form: GroupForm;
-  readonly onAllProposalChanges: (accepted: boolean) => void;
   readonly onAttributesChange: (patch: Partial<GroupAttributesDraft>) => void;
   readonly onFormChange: (patch: Partial<GroupForm>) => void;
-  readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
-  readonly profileProposal: GroupProfileProposal | null;
   readonly screenTitle: string;
 }): JSX.Element {
-  function renderInlineProposal(field: GroupProposalField): JSX.Element | null {
-    const change = profileProposal?.changes.find((item) => item.field === field);
-
-    if (change === undefined) {
-      return null;
-    }
-
-    return <GroupInlineProposal change={change} onChangeStatus={onProposalChangeStatus} />;
-  }
-
   return (
     <main className={styles.layout}>
       <form className={styles.form} onSubmit={onSubmit}>
-        {profileProposal !== null ? (
-          <GroupProfileProposalPreview
-            onAllChangesStatus={onAllProposalChanges}
-            onChangeStatus={onProposalChangeStatus}
-            proposal={profileProposal}
-          />
-        ) : null}
-
         <section className={styles.block}>
           <header>
             <h2>Карточка</h2>
@@ -81,7 +52,6 @@ export function StoryGroupScreenContent({
                 onChange={(event) => onFormChange({ name: event.currentTarget.value })}
                 value={form.name}
               />
-              {renderInlineProposal('name')}
             </label>
           </div>
           <div className={styles.twoColumns}>
@@ -98,7 +68,6 @@ export function StoryGroupScreenContent({
                 <option value="user-visible">Видно пользователю</option>
                 <option value="private">Приватно</option>
               </select>
-              {renderInlineProposal('visibility')}
             </label>
           </div>
           <label className={styles.field}>
@@ -109,7 +78,6 @@ export function StoryGroupScreenContent({
               rows={5}
               value={form.summary}
             />
-            {renderInlineProposal('summary')}
           </label>
         </section>
 
@@ -135,7 +103,6 @@ export function StoryGroupScreenContent({
                 rows={field.rows ?? 2}
                 value={form.attributes[field.key] ?? ''}
               />
-              {renderInlineProposal(field.key)}
             </label>
           ))}
         </section>
@@ -235,107 +202,6 @@ export function GroupSummarySidebar({
         <p>{form.attributes.relations_summary || 'Связи пока не заданы.'}</p>
       </section>
     </aside>
-  );
-}
-
-export function GroupInlineProposal({
-  change,
-  onChangeStatus,
-}: {
-  readonly change: GroupProfileProposalChange;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-}): JSX.Element {
-  return (
-    <span className={proposalStyles.inlineProposal}>
-      <span>{change.nextValue}</span>
-      <button
-        aria-label={`Принять поле ${change.field}`}
-        onClick={() => onChangeStatus(change.id, true)}
-        type="button"
-      >
-        <Check size={14} aria-hidden="true" />
-      </button>
-      <button
-        aria-label={`Отклонить поле ${change.field}`}
-        onClick={() => onChangeStatus(change.id, false)}
-        type="button"
-      >
-        <X size={14} aria-hidden="true" />
-      </button>
-    </span>
-  );
-}
-
-export function GroupProfileProposalPreview({
-  onAllChangesStatus,
-  onChangeStatus,
-  proposal,
-}: {
-  readonly onAllChangesStatus: (accepted: boolean) => void;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly proposal: GroupProfileProposal;
-}): JSX.Element {
-  if (proposal.changes.length === 0) {
-    return (
-      <section
-        aria-label="Предложенные правки профиля группы"
-        className={proposalStyles.proposal}
-        role="region"
-      >
-        <p>Все предложенные правки разобраны.</p>
-      </section>
-    );
-  }
-
-  return (
-    <section
-      aria-label="Предложенные правки профиля группы"
-      className={proposalStyles.proposal}
-      role="region"
-    >
-      <header>
-        <div>
-          <span className={styles.kicker}>AI правка</span>
-          <h2>{proposal.summary}</h2>
-        </div>
-        <div className={proposalStyles.proposalActions}>
-          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
-            Отклонить
-          </Button>
-          <Button onClick={() => onAllChangesStatus(true)} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять
-          </Button>
-        </div>
-      </header>
-      <ol className={proposalStyles.proposalList}>
-        {proposal.changes.map((change) => (
-          <li key={change.id}>
-            <div>
-              <strong>{change.label}</strong>
-              <p>
-                <span>- {change.previousValue || 'пусто'}</span>
-                <span>+ {change.nextValue}</span>
-              </p>
-            </div>
-            <div className={proposalStyles.proposalFieldActions}>
-              <IconButton
-                label={`Отклонить поле ${change.field}`}
-                onClick={() => onChangeStatus(change.id, false)}
-              >
-                <X size={15} aria-hidden="true" />
-              </IconButton>
-              <IconButton
-                label={`Принять поле ${change.field}`}
-                onClick={() => onChangeStatus(change.id, true)}
-              >
-                <Check size={15} aria-hidden="true" />
-              </IconButton>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 

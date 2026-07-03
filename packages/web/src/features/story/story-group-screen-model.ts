@@ -1,7 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
-import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
-import type { GroupProfilePatchToolCall } from './story-group-assistant-tools';
+import type { StoryCharacterAssistantProfile } from './story-character-profile-model';
 
 export type GroupEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
@@ -37,21 +36,6 @@ export type GroupForm = {
   readonly summary: string;
   readonly visibility: StoryEntityVisibility;
 };
-
-export type GroupProfileProposal = {
-  readonly changes: readonly GroupProfileProposalChange[];
-  readonly summary: string;
-};
-
-export type GroupProfileProposalChange = {
-  readonly field: GroupProposalField;
-  readonly id: string;
-  readonly label: string;
-  readonly nextValue: string;
-  readonly previousValue: string;
-};
-
-export type GroupProposalField = 'name' | 'summary' | 'visibility' | GroupProfileFieldKey;
 
 const groupProfileFieldKeys = [
   'type',
@@ -183,86 +167,6 @@ export function createAssistantProfile(
   };
 }
 
-export function createGroupProfileProposal(
-  toolCall: GroupProfilePatchToolCall,
-  form: GroupForm,
-  profileDefinitions: readonly GroupProfileFieldDefinition[],
-): GroupProfileProposal | null {
-  const changes: GroupProfileProposalChange[] = [];
-  const patch = toolCall.patch;
-  const activeFieldKeys = profileDefinitions.map((field) => field.key);
-
-  addProposalChange(changes, {
-    field: 'name',
-    label: 'Название',
-    nextValue: patch.name,
-    previousValue: form.name,
-  });
-  addProposalChange(changes, {
-    field: 'summary',
-    label: 'Описание',
-    nextValue: patch.description,
-    previousValue: form.summary,
-  });
-  addProposalChange(changes, {
-    field: 'visibility',
-    label: 'Видимость',
-    nextValue: normalizeVisibilityPatch(patch.visibility),
-    previousValue: form.visibility,
-  });
-
-  if (patch.profile !== undefined) {
-    activeFieldKeys.forEach((fieldKey) => {
-      addProposalChange(changes, {
-        field: fieldKey,
-        label: fieldKey,
-        nextValue: getPatchProfileValue(patch.profile ?? {}, fieldKey),
-        previousValue: form.attributes[fieldKey] ?? '',
-      });
-    });
-  }
-
-  if (changes.length === 0) {
-    return null;
-  }
-
-  return {
-    changes,
-    summary: toolCall.summary,
-  };
-}
-
-export function applyGroupProposalChange(
-  form: GroupForm,
-  change: GroupProfileProposalChange,
-): GroupForm {
-  if (change.field === 'name') {
-    return { ...form, label: change.nextValue, name: change.nextValue };
-  }
-
-  if (change.field === 'summary') {
-    return { ...form, summary: change.nextValue };
-  }
-
-  if (change.field === 'visibility') {
-    const visibility = normalizeVisibilityPatch(change.nextValue);
-
-    return visibility === undefined ? form : { ...form, visibility };
-  }
-
-  if (isGroupProfileFieldKey(change.field)) {
-    return {
-      ...form,
-      attributes: {
-        ...form.attributes,
-        [change.field]: change.nextValue,
-      },
-    };
-  }
-
-  return form;
-}
-
 export function createGroupAttributes({
   draft,
   existingAttributes,
@@ -333,16 +237,6 @@ export function sortProfileFields(
     );
 }
 
-export function createGroupAssistantChatKey(groupId: string): string {
-  const normalized = groupId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return `story-group-${normalized || 'entity'}`;
-}
-
 export function describeVisibility(visibility: StoryEntityVisibility): string {
   switch (visibility) {
     case 'assistant-visible':
@@ -391,54 +285,6 @@ function normalizeGroupAttributes(value: JsonValue): GroupAttributesDraft {
   });
 
   return normalized;
-}
-
-function addProposalChange(
-  changes: GroupProfileProposalChange[],
-  {
-    field,
-    label,
-    nextValue,
-    previousValue,
-  }: {
-    readonly field: GroupProposalField;
-    readonly label: string;
-    readonly nextValue: string | undefined;
-    readonly previousValue: string;
-  },
-): void {
-  const normalizedNext = (nextValue ?? '').trim();
-
-  if (normalizedNext.length === 0 || normalizedNext === previousValue.trim()) {
-    return;
-  }
-
-  changes.push({
-    field,
-    id: `${field}-${changes.length}`,
-    label,
-    nextValue: normalizedNext,
-    previousValue,
-  });
-}
-
-function normalizeVisibilityPatch(value: string | undefined): StoryEntityVisibility | undefined {
-  if (value === 'assistant-visible' || value === 'user-visible' || value === 'private') {
-    return value;
-  }
-
-  return undefined;
-}
-
-function getPatchProfileValue(
-  profilePatch: Readonly<Record<string, string>>,
-  key: GroupProfileFieldKey,
-): string | undefined {
-  return profilePatch[key] ?? profilePatch[key.replace('_', '-')];
-}
-
-function isGroupProfileFieldKey(value: string): value is GroupProfileFieldKey {
-  return value.trim().length > 0;
 }
 
 function isKnownGroupProfileFieldKey(value: string): boolean {

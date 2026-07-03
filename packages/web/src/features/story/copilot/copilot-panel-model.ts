@@ -4,6 +4,7 @@ import {
   copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
+  copilotParametersPatchPayloadSchema,
   copilotSceneProposePayloadSchema,
 } from '@shared/story-copilot';
 import type {
@@ -121,6 +122,7 @@ const proposalKindLabels: Record<CopilotProposalKind, string> = {
   'scene.propose': 'Черновик сцены',
   'draft.patch': 'Правка черновика',
   'belief.author': 'Убеждение персонажа',
+  'parameters.patch': 'Параметры истории',
 };
 
 const ENTITY_PATCH_ATTRIBUTE_LIMIT = 6;
@@ -227,22 +229,47 @@ export function describeCopilotProposal(
     return { ...base, title: kindLabel, lines: [data.summary] };
   }
 
-  const parsed = copilotBeliefAuthorPayloadSchema.safeParse(proposal.payload);
+  if (proposal.kind === 'belief.author') {
+    const parsed = copilotBeliefAuthorPayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const holderLabel = entityLabelById.get(data.holderEntityId) ?? data.holderEntityId;
+    const targetLabel = entityLabelById.get(data.targetEntityId) ?? data.targetEntityId;
+    const lines = [
+      `${holderLabel} → ${targetLabel}`,
+      data.belief,
+      ...(data.aboutAttribute === undefined ? [] : [`Атрибут: ${data.aboutAttribute}`]),
+    ];
+
+    return { ...base, title: `Убеждение: ${holderLabel}`, lines };
+  }
+
+  const parsed = copilotParametersPatchPayloadSchema.safeParse(proposal.payload);
 
   if (!parsed.success) {
     return { ...base, title: kindLabel, lines: [] };
   }
 
   const { data } = parsed;
-  const holderLabel = entityLabelById.get(data.holderEntityId) ?? data.holderEntityId;
-  const targetLabel = entityLabelById.get(data.targetEntityId) ?? data.targetEntityId;
+  const { genreDynamics, ...scalarPatch } = data.patch;
   const lines = [
-    `${holderLabel} → ${targetLabel}`,
-    data.belief,
-    ...(data.aboutAttribute === undefined ? [] : [`Атрибут: ${data.aboutAttribute}`]),
+    ...Object.entries(scalarPatch).map(([key, value]) =>
+      Array.isArray(value) ? `${key}: ${value.join(', ')}` : `${key}: ${value}`,
+    ),
+    ...(genreDynamics === undefined
+      ? []
+      : [
+          `genreDynamics: ${Object.entries(genreDynamics)
+            .map(([key, value]) => `${key} = ${value}`)
+            .join('; ')}`,
+        ]),
   ];
 
-  return { ...base, title: `Убеждение: ${holderLabel}`, lines };
+  return { ...base, title: 'Параметры', lines };
 }
 
 /**

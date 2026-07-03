@@ -630,8 +630,35 @@ function createProjectsServiceMock(overrides: { readonly title?: string } = {}) 
       lastOpenedAt: null,
     }),
   );
+  // Ф7b: аппликатор parameters.patch зовёт ТОЛЬКО этот метод (тот же канал, что
+  // projects:updateStoryParameters) — параметры уже смержены на аппликаторе ДО вызова, мок просто
+  // эхом возвращает то, что пришло, как реальный канал сохранил бы.
+  const updateStoryParameters = vi.fn(
+    async (input: { projectId: string; parameters: unknown }) => ({
+      id: input.projectId,
+      type: 'interactive-story' as const,
+      title: overrides.title ?? 'Тихий город',
+      language: 'ru',
+      nsfw: false,
+      tags: [],
+      status: 'active' as const,
+      providerId: 'provider-1',
+      chatModelId: 'chat-model-1',
+      embeddingModelId: null,
+      rerankerModelId: null,
+      storySetup: {
+        setupPhase: 'drafting' as const,
+        templateId: 'slice-of-life' as const,
+        draftMarkdown: '',
+        parameters: input.parameters,
+      },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      lastOpenedAt: null,
+    }),
+  );
 
-  return { updateStoryDraft } as unknown as ProjectsService;
+  return { updateStoryDraft, updateStoryParameters } as unknown as ProjectsService;
 }
 
 function createStoryScenesServiceMock() {
@@ -1398,6 +1425,151 @@ describe('copilot service', () => {
 
       expect(second.result.entityId).toBe('character-anna');
       expect(storyCodex.authorCharacterBelief).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('applyProposal — parameters.patch (Ф7b)', () => {
+    it('merges the patch with the current project parameters (existing genre kept, patched field replaced)', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'parameters.patch',
+            payload_json: {
+              patch: { pace: 'Быстрый', rating: 'mature' },
+              summary: 'Настройка параметров: ускорить темп.',
+            },
+          }),
+        ],
+      ]);
+      const project = projectRow({
+        settings_json: {
+          story: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: '',
+            parameters: {
+              genres: ['Драма'],
+              toneTags: ['Тёплый'],
+              pace: 'Размеренный',
+              perspective: 'third-person-limited',
+              detailLevel: 'balanced',
+              agencyMode: 'hybrid',
+              rating: 'teen',
+              genreDynamics: {
+                baseline: 'Существующий базовый режим.',
+                latentLayer: '',
+                escalationTriggers: '',
+                deescalationTriggers: '',
+                upperBound: '',
+                narratorRule: '',
+              },
+              notes: '',
+            },
+          },
+        },
+      });
+      const { repositories } = createRepositoriesMock({ proposals, project });
+      const projects = createProjectsServiceMock();
+      const service = createCopilotServiceForTest({ repositories, projects });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(projects.updateStoryParameters).toHaveBeenCalledWith({
+        projectId: 'story-project-1',
+        // Существующий жанр «Драма» остался (патч его не трогал), pace/rating заменены патчем,
+        // genreDynamics.baseline остался нетронутым (частичный патч не задевал его).
+        parameters: expect.objectContaining({
+          genres: ['Драма'],
+          pace: 'Быстрый',
+          rating: 'mature',
+          genreDynamics: expect.objectContaining({
+            baseline: 'Существующий базовый режим.',
+          }),
+        }),
+      });
+      expect(result.result.entityId).toBe('story-project-1');
+      expect(result.proposal.status).toBe('accepted');
+    });
+
+    it('merges genreDynamics by key instead of replacing the whole block', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'parameters.patch',
+            payload_json: {
+              patch: { genreDynamics: { narratorRule: 'Новое правило рассказчика.' } },
+              summary: 'Настройка параметров: правило рассказчика.',
+            },
+          }),
+        ],
+      ]);
+      const project = projectRow({
+        settings_json: {
+          story: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: '',
+            parameters: {
+              genreDynamics: {
+                baseline: 'Существующий базовый режим.',
+                latentLayer: 'Существующий скрытый слой.',
+                escalationTriggers: '',
+                deescalationTriggers: '',
+                upperBound: '',
+                narratorRule: 'Старое правило.',
+              },
+            },
+          },
+        },
+      });
+      const { repositories } = createRepositoriesMock({ proposals, project });
+      const projects = createProjectsServiceMock();
+      const service = createCopilotServiceForTest({ repositories, projects });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+
+      expect(projects.updateStoryParameters).toHaveBeenCalledWith({
+        projectId: 'story-project-1',
+        parameters: expect.objectContaining({
+          genreDynamics: expect.objectContaining({
+            baseline: 'Существующий базовый режим.',
+            latentLayer: 'Существующий скрытый слой.',
+            narratorRule: 'Новое правило рассказчика.',
+          }),
+        }),
+      });
+    });
+
+    it('is idempotent on re-apply (no second updateStoryParameters call)', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'parameters.patch',
+            payload_json: {
+              patch: { pace: 'Быстрый' },
+              summary: 'Настройка параметров: ускорить темп.',
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const projects = createProjectsServiceMock();
+      const service = createCopilotServiceForTest({ repositories, projects });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+      const second = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(second.result.entityId).toBe('story-project-1');
+      expect(projects.updateStoryParameters).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -2,49 +2,28 @@ import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import {
   Archive,
   ArrowLeft,
-  Bot,
   BookOpen,
   Save,
   SlidersHorizontal,
+  Sparkles,
   UserRound,
   Users,
 } from 'lucide-react';
-import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryCharacterScreen.module.css';
-import type {
-  CharacterAgentPatchToolCall,
-  CharacterBeliefPatchToolCall,
-  CharacterProfilePatchToolCall,
-} from './story-character-assistant-tools';
-import {
-  createCharacterBeliefProposal,
-  type CharacterBeliefProposal,
-} from './story-character-belief-proposal-model';
 import {
   buildStoryCharacterPerspectives,
   type PerspectiveState,
 } from './story-character-perspectives-model';
+import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
 import {
-  CharacterBeliefProposalBanner,
-  DeleteCharacterDialog,
-  StoryCharacterScreenContent,
-} from './story-character-screen-ui';
-import {
-  applyCharacterAgentProposalChange,
-  applyCharacterProposalChange,
   createActiveProfileFieldDefinitions,
   createAgentConfig,
-  createAssistantProfile,
-  createCharacterAgentProposal,
-  createCharacterAssistantChatKey,
   createCharacterAttributes,
   createCharacterForm,
-  createCharacterProfileProposal,
   createRelationRows,
   findCharacterEntity,
   filterProfileFieldDefinitionsByGender,
@@ -55,12 +34,9 @@ import {
   upsertCharacter,
   type CharacterAgent,
   type CharacterAgentDraft,
-  type CharacterAgentProposal,
-  type CharacterAgentProposalChange,
   type CharacterAttributesDraft,
   type CharacterEntity,
   type CharacterForm,
-  type CharacterProfileProposal,
   type ProfileFieldSchema,
   type StoryRelation,
 } from './story-character-screen-model';
@@ -85,9 +61,6 @@ export function StoryCharacterScreen({
   onOpenWiki,
   projectId,
 }: StoryCharacterScreenProps): JSX.Element {
-  const activeOverlay = useUiStore(selectActiveOverlay);
-  const closeOverlay = useUiStore((state) => state.closeOverlay);
-  const openOverlay = useUiStore((state) => state.openOverlay);
   const [agent, setAgent] = useState<CharacterAgent | null>(null);
   const [agentTouched, setAgentTouched] = useState(false);
   // Все сущности проекта (любого типа, включая архивные) — для резолва меток в «Перспективах» и
@@ -99,10 +72,6 @@ export function StoryCharacterScreen({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
-  const [agentProposal, setAgentProposal] = useState<CharacterAgentProposal | null>(null);
-  const [profileProposal, setProfileProposal] = useState<CharacterProfileProposal | null>(null);
-  const [beliefProposal, setBeliefProposal] = useState<CharacterBeliefProposal | null>(null);
-  const [beliefError, setBeliefError] = useState('');
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
   const [perspectiveStates, setPerspectiveStates] = useState<readonly PerspectiveState[]>([]);
@@ -122,11 +91,6 @@ export function StoryCharacterScreen({
   );
   const title = form?.name.trim() || form?.label.trim() || 'Персонаж';
   const screenTitle = 'Редактор персонажа';
-  const assistantOpen = activeOverlay === 'storyCharacterAssistant';
-  const assistantChatKey = useMemo(
-    () => createCharacterAssistantChatKey(sourceNodeId),
-    [sourceNodeId],
-  );
   const activeProfileFieldDefinitions = useMemo(
     () => createActiveProfileFieldDefinitions(profileFields),
     [profileFields],
@@ -149,18 +113,6 @@ export function StoryCharacterScreen({
             form.attributes.gender,
           ),
     [activeProfileFieldDefinitions, form],
-  );
-  const assistantProfile = useMemo(
-    () =>
-      form === null
-        ? null
-        : createAssistantProfile(
-            form,
-            sourceNodeId,
-            entity?.refSlug ?? 'UNRESOLVED_REF',
-            visibleProfileFieldDefinitions,
-          ),
-    [entity?.refSlug, form, sourceNodeId, visibleProfileFieldDefinitions],
   );
 
   useEffect(() => {
@@ -236,10 +188,6 @@ export function StoryCharacterScreen({
         setPerspectiveStates(loadedPerspectives);
         setForm(createCharacterForm(loadedEntity, loadedAgent));
         setProfileFields(sortProfileFields(loadedProfileFields));
-        setAgentProposal(null);
-        setProfileProposal(null);
-        setBeliefProposal(null);
-        setBeliefError('');
         setProject(loadedProject);
         setRelations(loadedRelations);
         setLoadStatus('loaded');
@@ -256,25 +204,6 @@ export function StoryCharacterScreen({
       cancelled = true;
     };
   }, [characterId, projectId]);
-
-  useEffect(() => {
-    return () => {
-      if (useUiStore.getState().activeOverlay === 'storyCharacterAssistant') {
-        useUiStore.getState().closeOverlay();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (
-      (loadStatus === 'template-required' ||
-        loadStatus === 'not-found' ||
-        loadStatus === 'error') &&
-      assistantOpen
-    ) {
-      closeOverlay();
-    }
-  }, [assistantOpen, closeOverlay, loadStatus]);
 
   async function handleSaveCharacter(): Promise<void> {
     if (form === null || loadStatus !== 'loaded' || saveStatus === 'saving') {
@@ -348,20 +277,15 @@ export function StoryCharacterScreen({
   }
 
   function handleBack(): void {
-    if (assistantOpen) {
-      closeOverlay();
-    }
-
     void onBackToProject();
   }
 
-  function handleAssistantToggle(): void {
-    if (assistantOpen) {
-      closeOverlay();
-      return;
-    }
-
-    openOverlay('storyCharacterAssistant');
+  function handleDiscussWithCopilot(): void {
+    openCopilotPanel({
+      scope: { type: 'entity', id: characterId },
+      threadTitle: `Обсудить: ${title}`,
+      prompt: `Обсудим персонажа «${title}».`,
+    });
   }
 
   function handleOpenProfileFields(): void {
@@ -406,10 +330,6 @@ export function StoryCharacterScreen({
         id: entity.id,
       });
 
-      if (assistantOpen) {
-        closeOverlay();
-      }
-
       setDeleteConfirmOpen(false);
       setDeleteStatus('idle');
       await onBackToProject();
@@ -417,193 +337,6 @@ export function StoryCharacterScreen({
       setDeleteErrorMessage(getDeleteErrorMessage(error));
       setDeleteStatus('error');
     }
-  }
-
-  function handleProfileProposal(toolCall: CharacterProfilePatchToolCall): boolean {
-    if (form === null) {
-      return false;
-    }
-
-    const nextProposal = createCharacterProfileProposal(
-      toolCall,
-      form,
-      visibleProfileFieldDefinitions,
-    );
-
-    if (nextProposal !== null) {
-      setProfileProposal(nextProposal);
-      return true;
-    }
-
-    return false;
-  }
-
-  function handleAgentProposal(toolCall: CharacterAgentPatchToolCall): boolean {
-    if (form === null) {
-      return false;
-    }
-
-    const nextProposal = createCharacterAgentProposal(toolCall, form);
-
-    if (nextProposal !== null) {
-      setAgentProposal(nextProposal);
-      return true;
-    }
-
-    return false;
-  }
-
-  function handleBeliefProposal(toolCall: CharacterBeliefPatchToolCall): boolean {
-    // Holder — это редактируемая сущность кодекса. Цель резолвим среди всех сущностей проекта
-    // (любого типа), кроме самого holder'а.
-    if (entity === null) {
-      return false;
-    }
-
-    const nextProposal = createCharacterBeliefProposal(
-      toolCall,
-      allEntities
-        .filter((candidate) => candidate.id !== entity.id)
-        .map((candidate) => ({
-          id: candidate.id,
-          label: candidate.label,
-          refSlug: candidate.refSlug,
-          name: candidate.name ?? null,
-          attributes: candidate.attributes,
-        })),
-    );
-
-    if (nextProposal !== null) {
-      setBeliefError('');
-      setBeliefProposal(nextProposal);
-      return true;
-    }
-
-    return false;
-  }
-
-  async function reloadPerspectives(): Promise<void> {
-    try {
-      setPerspectiveStates(
-        await window.infinity.storyCodex.listEntityPerspectives({ projectId, entityId: characterId }),
-      );
-    } catch {
-      // Перспективы — вспомогательная панель; молча оставляем прежние при сбое перезагрузки.
-    }
-  }
-
-  async function handleApplyBelief(accepted: boolean): Promise<void> {
-    const proposal = beliefProposal;
-
-    if (proposal === null || entity === null) {
-      setBeliefProposal(null);
-      return;
-    }
-
-    if (!accepted) {
-      setBeliefProposal(null);
-      setBeliefError('');
-      return;
-    }
-
-    try {
-      await window.infinity.storyCodex.authorCharacterBelief({
-        projectId,
-        holderEntityId: entity.id,
-        targetEntityId: proposal.targetEntityId,
-        aboutAttribute: proposal.aboutAttribute,
-        summary: proposal.belief,
-        confidence: proposal.confidence,
-      });
-      setBeliefProposal(null);
-      setBeliefError('');
-      await reloadPerspectives();
-    } catch {
-      setBeliefError('Не удалось сохранить убеждение.');
-    }
-  }
-
-  function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
-    setProfileProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      const change = currentProposal.changes.find((item) => item.id === changeId);
-
-      if (change !== undefined && accepted) {
-        setForm((currentForm) =>
-          currentForm === null ? currentForm : applyCharacterProposalChange(currentForm, change),
-        );
-        setSaveErrorMessage('');
-        setSaveStatus('idle');
-      }
-
-      const nextChanges = currentProposal.changes.filter((item) => item.id !== changeId);
-
-      return nextChanges.length > 0 ? { ...currentProposal, changes: nextChanges } : null;
-    });
-  }
-
-  function handleAllProposalChanges(accepted: boolean): void {
-    setProfileProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      if (accepted) {
-        setForm((currentForm) =>
-          currentForm === null
-            ? currentForm
-            : currentProposal.changes.reduce(applyCharacterProposalChange, currentForm),
-        );
-        setSaveErrorMessage('');
-        setSaveStatus('idle');
-      }
-
-      return null;
-    });
-  }
-
-  function handleAgentProposalChangeStatus(changeId: string, accepted: boolean): void {
-    setAgentProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      const change = currentProposal.changes.find((item) => item.id === changeId);
-
-      if (change !== undefined && accepted) {
-        applyAgentProposalChange(change);
-      }
-
-      const nextChanges = currentProposal.changes.filter((item) => item.id !== changeId);
-
-      return nextChanges.length > 0 ? { ...currentProposal, changes: nextChanges } : null;
-    });
-  }
-
-  function handleAllAgentProposalChanges(accepted: boolean): void {
-    setAgentProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      if (accepted) {
-        currentProposal.changes.forEach((change) => applyAgentProposalChange(change));
-      }
-
-      return null;
-    });
-  }
-
-  function applyAgentProposalChange(change: CharacterAgentProposalChange): void {
-    setForm((currentForm) =>
-      currentForm === null ? currentForm : applyCharacterAgentProposalChange(currentForm, change),
-    );
-    setAgentTouched(true);
-    setSaveErrorMessage('');
-    setSaveStatus('idle');
   }
 
   function updateForm(patch: Partial<CharacterForm>): void {
@@ -694,12 +427,11 @@ export function StoryCharacterScreen({
             <Users size={17} aria-hidden="true" />
           </IconButton>
           <IconButton
-            aria-expanded={assistantOpen}
             disabled={loadStatus !== 'loaded'}
-            label="AI ассистент"
-            onClick={handleAssistantToggle}
+            label="Обсудить с соавтором"
+            onClick={handleDiscussWithCopilot}
           >
-            <Bot size={17} aria-hidden="true" />
+            <Sparkles size={17} aria-hidden="true" />
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
@@ -746,33 +478,7 @@ export function StoryCharacterScreen({
         </p>
       ) : null}
 
-      {beliefProposal !== null ? (
-        <CharacterBeliefProposalBanner
-          errorMessage={beliefError}
-          onResolve={(accepted) => void handleApplyBelief(accepted)}
-          proposal={beliefProposal}
-        />
-      ) : null}
-
       {renderContent()}
-
-      {assistantOpen && loadStatus === 'loaded' && project !== null && assistantProfile !== null ? (
-        <StoryCharacterAssistantDrawer
-          characterId={sourceNodeId}
-          chatKey={assistantChatKey}
-          onClose={closeOverlay}
-          onAgentProposal={(toolCall) => handleAgentProposal(toolCall)}
-          onBeliefProposal={(toolCall) =>
-            handleBeliefProposal(toolCall as CharacterBeliefPatchToolCall)
-          }
-          onProfileProposal={(toolCall) =>
-            handleProfileProposal(toolCall as CharacterProfilePatchToolCall)
-          }
-          profile={assistantProfile}
-          project={project}
-          projectId={projectId}
-        />
-      ) : null}
       {deleteConfirmOpen ? (
         <DeleteCharacterDialog
           characterTitle={title}
@@ -805,20 +511,14 @@ export function StoryCharacterScreen({
     return (
       <StoryCharacterScreenContent
         activeProfileFieldDefinitions={visibleProfileFieldDefinitions}
-        agentProposal={agentProposal}
         form={form}
         isCodexEntity={entity !== null}
         onAgentChange={updateAgent}
-        onAgentProposalChangeStatus={handleAgentProposalChangeStatus}
-        onAllAgentProposalChanges={handleAllAgentProposalChanges}
-        onAllProposalChanges={handleAllProposalChanges}
         onAttributesChange={updateAttributes}
         onFieldVisibilityChange={updateFieldVisibility}
         onFormChange={updateForm}
-        onProposalChangeStatus={handleProposalChangeStatus}
         onSubmit={handleSubmit}
         perspectives={perspectives}
-        profileProposal={profileProposal}
         relationRows={relationRows}
         screenTitle={screenTitle}
       />

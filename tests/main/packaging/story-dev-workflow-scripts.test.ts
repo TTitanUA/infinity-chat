@@ -122,21 +122,11 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-debug-display.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-codex-drawer-dialogs.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-codex-drawer-model.test.ts');
-    expect(storyTestSuites.app).toContain(
-      'tests/app/story-character-assistant-drawer-model.test.ts',
-    );
-    expect(storyTestSuites.app).toContain('tests/app/story-character-assistant-drawer-ui.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-character-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-character-screen-ui.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-group-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-location-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-parameters-screen-model.test.ts');
-    expect(storyTestSuites.app).toContain(
-      'tests/app/story-parameters-assistant-drawer-model.test.ts',
-    );
-    expect(storyTestSuites.app).toContain(
-      'tests/app/story-parameters-assistant-drawer-ui.test.tsx',
-    );
     expect(storyTestSuites.app).toContain('tests/app/story-relation-screen-model.test.ts');
     expect(storyTestSuites.app).toContain(
       'tests/app/story-project-hub-manual-create-actions.test.ts',

@@ -7,8 +7,6 @@ import {
   createGroupForm,
   profileFieldDefinitions,
   type GroupEntity,
-  type GroupProfileProposal,
-  type GroupProfileProposalChange,
 } from '@features/story/story-group-screen-model';
 
 const timestamp = '2026-06-08T13:00:00.000Z';
@@ -38,11 +36,9 @@ describe('story group screen UI', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('renders loaded content and emits form, attribute and proposal callbacks', () => {
-    const onAllProposalChanges = vi.fn();
+  it('renders loaded content and emits form and attribute callbacks', () => {
     const onAttributesChange = vi.fn();
     const onFormChange = vi.fn();
-    const onProposalChangeStatus = vi.fn();
     const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
     });
@@ -65,12 +61,9 @@ describe('story group screen UI', () => {
         activeProfileFieldDefinitions={[profileFieldDefinitions[2]!]}
         entity={groupEntity()}
         form={form}
-        onAllProposalChanges={onAllProposalChanges}
         onAttributesChange={onAttributesChange}
         onFormChange={onFormChange}
-        onProposalChangeStatus={onProposalChangeStatus}
         onSubmit={onSubmit}
-        profileProposal={profileProposal()}
         screenTitle="Редактор группы"
       />,
     );
@@ -92,63 +85,29 @@ describe('story group screen UI', () => {
     fireEvent.change(screen.getByLabelText('role'), {
       target: { value: 'давят на Анну' },
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле name' })[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
     fireEvent.submit(screen.getByRole('main').querySelector('form')!);
 
     expect(onFormChange).toHaveBeenCalledWith({ name: 'Соседи Анны' });
     expect(onAttributesChange).toHaveBeenCalledWith({ role: 'давят на Анну' });
-    expect(onProposalChangeStatus).toHaveBeenCalledWith('name-0', true);
-    expect(onAllProposalChanges).toHaveBeenCalledWith(false);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('renders an empty proposal state after all changes are handled', () => {
+  it('renders the candidate-card source label when the entity is not yet in the codex', () => {
     render(
       <StoryGroupScreenContent
         activeProfileFieldDefinitions={[profileFieldDefinitions[2]!]}
         entity={null}
         form={createGroupForm(groupEntity())}
-        onAllProposalChanges={vi.fn()}
         onAttributesChange={vi.fn()}
         onFormChange={vi.fn()}
-        onProposalChangeStatus={vi.fn()}
         onSubmit={vi.fn()}
-        profileProposal={{ changes: [], summary: 'Нет правок.' }}
         screenTitle="Редактор группы"
       />,
     );
 
-    expect(screen.getByText('Все предложенные правки разобраны.')).toBeInTheDocument();
     expect(screen.getByText('кандидат карты')).toBeInTheDocument();
   });
 });
-
-function profileProposal(): GroupProfileProposal {
-  return {
-    summary: 'Уточнить группу.',
-    changes: [
-      proposalChange(),
-      {
-        field: 'role',
-        id: 'role-1',
-        label: 'role',
-        nextValue: 'давят на Анну',
-        previousValue: 'давление деревни',
-      },
-    ],
-  };
-}
-
-function proposalChange(): GroupProfileProposalChange {
-  return {
-    field: 'name',
-    id: 'name-0',
-    label: 'Название',
-    nextValue: 'Соседи Анны',
-    previousValue: 'Соседи у дороги',
-  };
-}
 
 function groupEntity(overrides: Partial<GroupEntity> = {}): GroupEntity {
   return {

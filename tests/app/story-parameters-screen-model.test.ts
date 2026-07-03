@@ -5,7 +5,6 @@ import {
 } from '@shared/story-settings';
 import {
   applyPresetToParameters,
-  createParametersProposalRows,
   createStoryParametersSummaryRows,
   filterOptionsForProject,
   findMatchingPresetId,
@@ -47,7 +46,7 @@ describe('story parameters screen model', () => {
     ]);
   });
 
-  it('creates summary and proposal rows with screen labels', () => {
+  it('creates summary rows with screen labels', () => {
     const previous = createDefaultStoryParameters();
     const next: StoryParameters = {
       ...previous,
@@ -78,20 +77,6 @@ describe('story parameters screen model', () => {
     expect(formatGenreDynamicsSummary({ ...next.genreDynamics, baseline: '' })).toBe(
       'мистика подъезда',
     );
-
-    const proposalRows = createParametersProposalRows(previous, next);
-
-    expect(proposalRows).toEqual(
-      expect.arrayContaining([
-        { after: 'Фэнтези, Драма', before: 'Слайс-оф-лайф', label: 'Жанры' },
-        { after: 'Быстрый', before: 'Размеренный', label: 'Темп' },
-        { after: 'Взрослый', before: 'Подростковый', label: 'Возрастная рамка' },
-        { after: 'Не перегонять историю в экшен.', before: 'Пусто', label: 'Заметки' },
-      ]),
-    );
-    expect(createParametersProposalRows(previous, previous)).toEqual([
-      { after: 'Без изменений', before: 'Без изменений', label: 'Параметры' },
-    ]);
   });
 
   it('normalizes project parameters and save errors without React state', () => {

@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
-  applyCharacterProposalChange,
   createAssistantProfile,
   createCharacterForm,
-  createCharacterProfileProposal,
   createRelationRows,
   profileFieldDefinitions,
 } from '@features/story/story-character-screen-model';
@@ -61,94 +59,6 @@ describe('story character screen model', () => {
         goalsText: 'Проверить героя\nСохранить тайну',
       },
     });
-  });
-
-  it('turns assistant profile patches into accept/reject changes without duplicating age in appearance', () => {
-    const form = createCharacterForm(
-      characterEntity({
-        attributes: {
-          appearance: 'темные волосы',
-          name: 'Анна',
-        },
-      }),
-      null,
-    );
-
-    const proposal = createCharacterProfileProposal(
-      {
-        patch: {
-          profile: {
-            appearance: '30 лет; темные волосы; шрам на щеке',
-          },
-        },
-        summary: 'Уточнить возраст и внешность.',
-      },
-      form,
-      profileFieldDefinitions,
-    );
-
-    expect(proposal?.changes).toEqual([
-      expect.objectContaining({
-        field: 'age',
-        nextValue: '30 лет',
-        previousValue: '',
-      }),
-      expect.objectContaining({
-        field: 'appearance',
-        nextValue: 'темные волосы; шрам на щеке',
-        previousValue: 'темные волосы',
-      }),
-    ]);
-
-    const nextForm = proposal!.changes.reduce(applyCharacterProposalChange, form);
-
-    expect(nextForm.attributes.age).toBe('30 лет');
-    expect(nextForm.attributes.appearance).toBe('темные волосы; шрам на щеке');
-  });
-
-  it('proposes per-field visibility changes (Ф6) and applies them to the visibility map', () => {
-    const form = createCharacterForm(
-      characterEntity({ attributes: { name: 'Анна', appearance: 'темные волосы' } }),
-      null,
-    );
-
-    const proposal = createCharacterProfileProposal(
-      {
-        patch: { fieldVisibility: { appearance: 'private' } },
-        summary: 'Скрыть внешность как секрет.',
-      },
-      form,
-      profileFieldDefinitions,
-    );
-
-    expect(proposal?.changes).toEqual([
-      expect.objectContaining({
-        field: 'appearance',
-        id: 'appearance:visibility',
-        kind: 'visibility',
-        nextValue: 'private',
-        previousValue: 'public',
-      }),
-    ]);
-
-    const nextForm = proposal!.changes.reduce(applyCharacterProposalChange, form);
-
-    expect(nextForm.attributeVisibility.appearance).toBe('private');
-    // Значение поля не тронуто — менялась только видимость.
-    expect(nextForm.attributes.appearance).toBe('темные волосы');
-  });
-
-  it('drops a per-field visibility patch that matches the current resolved visibility', () => {
-    const form = createCharacterForm(characterEntity({ attributes: { name: 'Анна' } }), null);
-
-    // goals по умолчанию private → предложение private не создаёт изменения.
-    const proposal = createCharacterProfileProposal(
-      { patch: { fieldVisibility: { goals: 'private' } }, summary: 'Без изменений.' },
-      form,
-      profileFieldDefinitions,
-    );
-
-    expect(proposal).toBeNull();
   });
 
   it('uses narrative names in the character assistant profile identity', () => {

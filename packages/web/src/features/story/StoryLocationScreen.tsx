@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { Archive, ArrowLeft, Bot, MapPin, Save, SlidersHorizontal } from 'lucide-react';
-import { selectActiveOverlay, useUiStore } from '@app/state';
+import { Archive, ArrowLeft, MapPin, Save, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryCharacterScreen.module.css';
-import type { LocationProfilePatchToolCall } from './story-location-assistant-tools';
 import { DeleteLocationDialog, StoryLocationScreenContent } from './story-location-screen-ui';
 import {
-  applyLocationProposalChange,
   createActiveProfileFieldDefinitions,
-  createAssistantProfile,
-  createLocationAssistantChatKey,
   createLocationAttributes,
   createLocationForm,
-  createLocationProfileProposal,
   findLocationEntity,
   getErrorMessage,
   getSourceNodeId,
@@ -21,8 +15,6 @@ import {
   type LocationAttributesDraft,
   type LocationEntity,
   type LocationForm,
-  type LocationProfileProposal,
-  type LocationProfileProposalChange,
   type ProfileFieldSchema,
   type StoryProject,
 } from './story-location-screen-model';
@@ -44,9 +36,7 @@ export function StoryLocationScreen({
   onOpenProfileFields,
   projectId,
 }: StoryLocationScreenProps): JSX.Element {
-  const activeOverlay = useUiStore(selectActiveOverlay);
-  const closeOverlay = useUiStore((state) => state.closeOverlay);
-  const openOverlay = useUiStore((state) => state.openOverlay);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [entity, setEntity] = useState<LocationEntity | null>(null);
   const [form, setForm] = useState<LocationForm | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -54,33 +44,15 @@ export function StoryLocationScreen({
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
-  const [profileProposal, setProfileProposal] = useState<LocationProfileProposal | null>(null);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const sourceNodeId = getSourceNodeId(entity?.attributes) ?? locationId;
   const title = form?.name.trim() || form?.label.trim() || 'Локация';
   const screenTitle = 'Редактор локации';
-  const assistantOpen = activeOverlay === 'storyLocationAssistant';
-  const assistantChatKey = useMemo(
-    () => createLocationAssistantChatKey(sourceNodeId),
-    [sourceNodeId],
-  );
   const activeProfileFieldDefinitions = useMemo(
     () => createActiveProfileFieldDefinitions(profileFields),
     [profileFields],
-  );
-  const assistantProfile = useMemo(
-    () =>
-      form === null
-        ? null
-        : createAssistantProfile(
-            form,
-            sourceNodeId,
-            entity?.refSlug ?? 'UNRESOLVED_REF',
-            activeProfileFieldDefinitions,
-          ),
-    [activeProfileFieldDefinitions, entity?.refSlug, form, sourceNodeId],
   );
 
   useEffect(() => {
@@ -124,7 +96,6 @@ export function StoryLocationScreen({
         setEntity(loadedEntity);
         setForm(createLocationForm(loadedEntity));
         setProfileFields(sortProfileFields(loadedProfileFields));
-        setProfileProposal(null);
         setProject(loadedProject);
         setLoadStatus('loaded');
       } catch {
@@ -140,25 +111,6 @@ export function StoryLocationScreen({
       cancelled = true;
     };
   }, [locationId, projectId]);
-
-  useEffect(() => {
-    return () => {
-      if (useUiStore.getState().activeOverlay === 'storyLocationAssistant') {
-        useUiStore.getState().closeOverlay();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (
-      (loadStatus === 'template-required' ||
-        loadStatus === 'not-found' ||
-        loadStatus === 'error') &&
-      assistantOpen
-    ) {
-      closeOverlay();
-    }
-  }, [assistantOpen, closeOverlay, loadStatus]);
 
   async function handleSaveLocation(): Promise<void> {
     if (form === null || loadStatus !== 'loaded' || saveStatus === 'saving') {
@@ -217,20 +169,15 @@ export function StoryLocationScreen({
   }
 
   function handleBack(): void {
-    if (assistantOpen) {
-      closeOverlay();
-    }
-
     void onBackToProject();
   }
 
-  function handleAssistantToggle(): void {
-    if (assistantOpen) {
-      closeOverlay();
-      return;
-    }
-
-    openOverlay('storyLocationAssistant');
+  function handleDiscussWithCopilot(): void {
+    openCopilotPanel({
+      scope: { type: 'entity', id: sourceNodeId },
+      threadTitle: `Обсудить: ${title}`,
+      prompt: `Обсудим локацию «${title}».`,
+    });
   }
 
   function handleOpenProfileFields(): void {
@@ -268,10 +215,6 @@ export function StoryLocationScreen({
     try {
       await window.infinity.storyCodex.archiveEntity({ projectId, id: entity.id });
 
-      if (assistantOpen) {
-        closeOverlay();
-      }
-
       setDeleteConfirmOpen(false);
       setDeleteStatus('idle');
       void onBackToProject();
@@ -294,65 +237,6 @@ export function StoryLocationScreen({
             ...current,
             attributes: mergeAttributePatch(current.attributes, patch),
           },
-    );
-    setSaveStatus('idle');
-  }
-
-  function handleProfileProposal(toolCall: LocationProfilePatchToolCall): boolean {
-    if (form === null) {
-      return false;
-    }
-
-    const proposal = createLocationProfileProposal(toolCall, form, activeProfileFieldDefinitions);
-
-    if (proposal !== null) {
-      setProfileProposal(proposal);
-      return true;
-    }
-
-    return false;
-  }
-
-  function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
-    if (profileProposal === null) {
-      return;
-    }
-
-    const change = profileProposal.changes.find((item) => item.id === changeId);
-
-    if (!change) {
-      return;
-    }
-
-    if (accepted) {
-      applyProposalChange(change);
-    }
-
-    setProfileProposal((current) =>
-      current === null
-        ? null
-        : {
-            ...current,
-            changes: current.changes.filter((item) => item.id !== changeId),
-          },
-    );
-  }
-
-  function handleAllProposalChanges(accepted: boolean): void {
-    if (profileProposal === null) {
-      return;
-    }
-
-    if (accepted) {
-      profileProposal.changes.forEach((change) => applyProposalChange(change));
-    }
-
-    setProfileProposal(null);
-  }
-
-  function applyProposalChange(change: LocationProfileProposalChange): void {
-    setForm((current) =>
-      current === null ? current : applyLocationProposalChange(current, change),
     );
     setSaveStatus('idle');
   }
@@ -382,12 +266,11 @@ export function StoryLocationScreen({
             </IconButton>
           ) : null}
           <IconButton
-            aria-expanded={assistantOpen}
             disabled={loadStatus !== 'loaded'}
-            label="AI ассистент"
-            onClick={handleAssistantToggle}
+            label="Обсудить с соавтором"
+            onClick={handleDiscussWithCopilot}
           >
-            <Bot size={17} aria-hidden="true" />
+            <Sparkles size={17} aria-hidden="true" />
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
@@ -436,20 +319,6 @@ export function StoryLocationScreen({
 
       {renderContent()}
 
-      {assistantOpen && loadStatus === 'loaded' && project !== null && assistantProfile !== null ? (
-        <StoryCharacterAssistantDrawer
-          assistantKind="location"
-          characterId={sourceNodeId}
-          chatKey={assistantChatKey}
-          onClose={closeOverlay}
-          onProfileProposal={(toolCall) =>
-            handleProfileProposal(toolCall as LocationProfilePatchToolCall)
-          }
-          profile={assistantProfile}
-          project={project}
-          projectId={projectId}
-        />
-      ) : null}
       {deleteConfirmOpen ? (
         <DeleteLocationDialog
           errorMessage={deleteErrorMessage}
@@ -484,12 +353,9 @@ export function StoryLocationScreen({
         activeProfileFieldDefinitions={activeProfileFieldDefinitions}
         entity={entity}
         form={form}
-        onAllProposalChanges={handleAllProposalChanges}
         onAttributesChange={updateAttributes}
         onFormChange={updateForm}
-        onProposalChangeStatus={handleProposalChangeStatus}
         onSubmit={handleSubmit}
-        profileProposal={profileProposal}
         screenTitle={screenTitle}
       />
     );

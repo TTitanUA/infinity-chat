@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
-  applyGroupProposalChange,
   createActiveProfileFieldDefinitions,
   createAssistantProfile,
   createGroupAttributes,
   createGroupForm,
-  createGroupProfileProposal,
   findGroupEntity,
   profileFieldDefinitions,
 } from '@features/story/story-group-screen-model';
@@ -134,58 +132,6 @@ describe('story group screen model', () => {
       expect.objectContaining({ key: 'role', includeInContext: true }),
       expect.objectContaining({ key: 'conflicts', includeInContext: false }),
     ]);
-  });
-
-  it('creates and applies profile proposal changes using editable fields only', () => {
-    const form = createGroupForm(
-      groupEntity({
-        attributes: {
-          name: 'Соседи',
-          conflicts: 'старый спор',
-          profileStatus: 'draft',
-          role: 'фон деревни',
-        },
-      }),
-    );
-    const proposal = createGroupProfileProposal(
-      {
-        patch: {
-          name: 'Соседи у дороги',
-          profile: {
-            conflicts: 'не менять',
-            role: 'давят на Анну',
-          },
-          visibility: 'private',
-        },
-        summary: 'Уточнить группу.',
-      },
-      form,
-      [
-        { ...profileFieldDefinitions[2]!, key: 'role' },
-        { ...profileFieldDefinitions[5]!, key: 'conflicts' },
-      ],
-    );
-
-    expect(proposal?.changes).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ field: 'name', nextValue: 'Соседи у дороги' }),
-        expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
-        expect.objectContaining({ field: 'role', nextValue: 'давят на Анну' }),
-        expect.objectContaining({ field: 'conflicts', nextValue: 'не менять' }),
-      ]),
-    );
-
-    const nextForm = proposal!.changes.reduce(applyGroupProposalChange, form);
-
-    expect(nextForm).toMatchObject({
-      label: 'Соседи у дороги',
-      name: 'Соседи у дороги',
-      visibility: 'private',
-      attributes: {
-        conflicts: 'не менять',
-        role: 'давят на Анну',
-      },
-    });
   });
 
   it('builds save attributes and resolves legacy source node ids', () => {

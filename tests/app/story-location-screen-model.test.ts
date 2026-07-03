@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
-  applyLocationProposalChange,
   createActiveProfileFieldDefinitions,
   createAssistantProfile,
   createLocationAttributes,
   createLocationForm,
-  createLocationProfileProposal,
   findLocationEntity,
   profileFieldDefinitions,
 } from '@features/story/story-location-screen-model';
@@ -136,58 +134,6 @@ describe('story location screen model', () => {
       expect.objectContaining({ key: 'visual', includeInContext: true }),
       expect.objectContaining({ key: 'secrets', includeInContext: false }),
     ]);
-  });
-
-  it('creates and applies profile proposal changes using editable fields only', () => {
-    const form = createLocationForm(
-      locationEntity({
-        attributes: {
-          name: 'Дом',
-          profileStatus: 'draft',
-          secrets: 'старый тайник',
-          visual: 'темные окна',
-        },
-      }),
-    );
-    const proposal = createLocationProfileProposal(
-      {
-        patch: {
-          name: 'Дом у дороги',
-          profile: {
-            secrets: 'не менять',
-            visual: 'темные окна; красная дверь',
-          },
-          visibility: 'private',
-        },
-        summary: 'Уточнить локацию.',
-      },
-      form,
-      [
-        { ...profileFieldDefinitions[1]!, key: 'visual' },
-        { ...profileFieldDefinitions[8]!, key: 'secrets' },
-      ],
-    );
-
-    expect(proposal?.changes).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ field: 'name', nextValue: 'Дом у дороги' }),
-        expect.objectContaining({ field: 'visibility', nextValue: 'private' }),
-        expect.objectContaining({ field: 'visual', nextValue: 'темные окна; красная дверь' }),
-        expect.objectContaining({ field: 'secrets', nextValue: 'не менять' }),
-      ]),
-    );
-
-    const nextForm = proposal!.changes.reduce(applyLocationProposalChange, form);
-
-    expect(nextForm).toMatchObject({
-      name: 'Дом у дороги',
-      label: 'Дом у дороги',
-      visibility: 'private',
-      attributes: {
-        secrets: 'не менять',
-        visual: 'темные окна; красная дверь',
-      },
-    });
   });
 
   it('builds save attributes and resolves legacy source node ids', () => {

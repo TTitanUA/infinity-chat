@@ -6,6 +6,7 @@ import {
   copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
+  copilotParametersPatchPayloadSchema,
   copilotProposalPayloadSchema,
   copilotSceneProposePayloadSchema,
   copilotThreadSettingsSchema,
@@ -598,5 +599,89 @@ describe('copilotProposalPayloadSchema (Ф7a: draft.patch, belief.author)', () =
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotParametersPatchPayloadSchema (Ф7b)', () => {
+  it('accepts a minimal patch with a single scalar field', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: { pace: 'Быстрый' },
+      summary: 'Ускорить темп.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full patch with genres, toneTags and a partial genreDynamics', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: {
+        agencyMode: 'open',
+        detailLevel: 'dense',
+        genreDynamics: { narratorRule: 'Не нагнетать хоррор без триггера.' },
+        genres: ['Триллер', 'Драма'],
+        notes: 'Держать тревожный подтекст.',
+        pace: 'Быстрый',
+        perspective: 'third-person-limited',
+        rating: 'mature',
+        toneTags: ['Тревожный'],
+      },
+      summary: 'Смещаю жанр к триллеру с тревожным тоном.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts an empty patch object (zero keys is a valid shape at schema level)', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: {},
+      summary: 'Без изменений.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects an invalid enum value inside patch', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: { pace: 'Сверхбыстрый' },
+      summary: 'Недопустимый темп.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a payload missing summary', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: { pace: 'Быстрый' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown top-level fields (strict)', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: { pace: 'Быстрый' },
+      summary: 'Ускорить темп.',
+      unknownField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields inside patch (strict)', () => {
+    const result = copilotParametersPatchPayloadSchema.safeParse({
+      patch: { pace: 'Быстрый', unknownField: 'мусор' },
+      summary: 'Ускорить темп.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('routes parameters.patch to the parameters patch schema via copilotProposalPayloadSchema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'parameters.patch',
+      payload: { patch: { pace: 'Медленный' }, summary: 'Замедлить темп.' },
+    });
+
+    expect(result.success).toBe(true);
   });
 });

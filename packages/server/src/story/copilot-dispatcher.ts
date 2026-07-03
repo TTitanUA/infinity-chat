@@ -43,6 +43,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
   '- "draft.extract" — извлечь из черновика новые сущности (персонажей, локации, группы) в кодекс проекта.',
   '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
+  '- "parameters.patch" — изменить параметры истории (жанры, тон, темп, рейтинг, перспектива).',
   '',
   'Ответ — строго один JSON-объект без markdown:',
   '{"action":"reply","text":"..."}',
@@ -54,6 +55,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- Просят создать/добавить — entity.create. Изменить/дополнить существующее — entity.patch (найди id в директории).',
   '- «Заполни пробелы/пропуски» — audit.fill. Просят сцену — scene.propose.',
   '- Просят про черновик (написать/править/переписать/извлечь) — draft.patch (написать/поправить текст) или draft.extract/beliefs.extract (извлечь сущности/убеждения из уже написанного текста).',
+  '- Просят пожанровое/тон/темп/рейтинг — parameters.patch.',
   '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
 ].join('\n');
 
@@ -166,6 +168,9 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   draft_extract: 'draft.extract',
   beliefs: 'beliefs.extract',
   beliefs_extract: 'beliefs.extract',
+  parameters: 'parameters.patch',
+  params: 'parameters.patch',
+  parameters_patch: 'parameters.patch',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

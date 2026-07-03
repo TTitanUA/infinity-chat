@@ -2,6 +2,15 @@ import { z } from 'zod';
 import { jsonValueSchema } from './ipc/json';
 import { storyEntityKindIdSchema } from './story-codex';
 import { storyInitiativeScaleSchema, storyVoiceScaleSchema } from './story-character-agents';
+import {
+  storyParameterAgencyModeSchema,
+  storyParameterDetailLevelSchema,
+  storyParameterGenreSchema,
+  storyParameterPaceSchema,
+  storyParameterPerspectiveSchema,
+  storyParameterRatingSchema,
+  storyParameterToneSchema,
+} from './story-settings';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
@@ -12,6 +21,7 @@ const isoTimestampSchema = trimmedStringSchema.min(1);
 // серверными кодекс-сервисами. Ф5 добавляет 'scene.propose' (черновик сцены) и секцию `agent`
 // в патч сущности, плюс схему решения диспетчера (reply | operation). Ф7a добавляет 'draft.patch'
 // (правка черновика истории целиком) и 'belief.author' (авторское убеждение персонажа о другом).
+// Ф7b добавляет 'parameters.patch' (частичная правка параметров истории — жанры/тон/темп/рейтинг).
 
 export const copilotProposalKindSchema = z.enum([
   'entity.patch',
@@ -19,6 +29,7 @@ export const copilotProposalKindSchema = z.enum([
   'scene.propose',
   'draft.patch',
   'belief.author',
+  'parameters.patch',
 ]);
 
 // Ф5: секция агента персонажа в патче — те же оркестрационные ручки, что и
@@ -114,6 +125,50 @@ export const copilotBeliefAuthorPayloadSchema = z
 
 export type CopilotBeliefAuthorPayload = z.output<typeof copilotBeliefAuthorPayloadSchema>;
 
+// Ф7b: частичный патч жанровой динамики — НЕ storyParameterGenreDynamicsSchema.partial(): та схема
+// объявляет .default(...) на каждом поле, а .partial() не отменяет default (Zod заполняет
+// отсутствующие ключи дефолтами при parse, а не оставляет их undefined) — это превратило бы патч из
+// одного поля в полный объект со всеми полями и стёрло бы «мержится по-ключево» из семантики патча.
+// Поэтому поля здесь — обычные .optional() строки без default.
+const copilotParametersPatchGenreDynamicsSchema = z
+  .object({
+    baseline: trimmedStringSchema.max(2000).optional(),
+    latentLayer: trimmedStringSchema.max(2000).optional(),
+    escalationTriggers: trimmedStringSchema.max(2000).optional(),
+    deescalationTriggers: trimmedStringSchema.max(2000).optional(),
+    upperBound: trimmedStringSchema.max(2000).optional(),
+    narratorRule: trimmedStringSchema.max(2000).optional(),
+  })
+  .strict();
+
+// Ф7b: частичная правка параметров истории (жанры/тон/темп/перспектива/детальность/агентность/
+// рейтинг/жанровая динамика/заметки) — та же форма патча, что клиентский
+// story-parameters-assistant-tools.ts StoryParametersPatch (снесён вместе с drawer'ом), перенесённая
+// на сервер как операция-исполнитель. Все поля опциональны: и диспетчер, и модель предлагают только
+// то, что реально просит автор — остальные параметры аппликатор оставляет как есть (см.
+// copilot-service.ts applyParametersPatchProposal, канал projects:updateStoryParameters заменяет
+// объект parameters ЦЕЛИКОМ, поэтому мерж с текущим состоянием обязателен на аппликаторе).
+export const copilotParametersPatchPayloadSchema = z
+  .object({
+    patch: z
+      .object({
+        agencyMode: storyParameterAgencyModeSchema.optional(),
+        detailLevel: storyParameterDetailLevelSchema.optional(),
+        genreDynamics: copilotParametersPatchGenreDynamicsSchema.optional(),
+        genres: z.array(storyParameterGenreSchema).min(1).max(8).optional(),
+        notes: trimmedStringSchema.max(5000).optional(),
+        pace: storyParameterPaceSchema.optional(),
+        perspective: storyParameterPerspectiveSchema.optional(),
+        rating: storyParameterRatingSchema.optional(),
+        toneTags: z.array(storyParameterToneSchema).min(1).max(8).optional(),
+      })
+      .strict(),
+    summary: trimmedStringSchema.min(1).max(500),
+  })
+  .strict();
+
+export type CopilotParametersPatchPayload = z.output<typeof copilotParametersPatchPayloadSchema>;
+
 export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entity.patch'), payload: copilotEntityPatchPayloadSchema }).strict(),
   z
@@ -124,6 +179,9 @@ export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
     .strict(),
   z.object({ kind: z.literal('draft.patch'), payload: copilotDraftPatchPayloadSchema }).strict(),
   z.object({ kind: z.literal('belief.author'), payload: copilotBeliefAuthorPayloadSchema }).strict(),
+  z
+    .object({ kind: z.literal('parameters.patch'), payload: copilotParametersPatchPayloadSchema })
+    .strict(),
 ]);
 
 export type CopilotProposalKind = z.output<typeof copilotProposalKindSchema>;
@@ -137,6 +195,7 @@ export type CopilotProposalPayload = z.output<typeof copilotProposalPayloadSchem
 // Ф7a добавляет 'draft.patch' (правка/написание черновика), 'draft.extract' (сущности из черновика)
 // и 'beliefs.extract' (убеждения персонажей из черновика) — все три читают черновик сами, поэтому
 // не нуждаются в отдельных полях контракта диспетчера (targetEntityId/kindId остаются опциональными).
+// Ф7b добавляет 'parameters.patch' (настройка параметров истории) — тоже без отдельных полей.
 export const copilotOperationKindSchema = z.enum([
   'entity.patch',
   'entity.create',
@@ -145,6 +204,7 @@ export const copilotOperationKindSchema = z.enum([
   'draft.patch',
   'draft.extract',
   'beliefs.extract',
+  'parameters.patch',
 ]);
 
 export type CopilotOperationKind = z.output<typeof copilotOperationKindSchema>;

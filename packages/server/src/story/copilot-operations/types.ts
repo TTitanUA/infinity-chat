@@ -6,6 +6,7 @@ import type {
   CopilotDraftPatchPayload,
   CopilotEntityCreatePayload,
   CopilotEntityPatchPayload,
+  CopilotParametersPatchPayload,
   CopilotProposalKind,
   CopilotSceneProposePayload,
 } from '@shared/story-copilot';
@@ -42,7 +43,8 @@ export type CopilotOperationPayload =
   | CopilotEntityCreatePayload
   | CopilotSceneProposePayload
   | CopilotDraftPatchPayload
-  | CopilotBeliefAuthorPayload;
+  | CopilotBeliefAuthorPayload
+  | CopilotParametersPatchPayload;
 
 export type CopilotOperationResult = {
   readonly kind: CopilotProposalKind;

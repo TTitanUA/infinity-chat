@@ -329,6 +329,31 @@ describe('describeCopilotProposal', () => {
     expect(card.lines).toEqual(['Место: Таверна «Полынь»', 'Участники: Мастер Корвин, Дорн']);
   });
 
+  it('parameters.patch — заголовок «Параметры», строки ключ: значение, genreDynamics одной строкой', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'parameters.patch',
+        payload: {
+          patch: {
+            pace: 'Быстрый',
+            toneTags: ['Тревожный'],
+            genreDynamics: { narratorRule: 'Не нагнетать без триггера.' },
+          },
+          summary: 'Настройка параметров: ускорить темп.',
+        },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.kindLabel).toBe('Параметры истории');
+    expect(card.title).toBe('Параметры');
+    expect(card.lines).toEqual([
+      'pace: Быстрый',
+      'toneTags: Тревожный',
+      'genreDynamics: narratorRule = Не нагнетать без триггера.',
+    ]);
+  });
+
   it('битый payload — заголовок по kindLabel, пустые строки, без падения', () => {
     const card = describeCopilotProposal(
       proposal({ kind: 'scene.propose', payload: { totally: 'wrong shape' } }),

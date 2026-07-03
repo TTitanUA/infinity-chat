@@ -1,14 +1,13 @@
 import type { FormEventHandler, JSX, ReactNode } from 'react';
 import {
   ArrowLeft,
-  Bot,
   Check,
   ChevronDown,
   ChevronUp,
   Gauge,
   Save,
   SlidersHorizontal,
-  X,
+  Sparkles,
 } from 'lucide-react';
 import { storyParameterPresets, type StoryParameters } from '@shared/story-settings';
 import { Button, IconButton, StatusChip } from '@shared/ui';
@@ -20,7 +19,6 @@ import {
   perspectiveOptions,
   ratingOptions,
   type ParameterOption,
-  type ParametersProposal,
   type StoryParametersSummaryRow,
 } from './story-parameters-screen-model';
 import styles from './StoryParametersScreen.module.css';
@@ -30,10 +28,9 @@ export type StoryParametersScreenLoadStatus = 'loading' | 'loaded' | 'template-r
 export type StoryParametersScreenSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 type StoryParametersScreenHeaderProps = {
-  readonly assistantOpen: boolean;
   readonly loadStatus: StoryParametersScreenLoadStatus;
-  readonly onAssistantToggle: () => void;
   readonly onBack: () => void;
+  readonly onDiscussWithCopilot: () => void;
   readonly onSave: () => void;
   readonly projectTitle: string | null;
   readonly saveErrorMessage: string;
@@ -46,7 +43,6 @@ type StoryParametersScreenContentProps = {
   readonly availablePaceOptions: readonly ParameterOption<StoryParameters['pace']>[];
   readonly availableToneOptions: readonly ParameterOption<StoryParameters['toneTags'][number]>[];
   readonly catalogVisible: boolean;
-  readonly onAcceptParametersProposal: () => void;
   readonly onCatalogToggle: () => void;
   readonly onGenreDynamicsChange: (
     key: keyof StoryParameters['genreDynamics'],
@@ -55,11 +51,9 @@ type StoryParametersScreenContentProps = {
   readonly onGenreToggle: (genre: StoryParameters['genres'][number]) => void;
   readonly onParametersChange: (patch: Partial<StoryParameters>) => void;
   readonly onPresetApply: (presetId: string) => void;
-  readonly onRejectParametersProposal: () => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
   readonly onToneToggle: (tone: StoryParameters['toneTags'][number]) => void;
   readonly parameters: StoryParameters;
-  readonly parametersProposal: ParametersProposal | null;
   readonly summaryRows: readonly StoryParametersSummaryRow[];
 };
 
@@ -68,10 +62,9 @@ type StoryParametersScreenMessageProps = {
 };
 
 export function StoryParametersScreenHeader({
-  assistantOpen,
   loadStatus,
-  onAssistantToggle,
   onBack,
+  onDiscussWithCopilot,
   onSave,
   projectTitle,
   saveErrorMessage,
@@ -92,12 +85,11 @@ export function StoryParametersScreenHeader({
           <ArrowLeft size={17} aria-hidden="true" />
         </IconButton>
         <IconButton
-          aria-expanded={assistantOpen}
           disabled={loadStatus !== 'loaded'}
-          label="AI ассистент"
-          onClick={onAssistantToggle}
+          label="Обсудить с соавтором"
+          onClick={onDiscussWithCopilot}
         >
-          <Bot size={17} aria-hidden="true" />
+          <Sparkles size={17} aria-hidden="true" />
         </IconButton>
         {saveStatus === 'saved' ? (
           <StatusChip
@@ -139,30 +131,19 @@ export function StoryParametersScreenContent({
   availablePaceOptions,
   availableToneOptions,
   catalogVisible,
-  onAcceptParametersProposal,
   onCatalogToggle,
   onGenreDynamicsChange,
   onGenreToggle,
   onParametersChange,
   onPresetApply,
-  onRejectParametersProposal,
   onSubmit,
   onToneToggle,
   parameters,
-  parametersProposal,
   summaryRows,
 }: StoryParametersScreenContentProps): JSX.Element {
   return (
     <main className={styles.layout}>
       <form className={styles.form} onSubmit={onSubmit}>
-        {parametersProposal !== null ? (
-          <ParametersProposalPreview
-            onAccept={onAcceptParametersProposal}
-            onReject={onRejectParametersProposal}
-            proposal={parametersProposal}
-          />
-        ) : null}
-
         <ParameterBlock
           description="Готовая связка жанра, тона и темпа. Выбор заполняет параметры локально — не забудьте сохранить."
           title="Пресеты"
@@ -451,50 +432,3 @@ function FieldSet({
   );
 }
 
-function ParametersProposalPreview({
-  onAccept,
-  onReject,
-  proposal,
-}: {
-  readonly onAccept: () => void;
-  readonly onReject: () => void;
-  readonly proposal: ParametersProposal;
-}): JSX.Element {
-  return (
-    <section aria-label="Предложенные параметры истории" className={styles.proposal} role="region">
-      <header className={styles.proposalHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.rows.length} полей ожидают решения</span>
-        </div>
-        <div className={styles.proposalActions}>
-          <Button onClick={onReject} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить
-          </Button>
-          <Button onClick={onAccept} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={styles.proposalRows}>
-        {proposal.rows.map((row) => (
-          <article className={styles.proposalRow} key={row.label}>
-            <strong>{row.label}</strong>
-            <div>
-              <p>
-                <span>Было</span>
-                {row.before}
-              </p>
-              <p>
-                <span>Стало</span>
-                {row.after}
-              </p>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}

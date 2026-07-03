@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import {
   createDefaultStoryParameters,
   storyParameterPresets,
   type StoryParameters,
 } from '@shared/story-settings';
-import { StoryParametersAssistantDrawer } from './StoryParametersAssistantDrawer';
-import {
-  applyStoryParametersPatch,
-  type StoryParametersPatchToolCall,
-} from './story-parameters-assistant-tools';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import {
   applyPresetToParameters,
-  createParametersProposalRows,
   createStoryParametersSummaryRows,
   filterOptionsForProject,
   findMatchingPresetId,
@@ -22,7 +16,6 @@ import {
   normalizeParametersForProject,
   paceOptions,
   toneOptions,
-  type ParametersProposal,
 } from './story-parameters-screen-model';
 import {
   StoryParametersScreenContent,
@@ -44,19 +37,15 @@ export function StoryParametersScreen({
   onBackToProject,
   projectId,
 }: StoryParametersScreenProps): JSX.Element {
-  const activeOverlay = useUiStore(selectActiveOverlay);
-  const closeOverlay = useUiStore((state) => state.closeOverlay);
-  const openOverlay = useUiStore((state) => state.openOverlay);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [catalogVisible, setCatalogVisible] = useState(false);
   const [loadStatus, setLoadStatus] = useState<StoryParametersScreenLoadStatus>('loading');
   const [parameters, setParameters] = useState<StoryParameters>(() =>
     createDefaultStoryParameters(),
   );
-  const [parametersProposal, setParametersProposal] = useState<ParametersProposal | null>(null);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<StoryParametersScreenSaveStatus>('idle');
-  const assistantOpen = activeOverlay === 'storyParametersAssistant';
   const isNsfwProject = project?.nsfw === true;
   const availableGenreOptions = useMemo(
     () => filterOptionsForProject(genreOptions, isNsfwProject),
@@ -98,7 +87,6 @@ export function StoryParametersScreen({
         };
 
         setProject(loadedProject);
-        setParametersProposal(null);
         setParameters(
           normalizeParametersForProject(
             storySetup.parameters ?? createDefaultStoryParameters(),
@@ -125,20 +113,6 @@ export function StoryParametersScreen({
       cancelled = true;
     };
   }, [projectId]);
-
-  useEffect(() => {
-    return () => {
-      if (useUiStore.getState().activeOverlay === 'storyParametersAssistant') {
-        useUiStore.getState().closeOverlay();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if ((loadStatus === 'template-required' || loadStatus === 'error') && assistantOpen) {
-      closeOverlay();
-    }
-  }, [assistantOpen, closeOverlay, loadStatus]);
 
   async function handleSaveParameters(): Promise<void> {
     if (loadStatus !== 'loaded' || saveStatus === 'saving') {
@@ -170,41 +144,11 @@ export function StoryParametersScreen({
   }
 
   function handleBack(): void {
-    if (assistantOpen) {
-      closeOverlay();
-    }
-
     void onBackToProject();
   }
 
-  function handleAssistantToggle(): void {
-    if (assistantOpen) {
-      closeOverlay();
-      return;
-    }
-
-    openOverlay('storyParametersAssistant');
-  }
-
-  function handleParametersProposal(toolCall: StoryParametersPatchToolCall): void {
-    const nextParameters = applyStoryParametersPatch(parameters, toolCall.patch, isNsfwProject);
-
-    setParametersProposal({
-      nextParameters,
-      rows: createParametersProposalRows(parameters, nextParameters),
-      summary: toolCall.summary,
-    });
-  }
-
-  function handleAcceptParametersProposal(): void {
-    if (parametersProposal === null) {
-      return;
-    }
-
-    setParameters(parametersProposal.nextParameters);
-    setParametersProposal(null);
-    setSaveErrorMessage('');
-    setSaveStatus('idle');
+  function handleDiscussWithCopilot(): void {
+    openCopilotPanel({ prompt: 'Помоги настроить параметры истории: ' });
   }
 
   function handlePresetApply(presetId: string): void {
@@ -215,14 +159,12 @@ export function StoryParametersScreen({
     }
 
     setParameters(applyPresetToParameters(preset, isNsfwProject));
-    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
 
   function updateParameters(patch: Partial<StoryParameters>): void {
     setParameters((current) => ({ ...current, ...patch }));
-    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -235,7 +177,6 @@ export function StoryParametersScreen({
         [key]: value,
       },
     }));
-    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -255,7 +196,6 @@ export function StoryParametersScreen({
           : [...current.genres, genre],
       };
     });
-    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -275,7 +215,6 @@ export function StoryParametersScreen({
           : [...current.toneTags, tone],
       };
     });
-    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -283,10 +222,9 @@ export function StoryParametersScreen({
   return (
     <section aria-labelledby="story-parameters-title" className={styles.screen}>
       <StoryParametersScreenHeader
-        assistantOpen={assistantOpen}
         loadStatus={loadStatus}
-        onAssistantToggle={handleAssistantToggle}
         onBack={handleBack}
+        onDiscussWithCopilot={handleDiscussWithCopilot}
         onSave={() => void handleSaveParameters()}
         projectTitle={project?.title ?? null}
         saveErrorMessage={saveErrorMessage}
@@ -299,17 +237,6 @@ export function StoryParametersScreen({
       ) : null}
 
       {renderContent()}
-      {assistantOpen && loadStatus === 'loaded' && project !== null ? (
-        <StoryParametersAssistantDrawer
-          draftMarkdown={project.storySetup?.draftMarkdown ?? ''}
-          isNsfwProject={isNsfwProject}
-          onClose={closeOverlay}
-          onParametersProposal={handleParametersProposal}
-          parameters={parameters}
-          project={project}
-          projectId={projectId}
-        />
-      ) : null}
     </section>
   );
 
@@ -325,20 +252,17 @@ export function StoryParametersScreen({
         availablePaceOptions={availablePaceOptions}
         availableToneOptions={availableToneOptions}
         catalogVisible={catalogVisible}
-        onAcceptParametersProposal={handleAcceptParametersProposal}
         onCatalogToggle={() => setCatalogVisible((current) => !current)}
         onGenreDynamicsChange={updateGenreDynamics}
         onGenreToggle={toggleGenre}
         onParametersChange={updateParameters}
         onPresetApply={handlePresetApply}
-        onRejectParametersProposal={() => setParametersProposal(null)}
         onSubmit={(event) => {
           event.preventDefault();
           void handleSaveParameters();
         }}
         onToneToggle={toggleTone}
         parameters={parameters}
-        parametersProposal={parametersProposal}
         summaryRows={summaryRows}
       />
     );

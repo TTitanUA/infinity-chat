@@ -11,18 +11,6 @@ import {
   type StoryParameters,
 } from '@shared/story-settings';
 
-export type ParametersProposal = {
-  readonly rows: readonly ParametersProposalRow[];
-  readonly summary: string;
-  readonly nextParameters: StoryParameters;
-};
-
-export type ParametersProposalRow = {
-  readonly after: string;
-  readonly before: string;
-  readonly label: string;
-};
-
 export type ParameterOption<T extends string> = {
   readonly category?: string;
   readonly hint: string;
@@ -174,65 +162,6 @@ export function formatGenreDynamicsSummary(
   return `${baseline} / ${latentLayer}`;
 }
 
-export function createParametersProposalRows(
-  previous: StoryParameters,
-  next: StoryParameters,
-): readonly ParametersProposalRow[] {
-  const rows = [
-    createParametersProposalRow(
-      'Жанры',
-      selectedLabels(genreOptions, previous.genres).join(', '),
-      selectedLabels(genreOptions, next.genres).join(', '),
-    ),
-    createParametersProposalRow(
-      'Тон',
-      selectedLabels(toneOptions, previous.toneTags).join(', '),
-      selectedLabels(toneOptions, next.toneTags).join(', '),
-    ),
-    createParametersProposalRow(
-      'Темп',
-      findOptionLabel(paceOptions, previous.pace),
-      findOptionLabel(paceOptions, next.pace),
-    ),
-    createParametersProposalRow(
-      'Камера',
-      findOptionLabel(perspectiveOptions, previous.perspective),
-      findOptionLabel(perspectiveOptions, next.perspective),
-    ),
-    createParametersProposalRow(
-      'Плотность',
-      findOptionLabel(detailLevelOptions, previous.detailLevel),
-      findOptionLabel(detailLevelOptions, next.detailLevel),
-    ),
-    createParametersProposalRow(
-      'Свобода игрока',
-      findOptionLabel(agencyModeOptions, previous.agencyMode),
-      findOptionLabel(agencyModeOptions, next.agencyMode),
-    ),
-    createParametersProposalRow(
-      'Возрастная рамка',
-      findOptionLabel(ratingOptions, previous.rating),
-      findOptionLabel(ratingOptions, next.rating),
-    ),
-    createParametersProposalRow(
-      'Жанровая динамика',
-      formatGenreDynamicsSummary(previous.genreDynamics),
-      formatGenreDynamicsSummary(next.genreDynamics),
-    ),
-    createParametersProposalRow('Заметки', previous.notes || 'Пусто', next.notes || 'Пусто'),
-  ].filter((row): row is ParametersProposalRow => row !== null);
-
-  return rows.length > 0
-    ? rows
-    : [
-        {
-          after: 'Без изменений',
-          before: 'Без изменений',
-          label: 'Параметры',
-        },
-      ];
-}
-
 export function filterOptionsForProject<T extends string>(
   options: readonly ParameterOption<T>[],
   isNsfwProject: boolean,
@@ -300,14 +229,6 @@ export function getStoryParametersErrorMessage(error: unknown): string {
   }
 
   return 'Не удалось сохранить параметры истории.';
-}
-
-function createParametersProposalRow(
-  label: string,
-  before: string,
-  after: string,
-): ParametersProposalRow | null {
-  return before === after ? null : { after, before, label };
 }
 
 function parametersMatchPreset(parameters: StoryParameters, preset: StoryParameterPreset): boolean {

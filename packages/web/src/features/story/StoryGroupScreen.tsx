@@ -1,19 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { Archive, ArrowLeft, Bot, Save, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { Archive, ArrowLeft, Save, SlidersHorizontal, Sparkles, UsersRound } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryCharacterScreen.module.css';
-import type { GroupProfilePatchToolCall } from './story-group-assistant-tools';
 import { DeleteGroupDialog, StoryGroupScreenContent } from './story-group-screen-ui';
 import {
-  applyGroupProposalChange,
   createActiveProfileFieldDefinitions,
-  createAssistantProfile,
-  createGroupAssistantChatKey,
   createGroupAttributes,
   createGroupForm,
-  createGroupProfileProposal,
   findGroupEntity,
   getErrorMessage,
   getSourceNodeId,
@@ -21,8 +16,6 @@ import {
   type GroupAttributesDraft,
   type GroupEntity,
   type GroupForm,
-  type GroupProfileProposal,
-  type GroupProfileProposalChange,
   type ProfileFieldSchema,
 } from './story-group-screen-model';
 
@@ -44,7 +37,7 @@ export function StoryGroupScreen({
   onOpenProfileFields,
   projectId,
 }: StoryGroupScreenProps): JSX.Element {
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [entity, setEntity] = useState<GroupEntity | null>(null);
   const [form, setForm] = useState<GroupForm | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -52,29 +45,15 @@ export function StoryGroupScreen({
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
-  const [profileProposal, setProfileProposal] = useState<GroupProfileProposal | null>(null);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const sourceNodeId = getSourceNodeId(entity?.attributes) ?? groupId;
   const title = form?.name.trim() || form?.label.trim() || 'Группа';
   const screenTitle = 'Редактор группы';
-  const assistantChatKey = useMemo(() => createGroupAssistantChatKey(sourceNodeId), [sourceNodeId]);
   const activeProfileFieldDefinitions = useMemo(
     () => createActiveProfileFieldDefinitions(profileFields),
     [profileFields],
-  );
-  const assistantProfile = useMemo(
-    () =>
-      form === null
-        ? null
-        : createAssistantProfile(
-            form,
-            sourceNodeId,
-            entity?.refSlug ?? 'UNRESOLVED_REF',
-            activeProfileFieldDefinitions,
-          ),
-    [activeProfileFieldDefinitions, entity?.refSlug, form, sourceNodeId],
   );
 
   useEffect(() => {
@@ -118,7 +97,6 @@ export function StoryGroupScreen({
         setEntity(loadedEntity);
         setForm(createGroupForm(loadedEntity));
         setProfileFields(sortProfileFields(loadedProfileFields));
-        setProfileProposal(null);
         setProject(loadedProject);
         setLoadStatus('loaded');
       } catch {
@@ -192,12 +170,15 @@ export function StoryGroupScreen({
   }
 
   function handleBack(): void {
-    setAssistantOpen(false);
     void onBackToProject();
   }
 
-  function handleAssistantToggle(): void {
-    setAssistantOpen((current) => !current);
+  function handleDiscussWithCopilot(): void {
+    openCopilotPanel({
+      scope: { type: 'entity', id: sourceNodeId },
+      threadTitle: `Обсудить: ${title}`,
+      prompt: `Обсудим группу «${title}».`,
+    });
   }
 
   function handleOpenProfileFields(): void {
@@ -235,7 +216,6 @@ export function StoryGroupScreen({
     try {
       await window.infinity.storyCodex.archiveEntity({ projectId, id: entity.id });
 
-      setAssistantOpen(false);
       setDeleteConfirmOpen(false);
       setDeleteStatus('idle');
       void onBackToProject();
@@ -260,64 +240,6 @@ export function StoryGroupScreen({
             attributes: mergeAttributePatch(current.attributes, patch),
           },
     );
-    setSaveErrorMessage('');
-    setSaveStatus('idle');
-  }
-
-  function handleProfileProposal(toolCall: GroupProfilePatchToolCall): boolean {
-    if (form === null) {
-      return false;
-    }
-
-    const proposal = createGroupProfileProposal(toolCall, form, activeProfileFieldDefinitions);
-
-    if (proposal !== null) {
-      setProfileProposal(proposal);
-      return true;
-    }
-
-    return false;
-  }
-
-  function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
-    if (profileProposal === null) {
-      return;
-    }
-
-    const change = profileProposal.changes.find((item) => item.id === changeId);
-
-    if (!change) {
-      return;
-    }
-
-    if (accepted) {
-      applyProposalChange(change);
-    }
-
-    setProfileProposal((current) =>
-      current === null
-        ? null
-        : {
-            ...current,
-            changes: current.changes.filter((item) => item.id !== changeId),
-          },
-    );
-  }
-
-  function handleAllProposalChanges(accepted: boolean): void {
-    if (profileProposal === null) {
-      return;
-    }
-
-    if (accepted) {
-      profileProposal.changes.forEach((change) => applyProposalChange(change));
-    }
-
-    setProfileProposal(null);
-  }
-
-  function applyProposalChange(change: GroupProfileProposalChange): void {
-    setForm((current) => (current === null ? current : applyGroupProposalChange(current, change)));
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -347,12 +269,11 @@ export function StoryGroupScreen({
             </IconButton>
           ) : null}
           <IconButton
-            aria-expanded={assistantOpen}
             disabled={loadStatus !== 'loaded'}
-            label="AI ассистент"
-            onClick={handleAssistantToggle}
+            label="Обсудить с соавтором"
+            onClick={handleDiscussWithCopilot}
           >
-            <Bot size={17} aria-hidden="true" />
+            <Sparkles size={17} aria-hidden="true" />
           </IconButton>
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null || deleteStatus === 'deleting'}
@@ -401,20 +322,6 @@ export function StoryGroupScreen({
 
       {renderContent()}
 
-      {assistantOpen && loadStatus === 'loaded' && project !== null && assistantProfile !== null ? (
-        <StoryCharacterAssistantDrawer
-          assistantKind="group"
-          characterId={sourceNodeId}
-          chatKey={assistantChatKey}
-          onClose={() => setAssistantOpen(false)}
-          onProfileProposal={(toolCall) =>
-            handleProfileProposal(toolCall as GroupProfilePatchToolCall)
-          }
-          profile={assistantProfile}
-          project={project}
-          projectId={projectId}
-        />
-      ) : null}
       {deleteConfirmOpen ? (
         <DeleteGroupDialog
           errorMessage={deleteErrorMessage}
@@ -449,12 +356,9 @@ export function StoryGroupScreen({
         activeProfileFieldDefinitions={activeProfileFieldDefinitions}
         entity={entity}
         form={form}
-        onAllProposalChanges={handleAllProposalChanges}
         onAttributesChange={updateAttributes}
         onFormChange={updateForm}
-        onProposalChangeStatus={handleProposalChangeStatus}
         onSubmit={handleSubmit}
-        profileProposal={profileProposal}
         screenTitle={screenTitle}
       />
     );
