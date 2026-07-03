@@ -31,6 +31,7 @@ import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryProjectHubOverlays } from './story-project-hub-overlays';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
+  resolveStoryWorldCardTarget,
   type StoryDashboardCardId,
   type StoryDashboardChecklistNavigation,
 } from './story-project-dashboard-model';
@@ -383,13 +384,29 @@ export function StoryProjectHub({
       }
 
       if (cardId === 'world') {
-        openMapOnLayer('characters');
+        // Ф3c: «Мир» ведёт в кодекс-вики (дефолтная поверхность мира), не на канвас. Пустой
+        // кодекс — единственный случай, когда карта полезнее: там кнопки создания/извлечения.
+        const worldTarget = resolveStoryWorldCardTarget(mapLoadState.entities);
+
+        if (worldTarget === null) {
+          openMapOnLayer('characters');
+          return;
+        }
+
+        if (worldTarget.kindId === 'character') {
+          routeActions.openCharacter(worldTarget.entityId);
+        } else if (worldTarget.kindId === 'faction') {
+          routeActions.openGroup(worldTarget.entityId);
+        } else {
+          routeActions.openLocation(worldTarget.entityId);
+        }
+
         return;
       }
 
       openMapOnLayer('scenes');
     },
-    [openMapOnLayer, routeActions],
+    [mapLoadState.entities, openMapOnLayer, routeActions],
   );
   const handleNavigateChecklistTarget = useCallback(
     (navigationTarget: StoryDashboardChecklistNavigation): void => {

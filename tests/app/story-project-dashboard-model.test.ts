@@ -5,6 +5,7 @@ import {
   countStoryDraftWords,
   groupStorySceneSessionsByPhase,
   resolveStoryReadinessChecklistNavigation,
+  resolveStoryWorldCardTarget,
   type StoryDashboardLayerStat,
   type StoryReadinessChecklistItem,
 } from '@features/story/story-project-dashboard-model';
@@ -238,5 +239,36 @@ describe('resolveStoryReadinessChecklistNavigation', () => {
     );
 
     expect(navigation).toEqual({ type: 'entity-unresolved' });
+  });
+});
+
+describe('resolveStoryWorldCardTarget', () => {
+  it('prefers the alphabetically first character (TOC order), like the wiki TOC', () => {
+    const target = resolveStoryWorldCardTarget([
+      entity({ id: 'location-1', kindId: 'location', label: 'Аптека' }),
+      entity({ id: 'character-b', kindId: 'character', label: 'Борис' }),
+      entity({ id: 'character-a', kindId: 'character', label: 'Яна', name: 'Анна' }),
+    ]);
+
+    // name-переопределение участвует в сортировке так же, как в TOC вики.
+    expect(target).toEqual({ entityId: 'character-a', kindId: 'character' });
+  });
+
+  it('falls back through faction to location when earlier kinds are absent', () => {
+    expect(
+      resolveStoryWorldCardTarget([
+        entity({ id: 'location-1', kindId: 'location', label: 'Аптека' }),
+        entity({ id: 'faction-1', kindId: 'faction', label: 'Гильдия' }),
+      ]),
+    ).toEqual({ entityId: 'faction-1', kindId: 'faction' });
+
+    expect(
+      resolveStoryWorldCardTarget([entity({ id: 'location-1', kindId: 'location', label: 'Аптека' })]),
+    ).toEqual({ entityId: 'location-1', kindId: 'location' });
+  });
+
+  it('returns null when the codex has no wiki-capable entities', () => {
+    expect(resolveStoryWorldCardTarget([])).toBeNull();
+    expect(resolveStoryWorldCardTarget([entity({ id: 'rule-1', kindId: 'rule', label: 'Канон' })])).toBeNull();
   });
 });
