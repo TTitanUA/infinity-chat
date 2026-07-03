@@ -1,4 +1,7 @@
+import { EventEmitter } from 'node:events';
+import type { ServerResponse } from 'node:http';
 import { describe, expect, it } from 'vitest';
+import { createSseChannelWriter } from '@main/http/adapter';
 import { createHttpServer } from '@main/http/server';
 import type { BackendServices } from '@main/services';
 
@@ -53,5 +56,101 @@ describe('HTTP server transport', () => {
     expect(health.statusCode).toBe(200);
 
     await app.close();
+  });
+});
+
+// Мок ServerResponse: до обрыва пишет в буфер, после — кидает, как настоящий сокет. Позволяет
+// проверить контракт createSseChannelWriter без реального HTTP-соединения.
+function createMockResponse(): {
+  readonly raw: ServerResponse;
+  readonly frames: string[];
+  readonly disconnect: () => void;
+  readonly endedCount: () => number;
+} {
+  const emitter = new EventEmitter();
+  const frames: string[] = [];
+  let destroyed = false;
+  let ended = 0;
+
+  const raw = Object.assign(emitter, {
+    get destroyed() {
+      return destroyed;
+    },
+    writableEnded: false,
+    write(chunk: string) {
+      if (destroyed) {
+        throw new Error('write after destroy');
+      }
+
+      frames.push(chunk);
+      return true;
+    },
+    end() {
+      if (destroyed) {
+        throw new Error('end after destroy');
+      }
+
+      ended += 1;
+    },
+  }) as unknown as ServerResponse;
+
+  return {
+    raw,
+    frames,
+    disconnect: () => {
+      destroyed = true;
+      emitter.emit('close');
+    },
+    endedCount: () => ended,
+  };
+}
+
+describe('createSseChannelWriter (обрыв клиента не убивает ход — Ф8, task_e28d2126)', () => {
+  it('пишет stream/result-кадры и закрывает соединение на живом сокете', () => {
+    const mock = createMockResponse();
+    const writer = createSseChannelWriter(mock.raw);
+
+    writer.writeStream({ type: 'progress' });
+    writer.writeResult({ ok: true });
+    writer.end();
+
+    expect(mock.frames.join('')).toContain('event: stream');
+    expect(mock.frames.join('')).toContain('event: result');
+    expect(mock.endedCount()).toBe(1);
+  });
+
+  it('после обрыва все записи и end — тихие no-op, исключений наружу нет', () => {
+    const mock = createMockResponse();
+    const writer = createSseChannelWriter(mock.raw);
+
+    writer.writeStream({ type: 'started' });
+    mock.disconnect();
+
+    // Эмуляция продолжающегося хода: emit-колбэки и финализация не должны кинуть.
+    expect(() => {
+      writer.writeStream({ type: 'progress' });
+      writer.writeResult({ ok: true });
+      writer.end();
+    }).not.toThrow();
+
+    // Записались только кадры ДО обрыва.
+    expect(mock.frames.join('')).toContain('started');
+    expect(mock.frames.join('')).not.toContain('"ok":true');
+    expect(mock.endedCount()).toBe(0);
+  });
+
+  it('переживает сокет, умерший между проверкой и записью (write кидает без события close)', () => {
+    const mock = createMockResponse();
+    const writer = createSseChannelWriter(mock.raw);
+    // Смерть без 'close'-события и без выставления destroyed заранее не воспроизвести на моке с
+    // геттером — эмулируем гонку заменой write на кидающий.
+    (mock.raw as unknown as { write: () => never }).write = () => {
+      throw new Error('socket hang up');
+    };
+
+    expect(() => {
+      writer.writeStream({ type: 'progress' });
+      writer.writeStream({ type: 'progress-2' });
+    }).not.toThrow();
   });
 });

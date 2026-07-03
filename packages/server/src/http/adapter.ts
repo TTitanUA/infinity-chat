@@ -22,6 +22,59 @@ function writeSseFrame(raw: ServerResponse, eventName: 'stream' | 'result', data
   raw.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
+export type SseChannelWriter = {
+  readonly writeStream: (data: unknown) => void;
+  readonly writeResult: (data: unknown) => void;
+  readonly end: () => void;
+};
+
+/**
+ * Обёртка над SSE-записью, переживающая обрыв клиента (Ф8, чип task_e28d2126): если вкладка
+ * закрылась посреди хода, `raw.write` в мёртвый сокет кидает — без защиты исключение пролетало
+ * через emit-колбэк СКВОЗЬ доменный ход (copilot:sendTurn, storyRuntime:sendTurn) и убивало его
+ * на середине: proposal не создавался, assistant-сообщение оставалось streaming/error.
+ *
+ * Контракт: после обрыва каждая запись — тихий no-op; ход доводится до конца на сервере, результат
+ * персистится в messages/proposals, и клиент подхватывает его после перезагрузки обычным чтением.
+ */
+export function createSseChannelWriter(raw: ServerResponse): SseChannelWriter {
+  let clientGone = false;
+
+  raw.on('close', () => {
+    clientGone = true;
+  });
+
+  function safeWrite(eventName: 'stream' | 'result', data: unknown): void {
+    if (clientGone || raw.destroyed || raw.writableEnded) {
+      clientGone = true;
+      return;
+    }
+
+    try {
+      writeSseFrame(raw, eventName, data);
+    } catch {
+      // Разрыв произошёл между проверкой и записью — фиксируем и больше не пишем.
+      clientGone = true;
+    }
+  }
+
+  return {
+    writeStream: (data) => safeWrite('stream', data),
+    writeResult: (data) => safeWrite('result', data),
+    end: () => {
+      if (clientGone || raw.destroyed || raw.writableEnded) {
+        return;
+      }
+
+      try {
+        raw.end();
+      } catch {
+        // Сокет умер на финализации — результат уже персистирован доменным ходом, терять нечего.
+      }
+    },
+  };
+}
+
 /**
  * Register a single `POST /rpc/:channel` route that dispatches to the exact same
  * domain handler map + per-channel executor (validation, journaling, error
@@ -62,17 +115,20 @@ export function registerRpcRoutes(
         ...(origin === undefined ? {} : { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }),
       });
 
+      const writer = createSseChannelWriter(raw);
       const event: IpcEventLike = {
         sender: {
           send: (_streamChannel, payload) => {
-            writeSseFrame(raw, 'stream', payload);
+            writer.writeStream(payload);
           },
         },
       };
 
+      // Ход исполняется до конца независимо от состояния сокета — обрыв клиента не абортит
+      // executeChannel, а записи ниже деградируют в no-op (см. createSseChannelWriter).
       const envelope = await executeChannel(services, handlers, channel, request.body, event);
-      writeSseFrame(raw, 'result', envelope);
-      raw.end();
+      writer.writeResult(envelope);
+      writer.end();
 
       return undefined;
     }
