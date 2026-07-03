@@ -7074,6 +7074,17 @@ describe('ProjectScreen', () => {
       ),
     );
 
+    // Ф3c: дефолтная навигация на сущность — вики (не классическая форма). Вики несёт кнопку
+    // «Классическая форма» — переходим по ней, чтобы дальше проверить именно классический экран
+    // (текстовые поля профиля, сохранение через storyCodex:updateEntity).
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/characters/character-maxim/wiki',
+      );
+    });
+    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Классическая форма' }));
+
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
         '/projects/project-1/story/characters/character-maxim',
@@ -7201,6 +7212,16 @@ describe('ProjectScreen', () => {
         { name: 'Открыть экран локации' },
       ),
     );
+
+    // Ф3c: дефолтная навигация на сущность — вики (не классическая форма). Переходим на
+    // классику через её кнопку, чтобы дальше проверить текстовые поля профиля и сохранение.
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/locations/location-house/wiki',
+      );
+    });
+    expect(await screen.findByRole('heading', { name: 'Дом бабушки' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Классическая форма' }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(

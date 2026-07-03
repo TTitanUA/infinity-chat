@@ -11,9 +11,9 @@ import {
   createProfileFieldFormWithFieldType,
   createProfileFieldKeySuggestion,
   defaultVisibilityOptions,
-  fieldGroupOptions,
   fieldTypeOptions,
   genderScopeOptions,
+  getFieldGroupOptions,
   getProfileFieldsErrorMessage,
   getProfileFieldsKindLabel,
   getValueFormatOptionsForFieldType,
@@ -34,6 +34,10 @@ type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StoryProfileFieldUpdateInput = IpcRequest<'storyCodex:updateProfileField'>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+// Виды с собственной вики-страницей (Ф3b character; Ф3c location/faction) — только для них есть
+// смысл показывать селект «Группа в вики» на форме поля профиля.
+const FIELD_GROUP_KIND_IDS: ReadonlySet<string> = new Set(['character', 'location', 'faction']);
 
 type StoryProfileFieldCreateScreenProps = {
   readonly fieldId?: string;
@@ -72,6 +76,11 @@ export function StoryProfileFieldCreateScreen({
   const isEditMode = fieldId !== undefined;
   const canEditSchema = editedField?.isSystem !== true;
   const valueFormatOptions = getValueFormatOptionsForFieldType(newFieldForm.fieldType);
+  // Группа в вики (Ф3b character; Ф3c location/faction) — остальные виды пока без вики-страницы,
+  // селект для них не показываем (см. FIELD_GROUP_KIND_IDS ниже).
+  const showFieldGroupSelect =
+    normalizedKindId !== null && FIELD_GROUP_KIND_IDS.has(normalizedKindId);
+  const fieldGroupOptions = showFieldGroupSelect ? getFieldGroupOptions(normalizedKindId) : [];
 
   useEffect(() => {
     let cancelled = false;
@@ -506,7 +515,7 @@ export function StoryProfileFieldCreateScreen({
                 </select>
               </label>
             ) : null}
-            {normalizedKindId === 'character' ? (
+            {showFieldGroupSelect ? (
               <label className={styles.formField}>
                 <span>Группа в вики</span>
                 <select
@@ -527,8 +536,8 @@ export function StoryProfileFieldCreateScreen({
                   ))}
                 </select>
                 <small className={styles.fieldHint}>
-                  В какую секцию вики-страницы персонажа попадёт это поле. «Авто» распределяет по
-                  ключу поля, иначе — в «Заметки».
+                  В какую секцию вики-страницы сущности попадёт это поле. «Авто» распределяет по
+                  ключу поля, иначе — в последнюю секцию.
                 </small>
               </label>
             ) : null}

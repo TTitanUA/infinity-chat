@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { Archive, ArrowLeft, Save, SlidersHorizontal, Sparkles, UsersRound } from 'lucide-react';
+import {
+  Archive,
+  ArrowLeft,
+  BookOpen,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  UsersRound,
+} from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
@@ -28,6 +36,7 @@ type StoryGroupScreenProps = {
   readonly groupId: string;
   readonly onBackToProject: () => Promise<void> | void;
   readonly onOpenProfileFields?: () => Promise<void> | void;
+  readonly onOpenWiki?: () => Promise<void> | void;
   readonly projectId: string;
 };
 
@@ -35,6 +44,7 @@ export function StoryGroupScreen({
   groupId,
   onBackToProject,
   onOpenProfileFields,
+  onOpenWiki,
   projectId,
 }: StoryGroupScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
@@ -185,6 +195,10 @@ export function StoryGroupScreen({
     void onOpenProfileFields?.();
   }
 
+  function handleOpenWiki(): void {
+    void onOpenWiki?.();
+  }
+
   function handleDeleteRequest(): void {
     if (loadStatus !== 'loaded' || entity === null) {
       return;
@@ -266,6 +280,15 @@ export function StoryGroupScreen({
               onClick={handleOpenProfileFields}
             >
               <SlidersHorizontal size={17} aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          {onOpenWiki ? (
+            <IconButton
+              disabled={loadStatus !== 'loaded' || entity === null}
+              label="Вики"
+              onClick={handleOpenWiki}
+            >
+              <BookOpen size={17} aria-hidden="true" />
             </IconButton>
           ) : null}
           <IconButton

@@ -1,4 +1,5 @@
 import type { StoryProfileFieldInput } from '@main/db/repositories';
+import { DEFAULT_LOCATION_FIELD_GROUP_BY_KEY } from '@shared/story-profile-field-groups';
 
 const LOCATION_KIND = 'location';
 
@@ -53,7 +54,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 100,
       promptHint: 'Короткие категории места через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.type },
     },
     {
       kindId: LOCATION_KIND,
@@ -69,7 +70,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       sortOrder: 110,
       promptHint:
         'Пиши SD-подобные визуальные теги: материалы, форма, освещение, окружение, погода, состояние, заметные объекты. Не пиши атмосферу, функцию или сюжетные секреты.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.visual },
     },
     {
       kindId: LOCATION_KIND,
@@ -84,7 +85,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 120,
       promptHint: 'Короткие эмоциональные и жанровые ощущения места через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.atmosphere },
     },
     {
       kindId: LOCATION_KIND,
@@ -99,7 +100,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 130,
       promptHint: 'Коротко фиксируй роль места в событиях и маршрутах.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.function },
     },
     {
       kindId: LOCATION_KIND,
@@ -114,7 +115,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 140,
       promptHint: 'Короткие пространственные ориентиры и связи с другими местами.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.geography },
     },
     {
       kindId: LOCATION_KIND,
@@ -129,7 +130,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 150,
       promptHint: 'Короткие заметные объекты через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.landmarks },
     },
     {
       kindId: LOCATION_KIND,
@@ -144,7 +145,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 160,
       promptHint: 'Коротко фиксируй доступность, запреты и условия входа.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.access },
     },
     {
       kindId: LOCATION_KIND,
@@ -159,7 +160,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 170,
       promptHint: 'Люди, группы или сущности, связанные с местом.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.inhabitants },
     },
     {
       kindId: LOCATION_KIND,
@@ -175,7 +176,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       defaultVisibility: 'private',
       sortOrder: 180,
       promptHint: 'Скрытые факты через точку с запятой, без длинного пересказа.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.secrets },
     },
     {
       kindId: LOCATION_KIND,
@@ -190,7 +191,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 190,
       promptHint: 'Короткие правила поведения, времени или доступа через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.rules },
     },
     {
       kindId: LOCATION_KIND,
@@ -205,7 +206,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 200,
       promptHint: 'С чем связано место и почему это важно для сцен.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.relations_summary },
     },
     {
       kindId: LOCATION_KIND,
@@ -220,7 +221,7 @@ export function createSliceOfLifeLocationProfileFields(): readonly StoryProfileF
       isRequired: false,      includeInContext: true,
       sortOrder: 210,
       promptHint: 'Используй сдержанно: только важные нюансы, которых нет в других полях.',
-      settings: {},
+      settings: { group: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.extras },
     },
   ];
 }

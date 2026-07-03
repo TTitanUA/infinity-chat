@@ -371,6 +371,42 @@ export function sortProfileFields(
   return [...fields].sort((left, right) => left.sortOrder - right.sortOrder);
 }
 
+/**
+ * Опции `<select>` для поля типа 'select': вынесено из story-character-screen-ui.tsx (Ф3c), чтобы
+ * инлайн-редактор вики переиспользовал ровно ту же логику чтения `settings.options`, а не
+ * дублировал её. Тип параметра ослаблен до структурного совпадения с `key`/`settings: unknown` —
+ * подходит и классическому `CharacterProfileFieldDefinition`, и сырому `ProfileFieldSchema` DTO
+ * (вики читает поля профиля напрямую из `storyCodex:listProfileFields`, без промежуточного слоя
+ * `createActiveProfileFieldDefinitions`). Спецкейс для 'gender' остаётся: легаси-проекты/сырые
+ * DTO могут нести старые варианты набора (`['женский', 'мужской', ...]`) в `settings.options` —
+ * форма обязана показывать только текущий поддерживаемый набор (characterGenderOptions), а не
+ * то, что реально лежит в БД.
+ */
+export function getProfileFieldSelectOptions(field: {
+  readonly key: string;
+  readonly settings?: unknown;
+}): readonly string[] {
+  if (field.key === 'gender') {
+    return characterGenderOptions.map((option) => option.value);
+  }
+
+  const settings = field.settings;
+
+  if (!isProfileFieldSettingsRecord(settings)) {
+    return [];
+  }
+
+  const options = settings.options;
+
+  return Array.isArray(options)
+    ? options.filter((option): option is string => typeof option === 'string' && option.length > 0)
+    : [];
+}
+
+function isProfileFieldSettingsRecord(value: unknown): value is { readonly options?: unknown } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function describeVisibility(visibility: StoryEntityVisibility): string {
   if (visibility === 'private') {
     return 'Приватно';

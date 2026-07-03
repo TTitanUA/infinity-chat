@@ -1,7 +1,7 @@
 import type { IpcResponse } from '@shared/ipc';
 import { storyEntityKindIdSchema, type StoryEntityKindId } from '@shared/story-codex';
 import {
-  STORY_CHARACTER_FIELD_GROUPS,
+  getStoryProfileFieldGroups,
   type StoryProfileFieldGroupKey,
 } from '@shared/story-profile-field-groups';
 
@@ -21,7 +21,7 @@ export type NewProfileFieldForm = {
   readonly description: string;
   readonly fieldType: StoryProfileField['fieldType'];
   readonly genderScope: StoryProfileField['genderScope'];
-  // Группа вики-документа (Ф3b, только для kindId='character'); '' = не задано явно — вики
+  // Группа вики-документа (Ф3b character; Ф3c location/faction); '' = не задано явно — вики
   // применит собственный фолбэк по ключу (resolveStoryProfileFieldGroup). Не часть settings-подформы
   // ниже: это ортогонально fieldType, а settings-подформа завязана на тип поля.
   readonly group: StoryProfileFieldGroupKey | '';
@@ -71,12 +71,20 @@ export const defaultVisibilityOptions = [
   readonly value: StoryProfileField['defaultVisibility'];
 }[];
 
-// Опции селекта «Группа» на экране поля профиля (только kindId='character', Ф3b): пустой вариант =
-// не задано явно, вики резолвит группу по своему фолбэку (resolveStoryProfileFieldGroup).
-export const fieldGroupOptions = [
-  { label: 'Авто (по умолчанию)', value: '' },
-  ...STORY_CHARACTER_FIELD_GROUPS.map((group) => ({ label: group.label, value: group.key })),
-] satisfies readonly { readonly label: string; readonly value: StoryProfileFieldGroupKey | '' }[];
+/**
+ * Опции селекта «Группа» на экране поля профиля (kindId ∈ {character, location, faction}, Ф3b
+ * character + Ф3c location/faction): пустой вариант = не задано явно, вики резолвит группу по
+ * своему фолбэку для этого вида (resolveStoryProfileFieldGroup). Словарь групп зависит от вида —
+ * "Тип" у локации попадёт в другую секцию вики, чем "Тип" у группы (faction).
+ */
+export function getFieldGroupOptions(
+  kindId: string,
+): readonly { readonly label: string; readonly value: StoryProfileFieldGroupKey | '' }[] {
+  return [
+    { label: 'Авто (по умолчанию)', value: '' },
+    ...getStoryProfileFieldGroups(kindId).map((group) => ({ label: group.label, value: group.key })),
+  ];
+}
 
 const kindLabels: Record<StoryEntityKindId, string> = {
   character: 'Персонажи',
@@ -181,7 +189,7 @@ export function createProfileFieldFormFromField(field: StoryProfileField): NewPr
     description: field.description,
     fieldType: field.fieldType,
     genderScope: field.genderScope,
-    group: getExplicitFieldGroup(settings),
+    group: getExplicitFieldGroup(settings, field.kindId),
     includeInContext: field.includeInContext,
     isRequired: field.isRequired,
     key: field.key,
@@ -192,19 +200,20 @@ export function createProfileFieldFormFromField(field: StoryProfileField): NewPr
   };
 }
 
-const fieldGroupKeys: ReadonlySet<string> = new Set(
-  fieldGroupOptions.map((option) => option.value).filter((value) => value.length > 0),
-);
-
 /**
- * Явный `settings.group`, если это валидный ключ группы — БЕЗ фолбэка по ключу поля. Форма должна
- * отличать «явно задано» от «не задано» (пусто), иначе редактирование системного/сидового поля без
- * явной группы молча перезаписало бы фолбэк первым же сохранением.
+ * Явный `settings.group`, если это валидный ключ словаря группы ИМЕННО этого вида — БЕЗ фолбэка по
+ * ключу поля. Форма должна отличать «явно задано» от «не задано» (пусто), иначе редактирование
+ * системного/сидового поля без явной группы молча перезаписало бы фолбэк первым же сохранением.
+ * Ключ группы чужого вида (например 'inner' у location) тоже считается «не задано».
  */
-function getExplicitFieldGroup(settings: Record<string, unknown>): StoryProfileFieldGroupKey | '' {
+function getExplicitFieldGroup(
+  settings: Record<string, unknown>,
+  kindId: string,
+): StoryProfileFieldGroupKey | '' {
   const candidate = settings.group;
+  const validGroupKeys = new Set(getStoryProfileFieldGroups(kindId).map((group) => group.key));
 
-  return typeof candidate === 'string' && fieldGroupKeys.has(candidate)
+  return typeof candidate === 'string' && validGroupKeys.has(candidate as StoryProfileFieldGroupKey)
     ? (candidate as StoryProfileFieldGroupKey)
     : '';
 }

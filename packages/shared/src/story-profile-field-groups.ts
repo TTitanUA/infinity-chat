@@ -1,17 +1,30 @@
 /**
- * Группировка полей профиля персонажа для вики-страницы кодекса (Ф3b). Понятия «группа» нет в
- * серверной модели поля (`storyCodex:listProfileFields` несёт только key/label/settings/sortOrder) —
- * это чисто клиентская классификация для читабельного документа: секции вики собираются из полей,
- * сгруппированных по смыслу, а не единым плоским списком из 24 textarea.
+ * Группировка полей профиля для вики-страницы кодекса (Ф3b character; Ф3c location/faction).
+ * Понятия «группа» нет в серверной модели поля (`storyCodex:listProfileFields` несёт только
+ * key/label/settings/sortOrder) — это чисто клиентская классификация для читабельного документа:
+ * секции вики собираются из полей, сгруппированных по смыслу, а не единым плоским списком textarea.
+ *
+ * Группы теперь per-kind: у character/location/faction свой словарь секций (разный набор ключей,
+ * разные русские подписи) — общего "универсального" словаря групп нет, т.к. смысл секций разный для
+ * персонажа ("Облик"/"Внутренний мир") и локации ("Устройство"/"Жизнь и связи").
  *
  * Группа хранится в `field.settings.group` (JSONB, пишет редактор поля). Для системных сидов и
- * старых проектов без явного `settings.group` есть DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY — единая
- * правда, которую используют и серверные сиды (`story-profile-field-seeds-character.ts`), и
- * клиентский резолвер `resolveStoryProfileFieldGroup`. Это то, что делает вики работоспособной на
- * проектах без миграции: явный `settings.group` побеждает, иначе фолбэк по ключу, иначе `notes`.
+ * старых проектов без явного `settings.group` есть DEFAULT_<KIND>_FIELD_GROUP_BY_KEY — единая
+ * правда, которую используют и серверные сиды (`story-profile-field-seeds-*.ts`), и клиентский
+ * резолвер `resolveStoryProfileFieldGroup`. Это то, что делает вики работоспособной на проектах без
+ * миграции: явный `settings.group` побеждает, иначе фолбэк по ключу для данного вида, иначе `notes`.
  */
 
-export type StoryProfileFieldGroupKey = 'appearance' | 'inner' | 'social' | 'notes';
+export type StoryProfileFieldGroupKey =
+  | 'appearance'
+  | 'inner'
+  | 'social'
+  | 'notes'
+  | 'structure'
+  | 'life'
+  | 'essence'
+  | 'people'
+  | 'dynamics';
 
 export type StoryProfileFieldGroupDefinition = {
   readonly key: StoryProfileFieldGroupKey;
@@ -26,9 +39,26 @@ export const STORY_CHARACTER_FIELD_GROUPS: readonly StoryProfileFieldGroupDefini
   { key: 'notes', label: 'Заметки', order: 40 },
 ];
 
-const STORY_PROFILE_FIELD_GROUP_KEYS: ReadonlySet<string> = new Set(
-  STORY_CHARACTER_FIELD_GROUPS.map((group) => group.key),
-);
+export const STORY_LOCATION_FIELD_GROUPS: readonly StoryProfileFieldGroupDefinition[] = [
+  { key: 'appearance', label: 'Образ', order: 10 },
+  { key: 'structure', label: 'Устройство', order: 20 },
+  { key: 'life', label: 'Жизнь и связи', order: 30 },
+  { key: 'notes', label: 'Правила и заметки', order: 40 },
+];
+
+export const STORY_FACTION_FIELD_GROUPS: readonly StoryProfileFieldGroupDefinition[] = [
+  { key: 'essence', label: 'Суть', order: 10 },
+  { key: 'people', label: 'Люди и связи', order: 20 },
+  { key: 'dynamics', label: 'Динамика', order: 30 },
+  { key: 'notes', label: 'Заметки', order: 40 },
+];
+
+// Фолбэк-словарь для видов без собственной группировки (rule/quest/item/species/magic-system —
+// вики для них не строится, но getStoryProfileFieldGroups обязан вернуть что-то непустое, чтобы
+// модель документа не падала, если её случайно вызовут на будущем виде).
+const FALLBACK_FIELD_GROUPS: readonly StoryProfileFieldGroupDefinition[] = [
+  { key: 'notes', label: 'Профиль', order: 10 },
+];
 
 /** Ключи slice-of-life полей персонажа, покрытые дефолтным маппингом группы. */
 export type DefaultCharacterFieldGroupKey =
@@ -39,6 +69,32 @@ export type DefaultCharacterFieldGroupKey =
   | 'goals'
   | 'fears'
   | 'role'
+  | 'relations_summary'
+  | 'extras';
+
+/** Ключи slice-of-life полей локации, покрытые дефолтным маппингом группы. */
+export type DefaultLocationFieldGroupKey =
+  | 'type'
+  | 'visual'
+  | 'atmosphere'
+  | 'function'
+  | 'geography'
+  | 'landmarks'
+  | 'access'
+  | 'inhabitants'
+  | 'secrets'
+  | 'rules'
+  | 'relations_summary'
+  | 'extras';
+
+/** Ключи slice-of-life полей группы (faction), покрытые дефолтным маппингом группы. */
+export type DefaultFactionFieldGroupKey =
+  | 'type'
+  | 'members_summary'
+  | 'role'
+  | 'dynamics'
+  | 'rules'
+  | 'conflicts'
   | 'relations_summary'
   | 'extras';
 
@@ -65,43 +121,118 @@ export const DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY: Readonly<
   extras: 'notes',
 };
 
+/** Дефолтный маппинг СИСТЕМНЫХ ключей полей локации (slice-of-life набор) на группы вики. */
+export const DEFAULT_LOCATION_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultLocationFieldGroupKey, StoryProfileFieldGroupKey>
+> = {
+  visual: 'appearance',
+  atmosphere: 'appearance',
+  type: 'structure',
+  function: 'structure',
+  geography: 'structure',
+  landmarks: 'structure',
+  access: 'structure',
+  inhabitants: 'life',
+  relations_summary: 'life',
+  secrets: 'notes',
+  rules: 'notes',
+  extras: 'notes',
+};
+
+/** Дефолтный маппинг СИСТЕМНЫХ ключей полей группы (faction, slice-of-life набор) на группы вики. */
+export const DEFAULT_FACTION_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultFactionFieldGroupKey, StoryProfileFieldGroupKey>
+> = {
+  type: 'essence',
+  role: 'essence',
+  members_summary: 'people',
+  relations_summary: 'people',
+  dynamics: 'dynamics',
+  conflicts: 'dynamics',
+  rules: 'dynamics',
+  extras: 'notes',
+};
+
+/**
+ * Словарь секций вики для вида сущности. character/location/faction несут собственную
+ * группировку; любой другой вид (rule/quest/item/species/magic-system — вики для них не
+ * строится) получает фолбэк с одной секцией, чтобы модель документа не падала при случайном
+ * вызове на будущем виде.
+ */
+export function getStoryProfileFieldGroups(
+  kindId: string,
+): readonly StoryProfileFieldGroupDefinition[] {
+  if (kindId === 'character') {
+    return STORY_CHARACTER_FIELD_GROUPS;
+  }
+
+  if (kindId === 'location') {
+    return STORY_LOCATION_FIELD_GROUPS;
+  }
+
+  if (kindId === 'faction') {
+    return STORY_FACTION_FIELD_GROUPS;
+  }
+
+  return FALLBACK_FIELD_GROUPS;
+}
+
 /** Поле как его видит резолвер группы: ключ + непрозрачный `settings` (JSON поля профиля). */
 export type StoryProfileFieldGroupSource = {
   readonly key: string;
   readonly settings?: unknown;
 };
 
+const DEFAULT_FIELD_GROUP_BY_KEY_BY_KIND: Readonly<
+  Record<string, Readonly<Record<string, StoryProfileFieldGroupKey>>>
+> = {
+  character: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY,
+  location: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY,
+  faction: DEFAULT_FACTION_FIELD_GROUP_BY_KEY,
+};
+
 /**
- * Резолвит группу поля персонажа: явный `settings.group` (если это валидный ключ группы) →
- * дефолтный маппинг по ключу → `notes`. Чистая функция, не знает о sortOrder/сортировке — это
- * забота вызывающей стороны (модель сборки вики-документа).
+ * Резолвит группу поля вида `kindId`: явный `settings.group` (если это валидный ключ ИМЕННО
+ * словаря этого вида — ключ чужого вида считается невалидным и падает в фолбэк) → дефолтный
+ * маппинг по ключу для этого вида → `notes`. Чистая функция, не знает о sortOrder/сортировке —
+ * это забота вызывающей стороны (модель сборки вики-документа).
  */
 export function resolveStoryProfileFieldGroup(
   field: StoryProfileFieldGroupSource,
+  kindId: string,
 ): StoryProfileFieldGroupKey {
-  const settingsGroup = getSettingsGroup(field.settings);
+  const groupKeysForKind = new Set(
+    getStoryProfileFieldGroups(kindId).map((group) => group.key),
+  );
+  const settingsGroup = getSettingsGroup(field.settings, groupKeysForKind);
 
   if (settingsGroup !== null) {
     return settingsGroup;
   }
 
-  return isDefaultCharacterFieldGroupKey(field.key)
-    ? DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY[field.key]
-    : 'notes';
+  // Object.hasOwn, а не прямой lookup: ключ поля вроде 'constructor' проходит серверный regex
+  // ключей и без гарда достал бы функцию из Object.prototype вместо ключа группы.
+  const defaultByKey = DEFAULT_FIELD_GROUP_BY_KEY_BY_KIND[kindId];
+  const fallback =
+    defaultByKey !== undefined && Object.hasOwn(defaultByKey, field.key)
+      ? defaultByKey[field.key]
+      : undefined;
+
+  return fallback ?? 'notes';
 }
 
-function isDefaultCharacterFieldGroupKey(key: string): key is DefaultCharacterFieldGroupKey {
-  return Object.hasOwn(DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY, key);
-}
-
-function getSettingsGroup(settings: unknown): StoryProfileFieldGroupKey | null {
+function getSettingsGroup(
+  settings: unknown,
+  validGroupKeys: ReadonlySet<StoryProfileFieldGroupKey>,
+): StoryProfileFieldGroupKey | null {
   if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
     return null;
   }
 
   const candidate = (settings as Record<string, unknown>).group;
 
-  return typeof candidate === 'string' && STORY_PROFILE_FIELD_GROUP_KEYS.has(candidate)
+  return typeof candidate === 'string' &&
+    validGroupKeys.has(candidate as StoryProfileFieldGroupKey)
     ? (candidate as StoryProfileFieldGroupKey)
     : null;
 }

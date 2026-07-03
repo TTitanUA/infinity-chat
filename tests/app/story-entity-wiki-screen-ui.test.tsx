@@ -1,0 +1,733 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import {
+  StoryCodexTocPanel,
+  StoryEntityWikiDocumentView,
+} from '@features/story/StoryEntityWikiScreen';
+import type { ProfileFieldSchema } from '@features/story/story-character-profile-model';
+import type { StoryEntityWikiDocument } from '@features/story/story-entity-wiki-model';
+import { buildStoryCodexToc } from '@features/story/story-entity-wiki-model';
+
+// Пропсы инлайн-редактирования (Ф3c) обязательны у StoryEntityWikiDocumentView — большинство
+// кейсов ниже не редактирует сегменты, поэтому используют один и тот же набор заглушек.
+function noEditProps(): {
+  readonly editingFieldKey: string | null;
+  readonly onSegmentEditCancel: () => void;
+  readonly onSegmentEditStart: (fieldKey: string) => void;
+  readonly onSegmentSave: (input: {
+    readonly fieldKey: string;
+    readonly value: string;
+    readonly visibility: 'private' | 'public';
+  }) => Promise<void>;
+  readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
+} {
+  return {
+    editingFieldKey: null,
+    onSegmentEditCancel: vi.fn(),
+    onSegmentEditStart: vi.fn(),
+    onSegmentSave: vi.fn(async () => {}),
+    profileFieldsByKey: new Map(),
+  };
+}
+
+describe('StoryEntityWikiDocumentView', () => {
+  it('renders the lead (summary/age/importance/gender)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          lead: {
+            age: '22 года',
+            gender: 'Мужчина',
+            importance: 3,
+            name: 'Тобиас',
+            summary: 'Городской писарь.',
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText(/Городской писарь\./)).toBeInTheDocument();
+    expect(screen.getByText('22 года')).toBeInTheDocument();
+    expect(screen.getByText('Важность 3/5')).toBeInTheDocument();
+    expect(screen.getByText(/Мужчина/)).toBeInTheDocument();
+  });
+
+  it('hides the importance line for a non-character kind (location)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          kindId: 'location',
+          lead: { age: '', gender: '', importance: 0, name: 'Тихий Брод', summary: 'Двор.' },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.queryByText(/Важность/)).not.toBeInTheDocument();
+  });
+
+  it('renders grouped sections with filled segments and hides empty ones by default', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [
+            {
+              groupKey: 'appearance',
+              label: 'Облик',
+              segments: [
+                {
+                  fieldKey: 'appearance',
+                  isEmpty: false,
+                  label: 'Внешность',
+                  text: 'Худой молодой человек.',
+                  visibility: 'public',
+                },
+                {
+                  fieldKey: 'clothing',
+                  isEmpty: true,
+                  label: 'Одежда',
+                  text: '',
+                  visibility: 'public',
+                },
+              ],
+            },
+          ],
+          stats: { filled: 1, total: 2 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Облик')).toBeInTheDocument();
+    expect(screen.getByText('Худой молодой человек.')).toBeInTheDocument();
+    expect(screen.queryByText('+ одежда…')).not.toBeInTheDocument();
+    expect(screen.getByText('2 атрибутов, заполнено 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать пустые (1)' })).toBeInTheDocument();
+  });
+
+  it('toggles empty fields on via the "показать пустые" button', () => {
+    const onShowEmptyFieldsChange = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [
+            {
+              groupKey: 'appearance',
+              label: 'Облик',
+              segments: [
+                {
+                  fieldKey: 'clothing',
+                  isEmpty: true,
+                  label: 'Одежда',
+                  text: '',
+                  visibility: 'public',
+                },
+              ],
+            },
+          ],
+          stats: { filled: 0, total: 1 },
+        })}
+        onShowEmptyFieldsChange={onShowEmptyFieldsChange}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Показать пустые (1)' }));
+    expect(onShowEmptyFieldsChange).toHaveBeenCalledWith(true);
+  });
+
+  it('shows the empty segment placeholder once showEmptyFields is true', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [
+            {
+              groupKey: 'appearance',
+              label: 'Облик',
+              segments: [
+                {
+                  fieldKey: 'clothing',
+                  isEmpty: true,
+                  label: 'Одежда',
+                  text: '',
+                  visibility: 'public',
+                },
+              ],
+            },
+          ],
+          stats: { filled: 0, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Одежда')).toBeInTheDocument();
+    expect(screen.getByText(/\+ добавить…/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Скрыть пустые' })).toBeInTheDocument();
+  });
+
+  it('marks a private segment with a lock icon and data-visibility', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [
+            {
+              groupKey: 'inner',
+              label: 'Внутренний мир',
+              segments: [
+                {
+                  fieldKey: 'goals',
+                  isEmpty: false,
+                  label: 'Цели',
+                  text: 'набраться смелости',
+                  visibility: 'private',
+                },
+              ],
+            },
+          ],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    // Сегмент теперь <button> (Ф3c), не <span> — визуально идентичен прежнему тексту.
+    const segment = screen.getByRole('button', { name: 'Изменить «Цели»' });
+    expect(segment).toHaveAttribute('data-visibility', 'private');
+    expect(screen.getByText('набраться смелости')).toBeInTheDocument();
+  });
+
+  it('renders relations with direction arrows', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          relations: [
+            {
+              direction: 'outgoing',
+              id: 'rel-1',
+              otherEntityId: 'lira',
+              otherLabel: 'Лира',
+              relationType: 'дружит',
+            },
+            {
+              direction: 'incoming',
+              id: 'rel-2',
+              otherEntityId: 'lira',
+              otherLabel: 'Лира',
+              relationType: 'робеет рядом',
+            },
+          ],
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Связи · 2')).toBeInTheDocument();
+    expect(screen.getByText('→ дружит')).toBeInTheDocument();
+    expect(screen.getByText('← робеет рядом')).toBeInTheDocument();
+  });
+
+  it('renders the agent block only when present, with human-readable initiative/voice', () => {
+    const { rerender } = render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ agent: null })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+    expect(screen.queryByText('Агент в сцене')).not.toBeInTheDocument();
+
+    rerender(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          agent: {
+            boundaries: ['не грубить'],
+            displayName: 'Тобиас-агент',
+            goals: ['набраться смелости'],
+            initiative: 'low',
+            voice: 'terse',
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Агент в сцене')).toBeInTheDocument();
+    expect(screen.getByText(/сдержанная/)).toBeInTheDocument();
+    expect(screen.getByText(/краткая/)).toBeInTheDocument();
+    expect(screen.getByText('набраться смелости')).toBeInTheDocument();
+    expect(screen.getByText('не грубить')).toBeInTheDocument();
+  });
+
+  it('renders the perspectives columns with kind/verdict badges', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          perspectives: {
+            asHolder: [],
+            asTarget: [
+              {
+                entityId: 'lira',
+                label: 'Лира',
+                entries: [
+                  {
+                    aboutAttribute: 'role',
+                    confidence: 0.8,
+                    kind: 'belief',
+                    otherEntityId: 'lira',
+                    otherLabel: 'Лира',
+                    stateId: 's-1',
+                    summary: 'он капитан корабля',
+                    verdict: 'correct',
+                  },
+                ],
+              },
+            ],
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Перспективы')).toBeInTheDocument();
+    expect(screen.getByText('Как его видят')).toBeInTheDocument();
+    expect(screen.getByText('он капитан корабля')).toBeInTheDocument();
+    expect(screen.getByText('верно')).toBeInTheDocument();
+  });
+
+  it('renders only the "asTarget" perspective column for a non-character kind (location)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          kindId: 'location',
+          perspectives: {
+            asHolder: [],
+            asTarget: [{ entityId: 'ally', label: 'Союзник', entries: [] }],
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Как его видят')).toBeInTheDocument();
+    expect(screen.queryByText('Как он видит')).not.toBeInTheDocument();
+  });
+
+  /* -------------------------------------------------------------- */
+  /* Инлайн-редактирование сегмента (Ф3c)                            */
+  /* -------------------------------------------------------------- */
+
+  it('starts editing a filled segment on click, calling onSegmentEditStart with its fieldKey', () => {
+    const onSegmentEditStart = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('goals', 'Цели', 'набраться смелости', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        onSegmentEditStart={onSegmentEditStart}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Цели»' }));
+    expect(onSegmentEditStart).toHaveBeenCalledWith('goals');
+  });
+
+  it('shows an editable "+ добавить…" button for an empty segment too', () => {
+    const onSegmentEditStart = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('extras', 'Заметки', '', 'public', true)],
+          stats: { filled: 0, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields
+        {...noEditProps()}
+        onSegmentEditStart={onSegmentEditStart}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Изменить «Заметки»' });
+    expect(button).toHaveTextContent('+ добавить…');
+    fireEvent.click(button);
+    expect(onSegmentEditStart).toHaveBeenCalledWith('extras');
+  });
+
+  it('renders a textarea seeded with segment.text when editing, saves via onSegmentSave', async () => {
+    const onSegmentSave = vi.fn(async () => {});
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('goals', 'Цели', 'старая цель', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="goals"
+        onSegmentSave={onSegmentSave}
+      />,
+    );
+
+    const textarea = screen.getByRole('textbox', { name: 'Цели' });
+    expect(textarea).toHaveValue('старая цель');
+
+    fireEvent.change(textarea, { target: { value: 'новая цель' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(onSegmentSave).toHaveBeenCalledWith({
+      fieldKey: 'goals',
+      value: 'новая цель',
+      visibility: 'public',
+    });
+  });
+
+  it('cancels editing via the "Отмена" button without saving', () => {
+    const onSegmentEditCancel = vi.fn();
+    const onSegmentSave = vi.fn(async () => {});
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('goals', 'Цели', 'старая цель', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="goals"
+        onSegmentEditCancel={onSegmentEditCancel}
+        onSegmentSave={onSegmentSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Цели' }), {
+      target: { value: 'черновик, который не сохранится' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+
+    expect(onSegmentEditCancel).toHaveBeenCalled();
+    expect(onSegmentSave).not.toHaveBeenCalled();
+  });
+
+  it('cancels editing on Escape without saving', () => {
+    const onSegmentEditCancel = vi.fn();
+    const onSegmentSave = vi.fn(async () => {});
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('goals', 'Цели', 'старая цель', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="goals"
+        onSegmentEditCancel={onSegmentEditCancel}
+        onSegmentSave={onSegmentSave}
+      />,
+    );
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Цели' }), { key: 'Escape' });
+
+    expect(onSegmentEditCancel).toHaveBeenCalled();
+    expect(onSegmentSave).not.toHaveBeenCalled();
+  });
+
+  it('renders a <select> with options for a select-type field, including "Не задано"', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('gender', 'Пол', 'Мужчина', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="gender"
+        profileFieldsByKey={
+          new Map([
+            [
+              'gender',
+              profileFieldSchema({
+                key: 'gender',
+                fieldType: 'select',
+                isRequired: false,
+                settings: { options: ['Мужчина', 'Женщина', 'Оно'] },
+              }),
+            ],
+          ])
+        }
+      />,
+    );
+
+    const select = screen.getByRole('combobox', { name: 'Пол' });
+    expect(select).toHaveValue('Мужчина');
+    expect(screen.getByRole('option', { name: 'Не задано' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Женщина' })).toBeInTheDocument();
+  });
+
+  it('omits the "Не задано" option for a required select field', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('gender', 'Пол', 'Мужчина', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="gender"
+        profileFieldsByKey={
+          new Map([
+            [
+              'gender',
+              profileFieldSchema({
+                key: 'gender',
+                fieldType: 'select',
+                isRequired: true,
+                settings: { options: ['Мужчина', 'Женщина', 'Оно'] },
+              }),
+            ],
+          ])
+        }
+      />,
+    );
+
+    expect(screen.queryByRole('option', { name: 'Не задано' })).not.toBeInTheDocument();
+  });
+
+  it('toggles visibility in the editor, reflected in the onSegmentSave payload', () => {
+    const onSegmentSave = vi.fn(async () => {});
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('goals', 'Цели', 'секретная цель', 'private')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="goals"
+        onSegmentSave={onSegmentSave}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Поле «Цели» приватно: другие не видят его, пока не узнают по сюжету',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(onSegmentSave).toHaveBeenCalledWith({
+      fieldKey: 'goals',
+      value: 'секретная цель',
+      visibility: 'public',
+    });
+  });
+
+  it('shows the error message and keeps the editor open when onSegmentSave rejects', async () => {
+    const onSegmentSave = vi.fn(async () => {
+      throw new Error('Сеть недоступна');
+    });
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          sections: [textSection('goals', 'Цели', 'старая цель', 'public')],
+          stats: { filled: 1, total: 1 },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        editingFieldKey="goals"
+        onSegmentSave={onSegmentSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(await screen.findByText('Сеть недоступна')).toBeInTheDocument();
+    // Редактор остаётся открытым: textarea всё ещё в документе.
+    expect(screen.getByRole('textbox', { name: 'Цели' })).toBeInTheDocument();
+  });
+});
+
+describe('StoryCodexTocPanel', () => {
+  it('renders TOC groups and emits onSelect for a non-active entity', () => {
+    const onSelect = vi.fn();
+    const toc = buildStoryCodexToc([
+      { id: 'ch-1', kindId: 'character', label: 'Тобиас' },
+      { id: 'ch-2', kindId: 'character', label: 'Лира' },
+      { id: 'loc-1', kindId: 'location', label: 'Тихий Брод' },
+    ]);
+
+    render(
+      <StoryCodexTocPanel
+        activeEntityId="ch-1"
+        onQueryChange={vi.fn()}
+        onSelect={onSelect}
+        query=""
+        toc={toc}
+      />,
+    );
+
+    expect(screen.getByText('Персонажи · 2')).toBeInTheDocument();
+    expect(screen.getByText('Локации · 1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Лира' }));
+    expect(onSelect).toHaveBeenCalledWith('ch-2', 'character');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Тихий Брод' }));
+    expect(onSelect).toHaveBeenCalledWith('loc-1', 'location');
+  });
+
+  it('marks the active entity with aria-current', () => {
+    const toc = buildStoryCodexToc([{ id: 'ch-1', kindId: 'character', label: 'Тобиас' }]);
+
+    render(
+      <StoryCodexTocPanel
+        activeEntityId="ch-1"
+        onQueryChange={vi.fn()}
+        onSelect={vi.fn()}
+        query=""
+        toc={toc}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Тобиас' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('emits onQueryChange as the search input changes', () => {
+    const onQueryChange = vi.fn();
+
+    render(
+      <StoryCodexTocPanel
+        activeEntityId="ch-1"
+        onQueryChange={onQueryChange}
+        onSelect={vi.fn()}
+        query=""
+        toc={[]}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Поиск по кодексу'), {
+      target: { value: 'тоб' },
+    });
+    expect(onQueryChange).toHaveBeenCalledWith('тоб');
+  });
+
+  it('shows an empty-state message when the TOC has no groups', () => {
+    render(
+      <StoryCodexTocPanel
+        activeEntityId="ch-1"
+        onQueryChange={vi.fn()}
+        onSelect={vi.fn()}
+        query="совсем не найдётся"
+        toc={[]}
+      />,
+    );
+
+    expect(screen.getByText('Ничего не найдено.')).toBeInTheDocument();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Fixtures                                                            */
+/* ------------------------------------------------------------------ */
+
+function wikiDocument(
+  overrides: Partial<StoryEntityWikiDocument> = {},
+): StoryEntityWikiDocument {
+  return {
+    agent: null,
+    kindId: 'character',
+    lead: {
+      age: '',
+      gender: '',
+      importance: 0,
+      name: 'Тобиас',
+      summary: '',
+    },
+    perspectives: { asHolder: [], asTarget: [] },
+    relations: [],
+    sections: [],
+    stats: { filled: 0, total: 0 },
+    ...overrides,
+  };
+}
+
+function textSection(
+  fieldKey: string,
+  label: string,
+  text: string,
+  visibility: 'private' | 'public',
+  isEmpty = false,
+): StoryEntityWikiDocument['sections'][number] {
+  return {
+    groupKey: 'notes',
+    label,
+    segments: [{ fieldKey, isEmpty, label, text, visibility }],
+  };
+}
+
+function profileFieldSchema(overrides: Partial<ProfileFieldSchema> = {}): ProfileFieldSchema {
+  return {
+    id: `field-${overrides.key ?? 'x'}`,
+    projectId: 'project-1',
+    kindId: 'character',
+    key: 'role',
+    label: 'role',
+    fieldType: 'short_text',
+    valueFormat: 'free_text',
+    storagePath: 'attributes.role',
+    description: '',
+    promptHint: '',
+    settings: {},
+    includeInContext: true,
+    genderScope: 'all',
+    isEnabled: true,
+    isRequired: false,
+    isSystem: false,
+    sortOrder: 0,
+    createdAt: '2026-07-02T10:00:00.000Z',
+    updatedAt: '2026-07-02T10:00:00.000Z',
+    ...overrides,
+  } as ProfileFieldSchema;
+}

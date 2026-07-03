@@ -1,4 +1,5 @@
 import type { StoryProfileFieldInput } from '@main/db/repositories';
+import { DEFAULT_FACTION_FIELD_GROUP_BY_KEY } from '@shared/story-profile-field-groups';
 
 const FACTION_KIND = 'faction';
 
@@ -53,7 +54,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 100,
       promptHint: 'Короткие категории группы через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.type },
     },
     {
       kindId: FACTION_KIND,
@@ -68,7 +69,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 110,
       promptHint: 'Коротко фиксируй состав группы и важных участников.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.members_summary },
     },
     {
       kindId: FACTION_KIND,
@@ -83,7 +84,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 120,
       promptHint: 'Фиксируй функцию группы в истории без длинного пересказа.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.role },
     },
     {
       kindId: FACTION_KIND,
@@ -98,7 +99,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 130,
       promptHint: 'Короткие наблюдения о внутренней динамике группы.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.dynamics },
     },
     {
       kindId: FACTION_KIND,
@@ -113,7 +114,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 140,
       promptHint: 'Коротко фиксируй правила поведения, обязанности и запреты.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.rules },
     },
     {
       kindId: FACTION_KIND,
@@ -128,7 +129,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 150,
       promptHint: 'Короткие внутренние и внешние конфликты группы.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.conflicts },
     },
     {
       kindId: FACTION_KIND,
@@ -143,7 +144,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 160,
       promptHint: 'С кем связана группа и почему это важно для сцен.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.relations_summary },
     },
     {
       kindId: FACTION_KIND,
@@ -158,7 +159,7 @@ export function createSliceOfLifeFactionProfileFields(): readonly StoryProfileFi
       isRequired: false,      includeInContext: true,
       sortOrder: 170,
       promptHint: 'Используй сдержанно: только важные нюансы, которых нет в других полях.',
-      settings: {},
+      settings: { group: DEFAULT_FACTION_FIELD_GROUP_BY_KEY.extras },
     },
   ];
 }

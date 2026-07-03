@@ -17,7 +17,9 @@ import {
   projectStoryCharacterPath,
   projectStoryCharacterWikiPath,
   projectStoryGroupPath,
+  projectStoryGroupWikiPath,
   projectStoryLocationPath,
+  projectStoryLocationWikiPath,
   projectStoryProfileFieldCreatePath,
   projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
@@ -38,8 +40,8 @@ import { SetupScreen } from '@features/setup/SetupScreen';
 import {
   StoryCanonScreen,
   StoryCharacterScreen,
-  StoryCharacterWikiScreen,
   StoryDraftScreen,
+  StoryEntityWikiScreen,
   StoryGroupScreen,
   StoryLocationScreen,
   StoryParametersScreen,
@@ -151,10 +153,22 @@ const projectStoryGroupRoute = createRoute({
   component: ProjectStoryGroupRouteScreen,
 });
 
+const projectStoryGroupWikiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/groups/$groupId/wiki',
+  component: ProjectStoryGroupWikiRouteScreen,
+});
+
 const projectStoryLocationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/locations/$locationId',
   component: ProjectStoryLocationRouteScreen,
+});
+
+const projectStoryLocationWikiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/locations/$locationId/wiki',
+  component: ProjectStoryLocationWikiRouteScreen,
 });
 
 const projectStoryRelationRoute = createRoute({
@@ -449,34 +463,27 @@ function ProjectStoryCharacterRouteScreen(): JSX.Element {
   );
 }
 
-function ProjectStoryCharacterWikiRouteScreen(): JSX.Element {
-  const { characterId, projectId } = projectStoryCharacterWikiRoute.useParams();
-  const navigate = useNavigate();
-
-  async function handleBackToProject(): Promise<void> {
-    await navigate({ to: projectPath(projectId) });
-  }
-
-  async function handleOpenClassic(): Promise<void> {
-    await navigate({ to: projectStoryCharacterPath(projectId, characterId) });
-  }
-
-  // Вики есть пока только для персонажей (Ф3a) — сущность другого вида в оглавлении кодекса ведёт
-  // на её классический экран, персонаж — на свою вики. kindId без экрана (item/species/magic-
-  // system) — no-op, для них навигация ещё не построена нигде в приложении.
-  async function handleOpenEntity(entityId: string, kindId: string): Promise<void> {
+// Общая фабрика TOC-обработчика для всех трёх вики-роутов (character/group/location): выбор
+// сущности в оглавлении кодекса ведёт на её вики, если вики для этого вида есть, иначе — на
+// классический экран вида. kindId без экрана вовсе (item/species/magic-system) — no-op, для них
+// навигация ещё не построена нигде в приложении.
+function createCodexEntityNavigator(
+  navigate: ReturnType<typeof useNavigate>,
+  projectId: string,
+): (entityId: string, kindId: string) => Promise<void> {
+  return async (entityId, kindId) => {
     if (kindId === 'character') {
       await navigate({ to: projectStoryCharacterWikiPath(projectId, entityId) });
       return;
     }
 
     if (kindId === 'faction') {
-      await navigate({ to: projectStoryGroupPath(projectId, entityId) });
+      await navigate({ to: projectStoryGroupWikiPath(projectId, entityId) });
       return;
     }
 
     if (kindId === 'location') {
-      await navigate({ to: projectStoryLocationPath(projectId, entityId) });
+      await navigate({ to: projectStoryLocationWikiPath(projectId, entityId) });
       return;
     }
 
@@ -488,11 +495,26 @@ function ProjectStoryCharacterWikiRouteScreen(): JSX.Element {
     if (kindId === 'quest') {
       await navigate({ to: projectStoryStorylinePath(projectId, entityId) });
     }
+  };
+}
+
+function ProjectStoryCharacterWikiRouteScreen(): JSX.Element {
+  const { characterId, projectId } = projectStoryCharacterWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenClassic(): Promise<void> {
+    await navigate({ to: projectStoryCharacterPath(projectId, characterId) });
   }
 
   return (
-    <StoryCharacterWikiScreen
-      characterId={characterId}
+    <StoryEntityWikiScreen
+      entityId={characterId}
+      kindId="character"
       onBackToProject={handleBackToProject}
       onOpenClassic={handleOpenClassic}
       onOpenEntity={handleOpenEntity}
@@ -524,11 +546,41 @@ function ProjectStoryGroupRouteScreen(): JSX.Element {
     await navigate({ to: projectStoryProfileFieldsPath(projectId, 'faction') });
   }
 
+  async function handleOpenWiki(): Promise<void> {
+    await navigate({ to: projectStoryGroupWikiPath(projectId, groupId) });
+  }
+
   return (
     <StoryGroupScreen
       groupId={groupId}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenWiki={handleOpenWiki}
       onBackToProject={handleBackToProject}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryGroupWikiRouteScreen(): JSX.Element {
+  const { groupId, projectId } = projectStoryGroupWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenClassic(): Promise<void> {
+    await navigate({ to: projectStoryGroupPath(projectId, groupId) });
+  }
+
+  return (
+    <StoryEntityWikiScreen
+      entityId={groupId}
+      kindId="faction"
+      onBackToProject={handleBackToProject}
+      onOpenClassic={handleOpenClassic}
+      onOpenEntity={handleOpenEntity}
       projectId={projectId}
     />
   );
@@ -546,11 +598,41 @@ function ProjectStoryLocationRouteScreen(): JSX.Element {
     await navigate({ to: projectStoryProfileFieldsPath(projectId, 'location') });
   }
 
+  async function handleOpenWiki(): Promise<void> {
+    await navigate({ to: projectStoryLocationWikiPath(projectId, locationId) });
+  }
+
   return (
     <StoryLocationScreen
       locationId={locationId}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenWiki={handleOpenWiki}
       onBackToProject={handleBackToProject}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryLocationWikiRouteScreen(): JSX.Element {
+  const { locationId, projectId } = projectStoryLocationWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenClassic(): Promise<void> {
+    await navigate({ to: projectStoryLocationPath(projectId, locationId) });
+  }
+
+  return (
+    <StoryEntityWikiScreen
+      entityId={locationId}
+      kindId="location"
+      onBackToProject={handleBackToProject}
+      onOpenClassic={handleOpenClassic}
+      onOpenEntity={handleOpenEntity}
       projectId={projectId}
     />
   );
@@ -719,7 +801,9 @@ export const routeTree = rootRoute.addChildren([
   projectStoryCharacterRoute,
   projectStoryCharacterWikiRoute,
   projectStoryGroupRoute,
+  projectStoryGroupWikiRoute,
   projectStoryLocationRoute,
+  projectStoryLocationWikiRoute,
   projectStoryRelationRoute,
   projectStoryStorylineRoute,
   projectStoryCanonRoute,

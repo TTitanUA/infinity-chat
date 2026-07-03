@@ -196,6 +196,86 @@
   font-style: italic;
 }
 
+/* Сегмент — теперь <button>, но должен выглядеть как прежний <span> текста, не как кнопка формы:
+   унаследованный шрифт, только курсор и лёгкий hover выдают кликабельность (Ф3c). */
+.segButton {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.segButton:hover {
+  background: var(--color-surface-muted);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+}
+
+.segButton:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/* Инлайн-редактор сегмента (Ф3c): компактный блок в потоке секции — <span> (не <div>), т.к. рендерится
+   внутри <p>, но display:grid переопределяет его на блочную раскладку. */
+.segEditor {
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  width: 100%;
+}
+
+.segEditorHeader {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.segEditorVisibility {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px;
+  gap: 5px;
+  padding: 2px 9px;
+}
+
+.segEditorVisibility[data-visibility='private'] {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  color: var(--color-warning);
+}
+
+.segEditorControl {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: inherit;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+.segEditorError {
+  color: var(--color-danger, #c62828);
+  font-size: 12.5px;
+}
+
+.segEditorActions {
+  display: flex;
+  gap: 8px;
+}
+
 .privMark {
   color: var(--color-warning);
   margin-right: 3px;

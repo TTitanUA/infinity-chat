@@ -417,10 +417,13 @@ export function StoryProjectHub({
         return;
       }
 
+      // «Исправить» из чек-листа ведёт в классическую форму — там редактируются и системные поля
+      // лида (возраст/пол), которых нет в инлайн-вики (Ф3c). Дефолтные *Open-экшены теперь ведут
+      // на вики — здесь нужен явный побег в классику.
       const openByKind: Record<string, (id: string) => void> = {
-        character: routeActions.openCharacter,
-        location: routeActions.openLocation,
-        faction: routeActions.openGroup,
+        character: routeActions.openCharacterClassic,
+        location: routeActions.openLocationClassic,
+        faction: routeActions.openGroupClassic,
         rule: routeActions.openCanon,
         quest: routeActions.openStoryline,
       };

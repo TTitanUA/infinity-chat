@@ -3,7 +3,7 @@ import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-charac
 import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import {
-  STORY_CHARACTER_FIELD_GROUPS,
+  getStoryProfileFieldGroups,
   resolveStoryProfileFieldGroup,
   type StoryProfileFieldGroupKey,
 } from '@shared/story-profile-field-groups';
@@ -20,13 +20,15 @@ import {
 } from './story-character-perspectives-model';
 
 /**
- * Read-only "wiki page" document model for a character entity (Ф3a): the same profile/relations/
- * perspectives/agent data the classic form edits, reshaped into a single readable narrative —
- * grouped sections with connected-text segments instead of 24 individual textareas. Pure functions
- * only; no window.infinity calls, no mutation. Groundwork for Ф3c (inline edit) later, not here.
+ * Read-only "wiki page" document model for a codex entity (Ф3a character; Ф3c location/faction):
+ * the same profile/relations/perspectives/agent data the classic form edits, reshaped into a
+ * single readable narrative — grouped sections with connected-text segments instead of 24
+ * individual textareas. Pure functions only; no window.infinity calls, no mutation (except
+ * `buildEntityAttributePatch`, which builds the PATCH payload for inline edit but does not send
+ * it — the screen calls `window.infinity.storyCodex.updateEntity` with the result).
  */
 
-export type StoryCharacterWikiLead = {
+export type StoryEntityWikiLead = {
   readonly age: string;
   readonly gender: string;
   readonly importance: number;
@@ -34,7 +36,7 @@ export type StoryCharacterWikiLead = {
   readonly summary: string;
 };
 
-export type StoryCharacterWikiFieldSegment = {
+export type StoryEntityWikiFieldSegment = {
   readonly fieldKey: string;
   readonly isEmpty: boolean;
   readonly label: string;
@@ -42,28 +44,28 @@ export type StoryCharacterWikiFieldSegment = {
   readonly visibility: StoryAttributeVisibility;
 };
 
-export type StoryCharacterWikiSection = {
+export type StoryEntityWikiSection = {
   readonly groupKey: StoryProfileFieldGroupKey;
   readonly label: string;
-  readonly segments: readonly StoryCharacterWikiFieldSegment[];
+  readonly segments: readonly StoryEntityWikiFieldSegment[];
 };
 
-export type StoryCharacterWikiStats = {
+export type StoryEntityWikiStats = {
   readonly filled: number;
   readonly total: number;
 };
 
-export type StoryCharacterWikiRelationDirection = 'incoming' | 'outgoing';
+export type StoryEntityWikiRelationDirection = 'incoming' | 'outgoing';
 
-export type StoryCharacterWikiRelationRow = {
-  readonly direction: StoryCharacterWikiRelationDirection;
+export type StoryEntityWikiRelationRow = {
+  readonly direction: StoryEntityWikiRelationDirection;
   readonly id: string;
   readonly otherEntityId: string;
   readonly otherLabel: string;
   readonly relationType: string;
 };
 
-export type StoryCharacterWikiAgent = {
+export type StoryEntityWikiAgent = {
   readonly boundaries: readonly string[];
   readonly displayName: string;
   readonly goals: readonly string[];
@@ -71,13 +73,14 @@ export type StoryCharacterWikiAgent = {
   readonly voice: StoryVoiceScale;
 };
 
-export type StoryCharacterWikiDocument = {
-  readonly agent: StoryCharacterWikiAgent | null;
-  readonly lead: StoryCharacterWikiLead;
+export type StoryEntityWikiDocument = {
+  readonly agent: StoryEntityWikiAgent | null;
+  readonly kindId: string;
+  readonly lead: StoryEntityWikiLead;
   readonly perspectives: StoryCharacterPerspectives;
-  readonly relations: readonly StoryCharacterWikiRelationRow[];
-  readonly sections: readonly StoryCharacterWikiSection[];
-  readonly stats: StoryCharacterWikiStats;
+  readonly relations: readonly StoryEntityWikiRelationRow[];
+  readonly sections: readonly StoryEntityWikiSection[];
+  readonly stats: StoryEntityWikiStats;
 };
 
 const initiativeLabels: Record<StoryInitiativeScale, string> = {
@@ -100,19 +103,20 @@ export function describeStoryWikiVoice(value: StoryVoiceScale): string {
   return voiceLabels[value];
 }
 
-export function buildStoryCharacterWikiDocument(input: {
+export function buildStoryEntityWikiDocument(input: {
   readonly agent: CharacterAgent | null;
   readonly entities: readonly CharacterEntity[];
   readonly entity: CharacterEntity;
   readonly profileFields: readonly ProfileFieldSchema[];
   readonly perspectiveStates: readonly PerspectiveState[];
   readonly relations: readonly StoryRelation[];
-}): StoryCharacterWikiDocument {
+}): StoryEntityWikiDocument {
   const { agent, entities, entity, perspectiveStates, profileFields, relations } = input;
+  const kindId = entity.kindId;
   const attributes = toRecord(entity.attributes);
   const genderValue = getAttributeString(attributes, 'gender');
 
-  const lead: StoryCharacterWikiLead = {
+  const lead: StoryEntityWikiLead = {
     age: getAttributeString(attributes, 'age'),
     gender: genderValue,
     importance: parseImportance(getAttributeString(attributes, 'importance')),
@@ -121,7 +125,9 @@ export function buildStoryCharacterWikiDocument(input: {
   };
 
   // Отсортировано по sortOrder один раз здесь: и сегменты, и группировка по секциям должны видеть
-  // поля в этом порядке (буквально порядок полей внутри группы на вики-странице).
+  // поля в этом порядке (буквально порядок полей внутри группы на вики-странице). LEAD_FIELD_KEYS
+  // общий для всех видов: у location/faction полей age/gender нет среди profileFields вовсе,
+  // поэтому фильтр по ним безвреден и там.
   const bodyFields = profileFields
     .filter(
       (field) =>
@@ -134,8 +140,8 @@ export function buildStoryCharacterWikiDocument(input: {
 
   const segments = bodyFields.map((field) => buildFieldSegment(field, attributes, entity));
 
-  const sections = buildSections(bodyFields, segments);
-  const stats: StoryCharacterWikiStats = {
+  const sections = buildSections(kindId, bodyFields, segments);
+  const stats: StoryEntityWikiStats = {
     filled: segments.filter((segment) => !segment.isEmpty).length,
     total: segments.length,
   };
@@ -152,7 +158,7 @@ export function buildStoryCharacterWikiDocument(input: {
     states: perspectiveStates,
   });
 
-  const wikiAgent: StoryCharacterWikiAgent | null =
+  const wikiAgent: StoryEntityWikiAgent | null =
     agent !== null && agent.enabled
       ? {
           boundaries: agent.boundaries,
@@ -165,6 +171,7 @@ export function buildStoryCharacterWikiDocument(input: {
 
   return {
     agent: wikiAgent,
+    kindId,
     lead,
     perspectives,
     relations: relationRows,
@@ -182,7 +189,7 @@ function buildFieldSegment(
   field: ProfileFieldSchema,
   attributes: Readonly<Record<string, unknown>>,
   entity: CharacterEntity,
-): StoryCharacterWikiFieldSegment {
+): StoryEntityWikiFieldSegment {
   const rawValue = attributes[field.key];
   const text = formatFieldValue(rawValue, field);
   const visibility = resolveAttributeVisibility(
@@ -235,11 +242,12 @@ function getTagListSeparator(settings: unknown): string {
 }
 
 function buildSections(
+  kindId: string,
   fields: readonly ProfileFieldSchema[],
-  segments: readonly StoryCharacterWikiFieldSegment[],
-): readonly StoryCharacterWikiSection[] {
+  segments: readonly StoryEntityWikiFieldSegment[],
+): readonly StoryEntityWikiSection[] {
   const segmentByKey = new Map(segments.map((segment) => [segment.fieldKey, segment]));
-  const bucket = new Map<StoryProfileFieldGroupKey, StoryCharacterWikiFieldSegment[]>();
+  const bucket = new Map<StoryProfileFieldGroupKey, StoryEntityWikiFieldSegment[]>();
 
   for (const field of fields) {
     const segment = segmentByKey.get(field.key);
@@ -248,7 +256,7 @@ function buildSections(
       continue;
     }
 
-    const groupKey = resolveStoryProfileFieldGroup(field);
+    const groupKey = resolveStoryProfileFieldGroup(field, kindId);
     const existing = bucket.get(groupKey);
 
     if (existing === undefined) {
@@ -258,7 +266,9 @@ function buildSections(
     }
   }
 
-  return STORY_CHARACTER_FIELD_GROUPS.filter((group) => (bucket.get(group.key)?.length ?? 0) > 0)
+  return getStoryProfileFieldGroups(kindId)
+    .filter((group) => (bucket.get(group.key)?.length ?? 0) > 0)
+    .slice()
     .sort((left, right) => left.order - right.order)
     .map((group) => ({
       groupKey: group.key,
@@ -271,7 +281,7 @@ function buildRelationRows(input: {
   readonly characterId: string;
   readonly entities: readonly CharacterEntity[];
   readonly relations: readonly StoryRelation[];
-}): readonly StoryCharacterWikiRelationRow[] {
+}): readonly StoryEntityWikiRelationRow[] {
   const { characterId, entities, relations } = input;
   const labelById = new Map(
     entities.map((candidate) => [candidate.id, candidate.name?.trim() || candidate.label]),
@@ -292,7 +302,7 @@ function buildRelationRows(input: {
         otherEntityId,
         otherLabel: labelById.get(otherEntityId) ?? 'Неизвестная сущность',
         relationType: relation.relationType,
-      } satisfies StoryCharacterWikiRelationRow;
+      } satisfies StoryEntityWikiRelationRow;
     });
 }
 
@@ -324,6 +334,57 @@ function toRecord(value: unknown): Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
     : {};
+}
+
+/* ------------------------------------------------------------------ */
+/* Инлайн-редактирование сегмента (Ф3c)                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Строит патч для `storyCodex:updateEntity` при инлайн-сохранении одного сегмента вики.
+ * Канал НА СЕРВЕРЕ затирает `attributes`/`attributeVisibility` целиком (нет per-key merge), поэтому
+ * патч ОБЯЗАН нести полный клон текущего состояния сущности плюс одно изменённое поле — иначе
+ * сохранение одного атрибута молча стирает все остальные. Никакой нормализации чужих ключей: числа,
+ * массивы и прочие атрибуты уходят как лежали в `entity.attributes`.
+ */
+export function buildEntityAttributePatch(input: {
+  readonly entity: CharacterEntity;
+  readonly fieldKey: string;
+  readonly value: string;
+  readonly visibility: StoryAttributeVisibility;
+}): {
+  readonly attributes: Record<string, unknown>;
+  readonly attributeVisibility: Record<string, StoryAttributeVisibility>;
+} {
+  const { entity, fieldKey, value, visibility } = input;
+
+  const attributes: Record<string, unknown> = { ...toRecord(entity.attributes) };
+  attributes[fieldKey] = value.trim();
+
+  const attributeVisibility: Record<string, StoryAttributeVisibility> = {
+    ...normalizeAttributeVisibilityRecord(entity.attributeVisibility),
+  };
+  attributeVisibility[fieldKey] = visibility;
+
+  return { attributes, attributeVisibility };
+}
+
+function normalizeAttributeVisibilityRecord(
+  value: unknown,
+): Readonly<Record<string, StoryAttributeVisibility>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return {};
+  }
+
+  const result: Record<string, StoryAttributeVisibility> = {};
+
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (raw === 'public' || raw === 'private') {
+      result[key] = raw;
+    }
+  }
+
+  return result;
 }
 
 /* ------------------------------------------------------------------ */

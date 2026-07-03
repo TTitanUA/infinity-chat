@@ -18,8 +18,8 @@ import {
   TextInput,
 } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
+import { getProfileFieldSelectOptions } from './story-character-profile-model';
 import {
-  characterGenderOptions,
   describeVisibility,
   type CharacterAgentDraft,
   type CharacterAttributesDraft,
@@ -358,28 +358,6 @@ function StoryPerspectivePanel({
       )}
     </div>
   );
-}
-
-function getProfileFieldSelectOptions(field: CharacterProfileFieldDefinition): readonly string[] {
-  if (field.key === 'gender') {
-    return characterGenderOptions.map((option) => option.value);
-  }
-
-  const settings = field.settings;
-
-  if (!isProfileFieldSettingsRecord(settings)) {
-    return [];
-  }
-
-  const options = settings.options;
-
-  return Array.isArray(options)
-    ? options.filter((option): option is string => typeof option === 'string' && option.length > 0)
-    : [];
-}
-
-function isProfileFieldSettingsRecord(value: unknown): value is { readonly options?: unknown } {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function DeleteCharacterDialog({

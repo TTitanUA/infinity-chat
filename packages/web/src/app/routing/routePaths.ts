@@ -58,8 +58,16 @@ export function projectStoryGroupPath(projectId: string, groupId: string): strin
   return `/projects/${projectId}/story/groups/${groupId}`;
 }
 
+export function projectStoryGroupWikiPath(projectId: string, groupId: string): string {
+  return `/projects/${projectId}/story/groups/${groupId}/wiki`;
+}
+
 export function projectStoryLocationPath(projectId: string, locationId: string): string {
   return `/projects/${projectId}/story/locations/${locationId}`;
+}
+
+export function projectStoryLocationWikiPath(projectId: string, locationId: string): string {
+  return `/projects/${projectId}/story/locations/${locationId}/wiki`;
 }
 
 export function projectStoryRelationPath(projectId: string, relationId: string): string {

@@ -3,18 +3,19 @@ import type { CharacterAgent, CharacterEntity } from '@features/story/story-char
 import type { ProfileFieldSchema } from '@features/story/story-character-profile-model';
 import type { StoryRelation } from '@features/story/story-character-screen-model';
 import {
-  buildStoryCharacterWikiDocument,
+  buildEntityAttributePatch,
   buildStoryCodexToc,
+  buildStoryEntityWikiDocument,
   describeStoryWikiInitiative,
   describeStoryWikiVoice,
-} from '@features/story/story-character-wiki-model';
+} from '@features/story/story-entity-wiki-model';
 import type { PerspectiveState } from '@features/story/story-character-perspectives-model';
 
 const timestamp = '2026-07-02T10:00:00.000Z';
 
-describe('buildStoryCharacterWikiDocument', () => {
+describe('buildStoryEntityWikiDocument (character)', () => {
   it('builds the lead from name/age/gender/importance/summary attributes', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({
           summary: 'Городской писарь.',
@@ -30,13 +31,14 @@ describe('buildStoryCharacterWikiDocument', () => {
       name: 'Тобиас',
       summary: 'Городской писарь.',
     });
+    expect(doc.kindId).toBe('character');
   });
 
   it('reads importance when stored as a JSON number, not just a string (regression: live-run bug)', () => {
     // attributes.importance is a JSON number in the DB (see createCharacterAttributes'
     // normalizeImportanceNumber), not a string — a live check against a real project caught this
     // showing 0/5 instead of the real value when the lead reader only accepted strings.
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({ entity: characterEntity({ attributes: { importance: 3 } }) }),
     );
 
@@ -44,7 +46,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('falls back to the entity label when no narrative name attribute is set', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({ entity: characterEntity({ label: 'CH_UNNAMED', attributes: {} }) }),
     );
 
@@ -53,7 +55,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('excludes lead fields (name/age/gender) from the grouped sections', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { name: 'Тобиас', age: '22', gender: 'Мужчина' } }),
         profileFields: [
@@ -69,7 +71,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('groups fields by explicit settings.group over the default key mapping', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { goals: 'найти смелость' } }),
         profileFields: [
@@ -90,7 +92,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('falls back to the default key mapping when settings.group is absent (legacy projects)', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { appearance: 'высокий, очки' } }),
         profileFields: [
@@ -111,7 +113,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('buckets an unrecognized custom field key into notes', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { combat_style: 'фехтование' } }),
         profileFields: [
@@ -130,7 +132,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('orders sections by group order and segments by field sortOrder within a group', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({
           attributes: { manners: 'заикается', personality: 'застенчив', role: 'писарь' },
@@ -172,7 +174,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('hides empty groups entirely rather than showing an empty section', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { appearance: 'высокий' } }),
         profileFields: [
@@ -190,7 +192,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('marks a segment with an empty attribute value as isEmpty and still counts it in stats', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { appearance: 'высокий', clothing: '' } }),
         profileFields: [
@@ -217,7 +219,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('renders a tag_list value joined by its configured separator', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { appearance: ['высокий', 'очки', 'шрам'] } }),
         profileFields: [
@@ -236,7 +238,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('defaults the tag_list separator to "; " when settings has none', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { appearance: ['высокий', 'очки'] } }),
         profileFields: [
@@ -255,7 +257,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('resolves segment visibility via override then field default (private-by-default)', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({
           attributes: { goals: 'секрет', fears: 'секрет2' },
@@ -288,7 +290,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('drops a gender-scoped field that does not apply to this character\'s gender', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { gender: 'Мужчина', pregnancy_note: 'x' } }),
         profileFields: [
@@ -307,7 +309,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('keeps an all-gender-scoped field for any gender value', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { gender: 'Мужчина', role: 'писарь' } }),
         profileFields: [
@@ -326,7 +328,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('excludes system fields whose storagePath is not attributes.<key> (e.g. entity.label)', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({}),
         profileFields: [
@@ -339,7 +341,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('builds relation rows with direction relative to the character', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ id: 'character-tobias', label: 'Тобиас' }),
         entities: [
@@ -382,7 +384,7 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('builds perspectives via the shared perspectives model (delegated, not reimplemented)', () => {
-    const doc = buildStoryCharacterWikiDocument(
+    const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ id: 'me', attributes: { role: 'капитан' } }),
         entities: [
@@ -405,12 +407,12 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('surfaces the agent block only when enabled, with human-readable initiative/voice', () => {
-    const disabledDoc = buildStoryCharacterWikiDocument(
+    const disabledDoc = buildStoryEntityWikiDocument(
       baseInput({ agent: characterAgent({ enabled: false }) }),
     );
     expect(disabledDoc.agent).toBeNull();
 
-    const enabledDoc = buildStoryCharacterWikiDocument(
+    const enabledDoc = buildStoryEntityWikiDocument(
       baseInput({
         agent: characterAgent({
           enabled: true,
@@ -433,8 +435,131 @@ describe('buildStoryCharacterWikiDocument', () => {
   });
 
   it('treats a null agent the same as a disabled agent', () => {
-    const doc = buildStoryCharacterWikiDocument(baseInput({ agent: null }));
+    const doc = buildStoryEntityWikiDocument(baseInput({ agent: null }));
     expect(doc.agent).toBeNull();
+  });
+});
+
+describe('buildStoryEntityWikiDocument (location)', () => {
+  it('groups seed-like fields without settings.group by the location key fallback', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: locationEntity({
+          // lead.name читает entity.name (top-level DTO поле, отдельное от JSON attributes) — не
+          // attributes.name; сервер сам синхронизирует их при отдаче DTO.
+          name: 'Тихий Брод',
+          summary: 'Тихий двор у реки.',
+          attributes: {
+            name: 'Тихий Брод',
+            visual: 'старый деревянный дом',
+            type: 'дом',
+            inhabitants: 'бабушка',
+            secrets: 'подпол под кухней',
+          },
+        }),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'location',
+            key: 'visual',
+            label: 'Визуал',
+            storagePath: 'attributes.visual',
+            settings: {},
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'location',
+            key: 'type',
+            label: 'Тип',
+            storagePath: 'attributes.type',
+            settings: {},
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'location',
+            key: 'inhabitants',
+            label: 'Обитатели',
+            storagePath: 'attributes.inhabitants',
+            settings: {},
+            sortOrder: 170,
+          }),
+          profileFieldSchema({
+            kindId: 'location',
+            key: 'secrets',
+            label: 'Секреты',
+            storagePath: 'attributes.secrets',
+            settings: {},
+            sortOrder: 180,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.kindId).toBe('location');
+    expect(doc.lead.name).toBe('Тихий Брод');
+    expect(doc.lead.summary).toBe('Тихий двор у реки.');
+    expect(doc.sections.map((section) => section.groupKey)).toEqual([
+      'appearance',
+      'structure',
+      'life',
+      'notes',
+    ]);
+    expect(doc.sections[0]?.label).toBe('Образ');
+  });
+});
+
+describe('buildStoryEntityWikiDocument (faction)', () => {
+  it('groups seed-like fields without settings.group by the faction key fallback', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: factionEntity({
+          // lead.name читает entity.name (top-level DTO поле), не attributes.name — см. комментарий
+          // в location-кейсе выше.
+          name: 'Семья Максимовых',
+          summary: 'Семья, вокруг которой строится история.',
+          attributes: {
+            name: 'Семья Максимовых',
+            type: 'семья',
+            members_summary: 'Максим; Алина',
+            conflicts: 'старая ссора',
+          },
+        }),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'faction',
+            key: 'type',
+            label: 'Тип',
+            storagePath: 'attributes.type',
+            settings: {},
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'faction',
+            key: 'members_summary',
+            label: 'Участники',
+            storagePath: 'attributes.members_summary',
+            settings: {},
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'faction',
+            key: 'conflicts',
+            label: 'Конфликты',
+            storagePath: 'attributes.conflicts',
+            settings: {},
+            sortOrder: 150,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.kindId).toBe('faction');
+    expect(doc.lead.name).toBe('Семья Максимовых');
+    expect(doc.sections.map((section) => section.groupKey)).toEqual([
+      'essence',
+      'people',
+      'dynamics',
+    ]);
+    expect(doc.sections[0]?.label).toBe('Суть');
   });
 });
 
@@ -486,13 +611,89 @@ describe('buildStoryCodexToc', () => {
   });
 });
 
+describe('buildEntityAttributePatch', () => {
+  it('clones attributes fully, changing only the target field (trimmed)', () => {
+    const entity = characterEntity({
+      attributes: {
+        name: 'Тобиас',
+        importance: 3,
+        appearance: ['высокий', 'очки'],
+        goals: 'старая цель',
+      },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'goals',
+      value: '  новая цель  ',
+      visibility: 'public',
+    });
+
+    expect(patch.attributes).toEqual({
+      name: 'Тобиас',
+      importance: 3,
+      appearance: ['высокий', 'очки'],
+      goals: 'новая цель',
+    });
+  });
+
+  it('clones attributeVisibility and sets the target key', () => {
+    const entity = characterEntity({
+      attributes: { goals: 'x', fears: 'y' },
+      attributeVisibility: { fears: 'private' },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'goals',
+      value: 'секрет',
+      visibility: 'private',
+    });
+
+    expect(patch.attributeVisibility).toEqual({ fears: 'private', goals: 'private' });
+  });
+
+  it('does not mutate the source entity', () => {
+    const entity = characterEntity({
+      attributes: { goals: 'старая цель' },
+      attributeVisibility: { goals: 'public' },
+    });
+    const originalAttributes = entity.attributes;
+    const originalVisibility = entity.attributeVisibility;
+
+    buildEntityAttributePatch({
+      entity,
+      fieldKey: 'goals',
+      value: 'новая цель',
+      visibility: 'private',
+    });
+
+    expect(entity.attributes).toBe(originalAttributes);
+    expect(entity.attributeVisibility).toBe(originalVisibility);
+    expect((entity.attributes as Record<string, unknown>).goals).toBe('старая цель');
+  });
+
+  it('handles an entity with no prior attributeVisibility overrides', () => {
+    const entity = characterEntity({ attributes: {}, attributeVisibility: {} });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'extras',
+      value: 'заметка',
+      visibility: 'public',
+    });
+
+    expect(patch.attributeVisibility).toEqual({ extras: 'public' });
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
 
 function baseInput(
-  overrides: Partial<Parameters<typeof buildStoryCharacterWikiDocument>[0]> = {},
-): Parameters<typeof buildStoryCharacterWikiDocument>[0] {
+  overrides: Partial<Parameters<typeof buildStoryEntityWikiDocument>[0]> = {},
+): Parameters<typeof buildStoryEntityWikiDocument>[0] {
   const entity = overrides.entity ?? characterEntity({});
 
   return {
@@ -520,6 +721,26 @@ function characterEntity(overrides: Partial<CharacterEntity>): CharacterEntity {
     updatedAt: timestamp,
     ...overrides,
   };
+}
+
+function locationEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return characterEntity({
+    id: 'location-1',
+    kindId: 'location',
+    label: 'LOC_1',
+    refSlug: 'LOC_1',
+    ...overrides,
+  });
+}
+
+function factionEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return characterEntity({
+    id: 'faction-1',
+    kindId: 'faction',
+    label: 'FN_1',
+    refSlug: 'FN_1',
+    ...overrides,
+  });
 }
 
 function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {

@@ -1,9 +1,12 @@
 import {
   projectStoryCanonPath,
   projectStoryCharacterPath,
+  projectStoryCharacterWikiPath,
   projectStoryDraftPath,
   projectStoryGroupPath,
+  projectStoryGroupWikiPath,
   projectStoryLocationPath,
+  projectStoryLocationWikiPath,
   projectStoryMemoryPath,
   projectStoryParametersPath,
   projectStoryProfileFieldsPath,
@@ -19,10 +22,16 @@ type StoryProjectHubSetter<T> = (value: T) => void;
 
 export type StoryProjectHubRouteActions = {
   readonly openCanon: (canonId: string) => void;
+  // Ф3c: дефолтная навигация на сущность — вики (инлайн-редактируемый документ), не классическая
+  // форма. `*Classic` — явный побег в классическую форму (используется чек-листом дашборда, где
+  // «Исправить» подразумевает форму с системными полями лида, которых нет в инлайн-вики).
   readonly openCharacter: (characterId: string) => void;
+  readonly openCharacterClassic: (characterId: string) => void;
   readonly openDraft: () => void;
   readonly openGroup: (groupId: string) => void;
+  readonly openGroupClassic: (groupId: string) => void;
   readonly openLocation: (locationId: string) => void;
+  readonly openLocationClassic: (locationId: string) => void;
   readonly openMemory: () => void;
   readonly openParameters: () => void;
   readonly openRelation: (relationId: string) => void;
@@ -42,15 +51,24 @@ export function createStoryProjectHubRouteActions({
       void navigate({ to: projectStoryCanonPath(projectId, canonId) });
     },
     openCharacter: (characterId) => {
+      void navigate({ to: projectStoryCharacterWikiPath(projectId, characterId) });
+    },
+    openCharacterClassic: (characterId) => {
       void navigate({ to: projectStoryCharacterPath(projectId, characterId) });
     },
     openDraft: () => {
       void navigate({ to: projectStoryDraftPath(projectId) });
     },
     openGroup: (groupId) => {
+      void navigate({ to: projectStoryGroupWikiPath(projectId, groupId) });
+    },
+    openGroupClassic: (groupId) => {
       void navigate({ to: projectStoryGroupPath(projectId, groupId) });
     },
     openLocation: (locationId) => {
+      void navigate({ to: projectStoryLocationWikiPath(projectId, locationId) });
+    },
+    openLocationClassic: (locationId) => {
       void navigate({ to: projectStoryLocationPath(projectId, locationId) });
     },
     openMemory: () => {
