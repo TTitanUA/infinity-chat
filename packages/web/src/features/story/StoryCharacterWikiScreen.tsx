@@ -6,10 +6,12 @@ import {
   EyeOff,
   Link2,
   SlidersHorizontal,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, TextInput } from '@shared/ui';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import type {
   CharacterAgent,
   CharacterEntity,
@@ -63,6 +65,7 @@ export function StoryCharacterWikiScreen({
   const [relations, setRelations] = useState<readonly StoryRelation[]>([]);
   const [showEmptyFields, setShowEmptyFields] = useState(false);
   const [tocQuery, setTocQuery] = useState('');
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
 
   useEffect(() => {
     let cancelled = false;
@@ -179,6 +182,16 @@ export function StoryCharacterWikiScreen({
     void onOpenEntity(selectedId, kindId);
   }
 
+  function handleDiscussWithCopilot(): void {
+    const name = document?.lead.name ?? 'персонажа';
+
+    openCopilotPanel({
+      scope: { type: 'entity', id: characterId },
+      threadTitle: `Обсудить: ${name}`,
+      prompt: `Обсудим персонажа «${name}».`,
+    });
+  }
+
   return (
     <section aria-labelledby="story-character-wiki-title" className={styles.screen}>
       <header className={styles.header}>
@@ -194,6 +207,10 @@ export function StoryCharacterWikiScreen({
           <IconButton label="Назад к пульту" onClick={handleBack}>
             <ArrowLeft size={17} aria-hidden="true" />
           </IconButton>
+          <Button onClick={handleDiscussWithCopilot}>
+            <Sparkles size={16} aria-hidden="true" />
+            Обсудить с соавтором
+          </Button>
           <Button onClick={() => void onOpenClassic()}>
             <SlidersHorizontal size={16} aria-hidden="true" />
             Классическая форма

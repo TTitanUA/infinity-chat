@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from 'react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
+import { CopilotPanelHost } from '@features/story/copilot/CopilotPanelHost';
 import { GlobalOverlayHost } from './GlobalOverlayHost';
 import { TitleBar } from './TitleBar';
 import styles from './AppShell.module.css';
@@ -34,6 +35,7 @@ export function AppShell({ children }: AppShellProps): JSX.Element {
           <GlobalOverlayHost />
         </div>
       </div>
+      <CopilotPanelHost />
     </div>
   );
 }

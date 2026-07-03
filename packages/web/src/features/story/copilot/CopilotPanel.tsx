@@ -1,0 +1,677 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type JSX,
+} from 'react';
+import { Bot, Check, Info, Loader2, LoaderCircle, Plus, Sparkles, X } from 'lucide-react';
+import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
+import { STORY_COPILOT_DISPATCHER_CHAT_KEY, STORY_COPILOT_EXECUTOR_CHAT_KEY } from '@shared/story-stage-sampling';
+import type { CopilotProposalDto, CopilotThreadDto } from '@shared/story-copilot';
+import { sortMessagesForDisplay } from '@features/chat/chat-message-model';
+import {
+  buildCopilotThreadOptions,
+  copilotTurnIdleState,
+  describeCopilotProposal,
+  reduceCopilotStreamEvent,
+  type ChatMessage,
+  type CopilotProposalCardModel,
+  type CopilotTurnState,
+} from './copilot-panel-model';
+import {
+  selectCopilotPanelPrefill,
+  useCopilotPanelController,
+  type CopilotPanelPrefill,
+} from './copilot-panel-controller';
+import styles from './copilot-panel.module.css';
+
+const THREAD_MESSAGE_PAGE_SIZE = 50;
+// Стабильные ссылки для «нет активного треда» — литералы [] в useMemo давали бы новый массив на
+// каждый рендер и ловили бы react-hooks/exhaustive-deps («could change on every render»).
+const EMPTY_MESSAGES: readonly ChatMessage[] = [];
+const EMPTY_PROPOSALS: readonly CopilotProposalDto[] = [];
+
+type CopilotPanelProps = {
+  readonly projectId: string;
+  readonly onClose: () => void;
+};
+
+/**
+ * Overlay-панель соавтора (Ф6): треды-задачи, лента хода с прогрессом диспетчер/операция, карточки
+ * типизированных предложений и композер. Смонтирована постоянно в `AppShell` через
+ * `CopilotPanelHost` — сама решает, какой тред активен, и слушает `copilot-panel-controller` для
+ * точек входа с других экранов (создать/выбрать тред + положить текст в композер).
+ */
+export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Element {
+  const prefill = useCopilotPanelController(selectCopilotPanelPrefill);
+  const consumePrefill = useCopilotPanelController((state) => state.consumePrefill);
+
+  const [threads, setThreads] = useState<readonly CopilotThreadDto[]>([]);
+  const [threadsLoadFailed, setThreadsLoadFailed] = useState(false);
+  const [threadsInitiallyLoaded, setThreadsInitiallyLoaded] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [isCreatingThread, setIsCreatingThread] = useState(false);
+  const [isClosingThread, setIsClosingThread] = useState(false);
+  // Сообщения/предложения хранятся вместе с threadId, для которого они загружены — рендер сам
+  // решает показывать их или пустой список (loadedThreadId !== activeThreadId), вместо того чтобы
+  // эффект сбрасывал их отдельным setState на каждую смену активного треда.
+  const [threadContent, setThreadContent] = useState<{
+    readonly threadId: string | null;
+    readonly messages: readonly ChatMessage[];
+    readonly proposals: readonly CopilotProposalDto[];
+  }>({ threadId: null, messages: EMPTY_MESSAGES, proposals: EMPTY_PROPOSALS });
+  const messages = useMemo(
+    () => (threadContent.threadId === activeThreadId ? threadContent.messages : EMPTY_MESSAGES),
+    [threadContent, activeThreadId],
+  );
+  const proposals = useMemo(
+    () => (threadContent.threadId === activeThreadId ? threadContent.proposals : EMPTY_PROPOSALS),
+    [threadContent, activeThreadId],
+  );
+  const [entityLabelById, setEntityLabelById] = useState<ReadonlyMap<string, string>>(new Map());
+  const [turnState, setTurnState] = useState<CopilotTurnState>(copilotTurnIdleState);
+  const [draft, setDraft] = useState('');
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [proposalActionId, setProposalActionId] = useState<string | null>(null);
+  const [modelFooter, setModelFooter] = useState<string | null>(null);
+  const prefillHandledRef = useRef<CopilotPanelPrefill | null>(null);
+
+  // Ход привязан к треду, для которого был запущен — при смене активного треда его прогресс/ошибка
+  // больше не относятся к тому, что сейчас на экране. Сброс — паттерн React «adjust state during
+  // rendering» (сравнение с предыдущим отрендеренным значением), а не useEffect: правило хуков
+  // запрещает безусловный synchronous setState в теле эффекта, а здесь буквально нужно «поправить
+  // состояние во время рендера, когда prop изменился» — ровно тот случай, для которого паттерн
+  // предназначен (см. react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [turnStateThreadId, setTurnStateThreadId] = useState<string | null>(null);
+  if (turnStateThreadId !== activeThreadId) {
+    setTurnStateThreadId(activeThreadId);
+    setTurnState(copilotTurnIdleState);
+  }
+
+  const activeThread = threads.find((thread) => thread.id === activeThreadId) ?? null;
+  const isArchivedThread = activeThread?.status === 'archived';
+  const isRunning = turnState.phase === 'running';
+
+  // reduceCopilotStreamEvent нужна текущая лента на момент события — ref держит её без пересоздания
+  // подписки onStreamEvent при каждом изменении messages (иначе тред переподписывался бы на
+  // каждый рендер и рисковал потерять кадр между unsubscribe/subscribe). Присвоение — в отдельном
+  // эффекте, не в теле рендера (мутировать реф во время рендера запрещено правилами хуков).
+  const messagesRef = useRef(messages);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  const loadThreads = useCallback(async (): Promise<readonly CopilotThreadDto[]> => {
+    try {
+      const loaded = await window.infinity.copilot.listThreads({ projectId });
+      setThreads(loaded);
+      setThreadsLoadFailed(false);
+      return loaded;
+    } catch {
+      setThreadsLoadFailed(true);
+      return [];
+    }
+  }, [projectId]);
+
+  // Список тредов — при открытии панели и при смене проекта (панель у каждого story-проекта своя).
+  useEffect(() => {
+    let cancelled = false;
+
+    async function initial(): Promise<void> {
+      const loaded = await loadThreads();
+
+      if (cancelled) {
+        return;
+      }
+
+      setActiveThreadId((current) => {
+        if (current !== null && loaded.some((thread) => thread.id === current)) {
+          return current;
+        }
+
+        return loaded.find((thread) => thread.status === 'active')?.id ?? loaded[0]?.id ?? null;
+      });
+      setThreadsInitiallyLoaded(true);
+    }
+
+    void initial();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadThreads]);
+
+  // Карта id→label всех сущностей проекта — для строк изменений предложений (связи, участники сцены).
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadEntities(): Promise<void> {
+      try {
+        const entities = await window.infinity.storyCodex.listEntities({ projectId });
+
+        if (!cancelled) {
+          setEntityLabelById(new Map(entities.map((entity) => [entity.id, entity.label])));
+        }
+      } catch {
+        // Карта — только для читаемости заголовков карточек, отсутствие данных не блокирует панель.
+      }
+    }
+
+    void loadEntities();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  // Строка модели в футере — не блокирует рендер панели, подгружается в фоне после монтирования.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadModelFooter(): Promise<void> {
+      const [dispatcherLabel, executorLabel] = await Promise.all([
+        resolveCopilotChatModelLabel(projectId, STORY_COPILOT_DISPATCHER_CHAT_KEY),
+        resolveCopilotChatModelLabel(projectId, STORY_COPILOT_EXECUTOR_CHAT_KEY),
+      ]);
+
+      if (!cancelled) {
+        setModelFooter(`Диспетчер: ${dispatcherLabel} · Исполнитель: ${executorLabel}`);
+      }
+    }
+
+    void loadModelFooter();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  // Сообщения и предложения активного треда — при activeThreadId === null загрузку не запускаем,
+  // derived messages/proposals (см. объявление threadContent выше) сами покажут пустой список,
+  // потому что ни один загруженный threadId никогда не равен null.
+  useEffect(() => {
+    if (activeThreadId === null) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const threadId = activeThreadId;
+
+    async function loadThreadContent(): Promise<void> {
+      try {
+        const [threadMessages, threadProposals] = await Promise.all([
+          window.infinity.messages.listRecent({
+            sessionId: threadId,
+            limit: THREAD_MESSAGE_PAGE_SIZE,
+          }),
+          window.infinity.copilot.listProposals({ projectId, threadSessionId: threadId }),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+
+        setThreadContent({
+          threadId,
+          messages: sortMessagesForDisplay(threadMessages),
+          proposals: threadProposals,
+        });
+      } catch {
+        if (!cancelled) {
+          setOperationError('Не удалось загрузить тред соавтора.');
+        }
+      }
+    }
+
+    void loadThreadContent();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeThreadId, projectId]);
+
+  // Стрим хода: редьюсер игнорирует события чужого runId/сессии сам, дальше — просто применяем.
+  useEffect(() => {
+    return window.infinity.copilot.onStreamEvent((event) => {
+      const threadId = activeThreadId;
+
+      if (event.projectId !== projectId || event.sessionId !== threadId || threadId === null) {
+        return;
+      }
+
+      setTurnState((currentTurnState) => {
+        const result = reduceCopilotStreamEvent(currentTurnState, messagesRef.current, event);
+
+        if (result.messages) {
+          const nextMessages = result.messages;
+          setThreadContent((current) => ({ ...current, threadId, messages: nextMessages }));
+        }
+
+        if (result.refreshProposals) {
+          void window.infinity.copilot
+            .listProposals({ projectId, threadSessionId: threadId })
+            .then((nextProposals) => {
+              setThreadContent((current) => ({ ...current, threadId, proposals: nextProposals }));
+            })
+            .catch(() => undefined);
+        }
+
+        return result.state;
+      });
+    });
+  }, [projectId, activeThreadId]);
+
+  const createThread = useCallback(
+    async (input?: { readonly title?: string; readonly scope?: CopilotPanelPrefill['scope'] }) => {
+      setIsCreatingThread(true);
+      setOperationError(null);
+
+      try {
+        const created = await window.infinity.copilot.createThread({
+          projectId,
+          ...(input?.title ? { title: input.title } : {}),
+          ...(input?.scope ? { scope: input.scope } : {}),
+        });
+
+        setThreads((current) => [created, ...current]);
+        setActiveThreadId(created.id);
+        return created;
+      } catch {
+        setOperationError('Не удалось создать тред соавтора.');
+        return null;
+      } finally {
+        setIsCreatingThread(false);
+      }
+    },
+    [projectId],
+  );
+
+  // Точки входа с других экранов: положить prompt в композер, при scope — завести отдельный тред
+  // с заголовком «Обсудить: …», без scope — использовать текущий активный тред (или завести новый,
+  // если активного нет). Каждый prefill обрабатывается ровно один раз (ref, не стейт — иначе
+  // повторный рендер после consumePrefill() до применения снёс бы ещё не использованный prefill).
+  // Ветка без scope ждёт первой загрузки списка тредов (threadsInitiallyLoaded) — иначе на самом
+  // первом рендере activeThread ещё пуст (треды летят асинхронно) и код завёл бы лишний тред, даже
+  // если активный уже есть и просто не успел подгрузиться.
+  useEffect(() => {
+    if (prefill === null || prefill === prefillHandledRef.current) {
+      return;
+    }
+
+    if (!prefill.scope && !threadsInitiallyLoaded) {
+      return;
+    }
+
+    prefillHandledRef.current = prefill;
+
+    async function applyPrefill(): Promise<void> {
+      if (prefill === null) {
+        return;
+      }
+
+      if (prefill.scope) {
+        await createThread({
+          ...(prefill.threadTitle ? { title: prefill.threadTitle } : {}),
+          scope: prefill.scope,
+        });
+      } else if (activeThread === null || activeThread.status === 'archived') {
+        await createThread();
+      }
+
+      if (prefill.prompt) {
+        setDraft(prefill.prompt);
+      }
+
+      consumePrefill();
+    }
+
+    void applyPrefill();
+    // activeThread намеренно не в зависимостях: prefill обрабатывается на актуальном значении
+    // из замыкания в момент его появления, повторные ре-рендеры от смены треда не должны запускать
+    // обработку заново — это делает prefillHandledRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill, consumePrefill, createThread, threadsInitiallyLoaded]);
+
+  async function handleCloseThread(): Promise<void> {
+    if (activeThreadId === null) {
+      return;
+    }
+
+    setIsClosingThread(true);
+    setOperationError(null);
+
+    try {
+      const closed = await window.infinity.copilot.closeThread({
+        projectId,
+        threadSessionId: activeThreadId,
+      });
+
+      setThreads((current) => current.map((thread) => (thread.id === closed.id ? closed : thread)));
+    } catch {
+      setOperationError('Не удалось закрыть тред — попробуйте ещё раз.');
+    } finally {
+      setIsClosingThread(false);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const content = draft.trim();
+
+    if (content.length === 0 || isRunning || isArchivedThread) {
+      return;
+    }
+
+    let threadId = activeThreadId;
+
+    if (threadId === null) {
+      const created = await createThread();
+
+      if (created === null) {
+        return;
+      }
+
+      threadId = created.id;
+    }
+
+    setDraft('');
+    setOperationError(null);
+
+    try {
+      await window.infinity.copilot.sendTurn({ projectId, threadSessionId: threadId, content });
+    } catch {
+      setOperationError('Не удалось отправить сообщение соавтору.');
+    }
+  }
+
+  function updateProposal(
+    proposalId: string,
+    updater: (proposal: CopilotProposalDto) => CopilotProposalDto,
+  ): void {
+    setThreadContent((current) => ({
+      ...current,
+      proposals: current.proposals.map((item) => (item.id === proposalId ? updater(item) : item)),
+    }));
+  }
+
+  async function handleApplyProposal(proposalId: string): Promise<void> {
+    setProposalActionId(proposalId);
+
+    try {
+      const { proposal } = await window.infinity.copilot.applyProposal({ projectId, proposalId });
+      updateProposal(proposalId, () => proposal);
+    } catch {
+      updateProposal(proposalId, (item) => ({
+        ...item,
+        error: 'Не удалось применить предложение.',
+      }));
+    } finally {
+      setProposalActionId(null);
+    }
+  }
+
+  async function handleRejectProposal(proposalId: string): Promise<void> {
+    setProposalActionId(proposalId);
+
+    try {
+      const rejected = await window.infinity.copilot.rejectProposal({ projectId, proposalId });
+      updateProposal(proposalId, () => rejected);
+    } catch {
+      updateProposal(proposalId, (item) => ({
+        ...item,
+        error: 'Не удалось отклонить предложение.',
+      }));
+    } finally {
+      setProposalActionId(null);
+    }
+  }
+
+  const threadOptions = useMemo(() => buildCopilotThreadOptions(threads), [threads]);
+  const proposalCards = useMemo(
+    () =>
+      [...proposals]
+        .sort((left, right) => (left.status === right.status ? 0 : left.status === 'pending' ? -1 : 1))
+        .map((proposal) => describeCopilotProposal(proposal, entityLabelById)),
+    [proposals, entityLabelById],
+  );
+  const pendingProposalCount = proposals.filter((proposal) => proposal.status === 'pending').length;
+
+  return (
+    <aside aria-label="Соавтор" className={styles.panel}>
+      <header className={styles.header}>
+        <div className={styles.headerTop}>
+          <h2 className={styles.headerTitle}>
+            <Sparkles aria-hidden size={16} />
+            Соавтор
+          </h2>
+          <div className={styles.headerActions}>
+            <IconButton
+              disabled={isCreatingThread}
+              label="Новый тред"
+              onClick={() => void createThread()}
+            >
+              <Plus aria-hidden size={16} />
+            </IconButton>
+            {activeThread !== null && activeThread.status === 'active' ? (
+              <IconButton disabled={isClosingThread} label="Закрыть тред" onClick={() => void handleCloseThread()}>
+                {isClosingThread ? <Loader2 aria-hidden className={styles.progressStepActive} size={16} /> : <Check aria-hidden size={16} />}
+              </IconButton>
+            ) : null}
+            <IconButton label="Свернуть панель соавтора" onClick={onClose}>
+              <X aria-hidden size={17} />
+            </IconButton>
+          </div>
+        </div>
+        <div className={styles.threadRow}>
+          <select
+            aria-label="Тред соавтора"
+            className={styles.threadSelect}
+            disabled={threadOptions.length === 0}
+            onChange={(event) => setActiveThreadId(event.currentTarget.value || null)}
+            value={activeThreadId ?? ''}
+          >
+            {threadOptions.length === 0 ? <option value="">Нет тредов</option> : null}
+            {threadOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {threadsLoadFailed ? (
+          <StatusChip dotLabel="Ошибка соавтора" tone="danger">
+            Не удалось загрузить треды соавтора.
+          </StatusChip>
+        ) : null}
+      </header>
+
+      {isArchivedThread && activeThread?.closedSummary ? (
+        <p className={styles.closedBanner}>
+          <Info aria-hidden size={15} />
+          {activeThread.closedSummary}
+        </p>
+      ) : null}
+
+      <div className={styles.body}>
+        {messages.length === 0 && turnState.phase === 'idle' ? (
+          <p className={styles.emptyState}>
+            Задайте вопрос или поручите операцию — соавтор увидит срез проекта и предложит правки
+            кодекса на подтверждение.
+          </p>
+        ) : null}
+
+        {messages.map((message) => (
+          <article
+            className={`${styles.message} ${message.role === 'user' ? styles.messageUser : styles.messageAssistant}`}
+            key={message.id}
+          >
+            <p className={styles.messageAuthor}>{message.role === 'user' ? 'Автор' : 'Соавтор'}</p>
+            <p className={styles.messageText}>{message.content}</p>
+          </article>
+        ))}
+
+        {turnState.phase === 'running' ? (
+          <div className={styles.progressBlock} role="status">
+            {turnState.progress.length === 0 ? (
+              <span className={styles.progressStep}>
+                <LoaderCircle aria-hidden className={styles.progressStepActive} size={14} />
+                Запускаю ход…
+              </span>
+            ) : (
+              turnState.progress.map((step, index) => {
+                const isLast = index === turnState.progress.length - 1;
+                return (
+                  <span
+                    className={isLast ? `${styles.progressStep} ${styles.progressStepActive}` : styles.progressStep}
+                    key={`${step.step}-${index}`}
+                  >
+                    <LoaderCircle aria-hidden size={14} />
+                    {step.label}
+                  </span>
+                );
+              })
+            )}
+          </div>
+        ) : null}
+
+        {turnState.phase === 'failed' ? (
+          <StatusChip className={styles.turnError} dotLabel="Ход не удался" tone="danger">
+            {turnState.message}
+          </StatusChip>
+        ) : null}
+
+        {operationError ? (
+          <StatusChip dotLabel="Ошибка" tone="danger">
+            {operationError}
+          </StatusChip>
+        ) : null}
+      </div>
+
+      {proposalCards.length > 0 ? (
+        <div className={styles.proposals}>
+          {/* «Предложения (0)» над видимой карточкой сбивает с толку — pending-счётчик
+              показываем только пока есть что подтверждать, иначе просто заголовок секции. */}
+          <p className={styles.proposalsTitle}>
+            {pendingProposalCount > 0 ? `Предложения (${pendingProposalCount})` : 'Предложения'}
+          </p>
+          {proposalCards.map((card) => (
+            <ProposalCard
+              card={card}
+              isBusy={proposalActionId === card.id}
+              key={card.id}
+              onApply={() => void handleApplyProposal(card.id)}
+              onReject={() => void handleRejectProposal(card.id)}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      <footer className={styles.footer}>
+        {modelFooter ? (
+          <span className={styles.footerModel}>
+            <Bot aria-hidden size={12} />
+            {modelFooter}
+          </span>
+        ) : null}
+      </footer>
+
+      <form className={styles.composer} onSubmit={(event) => void handleSubmit(event)}>
+        <ComposerBase
+          aria-label="Сообщение соавтору"
+          className={styles.composerSurface}
+          disabled={isRunning || isArchivedThread}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          placeholder={isArchivedThread ? 'Тред закрыт — только просмотр.' : 'Спросить, поручить, обсудить…'}
+          rows={2}
+          trailingActions={
+            <IconButton
+              disabled={draft.trim().length === 0 || isRunning || isArchivedThread}
+              label="Отправить"
+              type="submit"
+            >
+              {isRunning ? <Loader2 aria-hidden className={styles.progressStepActive} size={16} /> : <Sparkles aria-hidden size={16} />}
+            </IconButton>
+          }
+          value={draft}
+        />
+      </form>
+    </aside>
+  );
+}
+
+function ProposalCard({
+  card,
+  isBusy,
+  onApply,
+  onReject,
+}: {
+  readonly card: CopilotProposalCardModel;
+  readonly isBusy: boolean;
+  readonly onApply: () => void;
+  readonly onReject: () => void;
+}): JSX.Element {
+  const isResolved = card.status !== 'pending';
+
+  return (
+    <article className={isResolved ? `${styles.proposalCard} ${styles.proposalCardResolved}` : styles.proposalCard}>
+      <div className={styles.proposalHead}>
+        <div className={styles.proposalHeadText}>
+          <p className={styles.proposalKind}>{card.kindLabel}</p>
+          <p className={styles.proposalTitle}>{card.title}</p>
+        </div>
+        {isResolved ? (
+          <StatusChip
+            dotLabel={card.status === 'accepted' ? 'Принято' : 'Отклонено'}
+            tone={card.status === 'accepted' ? 'success' : 'warning'}
+          >
+            {card.status === 'accepted' ? 'Принято' : 'Отклонено'}
+          </StatusChip>
+        ) : null}
+      </div>
+      {card.lines.length > 0 ? (
+        <ul className={styles.proposalLines}>
+          {card.lines.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      ) : null}
+      {card.error ? <p className={styles.proposalError}>{card.error}</p> : null}
+      {!isResolved ? (
+        <div className={styles.proposalActions}>
+          <IconButton disabled={isBusy} label="Отклонить" onClick={onReject} tone="danger">
+            <X aria-hidden size={15} />
+          </IconButton>
+          <IconButton disabled={isBusy} label="Принять" onClick={onApply}>
+            {isBusy ? <Loader2 aria-hidden className={styles.progressStepActive} size={15} /> : <Check aria-hidden size={15} />}
+          </IconButton>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+async function resolveCopilotChatModelLabel(
+  projectId: string,
+  chatKey: 'copilot-dispatcher' | 'copilot-executor',
+): Promise<string> {
+  try {
+    const settings = await window.infinity.projectAiChats.getSettings({ projectId, chatKey });
+
+    if (settings.providerId === null || settings.chatModelId === null) {
+      return 'модель проекта';
+    }
+
+    const selections = await window.infinity.models.getProviderSelections({
+      providerId: settings.providerId,
+    });
+    const model = selections.selectedModels.find((candidate) => candidate.id === settings.chatModelId);
+
+    return model?.displayName || model?.name || 'модель проекта';
+  } catch {
+    return 'модель проекта';
+  }
+}

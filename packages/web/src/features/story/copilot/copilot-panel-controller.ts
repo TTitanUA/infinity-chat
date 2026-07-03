@@ -1,0 +1,49 @@
+import { create } from 'zustand';
+
+/**
+ * Мини-стор точек входа панели соавтора (Ф6): кнопки на любых story-экранах (вики персонажа,
+ * чек-лист готовности) не имеют пропа до `CopilotPanelHost` — панель смонтирована в `AppShell`,
+ * а не в дереве текущего экрана — поэтому просят открыться и положить префилл через этот модульный
+ * синглтон вместо прокидывания колбэков через роутер. Технология — zustand: в проекте это уже
+ * принятый паттерн для похожего кросс-дерева состояния (`@app/state/ui-store`), но копилот держит
+ * СВОЙ стор, а не переиспользует `useUiStore` — тот моделирует один эксклюзивный оверлей
+ * (открытие одного закрывает предыдущий), а панель соавтора — постоянный drawer, который может
+ * быть открыт параллельно с любым overlay/экраном и не должен захлопываться при их переключении.
+ */
+
+export type CopilotPanelPrefillScope = { readonly type: 'entity'; readonly id: string };
+
+export type CopilotPanelPrefill = {
+  readonly scope?: CopilotPanelPrefillScope;
+  readonly threadTitle?: string;
+  readonly prompt?: string;
+};
+
+type CopilotPanelControllerState = {
+  readonly isOpen: boolean;
+  readonly prefill: CopilotPanelPrefill | null;
+  readonly open: (prefill?: CopilotPanelPrefill) => void;
+  readonly close: () => void;
+  readonly consumePrefill: () => void;
+};
+
+export const useCopilotPanelController = create<CopilotPanelControllerState>()((set) => ({
+  isOpen: false,
+  prefill: null,
+  open: (prefill) => set({ isOpen: true, prefill: prefill ?? null }),
+  close: () => set({ isOpen: false }),
+  // Панель забирает префилл ровно один раз (создаёт тред/кладёт текст в композер) и сбрасывает
+  // его — иначе повторное открытие/закрытие панели без явной команды кнопки заново подставило бы
+  // старый prompt в composer.
+  consumePrefill: () => set({ prefill: null }),
+}));
+
+export function selectCopilotPanelOpen(state: CopilotPanelControllerState): boolean {
+  return state.isOpen;
+}
+
+export function selectCopilotPanelPrefill(
+  state: CopilotPanelControllerState,
+): CopilotPanelPrefill | null {
+  return state.prefill;
+}

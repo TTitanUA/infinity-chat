@@ -7,8 +7,11 @@ import {
   Map,
   PenLine,
   PlayCircle,
+  Sparkles,
 } from 'lucide-react';
 import { Badge, Button } from '@shared/ui';
+import { buildChecklistCopilotPrompt } from './copilot/copilot-panel-model';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import {
   buildStoryDashboardCards,
   resolveStoryReadinessChecklistNavigation,
@@ -150,21 +153,52 @@ function StoryReadinessChecklistBody({
   return (
     <ul className={styles.checklist}>
       {state.items.map((item) => (
-        <li className={styles.checklistRow} key={item.id}>
-          <CircleAlert aria-hidden="true" className={styles.checklistIcon} size={16} />
-          <div className={styles.checklistText}>
-            <strong>{item.title}</strong>
-            {item.description.length > 0 ? <span>{item.description}</span> : null}
-          </div>
-          <Button
-            onClick={() => onNavigate(resolveStoryReadinessChecklistNavigation(item, entities))}
-            variant="secondary"
-          >
-            Исправить
-          </Button>
-        </li>
+        <StoryReadinessChecklistRow
+          entities={entities}
+          item={item}
+          key={item.id}
+          onNavigate={onNavigate}
+        />
       ))}
     </ul>
+  );
+}
+
+function StoryReadinessChecklistRow({
+  entities,
+  item,
+  onNavigate,
+}: {
+  readonly entities: readonly StoryCodexEntity[];
+  readonly item: StoryReadinessChecklistItem;
+  readonly onNavigate: (navigation: StoryDashboardChecklistNavigation) => void;
+}): JSX.Element {
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
+
+  function handleAskCopilot(): void {
+    openCopilotPanel({ prompt: buildChecklistCopilotPrompt(item) });
+  }
+
+  return (
+    <li className={styles.checklistRow}>
+      <CircleAlert aria-hidden="true" className={styles.checklistIcon} size={16} />
+      <div className={styles.checklistText}>
+        <strong>{item.title}</strong>
+        {item.description.length > 0 ? <span>{item.description}</span> : null}
+      </div>
+      <div className={styles.checklistActions}>
+        <Button onClick={handleAskCopilot} variant="secondary">
+          <Sparkles aria-hidden="true" size={14} />
+          Соавтору
+        </Button>
+        <Button
+          onClick={() => onNavigate(resolveStoryReadinessChecklistNavigation(item, entities))}
+          variant="secondary"
+        >
+          Исправить
+        </Button>
+      </div>
+    </li>
   );
 }
 

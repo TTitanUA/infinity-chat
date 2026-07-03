@@ -1,0 +1,229 @@
+import { mergeMessage, sortMessagesForDisplay, type ChatMessage } from '@features/chat/chat-message-model';
+import {
+  copilotEntityCreatePayloadSchema,
+  copilotEntityPatchPayloadSchema,
+  copilotSceneProposePayloadSchema,
+} from '@shared/story-copilot';
+import type {
+  CopilotProposalDto,
+  CopilotProposalKind,
+  CopilotThreadDto,
+} from '@shared/story-copilot';
+import type { CopilotStreamEvent } from '@shared/ipc';
+
+/**
+ * Чистая (без React/сети) модель панели соавтора: редьюсер стрим-событий хода, селектор списка
+ * тредов для select'а, построение карточки предложения по типу и префилл для чек-листа готовности.
+ * Юнит-тестируется без рендера панели.
+ */
+
+export type CopilotTurnProgress = {
+  readonly step: 'recall' | 'dispatcher' | 'operation';
+  readonly label: string;
+};
+
+export type CopilotTurnState =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'running'; readonly runId: string; readonly progress: readonly CopilotTurnProgress[] }
+  | { readonly phase: 'failed'; readonly message: string };
+
+export const copilotTurnIdleState: CopilotTurnState = { phase: 'idle' };
+
+export type ReduceCopilotStreamEventResult = {
+  readonly state: CopilotTurnState;
+  readonly messages?: readonly ChatMessage[];
+  readonly refreshProposals?: boolean;
+};
+
+/**
+ * Редьюсер одного стрим-события хода соавтора применительно к текущему состоянию хода и текущей
+ * ленте сообщений треда. Сообщения ЧУЖОГО runId (не совпадающего с state.runId запущенного хода)
+ * игнорируются целиком — они принадлежат другому ходу (например, уже отменённому/устаревшему).
+ */
+export function reduceCopilotStreamEvent(
+  state: CopilotTurnState,
+  messages: readonly ChatMessage[],
+  event: CopilotStreamEvent,
+): ReduceCopilotStreamEventResult {
+  if (event.type === 'started') {
+    return {
+      state: { phase: 'running', runId: event.runId, progress: [] },
+      messages: mergeMessage(mergeMessage(messages, event.userMessage), event.assistantMessage),
+    };
+  }
+
+  if (state.phase !== 'running' || state.runId !== event.runId) {
+    return { state };
+  }
+
+  if (event.type === 'progress') {
+    return {
+      state: {
+        phase: 'running',
+        runId: state.runId,
+        progress: [...state.progress, { step: event.step, label: event.label }],
+      },
+    };
+  }
+
+  if (event.type === 'completed') {
+    return {
+      state: copilotTurnIdleState,
+      messages: mergeMessage(messages, event.assistantMessage),
+      refreshProposals: event.proposalIds.length > 0,
+    };
+  }
+
+  return {
+    state: { phase: 'failed', message: event.error.message },
+  };
+}
+
+export type CopilotThreadOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly status: CopilotThreadDto['status'];
+  readonly closedSummary: string | null;
+};
+
+/**
+ * Активные треды сверху (свежие первыми — порядок листинга сервера уже такой), затем архивные с
+ * пометкой «закрыт» в подписи, чтобы выбор в select'е сразу читался как две группы без <optgroup>.
+ */
+export function buildCopilotThreadOptions(
+  threads: readonly CopilotThreadDto[],
+): readonly CopilotThreadOption[] {
+  const active = threads.filter((thread) => thread.status === 'active');
+  const archived = threads.filter((thread) => thread.status === 'archived');
+
+  return [...active, ...archived].map((thread) => ({
+    id: thread.id,
+    label: thread.status === 'archived' ? `${thread.title} · закрыт` : thread.title,
+    status: thread.status,
+    closedSummary: thread.closedSummary,
+  }));
+}
+
+export type CopilotProposalCardModel = {
+  readonly id: string;
+  readonly kindLabel: string;
+  readonly title: string;
+  readonly lines: readonly string[];
+  readonly status: CopilotProposalDto['status'];
+  readonly error: string | null;
+};
+
+const proposalKindLabels: Record<CopilotProposalKind, string> = {
+  'entity.create': 'Создание сущности',
+  'entity.patch': 'Правка сущности',
+  'scene.propose': 'Черновик сцены',
+};
+
+const ENTITY_PATCH_ATTRIBUTE_LIMIT = 6;
+
+/**
+ * Разбирает `proposal.payload` по `proposal.kind` через доменные zod-схемы (не доверяем форме
+ * `jsonValueSchema` с транспорта) и строит компактную карточку. При провале разбора — заголовок
+ * по kind, но без строк изменений и явная пометка «payload не распознан», чтобы автор видел
+ * сломанное предложение, а не молча пустую карточку.
+ */
+export function describeCopilotProposal(
+  proposal: CopilotProposalDto,
+  entityLabelById: ReadonlyMap<string, string>,
+): CopilotProposalCardModel {
+  const kindLabel = proposalKindLabels[proposal.kind];
+  const base = {
+    id: proposal.id,
+    kindLabel,
+    status: proposal.status,
+    error: proposal.error,
+  };
+
+  if (proposal.kind === 'entity.patch') {
+    const parsed = copilotEntityPatchPayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const title = entityLabelById.get(data.entityId) ?? data.entityId;
+    const lines: string[] = [];
+
+    if (data.attributes) {
+      const entries = Object.entries(data.attributes).slice(0, ENTITY_PATCH_ATTRIBUTE_LIMIT);
+      for (const [key, value] of entries) {
+        lines.push(`${key}: ${value}`);
+      }
+    }
+
+    if (data.summary !== undefined) {
+      lines.push(`Описание: ${data.summary}`);
+    }
+
+    if (data.visibility !== undefined) {
+      lines.push(`Видимость: ${data.visibility}`);
+    }
+
+    if (data.agent) {
+      lines.push('Агент персонажа: обновление настроек');
+    }
+
+    return { ...base, title, lines };
+  }
+
+  if (proposal.kind === 'entity.create') {
+    const parsed = copilotEntityCreatePayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const title = data.label ?? data.name;
+    const attributeLines = Object.entries(data.attributes)
+      .slice(0, ENTITY_PATCH_ATTRIBUTE_LIMIT)
+      .map(([key, value]) => `${key}: ${value}`);
+    const relationLines = (data.relations ?? []).map(
+      (relation) =>
+        `${relation.relationType} → ${entityLabelById.get(relation.targetEntityId) ?? relation.targetEntityId}`,
+    );
+
+    return { ...base, title, lines: [...attributeLines, ...relationLines] };
+  }
+
+  const parsed = copilotSceneProposePayloadSchema.safeParse(proposal.payload);
+
+  if (!parsed.success) {
+    return { ...base, title: kindLabel, lines: [] };
+  }
+
+  const { data } = parsed;
+  const participantLines = data.participantEntityIds.map(
+    (entityId) => entityLabelById.get(entityId) ?? entityId,
+  );
+  const lines = [
+    ...(data.location ? [`Место: ${data.location}`] : []),
+    `Участники: ${participantLines.join(', ')}`,
+  ];
+
+  return { ...base, title: data.title, lines };
+}
+
+/**
+ * Короткий префилл композера для кнопки «Соавтору» в чек-листе готовности (Ф2) — не отправляется
+ * автоматически, автор видит и правит перед отправкой.
+ */
+export function buildChecklistCopilotPrompt(item: {
+  readonly title: string;
+  readonly description: string;
+}): string {
+  const description = item.description.trim();
+
+  return description.length > 0
+    ? `Помоги с пунктом чек-листа: ${item.title}. ${description}`
+    : `Помоги с пунктом чек-листа: ${item.title}.`;
+}
+
+export { sortMessagesForDisplay };
+export type { ChatMessage };
