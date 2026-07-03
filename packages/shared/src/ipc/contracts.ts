@@ -1441,6 +1441,74 @@ export const chatStreamEventSchema = z.discriminatedUnion('type', [
 ]);
 export const storyStreamEventSchema = chatStreamEventSchema;
 
+// Ф5: ход соавтора (диспетчер + типовая операция) — своя дискриминированная схема стрима, а не
+// alias на chatStreamEventSchema: у соавтора нет пословной дельты генерации (диспетчер/операция
+// отвечают целиком одним JSON), зато есть промежуточные progress-шаги (recall/dispatcher/operation)
+// и завершение несёт proposalIds принятых к рассмотрению предложений.
+export const copilotStreamEventSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('started'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      userMessage: messageDtoSchema,
+      assistantMessage: messageDtoSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('progress'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      assistantMessageId: entityIdSchema,
+      step: z.enum(['recall', 'dispatcher', 'operation']),
+      label: nonEmptyTextSchema.max(300),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('completed'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      assistantMessage: messageDtoSchema,
+      proposalIds: z.array(entityIdSchema).max(10),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('failed'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      assistantMessageId: entityIdSchema.nullable(),
+      error: userFacingErrorSchema,
+    })
+    .strict(),
+]);
+export type CopilotStreamEvent = z.output<typeof copilotStreamEventSchema>;
+
+// Ф5: вход/выход хода соавтора — content ограничен так же, как ход сцены (nonEmptyTextSchema с
+// капом 8000, ниже общего лимита сообщения чата — реплика треду короче).
+export const sendCopilotTurnInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema,
+    content: z.string().trim().min(1).max(8000),
+  })
+  .strict();
+
+export const sendCopilotTurnResultSchema = z
+  .object({
+    runId: entityIdSchema,
+    userMessage: messageDtoSchema,
+    assistantMessage: messageDtoSchema,
+    proposalIds: z.array(entityIdSchema).max(10),
+  })
+  .strict();
+
 export const appendMessageInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -1576,6 +1644,8 @@ export const chatMessageTraceNodeKindSchema = z.enum([
   'storyWriter',
   'storySceneExtraction',
   'storyPsycheExtraction',
+  'copilotDispatcher',
+  'copilotOperationStage',
 ]);
 
 export const chatMessageTraceNodeStatusSchema = z.enum(['pending', 'success', 'skipped', 'error']);
@@ -2828,6 +2898,10 @@ export const ipcContracts = {
   'copilot:rejectProposal': {
     input: rejectCopilotProposalInputSchema,
     output: copilotProposalDtoSchema,
+  },
+  'copilot:sendTurn': {
+    input: sendCopilotTurnInputSchema,
+    output: sendCopilotTurnResultSchema,
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,

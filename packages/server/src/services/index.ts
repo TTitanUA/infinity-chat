@@ -427,6 +427,21 @@ export function createBackendServices(
   const storyCodexService = createStoryCodexService(repositories, {
     ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
   });
+  // Вынесен в переменную (Ф5-B): copilot-сервис применяет scene.propose ТЕМ ЖЕ storyScenes.create,
+  // которым создаётся обычный черновик сцены — сервис создаётся здесь один раз, до copilot.
+  const storyScenesService = createStoryScenesService(repositories, {
+    ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
+    storySceneCheckpointSummarizer,
+    storySceneCompletionSummaryRegenerator,
+    storySceneCompletionMemoryReflectionRegenerator,
+    storySceneCanonExtractor,
+    storySceneStorylineExtractor,
+    storySceneRelationExtractor,
+    storySceneAttributeExtractor,
+    storySceneBeliefExtractor,
+    storyScenePhantomExtractor,
+    storySceneGoalDraftGenerator,
+  });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -437,7 +452,15 @@ export function createBackendServices(
       tokenizerRuntime,
       traceMode: resolveChatMessageTraceMode(),
     }),
-    copilot: createCopilotService(repositories, storyCodexService),
+    copilot: createCopilotService({
+      repositories,
+      storyCodex: storyCodexService,
+      adapterRegistry: providerAdapters,
+      storyScenes: storyScenesService,
+      ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
+      journal,
+      traceMode: resolveChatMessageTraceMode(),
+    }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
       db,
@@ -480,19 +503,7 @@ export function createBackendServices(
     storyCodex: storyCodexService,
     storyReadiness: createStoryReadinessService(repositories),
     storySceneCheckpoints,
-    storyScenes: createStoryScenesService(repositories, {
-      ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
-      storySceneCheckpointSummarizer,
-      storySceneCompletionSummaryRegenerator,
-      storySceneCompletionMemoryReflectionRegenerator,
-      storySceneCanonExtractor,
-      storySceneStorylineExtractor,
-      storySceneRelationExtractor,
-      storySceneAttributeExtractor,
-      storySceneBeliefExtractor,
-      storyScenePhantomExtractor,
-      storySceneGoalDraftGenerator,
-    }),
+    storyScenes: storyScenesService,
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,
       ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),

@@ -1,0 +1,314 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import type { Repositories } from '@main/db/repositories';
+import type { ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
+import {
+  buildCopilotProjectSnapshot,
+  formatCopilotProjectSnapshot,
+  resolveCopilotEntityRef,
+  type CopilotDirectoryEntry,
+} from '@main/story/copilot-project-snapshot';
+
+function project(overrides: Partial<ProjectRow> = {}): ProjectRow {
+  return {
+    id: 'project-1',
+    type: 'interactive-story',
+    title: 'Маяк на Сером мысу',
+    language: 'ru',
+    nsfw: false,
+    tags_json: [],
+    status: 'active',
+    provider_id: null,
+    chat_model_id: null,
+    embedding_model_id: null,
+    reranker_model_id: null,
+    settings_json: {
+      story: {
+        setupPhase: 'configured',
+        templateId: 'slice-of-life',
+        draftMarkdown: 'Черновик истории.',
+        parameters: {
+          genres: ['Мистика'],
+          toneTags: ['Тревожный'],
+          pace: 'Размеренный',
+          rating: 'teen',
+        },
+      },
+    },
+    story_time_clock: 0,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    last_opened_at: null,
+    ...overrides,
+  } as ProjectRow;
+}
+
+function entity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
+  return {
+    id: 'entity-1',
+    project_id: 'project-1',
+    kind_id: 'character',
+    label: 'Анна',
+    ref_slug: 'anna',
+    summary: 'Соседка, которая замечает детали.',
+    visibility: 'user-visible',
+    status: 'active',
+    attributes_json: { importance: '5', description: 'Внимательная и осторожная.' },
+    attribute_visibility_json: {},
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    ...overrides,
+  } as StoryEntityRow;
+}
+
+function session(overrides: Partial<SessionRow> = {}): SessionRow {
+  return {
+    id: 'session-1',
+    project_id: 'project-1',
+    title: 'Тред соавтора от 01.06.2026',
+    status: 'archived',
+    settings_json: { kind: 'copilot-thread', closedSummary: 'Применено 1 предложение: правка Анны.' },
+    story_time_ordinal: null,
+    story_time_label: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    last_message_at: null,
+    ...overrides,
+  } as SessionRow;
+}
+
+function createRepositories(input: {
+  readonly sessions?: readonly SessionRow[];
+  readonly entities?: readonly StoryEntityRow[];
+}): Repositories {
+  return {
+    sessions: { listSessions: async () => [...(input.sessions ?? [])] },
+    storyCodex: { listEntities: async () => [...(input.entities ?? [])] },
+    storyCharacterAgents: { listByProject: async () => [] },
+  } as unknown as Repositories;
+}
+
+describe('buildCopilotProjectSnapshot', () => {
+  it('builds a story settings block from project draft parameters', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project(),
+    });
+
+    expect(snapshot.storySettingsBlock).toContain('Мистика');
+    expect(snapshot.storySettingsBlock).toContain('Тревожный');
+    expect(snapshot.storySettingsBlock).toContain('Размеренный');
+    expect(snapshot.storySettingsBlock).toContain('teen');
+  });
+
+  it('sorts the entity directory by importance desc, then updatedAt desc', async () => {
+    const low = entity({
+      id: 'entity-low',
+      label: 'Прохожий',
+      attributes_json: { importance: '1' },
+      updated_at: '2026-06-03T00:00:00.000Z',
+    });
+    const highOld = entity({
+      id: 'entity-high-old',
+      label: 'Старый важный',
+      attributes_json: { importance: '5' },
+      updated_at: '2026-06-01T00:00:00.000Z',
+    });
+    const highNew = entity({
+      id: 'entity-high-new',
+      label: 'Новый важный',
+      attributes_json: { importance: '5' },
+      updated_at: '2026-06-02T00:00:00.000Z',
+    });
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ entities: [low, highOld, highNew] }),
+      project: project(),
+    });
+
+    expect(snapshot.entityDirectory.map((entry) => entry.id)).toEqual([
+      'entity-high-new',
+      'entity-high-old',
+      'entity-low',
+    ]);
+  });
+
+  it('parses importance as a number, defaulting to 0 on a non-numeric value', async () => {
+    const withGarbageImportance = entity({ id: 'entity-garbage', attributes_json: { importance: 'много' } });
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ entities: [withGarbageImportance] }),
+      project: project(),
+    });
+
+    expect(snapshot.entityDirectory[0]?.importance).toBe(0);
+  });
+
+  it('excludes non-active entities from the directory', async () => {
+    const archived = entity({ id: 'entity-archived', status: 'archived' });
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ entities: [archived] }),
+      project: project(),
+    });
+
+    expect(snapshot.entityDirectory).toHaveLength(0);
+  });
+
+  it('truncates a long summary and marks the directory as truncated past the cap', async () => {
+    const longSummary = 'x'.repeat(300);
+    const many = Array.from({ length: 45 }, (_, index) =>
+      entity({ id: `entity-${index}`, summary: longSummary, attributes_json: { importance: String(45 - index) } }),
+    );
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ entities: many }),
+      project: project(),
+    });
+
+    expect(snapshot.entityDirectory).toHaveLength(40);
+    expect(snapshot.entityDirectoryTruncated).toBe(true);
+    expect(snapshot.entityDirectory[0]?.summary.length).toBeLessThan(longSummary.length);
+    expect(snapshot.entityDirectory[0]?.summary.endsWith('…')).toBe(true);
+  });
+
+  it('does not mark the directory truncated when at or under the cap', async () => {
+    const exactlyAtCap = Array.from({ length: 40 }, (_, index) => entity({ id: `entity-${index}` }));
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ entities: exactlyAtCap }),
+      project: project(),
+    });
+
+    expect(snapshot.entityDirectoryTruncated).toBe(false);
+  });
+
+  it('includes only archived copilot-thread sessions with a non-empty closedSummary in the thread digest', async () => {
+    const archivedWithSummary = session({
+      id: 'session-with-summary',
+      title: 'Тред A',
+      status: 'archived',
+      settings_json: { kind: 'copilot-thread', closedSummary: 'Применено 2 предложения.' },
+    });
+    const archivedNoSummary = session({
+      id: 'session-no-summary',
+      title: 'Тред B',
+      status: 'archived',
+      settings_json: { kind: 'copilot-thread' },
+    });
+    const activeThread = session({
+      id: 'session-active',
+      title: 'Тред C',
+      status: 'active',
+      settings_json: { kind: 'copilot-thread', closedSummary: 'Не должен попасть, тред активен.' },
+    });
+    const nonThreadSession = session({
+      id: 'session-scene',
+      title: 'Сцена D',
+      status: 'archived',
+      settings_json: { kind: 'scene' },
+    });
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({
+        sessions: [archivedWithSummary, archivedNoSummary, activeThread, nonThreadSession],
+      }),
+      project: project(),
+    });
+
+    expect(snapshot.threadDigest).toEqual(['Тред A: Применено 2 предложения.']);
+  });
+
+  it('orders the thread digest by updated_at desc and caps it at 5', async () => {
+    const sessions = Array.from({ length: 7 }, (_, index) =>
+      session({
+        id: `session-${index}`,
+        title: `Тред ${index}`,
+        settings_json: { kind: 'copilot-thread', closedSummary: `Сводка ${index}.` },
+        updated_at: `2026-06-0${index + 1}T00:00:00.000Z`,
+      }),
+    );
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ sessions }),
+      project: project(),
+    });
+
+    expect(snapshot.threadDigest).toHaveLength(5);
+    expect(snapshot.threadDigest[0]).toBe('Тред 6: Сводка 6.');
+  });
+
+  it('formats the checklist as "пропусков нет" when there are no gaps', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project({ settings_json: { story: { draftMarkdown: '' } } }),
+    });
+
+    expect(snapshot.checklist.some((item) => item.kind === 'no-scenes')).toBe(true);
+  });
+});
+
+describe('formatCopilotProjectSnapshot', () => {
+  it('formats all sections in order, with directory rows and a truncation note', async () => {
+    const many = Array.from({ length: 41 }, (_, index) =>
+      entity({ id: `entity-${index}`, label: `Сущность ${index}`, attributes_json: { importance: String(41 - index) } }),
+    );
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ entities: many }),
+      project: project(),
+    });
+    const formatted = formatCopilotProjectSnapshot(snapshot);
+
+    expect(formatted).toContain('[Параметры истории]');
+    expect(formatted).toContain('[Сущности проекта]');
+    expect(formatted).toContain('[Чек-лист готовности]');
+    expect(formatted).toContain('директория неполная');
+    expect(formatted.indexOf('[Параметры истории]')).toBeLessThan(formatted.indexOf('[Сущности проекта]'));
+    expect(formatted.indexOf('[Сущности проекта]')).toBeLessThan(formatted.indexOf('[Чек-лист готовности]'));
+  });
+
+  it('appends the thread digest section only when non-empty', async () => {
+    const withDigest = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({
+        sessions: [session({ settings_json: { kind: 'copilot-thread', closedSummary: 'Сводка.' } })],
+      }),
+      project: project(),
+    });
+    const withoutDigest = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project(),
+    });
+
+    expect(formatCopilotProjectSnapshot(withDigest)).toContain('[Прошлые треды соавтора]');
+    expect(formatCopilotProjectSnapshot(withoutDigest)).not.toContain('[Прошлые треды соавтора]');
+  });
+});
+
+describe('resolveCopilotEntityRef', () => {
+  const directory: CopilotDirectoryEntry[] = [
+    { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
+    { id: 'entity-max', refSlug: 'max', label: 'Макс', kindId: 'character', importance: 3, summary: '' },
+  ];
+
+  it('resolves by exact id', () => {
+    expect(resolveCopilotEntityRef(directory, 'entity-anna')?.id).toBe('entity-anna');
+  });
+
+  it('resolves by exact refSlug', () => {
+    expect(resolveCopilotEntityRef(directory, 'max')?.id).toBe('entity-max');
+  });
+
+  it('resolves by label, case-insensitively and trimmed', () => {
+    expect(resolveCopilotEntityRef(directory, '  АННА  ')?.id).toBe('entity-anna');
+  });
+
+  it('returns null when nothing matches', () => {
+    expect(resolveCopilotEntityRef(directory, 'кто-то ещё')).toBeNull();
+  });
+
+  it('returns null for an empty ref', () => {
+    expect(resolveCopilotEntityRef(directory, '   ')).toBeNull();
+  });
+});

@@ -1,0 +1,186 @@
+import type { ProviderChatMessage } from '@main/providers/types';
+import { copilotDispatcherDecisionSchema, type CopilotDispatcherDecision } from '@shared/story-copilot';
+import type { StoryStageCall } from './story-stage-model-selection';
+import type { CopilotRecallResult } from './copilot-recall';
+import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
+
+/**
+ * Диспетчер соавтора (Ф5): по сообщению автора решает ровно одно — ответить текстом или запустить
+ * типовую операцию (правка/создание сущности, заполнение чек-листа, черновик сцены). Целевая модель
+ * — ЛОКАЛЬНАЯ (малый контекст, мусорный JSON), поэтому цикл — retry×3 с retry-hint отдельной
+ * system-репликой, как у планировщика хода (см. `runStoryScenePlanner`,
+ * packages/server/src/story/story-v2-planner.ts). Провал после 3 попыток — fail-loud (throw):
+ * деградацию в текстовый ответ автору делает вызывающая сторона (этап Б), не этот модуль.
+ */
+
+export const COPILOT_DISPATCHER_MAX_ATTEMPTS = 3;
+
+// Капы истории треда — применяет вызывающая сторона (этап Б) при сборке threadHistory; константы
+// объявлены здесь, чтобы жить рядом с остальными капами промпта диспетчера.
+export const COPILOT_THREAD_HISTORY_LIMIT = 12;
+export const COPILOT_THREAD_MESSAGE_CHAR_LIMIT = 1200;
+
+export class CopilotDispatcherError extends Error {
+  constructor(message: string, options?: { readonly cause?: unknown }) {
+    super(message, options);
+    this.name = 'CopilotDispatcherError';
+  }
+}
+
+const COPILOT_DISPATCHER_RETRY_HINT =
+  'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
+
+const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
+  'Ты — диспетчер соавтора интерактивной истории. По сообщению автора выбери РОВНО одно:',
+  '1) action "reply" — ответить текстом: совет, анализ, обсуждение, уточняющий вопрос;',
+  '2) action "operation" — запустить типовую операцию, когда автор просит ИЗМЕНИТЬ проект.',
+  '',
+  'Операции:',
+  '- "entity.patch" — изменить карточку СУЩЕСТВУЮЩЕЙ сущности (поля, описание, агент). targetEntityId обязателен (id из директории).',
+  '- "entity.create" — создать НОВУЮ сущность. kindId — вид: character (персонаж), location (локация), faction (группа/гильдия), item, quest, rule, species, magic-system.',
+  '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
+  '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
+  '',
+  'Ответ — строго один JSON-объект без markdown:',
+  '{"action":"reply","text":"..."}',
+  '{"action":"operation","operation":"entity.create","kindId":"character","instruction":"..."}',
+  '{"action":"operation","operation":"entity.patch","targetEntityId":"<id>","instruction":"..."}',
+  '',
+  'Правила:',
+  '- instruction — подробная инструкция исполнителю по-русски: что сделать, с деталями из контекста (имена, id, факты).',
+  '- Просят создать/добавить — entity.create. Изменить/дополнить существующее — entity.patch (найди id в директории).',
+  '- «Заполни пробелы/пропуски» — audit.fill. Просят сцену — scene.propose.',
+  '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
+].join('\n');
+
+export function buildCopilotDispatcherMessages(input: {
+  readonly snapshotBlock: string;
+  readonly recall: CopilotRecallResult;
+  readonly threadHistory: readonly { role: 'user' | 'assistant'; content: string }[];
+  readonly userMessage: string;
+}): ProviderChatMessage[] {
+  const userSections = [
+    input.snapshotBlock,
+    '',
+    '[Найденный контекст]',
+    ...formatCopilotRecallSection(input.recall),
+    '',
+    '[История треда]',
+    ...formatCopilotThreadHistorySection(input.threadHistory),
+    '',
+    '[Сообщение автора]',
+    input.userMessage,
+  ];
+
+  return [
+    { role: 'system', content: COPILOT_DISPATCHER_SYSTEM_PROMPT },
+    { role: 'user', content: userSections.join('\n') },
+  ];
+}
+
+function formatCopilotRecallSection(recall: CopilotRecallResult): string[] {
+  const lines: string[] = [];
+
+  if (recall.canonContext !== null) {
+    lines.push(recall.canonContext);
+  }
+
+  if (recall.memories.length > 0) {
+    lines.push('Память:', ...recall.memories.map((memory) => `- ${memory}`));
+  }
+
+  return lines.length === 0 ? ['ничего не найдено'] : lines;
+}
+
+function formatCopilotThreadHistorySection(
+  history: readonly { role: 'user' | 'assistant'; content: string }[],
+): string[] {
+  if (history.length === 0) {
+    return ['(тред только начался)'];
+  }
+
+  return history.map((message) => `${message.role === 'user' ? 'Автор' : 'Соавтор'}: ${message.content}`);
+}
+
+export async function runCopilotDispatcher(input: {
+  readonly call: StoryStageCall;
+  readonly messages: readonly ProviderChatMessage[];
+  readonly captureTrace?: (trace: StoryStageTrace) => void;
+  readonly signal?: AbortSignal;
+}): Promise<CopilotDispatcherDecision> {
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= COPILOT_DISPATCHER_MAX_ATTEMPTS; attempt += 1) {
+    const messages =
+      attempt === 1
+        ? input.messages
+        : [...input.messages, { role: 'system' as const, content: COPILOT_DISPATCHER_RETRY_HINT }];
+    const completion = await input.call.adapter.completeChat({
+      providerId: input.call.providerId,
+      model: input.call.model,
+      messages,
+      settings: input.call.settings,
+      signal: input.signal ?? new AbortController().signal,
+    });
+
+    input.captureTrace?.(
+      toStoryStageTrace(messages, completion.content, {
+        providerId: input.call.providerId,
+        model: input.call.model,
+      }),
+    );
+
+    const parsed = copilotDispatcherDecisionSchema.safeParse(
+      sanitizeCopilotDispatcherRaw(extractStoryJsonObject(completion.content)),
+    );
+
+    if (parsed.success) {
+      return parsed.data;
+    }
+
+    lastError = parsed.error;
+  }
+
+  throw new CopilotDispatcherError(
+    `Диспетчер соавтора не вернул валидное решение после ${COPILOT_DISPATCHER_MAX_ATTEMPTS} попыток.`,
+    { cause: lastError },
+  );
+}
+
+// Частые формы, которыми локальная модель заменяет канонические имена операций из
+// copilotOperationKindSchema — сопоставляем best-effort, не изобретая сложную эвристику.
+const COPILOT_OPERATION_ALIASES: Record<string, string> = {
+  entity_create: 'entity.create',
+  create: 'entity.create',
+  patch: 'entity.patch',
+  entity_patch: 'entity.patch',
+  scene: 'scene.propose',
+  audit: 'audit.fill',
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Best-effort санитайзер ДО Zod (как sanitizeStoryPlannerRaw в story-v2-planner.ts): срезаем до
+// известных ключей и мапим распространённые альтернативные формы operation. Не строгий парсер —
+// цель лишь спасти явно узнаваемый мусор, остальное отфильтрует сама схема на следующей попытке.
+export function sanitizeCopilotDispatcherRaw(raw: unknown): unknown {
+  if (!isRecord(raw)) {
+    return raw;
+  }
+
+  const operation =
+    typeof raw.operation === 'string'
+      ? (COPILOT_OPERATION_ALIASES[raw.operation] ?? raw.operation)
+      : raw.operation;
+
+  return {
+    action: raw.action,
+    ...(typeof raw.text === 'string' ? { text: raw.text } : {}),
+    ...(operation === undefined ? {} : { operation }),
+    ...(typeof raw.instruction === 'string' ? { instruction: raw.instruction } : {}),
+    ...(raw.targetEntityId === undefined ? {} : { targetEntityId: raw.targetEntityId }),
+    ...(raw.kindId === undefined ? {} : { kindId: raw.kindId }),
+  };
+}

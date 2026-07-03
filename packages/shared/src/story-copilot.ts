@@ -1,17 +1,34 @@
 import { z } from 'zod';
 import { jsonValueSchema } from './ipc/json';
 import { storyEntityKindIdSchema } from './story-codex';
+import { storyInitiativeScaleSchema, storyVoiceScaleSchema } from './story-character-agents';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
 const isoTimestampSchema = trimmedStringSchema.min(1);
 
-// Соавтор Ф4 (хранение, без LLM): треды — существующие sessions с settings_json.kind =
-// 'copilot-thread'; предложения — типизированные payload'ы, применяемые серверными кодекс-
-// сервисами. Диспетчер/LLM-ход/LLM-сводки — Ф5, здесь только форма данных + детерминированные
-// операции над ними.
+// Соавтор Ф4 (хранение, без LLM) + Ф5 (диспетчер/операции): треды — существующие sessions с
+// settings_json.kind = 'copilot-thread'; предложения — типизированные payload'ы, применяемые
+// серверными кодекс-сервисами. Ф5 добавляет 'scene.propose' (черновик сцены) и секцию `agent`
+// в патч сущности, плюс схему решения диспетчера (reply | operation).
 
-export const copilotProposalKindSchema = z.enum(['entity.patch', 'entity.create']);
+export const copilotProposalKindSchema = z.enum(['entity.patch', 'entity.create', 'scene.propose']);
+
+// Ф5: секция агента персонажа в патче — те же оркестрационные ручки, что и
+// storyCharacterAgentConfigSchema (@shared/story-character-agents.ts), но целиком опциональные:
+// диспетчер/операция предлагают только то, что реально меняют, остальное сервер не трогает.
+export const copilotEntityPatchAgentPayloadSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    displayName: trimmedStringSchema.max(120).optional(),
+    initiative: storyInitiativeScaleSchema.optional(),
+    voice: storyVoiceScaleSchema.optional(),
+    goals: z.array(trimmedStringSchema.max(500)).max(20).optional(),
+    boundaries: z.array(trimmedStringSchema.max(500)).max(20).optional(),
+  })
+  .strict();
+
+export type CopilotEntityPatchAgentPayload = z.output<typeof copilotEntityPatchAgentPayloadSchema>;
 
 // entityId обязателен, остальное — опциональный патч (сервер мержит attributes/attributeVisibility
 // с текущим состоянием сущности — см. copilot-service.ts; storyCodex:updateEntity САМ не мержит).
@@ -22,6 +39,7 @@ export const copilotEntityPatchPayloadSchema = z
     summary: trimmedStringSchema.max(5000).optional(),
     visibility: z.enum(['private', 'assistant-visible', 'user-visible']).optional(),
     attributeVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
+    agent: copilotEntityPatchAgentPayloadSchema.optional(),
   })
   .strict();
 
@@ -43,10 +61,28 @@ export const copilotEntityCreatePayloadSchema = z
   })
   .strict();
 
+// Ф5: черновик новой сцены — участники/место/опенинг, которые автор может принять и сразу сыграть.
+// locationEntityId — необязательная привязка к сущности-локации (текстовое location остаётся, если
+// диспетчер не смог/не захотел резолвить конкретную сущность).
+export const copilotSceneProposePayloadSchema = z
+  .object({
+    title: trimmedStringSchema.min(1).max(200),
+    location: trimmedStringSchema.max(500).optional(),
+    locationEntityId: storyIdSchema.optional(),
+    participantEntityIds: z.array(storyIdSchema).min(1).max(12),
+    openingSituation: trimmedStringSchema.min(1).max(5000),
+  })
+  .strict();
+
+export type CopilotSceneProposePayload = z.output<typeof copilotSceneProposePayloadSchema>;
+
 export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entity.patch'), payload: copilotEntityPatchPayloadSchema }).strict(),
   z
     .object({ kind: z.literal('entity.create'), payload: copilotEntityCreatePayloadSchema })
+    .strict(),
+  z
+    .object({ kind: z.literal('scene.propose'), payload: copilotSceneProposePayloadSchema })
     .strict(),
 ]);
 
@@ -54,6 +90,35 @@ export type CopilotProposalKind = z.output<typeof copilotProposalKindSchema>;
 export type CopilotEntityPatchPayload = z.output<typeof copilotEntityPatchPayloadSchema>;
 export type CopilotEntityCreatePayload = z.output<typeof copilotEntityCreatePayloadSchema>;
 export type CopilotProposalPayload = z.output<typeof copilotProposalPayloadSchema>;
+
+// Ф5: выход диспетчера соавтора — ровно одно из двух: обычный текстовый ответ, либо запуск типовой
+// операции (исполнитель — отдельная LLM-стадия/стадии в copilot-operations/*). instruction —
+// подробная инструкция исполнителю на русском (см. copilot-dispatcher.ts, системный промпт).
+export const copilotOperationKindSchema = z.enum([
+  'entity.patch',
+  'entity.create',
+  'audit.fill',
+  'scene.propose',
+]);
+
+export type CopilotOperationKind = z.output<typeof copilotOperationKindSchema>;
+
+export const copilotDispatcherDecisionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('reply'), text: trimmedStringSchema.min(1).max(4000) }).strict(),
+  z
+    .object({
+      action: z.literal('operation'),
+      operation: copilotOperationKindSchema,
+      instruction: trimmedStringSchema.min(1).max(2000),
+      // Для entity.patch / audit.fill — id (или refSlug/label — резолвится на сервере) целевой сущности.
+      targetEntityId: storyIdSchema.optional(),
+      // Для entity.create — вид создаваемой сущности.
+      kindId: storyEntityKindIdSchema.optional(),
+    })
+    .strict(),
+]);
+
+export type CopilotDispatcherDecision = z.output<typeof copilotDispatcherDecisionSchema>;
 
 // Провенанс живёт на строке предложения (кто породил: тред/операция/источник) — замена снесённой
 // статусной модели сущностей (00docs/story-author-copilot-design.md, П5).

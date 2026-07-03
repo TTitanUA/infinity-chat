@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { ChatStreamEvent, IpcRequest, IpcResponse, StoryStreamEvent } from '@shared/ipc';
+import type { ChatStreamEvent, CopilotStreamEvent, IpcRequest, IpcResponse, StoryStreamEvent } from '@shared/ipc';
 
 export type AppInfo = {
   readonly name: string;
@@ -244,6 +244,10 @@ export type CopilotBridge = {
   readonly rejectProposal: (
     input: IpcRequest<'copilot:rejectProposal'>,
   ) => Promise<IpcResponse<'copilot:rejectProposal'>>;
+  readonly sendTurn: (
+    input: IpcRequest<'copilot:sendTurn'>,
+  ) => Promise<IpcResponse<'copilot:sendTurn'>>;
+  readonly onStreamEvent: (listener: (event: CopilotStreamEvent) => void) => () => void;
 };
 
 export type StoryCodexBridge = {

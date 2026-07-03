@@ -6,6 +6,7 @@ export {
   chatContextAssemblyReportDtoSchema,
   chatMessageTraceGraphSchema,
   chatStreamEventSchema,
+  copilotStreamEventSchema,
   ipcContracts,
   isIpcChannel,
   OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
@@ -17,6 +18,7 @@ export {
 } from './contracts';
 export type {
   ChatStreamEvent,
+  CopilotStreamEvent,
   IpcChannel,
   IpcRequest,
   IpcResponse,

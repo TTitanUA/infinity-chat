@@ -1,5 +1,5 @@
-import { chatStreamEventSchema, storyStreamEventSchema } from '@shared/ipc';
-import type { ChatStreamEvent, StoryStreamEvent } from '@shared/ipc';
+import { chatStreamEventSchema, copilotStreamEventSchema, storyStreamEventSchema } from '@shared/ipc';
+import type { ChatStreamEvent, CopilotStreamEvent, StoryStreamEvent } from '@shared/ipc';
 import type { AppInfo, ElectronBridge, WindowState } from '@shared/lib/electron-api';
 import { createHttpInvoker, type HttpInvokeConfig } from './http-client';
 
@@ -17,6 +17,7 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
 
   const chatListeners = new Set<(event: ChatStreamEvent) => void>();
   const storyListeners = new Set<(event: StoryStreamEvent) => void>();
+  const copilotListeners = new Set<(event: CopilotStreamEvent) => void>();
 
   const emitChat = (raw: unknown): void => {
     const event = chatStreamEventSchema.parse(raw);
@@ -28,6 +29,13 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
   const emitStory = (raw: unknown): void => {
     const event = storyStreamEventSchema.parse(raw);
     for (const listener of storyListeners) {
+      listener(event);
+    }
+  };
+
+  const emitCopilot = (raw: unknown): void => {
+    const event = copilotStreamEventSchema.parse(raw);
+    for (const listener of copilotListeners) {
       listener(event);
     }
   };
@@ -138,6 +146,14 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       listProposals: (input) => invokeDomain('copilot:listProposals', input),
       applyProposal: (input) => invokeDomain('copilot:applyProposal', input),
       rejectProposal: (input) => invokeDomain('copilot:rejectProposal', input),
+      sendTurn: (input) => invokeStreaming('copilot:sendTurn', input, emitCopilot),
+      onStreamEvent: (listener) => {
+        copilotListeners.add(listener);
+
+        return () => {
+          copilotListeners.delete(listener);
+        };
+      },
     },
     storyCodex: {
       archiveEntity: (input) => invokeDomain('storyCodex:archiveEntity', input),

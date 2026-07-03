@@ -13,6 +13,7 @@ export const STREAMING_CHANNELS: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   'storyRuntime:sendTurn',
   'storyRuntime:rollbackToMessage',
   'storyRuntime:regenerateAssistantMessage',
+  'copilot:sendTurn',
 ]);
 
 export function isStreamingChannel(channel: IpcChannel): boolean {

@@ -1,0 +1,348 @@
+import { decodeJson } from '@main/db/json';
+import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
+import type { JsonValue, ProjectRow } from '@main/db/schema';
+import { isCopilotThreadSession } from '@shared/story-copilot';
+import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
+import { mapStoryCodexEntity } from './story-codex-dtos';
+import {
+  buildStoryReadinessChecklist,
+  parseStoryReadinessSceneSettings,
+  type StoryReadinessChecklistItem,
+  type StoryReadinessSceneSession,
+} from './story-readiness-checklist';
+
+/**
+ * Детерминированный (без LLM) срез проекта для промптов диспетчера/операций соавтора (Ф5).
+ * Единственная точка правды о «что происходит в проекте прямо сейчас»: параметры истории,
+ * директория сущностей (кто есть в кодексе), чек-лист готовности (что не заполнено) и сводки
+ * прошлых тредов соавтора. Директория — это ГЛАВНЫЙ канал резолва ссылок (см.
+ * resolveCopilotEntityRef): локальная модель почти всегда называет сущности по имени, не по id.
+ */
+
+// Кап на директорию: даже в большом проекте промпт диспетчера/операции не должен раздуваться —
+// важные сущности (по importance) идут первыми, остальное отрезается с явным флагом truncated.
+export const COPILOT_DIRECTORY_LIMIT = 40;
+const COPILOT_DIRECTORY_SUMMARY_MAX = 160;
+const COPILOT_THREAD_DIGEST_LIMIT = 5;
+const COPILOT_THREAD_DIGEST_SUMMARY_MAX = 300;
+
+export type CopilotDirectoryEntry = {
+  readonly id: string;
+  readonly refSlug: string;
+  readonly label: string;
+  readonly kindId: string;
+  readonly importance: number;
+  readonly summary: string;
+};
+
+export type CopilotProjectSnapshot = {
+  readonly storySettingsBlock: string;
+  readonly entityDirectory: readonly CopilotDirectoryEntry[];
+  // Директория отрезана капом COPILOT_DIRECTORY_LIMIT — форматтер должен это упомянуть в промпте,
+  // иначе модель решит, что в проекте больше ничего нет.
+  readonly entityDirectoryTruncated: boolean;
+  readonly checklist: readonly StoryReadinessChecklistItem[];
+  readonly threadDigest: readonly string[];
+};
+
+export async function buildCopilotProjectSnapshot(input: {
+  readonly repositories: Repositories;
+  readonly project: ProjectRow;
+}): Promise<CopilotProjectSnapshot> {
+  const { repositories, project } = input;
+
+  const [sessions, entityRows, agentRows] = await Promise.all([
+    repositories.sessions.listSessions(project.id),
+    repositories.storyCodex.listEntities({ projectId: project.id }),
+    repositories.storyCharacterAgents.listByProject(project.id),
+  ]);
+
+  return {
+    storySettingsBlock: buildStorySettingsBlock(project.settings_json),
+    ...buildCopilotEntityDirectory(entityRows),
+    checklist: buildStoryReadinessChecklist({
+      draftMarkdown: readDraftMarkdown(project.settings_json),
+      sceneSessions: collectStoryReadinessSceneSessions(sessions),
+      entities: entityRows.map(mapStoryCodexEntity),
+      agents: agentRows.filter(isSavedAgent).map(mapAgentListRow),
+    }),
+    threadDigest: buildCopilotThreadDigest(sessions),
+  };
+}
+
+function buildStorySettingsBlock(settingsJson: JsonValue): string {
+  const settings = decodeJson<unknown>(settingsJson);
+  const storySettings = isRecord(settings) && isRecord(settings.story) ? settings.story : {};
+  const parsed = storyProjectDraftSettingsSchema.safeParse(storySettings);
+
+  if (!parsed.success) {
+    return 'Параметры истории не заданы.';
+  }
+
+  const parameters = parsed.data.parameters;
+  const lines: string[] = [];
+
+  if (parameters !== undefined && isRecord(parameters)) {
+    const genres = Array.isArray(parameters.genres) ? parameters.genres.join(', ') : '';
+    const toneTags = Array.isArray(parameters.toneTags) ? parameters.toneTags.join(', ') : '';
+    const pace = typeof parameters.pace === 'string' ? parameters.pace : '';
+    const rating = typeof parameters.rating === 'string' ? parameters.rating : '';
+
+    if (genres.length > 0) {
+      lines.push(`Жанры: ${genres}.`);
+    }
+    if (toneTags.length > 0) {
+      lines.push(`Тон: ${toneTags}.`);
+    }
+    if (pace.length > 0) {
+      lines.push(`Темп: ${pace}.`);
+    }
+    if (rating.length > 0) {
+      lines.push(`Рейтинг: ${rating}.`);
+    }
+  }
+
+  return lines.length === 0 ? 'Параметры истории не заданы.' : lines.join(' ');
+}
+
+function buildCopilotEntityDirectory(
+  entityRows: readonly Parameters<typeof mapStoryCodexEntity>[0][],
+): Pick<CopilotProjectSnapshot, 'entityDirectory' | 'entityDirectoryTruncated'> {
+  const entries = entityRows
+    .map(mapStoryCodexEntity)
+    .filter((entity) => entity.status === 'active')
+    .map((entity) => ({
+      id: entity.id,
+      refSlug: entity.refSlug,
+      label: entity.label,
+      kindId: entity.kindId,
+      importance: readImportance(entity.attributes),
+      summary: truncateText(entity.summary, COPILOT_DIRECTORY_SUMMARY_MAX),
+      updatedAt: entity.updatedAt,
+    }))
+    .sort(
+      (left, right) =>
+        right.importance - left.importance ||
+        Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+    );
+
+  return {
+    entityDirectory: entries.slice(0, COPILOT_DIRECTORY_LIMIT).map((entry) => ({
+      id: entry.id,
+      refSlug: entry.refSlug,
+      label: entry.label,
+      kindId: entry.kindId,
+      importance: entry.importance,
+      summary: entry.summary,
+    })),
+    entityDirectoryTruncated: entries.length > COPILOT_DIRECTORY_LIMIT,
+  };
+}
+
+function readImportance(attributes: unknown): number {
+  if (!isRecord(attributes)) {
+    return 0;
+  }
+
+  const raw = attributes.importance;
+  const parsed = typeof raw === 'number' ? raw : Number(raw);
+
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+type CopilotThreadDigestSession = {
+  readonly title: string;
+  readonly updatedAt: unknown;
+  readonly closedSummary: string;
+};
+
+function buildCopilotThreadDigest(
+  sessions: readonly {
+    readonly title: string;
+    readonly status: string;
+    readonly updated_at: unknown;
+    readonly settings_json: JsonValue;
+  }[],
+): string[] {
+  const archivedThreads: CopilotThreadDigestSession[] = [];
+
+  for (const session of sessions) {
+    if (session.status !== 'archived') {
+      continue;
+    }
+
+    const settings = decodeJson<unknown>(session.settings_json);
+
+    if (!isCopilotThreadSession(settings)) {
+      continue;
+    }
+
+    const closedSummary = settings.closedSummary?.trim() ?? '';
+
+    if (closedSummary.length === 0) {
+      continue;
+    }
+
+    archivedThreads.push({ title: session.title, updatedAt: session.updated_at, closedSummary });
+  }
+
+  return archivedThreads
+    .sort((left, right) => toTimestamp(right.updatedAt) - toTimestamp(left.updatedAt))
+    .slice(0, COPILOT_THREAD_DIGEST_LIMIT)
+    .map((entry) => `${entry.title}: ${truncateText(entry.closedSummary, COPILOT_THREAD_DIGEST_SUMMARY_MAX)}`);
+}
+
+function toTimestamp(value: unknown): number {
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+
+  const parsed = typeof value === 'string' ? Date.parse(value) : NaN;
+
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function formatCopilotProjectSnapshot(snapshot: CopilotProjectSnapshot): string {
+  const sections = [
+    '[Параметры истории]',
+    snapshot.storySettingsBlock,
+    '',
+    '[Сущности проекта]',
+    ...formatCopilotDirectory(snapshot),
+    '',
+    '[Чек-лист готовности]',
+    ...formatCopilotChecklist(snapshot.checklist),
+  ];
+
+  if (snapshot.threadDigest.length > 0) {
+    sections.push('', '[Прошлые треды соавтора]', ...snapshot.threadDigest);
+  }
+
+  return sections.join('\n');
+}
+
+function formatCopilotDirectory(snapshot: CopilotProjectSnapshot): string[] {
+  if (snapshot.entityDirectory.length === 0) {
+    return ['Сущностей пока нет.'];
+  }
+
+  const lines = snapshot.entityDirectory.map(
+    (entry) =>
+      `${entry.id} | ${entry.refSlug} | ${entry.label} | ${entry.kindId} | важность ${entry.importance} | ${entry.summary}`,
+  );
+
+  if (snapshot.entityDirectoryTruncated) {
+    lines.push(`(директория неполная — показаны только ${COPILOT_DIRECTORY_LIMIT} самых важных сущностей)`);
+  }
+
+  return lines;
+}
+
+function formatCopilotChecklist(checklist: readonly StoryReadinessChecklistItem[]): string[] {
+  if (checklist.length === 0) {
+    return ['пропусков нет'];
+  }
+
+  return checklist.map((item) => `${item.kind}: ${item.title} — ${item.description}`);
+}
+
+// Резолв ссылки локальной модели на сущность директории: локалка почти всегда называет сущности
+// по имени/label, а не по id, поэтому порядок матчинга идёт от самого точного к самому мягкому.
+// Используется ВО ВСЕХ операциях для targetEntityId/relations/participants/location.
+export function resolveCopilotEntityRef(
+  directory: readonly CopilotDirectoryEntry[],
+  ref: string,
+): CopilotDirectoryEntry | null {
+  const normalized = ref.trim();
+
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  const byId = directory.find((entry) => entry.id === normalized);
+
+  if (byId !== undefined) {
+    return byId;
+  }
+
+  const byRefSlug = directory.find((entry) => entry.refSlug === normalized);
+
+  if (byRefSlug !== undefined) {
+    return byRefSlug;
+  }
+
+  const normalizedLower = normalized.toLocaleLowerCase('ru');
+  const byLabel = directory.find(
+    (entry) => entry.label.trim().toLocaleLowerCase('ru') === normalizedLower,
+  );
+
+  return byLabel ?? null;
+}
+
+// --- ниже — копии узких срезов story-readiness-service.ts (не инжектим весь сервис в снапшот) ---
+
+function readDraftMarkdown(settingsJson: JsonValue): string {
+  const settings = decodeJson<unknown>(settingsJson);
+  const storySettings = isRecord(settings) && isRecord(settings.story) ? settings.story : {};
+  const parsed = storyProjectDraftSettingsSchema.safeParse(storySettings);
+
+  return parsed.success ? parsed.data.draftMarkdown : '';
+}
+
+function collectStoryReadinessSceneSessions(
+  sessions: readonly { readonly id: string; readonly title: string; readonly settings_json: JsonValue }[],
+): StoryReadinessSceneSession[] {
+  const sceneSessions: StoryReadinessSceneSession[] = [];
+
+  for (const session of sessions) {
+    const settings = decodeJson<unknown>(session.settings_json);
+    const storySettings = isRecord(settings) ? settings.story : undefined;
+    const story = parseStoryReadinessSceneSettings(storySettings);
+
+    if (story === null) {
+      continue;
+    }
+
+    sceneSessions.push({ id: session.id, title: session.title, story });
+  }
+
+  return sceneSessions;
+}
+
+function isSavedAgent(row: StoryCharacterAgentListRow): boolean {
+  return row.id !== null;
+}
+
+function mapAgentListRow(row: StoryCharacterAgentListRow): {
+  readonly entityId: string;
+  readonly enabled: boolean;
+  readonly displayName: string;
+  readonly goals: string[];
+} {
+  return {
+    entityId: row.entity_id,
+    enabled: row.enabled,
+    displayName: row.display_name || row.character_name,
+    goals: parseStringList(row.goals_json),
+  };
+}
+
+function parseStringList(value: JsonValue): string[] {
+  const decoded = decodeJson<unknown>(value);
+
+  if (!Array.isArray(decoded)) {
+    return [];
+  }
+
+  return decoded.filter((entry): entry is string => typeof entry === 'string');
+}
+
+function truncateText(value: string, maxLength: number): string {
+  const normalized = value.replace(/\s+/gu, ' ').trim();
+
+  return normalized.length > maxLength ? `${normalized.slice(0, maxLength).trimEnd()}…` : normalized;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

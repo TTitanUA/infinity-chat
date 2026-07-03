@@ -4,12 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '@main/db/repositories';
 import type {
   CopilotProposalRow,
+  MessageRow,
   ProjectRow,
+  ProviderModelRow,
+  ProviderRow,
   SessionRow,
   StoryEntityRow,
 } from '@main/db/schema';
+import type { ProviderAdapter, ProviderAdapterRegistry, ProviderChatCompletionResult } from '@main/providers/types';
 import { createCopilotService } from '@main/services/copilot-service';
 import type { StoryCodexService } from '@main/services/story-codex-service';
+import type { StoryScenesService } from '@main/services/story-scenes-service';
 
 const timestamp = '2026-07-01T10:00:00.000Z';
 
@@ -22,8 +27,8 @@ function projectRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
     nsfw: false,
     tags_json: [],
     status: 'active',
-    provider_id: null,
-    chat_model_id: null,
+    provider_id: 'provider-1',
+    chat_model_id: 'chat-model-1',
     embedding_model_id: null,
     reranker_model_id: null,
     settings_json: {},
@@ -86,17 +91,184 @@ function proposalRow(overrides: Partial<CopilotProposalRow> = {}): CopilotPropos
   } as CopilotProposalRow;
 }
 
+function providerRow(overrides: Partial<ProviderRow> = {}): ProviderRow {
+  return {
+    id: 'provider-1',
+    name: 'Mock provider',
+    kind: 'mock',
+    base_url: null,
+    enabled: true,
+    settings_json: {},
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  } as ProviderRow;
+}
+
+function providerModelRow(overrides: Partial<ProviderModelRow> = {}): ProviderModelRow {
+  return {
+    id: 'chat-model-1',
+    provider_id: 'provider-1',
+    name: 'mock-chat',
+    provider_model_id: 'mock-chat-1',
+    display_name: 'Mock Chat',
+    model_type: 'chat',
+    context_window: 8000,
+    tokenizer_profile_json: {},
+    settings_json: {},
+    supports_streaming: true,
+    supports_vision: false,
+    supports_embeddings: false,
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  } as ProviderModelRow;
+}
+
+// Мок-адаптер с очередью ответов — по образцу tests/main/story/copilot-dispatcher.test.ts /
+// copilot-operations-*.test.ts (этап Ф5-A). Каждый вызов completeChat достаёт следующий элемент
+// очереди; если очередь пуста — возвращает '{}' (чтобы не падать неожиданно на лишних вызовах).
+function adapterReturning(...contents: string[]): { adapter: ProviderAdapter; completeChat: ReturnType<typeof vi.fn> } {
+  const queue = [...contents];
+  const completeChat = vi.fn(
+    async (): Promise<ProviderChatCompletionResult> => ({
+      content: queue.shift() ?? '{}',
+      finishReason: 'stop',
+    }),
+  );
+
+  return {
+    adapter: { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never,
+    completeChat,
+  };
+}
+
+function adapterRegistryFor(adapter: ProviderAdapter): ProviderAdapterRegistry {
+  return { get: () => adapter };
+}
+
+// In-memory мок сообщений: достаточно append/createStreaming/update/listRecent для sendTurn —
+// остальные методы репозитория sendTurn не вызывает.
+function createMessagesRepositoryMock() {
+  const messages = new Map<string, MessageRow>();
+  let orderIndex = 0;
+
+  function messageRow(overrides: Partial<MessageRow>): MessageRow {
+    const id = overrides.id ?? `message-${messages.size + 1}`;
+
+    return {
+      project_id: 'story-project-1',
+      session_id: 'thread-1',
+      order_index: orderIndex++,
+      role: 'user',
+      status: 'complete',
+      content: '',
+      metadata_json: {},
+      token_count: null,
+      created_at: timestamp,
+      updated_at: timestamp,
+      ...overrides,
+      id,
+    } as MessageRow;
+  }
+
+  return {
+    messages,
+    repo: {
+      appendMessage: vi.fn(async (input: { projectId: string; sessionId: string; role: string; content: string; status?: string; metadata?: unknown; tokenCount?: number | null }) => {
+        const row = messageRow({
+          project_id: input.projectId,
+          session_id: input.sessionId,
+          role: input.role as MessageRow['role'],
+          content: input.content,
+          status: (input.status ?? 'complete') as MessageRow['status'],
+          metadata_json: (input.metadata ?? {}) as MessageRow['metadata_json'],
+          token_count: input.tokenCount ?? null,
+        });
+        messages.set(row.id, row);
+
+        return row;
+      }),
+      createStreamingAssistantMessage: vi.fn(async (input: { projectId: string; sessionId: string; metadata?: unknown }) => {
+        const row = messageRow({
+          project_id: input.projectId,
+          session_id: input.sessionId,
+          role: 'assistant',
+          status: 'streaming',
+          content: '',
+          metadata_json: (input.metadata ?? {}) as MessageRow['metadata_json'],
+        });
+        messages.set(row.id, row);
+
+        return row;
+      }),
+      updateMessage: vi.fn(async (input: { id: string; content?: string; status?: string; metadata?: unknown }) => {
+        const existing = messages.get(input.id);
+
+        if (!existing) {
+          throw new Error(`Unknown message in mock: ${input.id}`);
+        }
+
+        const updated: MessageRow = {
+          ...existing,
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.status === undefined ? {} : { status: input.status as MessageRow['status'] }),
+          ...(input.metadata === undefined ? {} : { metadata_json: input.metadata as MessageRow['metadata_json'] }),
+        };
+        messages.set(updated.id, updated);
+
+        return updated;
+      }),
+      listRecentMessages: vi.fn(async (sessionId: string) =>
+        [...messages.values()]
+          .filter((message) => message.session_id === sessionId)
+          .sort((left, right) => left.order_index - right.order_index),
+      ),
+    },
+  };
+}
+
 function createRepositoriesMock(
   input: {
     readonly project?: ProjectRow | null;
     readonly sessions?: Map<string, SessionRow>;
     readonly entities?: readonly StoryEntityRow[];
     readonly proposals?: Map<string, CopilotProposalRow>;
+    readonly provider?: ProviderRow | null;
+    readonly chatModel?: ProviderModelRow | null;
+    readonly dispatcherSettingsRow?: unknown;
+    readonly executorSettingsRow?: unknown;
+    readonly agents?: readonly {
+      readonly id: string | null;
+      readonly entity_id: string;
+      readonly enabled: boolean;
+      readonly display_name: string;
+      readonly goals_json: unknown;
+      readonly boundaries_json: unknown;
+      readonly initiative: 'low' | 'med' | 'high';
+      readonly voice: 'terse' | 'natural' | 'verbose';
+    }[];
   } = {},
 ) {
   const sessions = input.sessions ?? new Map<string, SessionRow>([['thread-1', threadSessionRow()]]);
   const proposals = input.proposals ?? new Map<string, CopilotProposalRow>();
   const entities = [...(input.entities ?? [storyEntityRow()])];
+  const messagesMock = createMessagesRepositoryMock();
+  const upsertAgentConfig = vi.fn(async (upsertInput: { projectId: string; entityId: string; config: unknown }) => ({
+    id: 'agent-1',
+    project_id: upsertInput.projectId,
+    entity_id: upsertInput.entityId,
+    enabled: (upsertInput.config as { enabled?: boolean }).enabled ?? false,
+    display_name: (upsertInput.config as { displayName?: string }).displayName ?? '',
+    goals_json: (upsertInput.config as { goals?: string[] }).goals ?? [],
+    boundaries_json: (upsertInput.config as { boundaries?: string[] }).boundaries ?? [],
+    settings_json: {
+      initiative: (upsertInput.config as { initiative?: string }).initiative ?? 'med',
+      voice: (upsertInput.config as { voice?: string }).voice ?? 'natural',
+    },
+    created_at: timestamp,
+    updated_at: timestamp,
+  }));
 
   const projectsRepo = {
     getProject: vi.fn(async () => (input.project === undefined ? projectRow() : input.project)),
@@ -149,6 +321,38 @@ function createRepositoriesMock(
   };
   const storyCodexRepo = {
     listEntities: vi.fn(async () => entities),
+  };
+  const storyCharacterAgentsRepo = {
+    listByProject: vi.fn(async () => [...(input.agents ?? [])]),
+    upsertConfig: upsertAgentConfig,
+  };
+  const providersRepo = {
+    getProvider: vi.fn(async () => (input.provider === undefined ? providerRow() : input.provider)),
+    getModel: vi.fn(async () => (input.chatModel === undefined ? providerModelRow() : input.chatModel)),
+    listModels: vi.fn(async () => {
+      const model = input.chatModel === undefined ? providerModelRow() : input.chatModel;
+
+      return model === null ? [] : [model];
+    }),
+  };
+  const projectAiChatSettingsRepo = {
+    getSettings: vi.fn(async (query: { chatKey: string }) => {
+      if (query.chatKey === 'copilot-dispatcher') {
+        return (input.dispatcherSettingsRow ?? null) as never;
+      }
+
+      if (query.chatKey === 'copilot-executor') {
+        return (input.executorSettingsRow ?? null) as never;
+      }
+
+      return null;
+    }),
+  };
+  const memoryRepo = {
+    listProjectMemory: vi.fn(async () => []),
+  };
+  const storyProfileFieldsRepo = {
+    listFields: vi.fn(async () => []),
   };
   const copilotProposalsRepo = {
     create: vi.fn(
@@ -229,20 +433,37 @@ function createRepositoriesMock(
       },
     ),
   };
+  const messageTracesRepo = {
+    upsertTrace: vi.fn(async () => undefined),
+    get: vi.fn(async () => null),
+  };
 
   return {
     projectsRepo,
     sessionsRepo,
     storyCodexRepo,
     copilotProposalsRepo,
+    messagesRepo: messagesMock.repo,
+    providersRepo,
+    projectAiChatSettingsRepo,
+    storyCharacterAgentsRepo,
+    upsertAgentConfig,
     sessions,
     proposals,
     entities,
+    messages: messagesMock.messages,
     repositories: {
       projects: projectsRepo,
       sessions: sessionsRepo,
       storyCodex: storyCodexRepo,
       copilotProposals: copilotProposalsRepo,
+      messages: messagesMock.repo,
+      providers: providersRepo,
+      projectAiChatSettings: projectAiChatSettingsRepo,
+      storyCharacterAgents: storyCharacterAgentsRepo,
+      memory: memoryRepo,
+      storyProfileFields: storyProfileFieldsRepo,
+      messageTraces: messageTracesRepo,
     } as unknown as Repositories,
   };
 }
@@ -358,12 +579,50 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
   } as unknown as StoryCodexService;
 }
 
+function createStoryScenesServiceMock() {
+  const create = vi.fn(async (input: { projectId: string; title: string; preparation?: unknown }) => ({
+    id: 'scene-session-1',
+    projectId: input.projectId,
+    title: input.title,
+    status: 'active',
+    settings: { sessionKind: 'scene', phase: 'draft', preparationRequired: true, sceneSetup: input.preparation },
+    storyTimeOrdinal: null,
+    storyTimeLabel: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    lastMessageAt: null,
+  }));
+
+  return { create } as unknown as StoryScenesService;
+}
+
+function createCopilotServiceForTest(input: {
+  readonly repositories: Repositories;
+  readonly storyCodex?: StoryCodexService;
+  readonly adapter?: ProviderAdapter;
+  readonly storyScenes?: StoryScenesService;
+  // 'development' по умолчанию — большинство sendTurn-тестов проверяет, что трасса реально
+  // записывается (upsertTrace вызван, узлы содержат copilotDispatcher); 'production' (recorder
+  // выключен) нигде отдельно не тестируется — эта ветка общая для всех message-trace рекордеров
+  // проекта (chat/story), не специфична для соавтора.
+  readonly traceMode?: 'production' | 'development';
+}) {
+  const { adapter } = adapterReturning();
+
+  return createCopilotService({
+    repositories: input.repositories,
+    storyCodex: input.storyCodex ?? createStoryCodexServiceMock([]),
+    adapterRegistry: adapterRegistryFor(input.adapter ?? adapter),
+    storyScenes: input.storyScenes ?? createStoryScenesServiceMock(),
+    traceMode: input.traceMode ?? 'development',
+  });
+}
+
 describe('copilot service', () => {
   describe('createThread / listThreads', () => {
     it('creates a thread session with copilot-thread settings', async () => {
       const { repositories, sessionsRepo } = createRepositoriesMock({ sessions: new Map() });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const thread = await service.createThread({
         projectId: 'story-project-1',
@@ -392,8 +651,7 @@ describe('copilot service', () => {
 
     it('defaults the title when none is given', async () => {
       const { repositories } = createRepositoriesMock({ sessions: new Map() });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const thread = await service.createThread({ projectId: 'story-project-1' });
 
@@ -417,8 +675,7 @@ describe('copilot service', () => {
         ['p2', proposalRow({ id: 'p2', thread_session_id: 'thread-1', status: 'accepted' })],
       ]);
       const { repositories } = createRepositoriesMock({ sessions, proposals });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const threads = await service.listThreads({ projectId: 'story-project-1' });
 
@@ -428,8 +685,7 @@ describe('copilot service', () => {
 
     it('rejects a request for a missing or non-story project', async () => {
       const { repositories } = createRepositoriesMock({ project: null });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       await expect(service.listThreads({ projectId: 'story-project-1' })).rejects.toThrow(
         'Проект недоступен.',
@@ -438,7 +694,7 @@ describe('copilot service', () => {
   });
 
   describe('closeThread', () => {
-    it('builds a deterministic summary from applied proposals and archives the session', async () => {
+    it('builds a deterministic summary from applied proposals and archives the session (no LLM summary attempted without messages)', async () => {
       const proposals = new Map<string, CopilotProposalRow>([
         [
           'p1',
@@ -461,8 +717,7 @@ describe('copilot service', () => {
         ['p3', proposalRow({ id: 'p3', status: 'pending' })],
       ]);
       const { repositories } = createRepositoriesMock({ proposals });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const closed = await service.closeThread({
         projectId: 'story-project-1',
@@ -477,8 +732,7 @@ describe('copilot service', () => {
 
     it('reports no changes when nothing was applied', async () => {
       const { repositories } = createRepositoriesMock();
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const closed = await service.closeThread({
         projectId: 'story-project-1',
@@ -493,20 +747,97 @@ describe('copilot service', () => {
         ['thread-1', threadSessionRow({ project_id: 'other-project' })],
       ]);
       const { repositories } = createRepositoriesMock({ sessions });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       await expect(
         service.closeThread({ projectId: 'story-project-1', threadSessionId: 'thread-1' }),
       ).rejects.toThrow('Тред соавтора недоступен');
+    });
+
+    it('prefixes the deterministic summary with an LLM summary when the thread has messages and the LLM returns a valid summary', async () => {
+      const { repositories } = createRepositoriesMock();
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'user',
+        content: 'Помоги придумать антагониста для города.',
+      });
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'assistant',
+        content: 'Предлагаю сделать антагонистом главу городской стражи.',
+      });
+      const llmSummary = 'Обсудили антагониста для города и предложили главу стражи в этой роли навсегда.';
+      const { adapter, completeChat } = adapterReturning(llmSummary);
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const closed = await service.closeThread({
+        projectId: 'story-project-1',
+        threadSessionId: 'thread-1',
+      });
+
+      expect(completeChat).toHaveBeenCalledTimes(1);
+      expect(closed.closedSummary?.startsWith(llmSummary)).toBe(true);
+      expect(closed.closedSummary).toContain('Тред закрыт без применённых изменений.');
+    });
+
+    it('falls back to the deterministic summary alone when the LLM throws', async () => {
+      const { repositories } = createRepositoriesMock();
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'user',
+        content: 'Помоги придумать антагониста.',
+      });
+      const completeChat = vi.fn(async () => {
+        throw new Error('provider unreachable');
+      });
+      const adapter = { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const closed = await service.closeThread({
+        projectId: 'story-project-1',
+        threadSessionId: 'thread-1',
+      });
+
+      expect(closed.closedSummary).toBe('Тред закрыт без применённых изменений.');
+    });
+
+    it('falls back to the deterministic summary alone when the LLM returns junk shorter than 20 chars', async () => {
+      const { repositories } = createRepositoriesMock();
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'user',
+        content: 'Помоги придумать антагониста.',
+      });
+      const { adapter } = adapterReturning('ок');
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const closed = await service.closeThread({
+        projectId: 'story-project-1',
+        threadSessionId: 'thread-1',
+      });
+
+      expect(closed.closedSummary).toBe('Тред закрыт без применённых изменений.');
+    });
+
+    it('never calls the LLM when the thread has no messages', async () => {
+      const { repositories } = createRepositoriesMock();
+      const { adapter, completeChat } = adapterReturning('не должно быть вызвано никогда');
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      await service.closeThread({ projectId: 'story-project-1', threadSessionId: 'thread-1' });
+
+      expect(completeChat).not.toHaveBeenCalled();
     });
   });
 
   describe('createProposal', () => {
     it('validates payload against its declared kind and persists it', async () => {
       const { repositories } = createRepositoriesMock({ proposals: new Map() });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const proposal = await service.createProposal({
         projectId: 'story-project-1',
@@ -526,8 +857,7 @@ describe('copilot service', () => {
 
     it('rejects a payload that does not match its declared kind', async () => {
       const { repositories } = createRepositoriesMock({ proposals: new Map() });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       await expect(
         service.createProposal({
@@ -545,8 +875,7 @@ describe('copilot service', () => {
         ['thread-1', threadSessionRow({ project_id: 'other-project' })],
       ]);
       const { repositories } = createRepositoriesMock({ sessions, proposals: new Map() });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       await expect(
         service.createProposal({
@@ -566,8 +895,7 @@ describe('copilot service', () => {
         ],
       ]);
       const { repositories } = createRepositoriesMock({ sessions, proposals: new Map() });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       await expect(
         service.createProposal({
@@ -596,7 +924,7 @@ describe('copilot service', () => {
       ]);
       const { repositories } = createRepositoriesMock({ entities, proposals });
       const storyCodex = createStoryCodexServiceMock(entities);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       const result = await service.applyProposal({
         projectId: 'story-project-1',
@@ -636,7 +964,7 @@ describe('copilot service', () => {
       ]);
       const { repositories } = createRepositoriesMock({ entities, proposals });
       const storyCodex = createStoryCodexServiceMock(entities);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
 
@@ -658,8 +986,7 @@ describe('copilot service', () => {
         ],
       ]);
       const { repositories } = createRepositoriesMock({ entities: [], proposals });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex: createStoryCodexServiceMock([]) });
 
       await expect(
         service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
@@ -668,6 +995,91 @@ describe('copilot service', () => {
       const stored = await repositories.copilotProposals.getById('proposal-1');
 
       expect(stored).toMatchObject({ status: 'pending', error: expect.stringContaining('Сущность недоступна') });
+    });
+
+    it('applies both attributes and the agent section from a single patch, writing goals to the character agent config', async () => {
+      const entities = [storyEntityRow({ attributes_json: { role: 'соседка' } })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'entity.patch',
+            payload_json: {
+              entityId: 'character-anna',
+              attributes: { role: 'подруга' },
+              agent: { goals: ['узнать правду', 'защитить город'], voice: 'terse' },
+            },
+          }),
+        ],
+      ]);
+      const { repositories, upsertAgentConfig } = createRepositoriesMock({
+        entities,
+        proposals,
+        agents: [
+          {
+            id: 'agent-1',
+            entity_id: 'character-anna',
+            enabled: true,
+            display_name: 'Анна',
+            goals_json: ['старая цель'],
+            boundaries_json: [],
+            initiative: 'low',
+            voice: 'natural',
+          },
+        ],
+      });
+      const storyCodex = createStoryCodexServiceMock(entities);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(result.proposal.status).toBe('accepted');
+      expect(storyCodex.updateEntity).toHaveBeenCalledWith(
+        expect.objectContaining({ attributes: { role: 'подруга' } }),
+      );
+      // enabled/initiative/displayName/boundaries НЕ были заданы в патче — должны прийти из
+      // текущего конфига (enabled: true, initiative: low), а не из дефолтов схемы.
+      expect(upsertAgentConfig).toHaveBeenCalledWith({
+        projectId: 'story-project-1',
+        entityId: 'character-anna',
+        config: {
+          enabled: true,
+          displayName: 'Анна',
+          initiative: 'low',
+          voice: 'terse',
+          goals: ['узнать правду', 'защитить город'],
+          boundaries: [],
+        },
+      });
+    });
+
+    it('rejects an agent section applied to a non-character entity, writing nothing', async () => {
+      const entities = [
+        storyEntityRow({ id: 'location-square', kind_id: 'location', attributes_json: {} }),
+      ];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'entity.patch',
+            payload_json: { entityId: 'location-square', agent: { goals: ['цель'] } },
+          }),
+        ],
+      ]);
+      const { repositories, upsertAgentConfig } = createRepositoriesMock({ entities, proposals });
+      const storyCodex = createStoryCodexServiceMock(entities);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      await expect(
+        service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
+      ).rejects.toThrow('Агент-настройки применимы только к персонажам.');
+
+      // Fail-loud ДО любых записей: ни карточка, ни агент-конфиг не тронуты.
+      expect(storyCodex.updateEntity).not.toHaveBeenCalled();
+      expect(upsertAgentConfig).not.toHaveBeenCalled();
     });
   });
 
@@ -691,7 +1103,7 @@ describe('copilot service', () => {
       ]);
       const { repositories } = createRepositoriesMock({ entities, proposals });
       const storyCodex = createStoryCodexServiceMock(entities);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       const result = await service.applyProposal({
         projectId: 'story-project-1',
@@ -736,7 +1148,7 @@ describe('copilot service', () => {
       ]);
       const { repositories } = createRepositoriesMock({ entities: [], proposals });
       const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       await expect(
         service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
@@ -748,6 +1160,88 @@ describe('copilot service', () => {
       const stored = await repositories.copilotProposals.getById('proposal-1');
 
       expect(stored?.status).toBe('pending');
+    });
+  });
+
+  describe('applyProposal — scene.propose', () => {
+    it('creates a scene session from a valid draft, returns its id, and is idempotent on re-apply', async () => {
+      const entities = [
+        storyEntityRow({ id: 'character-anna' }),
+        storyEntityRow({ id: 'character-victor', kind_id: 'character', label: 'Виктор' }),
+        storyEntityRow({ id: 'location-square', kind_id: 'location', label: 'Площадь' }),
+      ];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.propose',
+            payload_json: {
+              title: 'Встреча на площади',
+              locationEntityId: 'location-square',
+              participantEntityIds: ['character-anna', 'character-victor'],
+              openingSituation: 'Анна и Виктор случайно сталкиваются на площади вечером.',
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ entities, proposals });
+      const storyScenes = createStoryScenesServiceMock();
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(storyScenes.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'story-project-1',
+          title: 'Встреча на площади',
+          preparation: expect.objectContaining({
+            locationEntityId: 'location-square',
+            participants: ['character-anna', 'character-victor'],
+            openingSituation: 'Анна и Виктор случайно сталкиваются на площади вечером.',
+            confirmed: false,
+          }),
+        }),
+      );
+      expect(result.result.entityId).toBe('scene-session-1');
+      expect(result.proposal.status).toBe('accepted');
+
+      // Повторный apply уже принятого предложения — идемпотентный no-op, без второго вызова create.
+      const second = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(second.result.entityId).toBe('scene-session-1');
+      expect(storyScenes.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails loud when a participant does not exist, creating no scene', async () => {
+      const entities = [storyEntityRow({ id: 'character-anna' })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.propose',
+            payload_json: {
+              title: 'Встреча',
+              participantEntityIds: ['character-anna', 'ghost-character'],
+              openingSituation: 'Ситуация.',
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ entities, proposals });
+      const storyScenes = createStoryScenesServiceMock();
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      await expect(
+        service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
+      ).rejects.toThrow('Участник сцены недоступен');
+
+      expect(storyScenes.create).not.toHaveBeenCalled();
     });
   });
 
@@ -767,7 +1261,7 @@ describe('copilot service', () => {
       ]);
       const { repositories } = createRepositoriesMock({ proposals });
       const storyCodex = createStoryCodexServiceMock([storyEntityRow()]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       const result = await service.applyProposal({
         projectId: 'story-project-1',
@@ -785,7 +1279,7 @@ describe('copilot service', () => {
       ]);
       const { repositories } = createRepositoriesMock({ proposals });
       const storyCodex = createStoryCodexServiceMock([storyEntityRow()]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       await expect(
         service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
@@ -799,8 +1293,7 @@ describe('copilot service', () => {
         ['proposal-1', proposalRow({ status: 'pending' })],
       ]);
       const { repositories } = createRepositoriesMock({ proposals });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const rejected = await service.rejectProposal({
         projectId: 'story-project-1',
@@ -815,8 +1308,7 @@ describe('copilot service', () => {
         ['proposal-1', proposalRow({ status: 'rejected' })],
       ]);
       const { repositories, copilotProposalsRepo } = createRepositoriesMock({ proposals });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       const rejected = await service.rejectProposal({
         projectId: 'story-project-1',
@@ -832,12 +1324,139 @@ describe('copilot service', () => {
         ['proposal-1', proposalRow({ status: 'accepted' })],
       ]);
       const { repositories } = createRepositoriesMock({ proposals });
-      const storyCodex = createStoryCodexServiceMock([]);
-      const service = createCopilotService(repositories, storyCodex);
+      const service = createCopilotServiceForTest({ repositories });
 
       await expect(
         service.rejectProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
       ).rejects.toThrow('уже применено');
+    });
+  });
+
+  describe('sendTurn', () => {
+    it('reply path: dispatcher returns {action:"reply"} — user+assistant complete, correct emit sequence, no proposals', async () => {
+      const { repositories } = createRepositoriesMock();
+      const { adapter } = adapterReturning(
+        JSON.stringify({ action: 'reply', text: 'Могу подсказать, с чего начать сюжетную арку.' }),
+      );
+      const service = createCopilotServiceForTest({ repositories, adapter });
+      const events: unknown[] = [];
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Что делать с сюжетом?' },
+        (event) => events.push(event),
+      );
+
+      expect(result.assistantMessage.content).toBe('Могу подсказать, с чего начать сюжетную арку.');
+      expect(result.proposalIds).toEqual([]);
+      expect((events[0] as { type: string }).type).toBe('started');
+      expect((events[1] as { type: string; step: string }).type).toBe('progress');
+      expect((events[1] as { step: string }).step).toBe('recall');
+      expect((events[2] as { step: string }).step).toBe('dispatcher');
+      expect((events[events.length - 1] as { type: string }).type).toBe('completed');
+
+      const storedUser = await repositories.messages.listRecentMessages('thread-1', 30);
+      expect(storedUser.find((message) => message.role === 'user')?.status).toBe('complete');
+      expect(storedUser.find((message) => message.role === 'assistant')?.status).toBe('complete');
+
+      // Трасса записана (persistStoryTraceSafely → upsertTrace) и содержит узел copilotDispatcher —
+      // recordCopilotTraceGraph сработал для reply-решения.
+      expect(repositories.messageTraces.upsertTrace).toHaveBeenCalledTimes(1);
+      const [traceCall] = (repositories.messageTraces.upsertTrace as ReturnType<typeof vi.fn>).mock.calls;
+      const graph = (traceCall as [{ graph: { nodes: readonly { kind: string }[] } }])[0].graph;
+      expect(graph.nodes.some((node) => node.kind === 'copilotDispatcher')).toBe(true);
+    });
+
+    it('operation path: dispatcher routes to entity.create — card+relations stages produce a proposal', async () => {
+      const entities = [storyEntityRow({ id: 'character-victor', label: 'Виктор' })];
+      const { repositories } = createRepositoriesMock({ entities });
+      const { adapter } = adapterReturning(
+        JSON.stringify({
+          action: 'operation',
+          operation: 'entity.create',
+          kindId: 'character',
+          instruction: 'Создай антагониста истории.',
+        }),
+        JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: { role: 'враг' } }),
+        JSON.stringify({ relations: [] }),
+      );
+      const service = createCopilotServiceForTest({ repositories, adapter });
+      const events: unknown[] = [];
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай антагониста.' },
+        (event) => events.push(event),
+      );
+
+      expect(result.proposalIds).toHaveLength(1);
+      expect(result.assistantMessage.metadata).toMatchObject({ proposalIds: result.proposalIds });
+
+      const [proposal] = await service.listProposals({ projectId: 'story-project-1' });
+      expect(proposal).toMatchObject({
+        kind: 'entity.create',
+        messageId: result.assistantMessage.id,
+        provenance: { source: 'copilot-thread', operation: 'entity.create' },
+      });
+      expect(events.some((event) => (event as { step?: string }).step === 'operation')).toBe(true);
+    });
+
+    it('degrades to a fallback reply (no throw) when the dispatcher returns junk on all 3 attempts', async () => {
+      const { repositories } = createRepositoriesMock();
+      const { adapter, completeChat } = adapterReturning('мусор', 'ещё мусор', 'опять мусор');
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Что делать?' },
+        () => {},
+      );
+
+      expect(completeChat).toHaveBeenCalledTimes(3);
+      expect(result.proposalIds).toEqual([]);
+      expect(result.assistantMessage.content).toContain('Я не смог разобрать запрос.');
+
+      const [proposal] = await repositories.copilotProposals.listByProject({ projectId: 'story-project-1' });
+      expect(proposal).toBeUndefined();
+    });
+
+    it('reports a failed operation as an assistant message without creating a proposal, when the executor stage returns junk on all attempts', async () => {
+      const { repositories } = createRepositoriesMock();
+      const { adapter } = adapterReturning(
+        JSON.stringify({
+          action: 'operation',
+          operation: 'entity.create',
+          kindId: 'character',
+          instruction: 'Создай персонажа.',
+        }),
+        'мусор',
+        'ещё мусор',
+        'опять мусор',
+      );
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай персонажа.' },
+        () => {},
+      );
+
+      expect(result.proposalIds).toEqual([]);
+      expect(result.assistantMessage.content).toContain('Операция не выполнена');
+
+      const [proposal] = await repositories.copilotProposals.listByProject({ projectId: 'story-project-1' });
+      expect(proposal).toBeUndefined();
+    });
+
+    it('rejects sending a turn to an archived thread', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow({ status: 'archived' })],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions });
+      const service = createCopilotServiceForTest({ repositories });
+
+      await expect(
+        service.sendTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Привет' },
+          () => {},
+        ),
+      ).rejects.toThrow('Тред закрыт.');
     });
   });
 });

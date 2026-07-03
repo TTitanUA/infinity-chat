@@ -43,7 +43,9 @@ export type ChatMessageTraceNodeKind =
   | 'storyNpcAgent'
   | 'storyWriter'
   | 'storySceneExtraction'
-  | 'storyPsycheExtraction';
+  | 'storyPsycheExtraction'
+  | 'copilotDispatcher'
+  | 'copilotOperationStage';
 
 export type ChatMessageTraceNodeStatus = 'pending' | 'success' | 'skipped' | 'error';
 

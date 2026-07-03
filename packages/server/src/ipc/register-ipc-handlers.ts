@@ -1,5 +1,6 @@
 import {
   chatStreamEventSchema,
+  copilotStreamEventSchema,
   ipcContracts,
   type IpcChannel,
   type IpcEnvelope,
@@ -579,6 +580,22 @@ export function createHandlers(
           ipcContracts['copilot:rejectProposal'].input.parse(payload),
         ),
       ),
+    'copilot:sendTurn': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Copilot stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.copilot.sendTurn(
+          ipcContracts['copilot:sendTurn'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('copilot:streamEvent', copilotStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(

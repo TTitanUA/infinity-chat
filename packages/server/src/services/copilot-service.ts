@@ -1,24 +1,76 @@
+import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
-import type { Repositories } from '@main/db/repositories';
+import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
 import type { CopilotProposalRow, JsonValue, SessionRow } from '@main/db/schema';
+import { createMessageTraceRecorder, type ChatMessageTraceMode } from '@main/chat';
+import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderChatMessage } from '@main/providers/types';
+import {
+  buildCopilotProjectSnapshot,
+  formatCopilotProjectSnapshot,
+} from '@main/story/copilot-project-snapshot';
+import { createCopilotRecall } from '@main/story/copilot-recall';
+import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
+import {
+  buildCopilotDispatcherMessages,
+  COPILOT_THREAD_HISTORY_LIMIT,
+  COPILOT_THREAD_MESSAGE_CHAR_LIMIT,
+  CopilotDispatcherError,
+  runCopilotDispatcher,
+} from '@main/story/copilot-dispatcher';
+import { CopilotOperationError, type CopilotOperationContext } from '@main/story/copilot-operations/types';
+import { runEntityPatchOperation } from '@main/story/copilot-operations/entity-patch';
+import { runEntityCreateOperation } from '@main/story/copilot-operations/entity-create';
+import { runAuditFillOperation } from '@main/story/copilot-operations/audit-fill';
+import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-propose';
+import { recordCopilotTraceGraph } from '@main/story/copilot-trace';
+import type { StoryStageTrace } from '@main/story/story-llm-json';
+import { resolveStoryStageCall, type StoryStageCall } from '@main/story/story-stage-model-selection';
+import type { StoryRuntimeJournal } from '@main/story/story-runtime-narrator-journal';
+import { persistStoryTraceSafely } from '@main/story/story-runtime-narrator-trace';
+import type { StoryScenesService } from './story-scenes-service';
 import type { StoryCodexService } from './story-codex-service';
-import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { mapMessage } from './mappers';
+import {
+  ipcContracts,
+  type CopilotStreamEvent as SharedCopilotStreamEvent,
+  type IpcRequest,
+  type IpcResponse,
+} from '@shared/ipc';
 import {
   buildCopilotThreadSettings,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotProposalPayloadSchema,
   copilotProposalProvenanceSchema,
+  copilotSceneProposePayloadSchema,
   isCopilotThreadSession,
+  type CopilotDispatcherDecision,
+  type CopilotEntityPatchAgentPayload,
+  type CopilotOperationKind,
   type CopilotProposalDto,
   type CopilotThreadDto,
   type CopilotThreadSettings,
 } from '@shared/story-copilot';
+import {
+  STORY_COPILOT_DISPATCHER_CHAT_KEY,
+  STORY_COPILOT_EXECUTOR_CHAT_KEY,
+} from '@shared/story-stage-sampling';
+import { storySceneDraftPreparationInputSchema } from '@shared/story-scene-settings';
+import { storyCharacterAgentConfigSchema } from '@shared/story-character-agents';
 
-// Соавтор Ф4 (хранение, без LLM): тред = существующая session (settings_json.kind =
-// 'copilot-thread'); предложения — типизированные payload'ы, применяемые СЕРВЕРНЫМИ кодекс-
-// сервисами (storyCodex.createEntity/updateEntity/createRelation), не клиентскими патчами.
-// Диспетчер, LLM-ход треда и LLM-сводки — Ф5, здесь их нет.
+// Соавтор: Ф4 построил хранение (треды/предложения, без LLM); Ф5 добавляет диспетчер+операции
+// (sendTurn), LLM-сводку закрытия треда (closeThread) и аппликатор для scene.propose + секции
+// `agent` патча персонажа. applyProposal/rejectProposal/createProposal/listProposals/
+// createThread/listThreads — логика Ф4, не тронута по существу.
+
+// Совпадает 1:1 с @shared/ipc copilotStreamEventSchema — переиспользуем выведенный тип, чтобы
+// сигнатура сервиса не могла разойтись с формой, которую register-ipc-handlers.ts валидирует на
+// выходе (copilotStreamEventSchema.parse(streamEvent) при отправке в SSE).
+export type CopilotStreamEvent = SharedCopilotStreamEvent;
+
+export type CopilotEventEmitter = (event: CopilotStreamEvent) => void;
 
 export type CopilotService = {
   createThread(input: IpcRequest<'copilot:createThread'>): Promise<IpcResponse<'copilot:createThread'>>;
@@ -36,15 +88,29 @@ export type CopilotService = {
   rejectProposal(
     input: IpcRequest<'copilot:rejectProposal'>,
   ): Promise<IpcResponse<'copilot:rejectProposal'>>;
+  sendTurn(
+    input: IpcRequest<'copilot:sendTurn'>,
+    emit: CopilotEventEmitter,
+  ): Promise<IpcResponse<'copilot:sendTurn'>>;
 };
 
-export function createCopilotService(
-  repositories: Repositories,
-  storyCodex: StoryCodexService,
-): CopilotService {
+export type CopilotServiceDependencies = {
+  readonly repositories: Repositories;
+  readonly storyCodex: StoryCodexService;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+  readonly storyScenes: StoryScenesService;
+  readonly storyCanonSemanticRetriever?: StoryCanonSemanticRetriever;
+  readonly journal?: StoryRuntimeJournal;
+  readonly traceMode?: ChatMessageTraceMode;
+};
+
+export function createCopilotService(input: CopilotServiceDependencies): CopilotService {
+  const { repositories, storyCodex, adapterRegistry, storyScenes, storyCanonSemanticRetriever, journal, traceMode } =
+    input;
+
   return {
-    async createThread(input) {
-      const parsed = ipcContracts['copilot:createThread'].input.parse(input);
+    async createThread(rawInput) {
+      const parsed = ipcContracts['copilot:createThread'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
 
       const title = parsed.title ?? defaultThreadTitle();
@@ -60,8 +126,8 @@ export function createCopilotService(
       return mapCopilotThread(session, 0);
     },
 
-    async listThreads(input) {
-      const parsed = ipcContracts['copilot:listThreads'].input.parse(input);
+    async listThreads(rawInput) {
+      const parsed = ipcContracts['copilot:listThreads'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
 
       const sessions = await repositories.sessions.listSessions(parsed.projectId);
@@ -77,8 +143,8 @@ export function createCopilotService(
       );
     },
 
-    async closeThread(input) {
-      const parsed = ipcContracts['copilot:closeThread'].input.parse(input);
+    async closeThread(rawInput) {
+      const parsed = ipcContracts['copilot:closeThread'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
 
       const session = await requireCopilotThread(
@@ -88,7 +154,17 @@ export function createCopilotService(
       );
       const threadSettings = parseCopilotThreadSettings(session);
       const proposals = await repositories.copilotProposals.listByThread(session.id);
-      const closedSummary = buildClosedThreadSummary(proposals);
+      const deterministicSummary = buildClosedThreadSummary(proposals);
+      const llmSummary = await tryBuildCopilotClosedThreadLlmSummary({
+        repositories,
+        adapterRegistry,
+        ...(journal === undefined ? {} : { journal }),
+        project: await requireStoryProjectRow(repositories, parsed.projectId),
+        thread: session,
+        deterministicSummary,
+      });
+      const closedSummary =
+        llmSummary === null ? deterministicSummary : `${llmSummary}\n\n${deterministicSummary}`;
       const updated = await repositories.sessions.updateSession({
         id: session.id,
         status: 'archived',
@@ -98,8 +174,8 @@ export function createCopilotService(
       return mapCopilotThread(updated, 0);
     },
 
-    async createProposal(input) {
-      const parsed = ipcContracts['copilot:createProposal'].input.parse(input);
+    async createProposal(rawInput) {
+      const parsed = ipcContracts['copilot:createProposal'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
       await requireCopilotThread(repositories, parsed.projectId, parsed.threadSessionId);
 
@@ -121,8 +197,8 @@ export function createCopilotService(
       return mapCopilotProposal(row);
     },
 
-    async listProposals(input) {
-      const parsed = ipcContracts['copilot:listProposals'].input.parse(input);
+    async listProposals(rawInput) {
+      const parsed = ipcContracts['copilot:listProposals'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
 
       const rows = await repositories.copilotProposals.listByProject({
@@ -134,8 +210,8 @@ export function createCopilotService(
       return rows.map(mapCopilotProposal);
     },
 
-    async applyProposal(input) {
-      const parsed = ipcContracts['copilot:applyProposal'].input.parse(input);
+    async applyProposal(rawInput) {
+      const parsed = ipcContracts['copilot:applyProposal'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
 
       const row = await requireCopilotProposal(repositories, parsed.projectId, parsed.proposalId);
@@ -153,7 +229,7 @@ export function createCopilotService(
       }
 
       try {
-        const entityId = await applyPendingProposal(repositories, storyCodex, row);
+        const entityId = await applyPendingProposal(repositories, storyCodex, storyScenes, row);
         const applied = await repositories.copilotProposals.updateStatus({
           id: row.id,
           status: 'accepted',
@@ -178,8 +254,8 @@ export function createCopilotService(
       }
     },
 
-    async rejectProposal(input) {
-      const parsed = ipcContracts['copilot:rejectProposal'].input.parse(input);
+    async rejectProposal(rawInput) {
+      const parsed = ipcContracts['copilot:rejectProposal'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
 
       const row = await requireCopilotProposal(repositories, parsed.projectId, parsed.proposalId);
@@ -199,12 +275,432 @@ export function createCopilotService(
 
       return mapCopilotProposal(rejected);
     },
+
+    async sendTurn(rawInput, emit) {
+      const parsed = ipcContracts['copilot:sendTurn'].input.parse(rawInput);
+      const project = await requireStoryProjectRow(repositories, parsed.projectId);
+      const thread = await requireCopilotThread(repositories, parsed.projectId, parsed.threadSessionId);
+
+      if (thread.status === 'archived') {
+        throw new RangeError('Тред закрыт.');
+      }
+
+      const modelSelection = await resolveRuntimeChatModel({
+        repositories,
+        project,
+        session: thread,
+      });
+
+      if (modelSelection === null) {
+        throw new RangeError('Для проекта не выбрана модель чата.');
+      }
+
+      const { provider, chatModel } = modelSelection;
+      const fallbackCall: StoryStageCall = {
+        adapter: adapterRegistry.get(provider.kind),
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: decodeJson<JsonValue>(provider.settings_json),
+      };
+
+      const runId = createId();
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: thread.id,
+        role: 'user',
+        content: parsed.content,
+        status: 'complete',
+        metadata: { runId },
+        tokenCount: null,
+      });
+      const assistantStreaming = await repositories.messages.createStreamingAssistantMessage({
+        projectId: project.id,
+        sessionId: thread.id,
+        metadata: {
+          runId,
+          providerId: provider.id,
+          providerKind: provider.kind,
+          modelId: chatModel.id,
+          modelName: chatModel.display_name,
+          providerModelId: chatModel.provider_model_id,
+        },
+      });
+      const assistantMessageId = assistantStreaming.id;
+      const traceRecorder = createMessageTraceRecorder({
+        mode: traceMode ?? 'production',
+        projectId: project.id,
+        sessionId: thread.id,
+        runId,
+        assistantMessageId,
+      });
+
+      emit({
+        type: 'started',
+        runId,
+        projectId: project.id,
+        sessionId: thread.id,
+        userMessage: mapMessage(userMessage),
+        assistantMessage: mapMessage(assistantStreaming),
+      });
+
+      try {
+        emit({
+          type: 'progress',
+          runId,
+          projectId: project.id,
+          sessionId: thread.id,
+          assistantMessageId,
+          step: 'recall',
+          label: 'Собираю контекст проекта',
+        });
+
+        const snapshot = await buildCopilotProjectSnapshot({ repositories, project });
+        const recall = createCopilotRecall({
+          repositories,
+          project,
+          session: thread,
+          ...(storyCanonSemanticRetriever === undefined ? {} : { semanticRetriever: storyCanonSemanticRetriever }),
+        });
+        const recallResult = await recall(parsed.content);
+
+        const threadHistory = await buildCopilotThreadHistory(repositories, thread.id, userMessage.id);
+
+        const dispatcherRow = await repositories.projectAiChatSettings.getSettings({
+          projectId: project.id,
+          chatKey: STORY_COPILOT_DISPATCHER_CHAT_KEY,
+        });
+        const dispatcherCall = await resolveStoryStageCall({
+          repositories,
+          adapterRegistry,
+          ...(journal === undefined ? {} : { journal }),
+          stageRow: dispatcherRow,
+          fallback: fallbackCall,
+        });
+
+        emit({
+          type: 'progress',
+          runId,
+          projectId: project.id,
+          sessionId: thread.id,
+          assistantMessageId,
+          step: 'dispatcher',
+          label: 'Выбираю действие',
+        });
+
+        const dispatcherTraces: StoryStageTrace[] = [];
+        let decision: CopilotDispatcherDecision | null = null;
+        let dispatcherError: string | undefined;
+
+        try {
+          decision = await runCopilotDispatcher({
+            call: dispatcherCall,
+            messages: buildCopilotDispatcherMessages({
+              snapshotBlock: formatCopilotProjectSnapshot(snapshot),
+              recall: recallResult,
+              threadHistory,
+              userMessage: parsed.content,
+            }),
+            captureTrace: (trace) => dispatcherTraces.push(trace),
+          });
+        } catch (error) {
+          if (!(error instanceof CopilotDispatcherError)) {
+            throw error;
+          }
+
+          dispatcherError = error.message;
+          decision = {
+            action: 'reply',
+            text:
+              'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с проектом — например: «создай персонажа-антагониста» или «заполни пропуски в карточках».',
+          };
+        }
+
+        let proposalIds: string[] = [];
+        let operationInfo:
+          | {
+              readonly kind: CopilotOperationKind;
+              readonly traces: readonly StoryStageTrace[];
+              readonly proposalId?: string;
+              readonly error?: string;
+            }
+          | undefined;
+        let assistantText: string;
+
+        if (decision.action === 'operation') {
+          const executorRow = await repositories.projectAiChatSettings.getSettings({
+            projectId: project.id,
+            chatKey: STORY_COPILOT_EXECUTOR_CHAT_KEY,
+          });
+          const executorCall = await resolveStoryStageCall({
+            repositories,
+            adapterRegistry,
+            ...(journal === undefined ? {} : { journal }),
+            stageRow: executorRow,
+            fallback: fallbackCall,
+          });
+
+          emit({
+            type: 'progress',
+            runId,
+            projectId: project.id,
+            sessionId: thread.id,
+            assistantMessageId,
+            step: 'operation',
+            label: `Операция ${decision.operation}`,
+          });
+
+          const operationTraces: StoryStageTrace[] = [];
+          const ctx: CopilotOperationContext = {
+            call: executorCall,
+            repositories,
+            project,
+            snapshot,
+            recall,
+            instruction: decision.instruction,
+            ...(decision.targetEntityId === undefined ? {} : { targetEntityId: decision.targetEntityId }),
+            ...(decision.kindId === undefined ? {} : { kindId: decision.kindId }),
+            captureTrace: (trace) => operationTraces.push(trace),
+            emitProgress: (label) =>
+              emit({
+                type: 'progress',
+                runId,
+                projectId: project.id,
+                sessionId: thread.id,
+                assistantMessageId,
+                step: 'operation',
+                label,
+              }),
+          };
+
+          try {
+            const result = await runCopilotOperation(decision.operation, ctx);
+            const proposal = await repositories.copilotProposals.create({
+              projectId: project.id,
+              threadSessionId: thread.id,
+              messageId: assistantStreaming.id,
+              kind: result.kind,
+              payload: result.payload,
+              provenance: { source: 'copilot-thread', operation: decision.operation },
+            });
+
+            proposalIds = [proposal.id];
+            assistantText = result.summaryText;
+            operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
+          } catch (error) {
+            if (!(error instanceof CopilotOperationError)) {
+              throw error;
+            }
+
+            assistantText = `Операция не выполнена: ${error.message}`;
+            operationInfo = { kind: decision.operation, traces: operationTraces, error: error.message };
+          }
+        } else {
+          assistantText = decision.text;
+        }
+
+        const final = await repositories.messages.updateMessage({
+          id: assistantStreaming.id,
+          content: assistantText,
+          status: 'complete',
+          metadata: {
+            runId,
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
+            ...(proposalIds.length > 0 ? { proposalIds } : {}),
+          },
+        });
+
+        recordCopilotTraceGraph(traceRecorder, {
+          userMessage: parsed.content,
+          recall: {
+            query: parsed.content,
+            canonFound: recallResult.canonContext !== null,
+            memoryCount: recallResult.memories.length,
+          },
+          dispatcherTraces,
+          decision,
+          ...(dispatcherError === undefined ? {} : { dispatcherError }),
+          ...(operationInfo === undefined ? {} : { operation: operationInfo }),
+        });
+        await persistStoryTraceSafely(repositories, traceRecorder);
+
+        emit({
+          type: 'completed',
+          runId,
+          projectId: project.id,
+          sessionId: thread.id,
+          assistantMessage: mapMessage(final),
+          proposalIds,
+        });
+
+        return {
+          runId,
+          userMessage: mapMessage(userMessage),
+          assistantMessage: mapMessage(final),
+          proposalIds,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        await repositories.messages.updateMessage({
+          id: assistantMessageId,
+          content: '',
+          status: 'error',
+          metadata: { runId, error: { message } },
+        });
+
+        emit({
+          type: 'failed',
+          runId,
+          projectId: project.id,
+          sessionId: thread.id,
+          assistantMessageId,
+          // Форма без явной аннотации UserFacingError (readonly fieldErrors) — copilotStreamEventSchema
+          // (Zod output, mutable fieldErrors) требует структурно совместимый, но не readonly массив.
+          error: { code: 'unavailable', message: 'Ход соавтора не удался.' },
+        });
+
+        throw error;
+      }
+    },
   };
+}
+
+// Диспетчер решает ЧТО делать (operation kind), эта функция — единственная точка ветвления НА
+// конкретную LLM-операцию-исполнитель. audit.fill переиспользует ту же схему результата
+// (kind: 'entity.patch'), что и entity.patch — см. copilot-operations/audit-fill.ts.
+async function runCopilotOperation(
+  operation: CopilotOperationKind,
+  ctx: CopilotOperationContext,
+) {
+  if (operation === 'entity.patch') {
+    return runEntityPatchOperation(ctx);
+  }
+
+  if (operation === 'entity.create') {
+    return runEntityCreateOperation(ctx);
+  }
+
+  if (operation === 'audit.fill') {
+    return runAuditFillOperation(ctx);
+  }
+
+  return runSceneProposeOperation(ctx);
+}
+
+// История треда для промпта диспетчера/сводки закрытия: последние сообщения треда в
+// ХРОНОЛОГИЧЕСКОМ порядке (listRecentMessages уже возвращает asc — см. messages-repository),
+// отфильтрованные до завершённых user/assistant реплик (без только что созданного сообщения
+// автора — оно передаётся отдельным полем userMessage) и обрезанные капами диспетчера.
+async function buildCopilotThreadHistory(
+  repositories: Repositories,
+  threadId: string,
+  excludeMessageId?: string,
+): Promise<{ role: 'user' | 'assistant'; content: string }[]> {
+  const recent = await repositories.messages.listRecentMessages(threadId, 30);
+  const filtered = recent.filter(
+    (message) =>
+      (message.role === 'user' || message.role === 'assistant') &&
+      message.status === 'complete' &&
+      message.id !== excludeMessageId,
+  );
+
+  return filtered.slice(-COPILOT_THREAD_HISTORY_LIMIT).map((message) => ({
+    role: message.role as 'user' | 'assistant',
+    content: truncateForPrompt(message.content, COPILOT_THREAD_MESSAGE_CHAR_LIMIT),
+  }));
+}
+
+function truncateForPrompt(value: string, maxLength: number): string {
+  return value.length > maxLength ? `${value.slice(0, maxLength)}…` : value;
+}
+
+// LLM-сводка закрытия треда: best-effort, НИКОГДА не роняет closeThread (сеть/модель могут быть
+// недоступны — деградация на детерминированный протокол уже покрывает суть изменений). Заметку в
+// общую память проекта НЕ пишем: сводка треда утекла бы в НПС-промпты хода (см. FM1 в памяти
+// агента) — дайджест новых тредов читает closedSummary сессий напрямую (buildCopilotThreadDigest).
+async function tryBuildCopilotClosedThreadLlmSummary(input: {
+  readonly repositories: Repositories;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+  readonly journal?: StoryRuntimeJournal;
+  readonly project: Awaited<ReturnType<typeof requireStoryProjectRow>>;
+  readonly thread: SessionRow;
+  readonly deterministicSummary: string;
+}): Promise<string | null> {
+  const { repositories, adapterRegistry, journal, project, thread, deterministicSummary } = input;
+
+  try {
+    const threadHistory = await buildCopilotThreadHistory(repositories, thread.id);
+
+    if (threadHistory.length === 0) {
+      return null;
+    }
+
+    const modelSelection = await resolveRuntimeChatModel({ repositories, project, session: thread });
+
+    if (modelSelection === null) {
+      return null;
+    }
+
+    const { provider, chatModel } = modelSelection;
+    const fallbackCall: StoryStageCall = {
+      adapter: adapterRegistry.get(provider.kind),
+      providerId: provider.id,
+      model: chatModel.provider_model_id,
+      settings: decodeJson<JsonValue>(provider.settings_json),
+    };
+    const executorRow = await repositories.projectAiChatSettings.getSettings({
+      projectId: project.id,
+      chatKey: STORY_COPILOT_EXECUTOR_CHAT_KEY,
+    });
+    const executorCall = await resolveStoryStageCall({
+      repositories,
+      adapterRegistry,
+      ...(journal === undefined ? {} : { journal }),
+      stageRow: executorRow,
+      fallback: fallbackCall,
+    });
+
+    const messages: ProviderChatMessage[] = [
+      {
+        role: 'system',
+        content:
+          'Ты сводишь закрытый тред соавтора интерактивной истории. Верни ТОЛЬКО текст сводки 2–4 предложения: что обсуждали, что решили, что применено. Без markdown и преамбул.',
+      },
+      {
+        role: 'user',
+        content: [
+          ...threadHistory.map((message) => `${message.role === 'user' ? 'Автор' : 'Соавтор'}: ${message.content}`),
+          '',
+          `Применённые предложения: ${deterministicSummary}`,
+        ].join('\n'),
+      },
+    ];
+
+    const completion = await executorCall.adapter.completeChat({
+      providerId: executorCall.providerId,
+      model: executorCall.model,
+      messages,
+      settings: executorCall.settings,
+      signal: new AbortController().signal,
+    });
+    const text = completion.content.trim();
+
+    return text.length >= 20 && text.length <= 1000 ? text : null;
+  } catch {
+    // closeThread НИКОГДА не должен падать из-за LLM-сводки — детерминированный протокол уже
+    // отражает суть изменений.
+    return null;
+  }
 }
 
 async function applyPendingProposal(
   repositories: Repositories,
   storyCodex: StoryCodexService,
+  storyScenes: StoryScenesService,
   row: CopilotProposalRow,
 ): Promise<string> {
   const payload = decodeJson<unknown>(row.payload_json);
@@ -215,6 +711,10 @@ async function applyPendingProposal(
 
   if (row.kind === 'entity.create') {
     return applyEntityCreateProposal(repositories, storyCodex, row.project_id, payload);
+  }
+
+  if (row.kind === 'scene.propose') {
+    return applySceneProposeProposal(repositories, storyScenes, row.project_id, payload);
   }
 
   throw new RangeError(`Неизвестный тип предложения: ${row.kind}.`);
@@ -235,6 +735,13 @@ async function applyEntityPatchProposal(
 
   if (current === undefined) {
     throw new RangeError(`Сущность недоступна: ${patch.entityId}.`);
+  }
+
+  // Fail-loud ДО любых записей: агент-секция на не-персонаже — ошибка запроса, а не сбой
+  // применения одной из двух частей патча. Проверяем раньше вызова updateEntity, чтобы «плохой»
+  // patch.agent не провоцировал холостую запись карточки перед тем, как упасть.
+  if (patch.agent !== undefined && current.kind_id !== 'character') {
+    throw new RangeError('Агент-настройки применимы только к персонажам.');
   }
 
   // storyCodex:updateEntity ЗАМЕНЯЕТ attributes/attributeVisibility целиком (репозиторий не
@@ -262,7 +769,64 @@ async function applyEntityPatchProposal(
     ...(mergedVisibility === undefined ? {} : { attributeVisibility: mergedVisibility }),
   });
 
+  // Ф5-B: секция agent патча применяется ПОСЛЕ карточки — правка карточки главнее. Если применение
+  // агент-секции упадёт здесь (напр. запись в story_character_agents недоступна), карточка уже
+  // записана (допустимое полусостояние: статус предложения останется pending с error, повторный
+  // apply доприменит агент — мерж идемпотентен). Ошибка «не персонаж» уже отсеяна выше.
+  if (patch.agent !== undefined) {
+    await applyCopilotEntityPatchAgent(repositories, projectId, patch.entityId, patch.agent);
+  }
+
   return updated.id;
+}
+
+// Секция `agent` патча — частичная (только заданные поля меняются). upsertConfig репозитория
+// парсит ПОЛНУЮ storyCharacterAgentConfigSchema (все поля с .default(...), НЕ .partial()) — без
+// явного мержа текущего состояния незаданные поля патча откатились бы на дефолты схемы и стёрли
+// бы существующие goals/boundaries/voice/initiative. Поэтому читаем текущий конфиг персонажа
+// (listByProject().find по entityId) и мержим ТОЛЬКО присланные ключи поверх него.
+async function applyCopilotEntityPatchAgent(
+  repositories: Repositories,
+  projectId: string,
+  entityId: string,
+  agentPatch: CopilotEntityPatchAgentPayload,
+): Promise<void> {
+  const agents = await repositories.storyCharacterAgents.listByProject(projectId);
+  const currentRow = agents.find((agent) => agent.entity_id === entityId);
+  const currentConfig = readCurrentAgentConfig(currentRow);
+
+  const config = storyCharacterAgentConfigSchema.parse({
+    ...currentConfig,
+    ...(agentPatch.enabled === undefined ? {} : { enabled: agentPatch.enabled }),
+    ...(agentPatch.displayName === undefined ? {} : { displayName: agentPatch.displayName }),
+    ...(agentPatch.initiative === undefined ? {} : { initiative: agentPatch.initiative }),
+    ...(agentPatch.voice === undefined ? {} : { voice: agentPatch.voice }),
+    ...(agentPatch.goals === undefined ? {} : { goals: agentPatch.goals }),
+    ...(agentPatch.boundaries === undefined ? {} : { boundaries: agentPatch.boundaries }),
+  });
+
+  await repositories.storyCharacterAgents.upsertConfig({ projectId, entityId, config });
+}
+
+function readCurrentAgentConfig(row: StoryCharacterAgentListRow | undefined): Record<string, unknown> {
+  if (row === undefined || row.id === null) {
+    return storyCharacterAgentConfigSchema.parse({});
+  }
+
+  return {
+    enabled: row.enabled,
+    displayName: row.display_name,
+    goals: parseStringArray(row.goals_json),
+    boundaries: parseStringArray(row.boundaries_json),
+    initiative: row.initiative,
+    voice: row.voice,
+  };
+}
+
+function parseStringArray(value: JsonValue): string[] {
+  const decoded = decodeJson<unknown>(value);
+
+  return Array.isArray(decoded) ? decoded.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
 async function applyEntityCreateProposal(
@@ -308,6 +872,46 @@ async function applyEntityCreateProposal(
   }
 
   return entity.id;
+}
+
+// scene.propose: черновик сцены → session-сцена в фазе draft (confirmed: false — автор
+// доподготавливает и подтверждает как обычный черновик). Участники/локация валидируются ДО записи
+// (как entity.create), чтобы не создать сцену со ссылкой на несуществующую/архивную сущность.
+async function applySceneProposeProposal(
+  repositories: Repositories,
+  storyScenes: StoryScenesService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string> {
+  const payload = copilotSceneProposePayloadSchema.parse(rawPayload);
+  const entities = await repositories.storyCodex.listEntities({ projectId, includeArchived: true });
+  const activeIds = new Set(entities.filter((entity) => entity.status === 'active').map((entity) => entity.id));
+
+  for (const participantEntityId of payload.participantEntityIds) {
+    if (!activeIds.has(participantEntityId)) {
+      throw new RangeError(`Участник сцены недоступен: ${participantEntityId}.`);
+    }
+  }
+
+  if (payload.locationEntityId !== undefined && !activeIds.has(payload.locationEntityId)) {
+    throw new RangeError(`Участник сцены недоступен: ${payload.locationEntityId}.`);
+  }
+
+  const preparation = storySceneDraftPreparationInputSchema.parse({
+    location: payload.location ?? '',
+    locationEntityId: payload.locationEntityId ?? null,
+    participants: payload.participantEntityIds,
+    openingSituation: payload.openingSituation,
+    playerRoleMode: 'director',
+  });
+
+  const session = await storyScenes.create({
+    projectId,
+    title: payload.title,
+    preparation,
+  });
+
+  return session.id;
 }
 
 function asStringRecord(value: JsonValue): Record<string, string> {
@@ -428,6 +1032,12 @@ function describeProposalForSummary(proposal: CopilotProposalRow): string {
     return parsed.success ? `создание «${parsed.data.name}»` : 'создание сущности';
   }
 
+  if (proposal.kind === 'scene.propose') {
+    const parsed = copilotSceneProposePayloadSchema.safeParse(payload);
+
+    return parsed.success ? `сцена «${parsed.data.title}»` : 'черновик сцены';
+  }
+
   return proposal.kind;
 }
 
@@ -468,6 +1078,10 @@ function timestampToIso(value: Date | string): string {
 }
 
 async function requireStoryProject(repositories: Repositories, projectId: string): Promise<void> {
+  await requireStoryProjectRow(repositories, projectId);
+}
+
+async function requireStoryProjectRow(repositories: Repositories, projectId: string) {
   const project = await repositories.projects.getProject(projectId);
 
   if (!project) {
@@ -477,6 +1091,8 @@ async function requireStoryProject(repositories: Repositories, projectId: string
   if (project.type !== 'interactive-story') {
     throw new RangeError('Проект не является интерактивной историей.');
   }
+
+  return project;
 }
 
 async function requireCopilotThread(

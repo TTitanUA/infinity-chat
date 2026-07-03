@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCopilotThreadSettings,
+  copilotDispatcherDecisionSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotProposalPayloadSchema,
+  copilotSceneProposePayloadSchema,
   copilotThreadSettingsSchema,
   isCopilotThreadSession,
 } from '@shared/story-copilot';
@@ -202,5 +204,224 @@ describe('buildCopilotThreadSettings', () => {
       kind: 'copilot-thread',
       closedSummary: 'Применено 1 предложение: правка сущности X.',
     });
+  });
+});
+
+describe('copilotEntityPatchPayloadSchema (Ф5: agent section)', () => {
+  it('accepts a patch with a full agent section', () => {
+    const result = copilotEntityPatchPayloadSchema.safeParse({
+      entityId: 'character-anna',
+      agent: {
+        enabled: true,
+        displayName: 'Анна',
+        initiative: 'high',
+        voice: 'terse',
+        goals: ['выяснить правду'],
+        boundaries: ['не раскрывать секрет сестры'],
+      },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a partial agent section (only goals)', () => {
+    const result = copilotEntityPatchPayloadSchema.safeParse({
+      entityId: 'character-anna',
+      agent: { goals: ['выяснить правду'] },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects an invalid initiative value', () => {
+    const result = copilotEntityPatchPayloadSchema.safeParse({
+      entityId: 'character-anna',
+      agent: { initiative: 'extreme' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an unknown key inside the agent section (strict)', () => {
+    const result = copilotEntityPatchPayloadSchema.safeParse({
+      entityId: 'character-anna',
+      agent: { publicPersona: 'мусор' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotSceneProposePayloadSchema', () => {
+  it('accepts a minimal valid scene proposal', () => {
+    const result = copilotSceneProposePayloadSchema.safeParse({
+      title: 'Утро на кухне',
+      participantEntityIds: ['character-anna'],
+      openingSituation: 'Анна допивает остывший чай, разглядывая письмо на столе.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full scene proposal with location text and entity link', () => {
+    const result = copilotSceneProposePayloadSchema.safeParse({
+      title: 'Утро на кухне',
+      location: 'Кухня в доме Анны',
+      locationEntityId: 'location-kitchen',
+      participantEntityIds: ['character-anna', 'character-max'],
+      openingSituation: 'Анна и Макс молча пьют чай, избегая смотреть друг на друга.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a proposal with no participants', () => {
+    const result = copilotSceneProposePayloadSchema.safeParse({
+      title: 'Утро на кухне',
+      participantEntityIds: [],
+      openingSituation: 'Пустая сцена.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects more than 12 participants', () => {
+    const result = copilotSceneProposePayloadSchema.safeParse({
+      title: 'Толпа',
+      participantEntityIds: Array.from({ length: 13 }, (_, index) => `character-${index}`),
+      openingSituation: 'Слишком много народу.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields (strict)', () => {
+    const result = copilotSceneProposePayloadSchema.safeParse({
+      title: 'Утро на кухне',
+      participantEntityIds: ['character-anna'],
+      openingSituation: 'Сцена.',
+      unknownField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotProposalPayloadSchema (Ф5: scene.propose)', () => {
+  it('routes scene.propose to the scene propose schema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'scene.propose',
+      payload: {
+        title: 'Утро на кухне',
+        participantEntityIds: ['character-anna'],
+        openingSituation: 'Сцена.',
+      },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a scene.propose kind with an entity.create-shaped payload', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'scene.propose',
+      payload: { kindId: 'character', name: 'Марк', attributes: {} },
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotDispatcherDecisionSchema', () => {
+  it('accepts a reply decision', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'reply',
+      text: 'Уточни, пожалуйста, о каком персонаже речь.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts an operation decision for entity.create with kindId', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'operation',
+      operation: 'entity.create',
+      kindId: 'character',
+      instruction: 'Создай нового персонажа — соседку Анны по имени Ольга.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts an operation decision for entity.patch with targetEntityId', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'operation',
+      operation: 'entity.patch',
+      targetEntityId: 'character-anna',
+      instruction: 'Заполни характер и роль Анны.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts an operation decision for audit.fill and scene.propose', () => {
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'audit.fill',
+        instruction: 'Заполни пропуски из чек-листа.',
+      }).success,
+    ).toBe(true);
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'scene.propose',
+        instruction: 'Предложи сцену для утра на кухне.',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an unknown action', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'ignore',
+      text: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an unknown operation kind', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'operation',
+      operation: 'entity.delete',
+      instruction: 'Удали сущность.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a reply decision with empty text', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({ action: 'reply', text: '' });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an operation decision missing instruction', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'operation',
+      operation: 'entity.create',
+      kindId: 'character',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields on a reply decision (strict)', () => {
+    const result = copilotDispatcherDecisionSchema.safeParse({
+      action: 'reply',
+      text: 'Ответ.',
+      extraField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
   });
 });
