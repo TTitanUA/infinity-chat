@@ -134,6 +134,13 @@
   gap: 8px;
 }
 
+/* Ф8: переключатель Симпл/Мануал над формой шага 'details' (только story-тип). */
+.modeSwitchRow {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
 .fieldset,
 .choiceGrid,
 .formGrid,

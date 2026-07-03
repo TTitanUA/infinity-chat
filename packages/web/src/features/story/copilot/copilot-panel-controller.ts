@@ -17,6 +17,10 @@ export type CopilotPanelPrefill = {
   readonly scope?: CopilotPanelPrefillScope;
   readonly threadTitle?: string;
   readonly prompt?: string;
+  // Ф8: симпл-старт мастера кладёт prompt и сразу просит его отправить (не просто заполнить
+  // композер) — используется вместе с threadTitle, чтобы гарантированно завести отдельный тред,
+  // а не подмешаться в уже открытый.
+  readonly autoSend?: boolean;
 };
 
 type CopilotPanelControllerState = {

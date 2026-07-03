@@ -387,6 +387,57 @@ describe('CopilotPanel', () => {
     );
   });
 
+  it('Ф8: prefill с autoSend создаёт тред с заголовком и сразу отправляет prompt — композер остаётся пустым', async () => {
+    installInfinityMock({ threads: [thread()] });
+    useCopilotPanelController.getState().open({
+      threadTitle: 'Черновик из идеи',
+      prompt: 'Разверни идею в черновик истории на 4–6 абзацев: уютная таверна.',
+      autoSend: true,
+    });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    await waitFor(() =>
+      expect(window.infinity.copilot.createThread).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        title: 'Черновик из идеи',
+      }),
+    );
+    await waitFor(() =>
+      expect(window.infinity.copilot.sendTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        threadSessionId: 'thread-new',
+        content: 'Разверни идею в черновик истории на 4–6 абзацев: уютная таверна.',
+      }),
+    );
+    expect(screen.getByLabelText('Сообщение соавтору')).toHaveValue('');
+  });
+
+  it('Ф8: autoSend с уже открытым активным тредом всё равно заводит новый — не сливается в чужой тред', async () => {
+    installInfinityMock({ threads: [thread({ id: 'thread-existing', title: 'Тред автора' })] });
+    useCopilotPanelController.getState().open({
+      threadTitle: 'Черновик из идеи',
+      prompt: 'Разверни идею.',
+      autoSend: true,
+    });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    await waitFor(() =>
+      expect(window.infinity.copilot.createThread).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        title: 'Черновик из идеи',
+      }),
+    );
+    await waitFor(() =>
+      expect(window.infinity.copilot.sendTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        threadSessionId: 'thread-new',
+        content: 'Разверни идею.',
+      }),
+    );
+  });
+
   it('кнопка «Закрыть тред» переводит выбранный тред в архив с закрытой сводкой', async () => {
     installInfinityMock({ threads: [thread()] });
 

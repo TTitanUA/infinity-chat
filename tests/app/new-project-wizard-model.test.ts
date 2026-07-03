@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildSimpleStartPrompt,
+  buildSimpleStartTitle,
   findDefaultModels,
   getEnabledProviders,
   parseTagsInput,
@@ -104,5 +106,47 @@ describe('findDefaultModels', () => {
     expect(findDefaultModels(models)).toEqual({
       chatModelId: null,
     });
+  });
+});
+
+describe('buildSimpleStartTitle (Ф8)', () => {
+  it('returns a fallback title for an empty idea', () => {
+    expect(buildSimpleStartTitle('')).toBe('Новая история');
+    expect(buildSimpleStartTitle('   ')).toBe('Новая история');
+  });
+
+  it('returns the trimmed idea unchanged when it fits within the limit', () => {
+    expect(buildSimpleStartTitle('  Уютная таверна на перекрёстке миров  ')).toBe(
+      'Уютная таверна на перекрёстке миров',
+    );
+  });
+
+  it('cuts at the word boundary and appends an ellipsis when the idea exceeds the limit', () => {
+    const idea =
+      'Уютная таверна в маленьком городе, где еда чуть-чуть волшебная, а хозяйка — отставная авантюристка';
+
+    const title = buildSimpleStartTitle(idea);
+
+    expect(title.endsWith('…')).toBe(true);
+    expect(title.length).toBeLessThanOrEqual(51);
+    // Обрезано по границе слова — многоточие не приклеено к разорванному слову.
+    expect(title).not.toContain('  ');
+    expect(idea.startsWith(title.slice(0, -1))).toBe(true);
+  });
+
+  it('hard-cuts at the limit when the idea has no spaces within it', () => {
+    const idea = 'а'.repeat(80);
+
+    const title = buildSimpleStartTitle(idea);
+
+    expect(title).toBe(`${'а'.repeat(50)}…`);
+  });
+});
+
+describe('buildSimpleStartPrompt (Ф8)', () => {
+  it('wraps the trimmed idea in the draft-expansion instruction', () => {
+    expect(buildSimpleStartPrompt('  Таверна на перекрёстке миров  ')).toBe(
+      'Разверни идею в черновик истории на 4–6 абзацев: Таверна на перекрёстке миров',
+    );
   });
 });

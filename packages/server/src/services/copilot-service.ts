@@ -337,6 +337,10 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
         throw new RangeError('Тред закрыт.');
       }
 
+      // Ф8: доверенный режим читается один раз на весь ход — тот же паттерн чтения
+      // settings_json.story, что readCurrentStoryParameters (см. ниже в файле).
+      const copilotTrustMode = readCopilotTrustMode(project.settings_json);
+
       const modelSelection = await resolveRuntimeChatModel({
         repositories,
         project,
@@ -540,6 +544,7 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
             // (не Promise.all — порядок id должен совпадать с порядком, в котором операция вернула
             // сущности/убеждения, это упрощает ручную проверку в трассе хода).
             const extraProposalIds: string[] = [];
+            const createdProposals: CopilotProposalRow[] = [proposal];
 
             for (const extra of result.extraProposals ?? []) {
               const extraProposal = await repositories.copilotProposals.create({
@@ -552,11 +557,37 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
               });
 
               extraProposalIds.push(extraProposal.id);
+              createdProposals.push(extraProposal);
             }
 
             proposalIds = [proposal.id, ...extraProposalIds];
             assistantText = result.summaryText;
             operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
+
+            // Ф8: доверенный режим — КАЖДОЕ созданное предложение хода (главное + extras) сразу
+            // прогоняется через тот же аппликатор, что и ручной copilot:applyProposal,
+            // ПОСЛЕДОВАТЕЛЬНО (тот же порядок, что и их создание выше — не Promise.all). Провал
+            // применения одного предложения НЕ прерывает цикл и НЕ роняет ход — оно остаётся pending
+            // с error, автор увидит карточку.
+            if (copilotTrustMode) {
+              let allApplied = true;
+
+              for (const createdProposal of createdProposals) {
+                const applied = await tryAutoApplyProposal({
+                  repositories,
+                  storyCodex,
+                  storyScenes,
+                  storyLibrary,
+                  projects,
+                  row: createdProposal,
+                });
+                allApplied &&= applied;
+              }
+
+              assistantText += allApplied
+                ? ' Применено автоматически (доверенный режим).'
+                : ' Часть предложений не применилась — посмотрите карточки.';
+            }
           } catch (error) {
             if (!(error instanceof CopilotOperationError)) {
               throw error;
@@ -794,6 +825,46 @@ async function tryBuildCopilotClosedThreadLlmSummary(input: {
     // closeThread НИКОГДА не должен падать из-за LLM-сводки — детерминированный протокол уже
     // отражает суть изменений.
     return null;
+  }
+}
+
+// Ф8: доверенный режим — применяет ОДНО только что созданное pending-предложение хода тем же
+// путём, что и ручной canal copilot:applyProposal (applyPendingProposal + updateStatus), НЕ через
+// сам публичный applyProposal метод — тот заново читает proposal по id из БД и требует
+// project/thread-принадлежность, что здесь избыточно (row уже свежесозданная запись текущего
+// хода). Провал применения НЕ пробрасывается наружу — proposal остаётся pending с error (та же
+// механика статусов, что у applyProposal), sendTurn продолжает как обычно. Возвращает true при
+// успехе, false при ошибке — вызывающий код sendTurn использует это для суффикса assistantText.
+async function tryAutoApplyProposal(input: {
+  readonly repositories: Repositories;
+  readonly storyCodex: StoryCodexService;
+  readonly storyScenes: StoryScenesService;
+  readonly storyLibrary: StoryAttributeLibraryService;
+  readonly projects: ProjectsService;
+  readonly row: CopilotProposalRow;
+}): Promise<boolean> {
+  const { repositories, storyCodex, storyScenes, storyLibrary, projects, row } = input;
+
+  try {
+    const entityId = await applyPendingProposal(repositories, storyCodex, storyScenes, storyLibrary, projects, row);
+
+    await repositories.copilotProposals.updateStatus({
+      id: row.id,
+      status: 'accepted',
+      appliedAt: new Date().toISOString(),
+      error: null,
+      provenance: { ...decodeJson<Record<string, JsonValue>>(row.provenance_json), appliedEntityId: entityId },
+    });
+
+    return true;
+  } catch (error) {
+    await repositories.copilotProposals.updateStatus({
+      id: row.id,
+      status: 'pending',
+      error: error instanceof Error ? error.message : String(error),
+    });
+
+    return false;
   }
 }
 
@@ -1301,6 +1372,16 @@ function readCurrentStoryParameters(settingsJson: JsonValue): StoryParameters {
   }
 
   return normalizeStoryParameters(parsedSettings.data.parameters);
+}
+
+// Ф8: тот же путь чтения settings_json.story, что и readCurrentStoryParameters выше — дефолт
+// false при отсутствии/невалидных настройках (соответствует дефолту самой схемы).
+function readCopilotTrustMode(settingsJson: JsonValue): boolean {
+  const settings = decodeJson<unknown>(settingsJson);
+  const storySettings = isRecord(settings) && isRecord(settings.story) ? settings.story : {};
+  const parsedSettings = storyProjectDraftSettingsSchema.safeParse(storySettings);
+
+  return parsedSettings.success ? parsedSettings.data.copilotTrustMode : false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

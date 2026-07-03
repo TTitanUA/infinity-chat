@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ArrowLeft, Bot, FileText, Save } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
@@ -23,6 +23,17 @@ export function StoryDraftScreen({
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  // Последнее значение черновика, пришедшее с сервера (загрузка/сохранение/авто-apply) — по нему
+  // отличаем «автор редактировал поле» от «поле не тронуто и его можно обновить с сервера».
+  const lastLoadedDraftRef = useRef('');
+  // Актуальное значение поля для асинхронных колбэков подписки (паттерн messagesRef из
+  // CopilotPanel): решение «заменять ли» принимается ВНЕ state-апдейтера — StrictMode вызывает
+  // апдейтеры дважды, и побочный эффект внутри (мутация ref) ломал бы сравнение (живой баг Ф8).
+  const draftMarkdownRef = useRef('');
+
+  useEffect(() => {
+    draftMarkdownRef.current = draftMarkdown;
+  }, [draftMarkdown]);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,6 +61,7 @@ export function StoryDraftScreen({
 
         setProject(loadedProject);
         setDraftMarkdown(storySetup.draftMarkdown);
+        lastLoadedDraftRef.current = storySetup.draftMarkdown;
 
         if (storySetup.templateId === null) {
           setLoadStatus('template-required');
@@ -71,6 +83,42 @@ export function StoryDraftScreen({
     };
   }, [projectId]);
 
+  // Ф8: draft.patch в доверенном режиме применяется СЕРВЕРОМ прямо в ходе соавтора — экран узнаёт
+  // об этом только из completed-события стрима. Перечитываем черновик, когда ход принёс
+  // предложения; без этого симпл-путь показывает пустой редактор при уже применённом черновике
+  // (пойман live-гейтом Ф8). Локальные несохранённые правки автора при этом не затираем:
+  // заменяем поле только если оно совпадает с последним загруженным/сохранённым значением.
+  useEffect(() => {
+    const unsubscribe = window.infinity.copilot.onStreamEvent((event) => {
+      if (event.type !== 'completed' || event.projectId !== projectId) {
+        return;
+      }
+
+      if (event.proposalIds.length === 0) {
+        return;
+      }
+
+      void window.infinity.projects.get({ id: projectId }).then((loadedProject) => {
+        if (!loadedProject || loadedProject.type !== 'interactive-story') {
+          return;
+        }
+
+        const serverDraft = loadedProject.storySetup?.draftMarkdown ?? '';
+        const current = draftMarkdownRef.current;
+        const untouched = current === lastLoadedDraftRef.current || current.trim().length === 0;
+
+        setProject(loadedProject);
+
+        if (untouched) {
+          lastLoadedDraftRef.current = serverDraft;
+          setDraftMarkdown(serverDraft);
+        }
+      });
+    });
+
+    return unsubscribe;
+  }, [projectId]);
+
   async function handleSaveDraft(): Promise<void> {
     setSaveStatus('saving');
 
@@ -82,6 +130,7 @@ export function StoryDraftScreen({
 
       setProject(updatedProject);
       setDraftMarkdown(updatedProject.storySetup?.draftMarkdown ?? draftMarkdown);
+      lastLoadedDraftRef.current = updatedProject.storySetup?.draftMarkdown ?? draftMarkdown;
       setSaveStatus('saved');
     } catch {
       setSaveStatus('error');

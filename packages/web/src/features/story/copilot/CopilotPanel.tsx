@@ -290,19 +290,42 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     [projectId],
   );
 
+  // Ф8: общий хвост отправки — тот же код, что использовал handleSubmit ниже, вынесен сюда, чтобы
+  // autoSend-prefill (эффект ниже) мог запустить тот же ход программно, без композера и submit-
+  // события формы. useCallback — функция используется как зависимость эффекта (createThread выше —
+  // тот же паттерн).
+  const sendTurnMessage = useCallback(
+    async (threadId: string, content: string): Promise<void> => {
+      setDraft('');
+      setOperationError(null);
+
+      try {
+        await window.infinity.copilot.sendTurn({ projectId, threadSessionId: threadId, content });
+      } catch {
+        setOperationError('Не удалось отправить сообщение соавтору.');
+      }
+    },
+    [projectId],
+  );
+
   // Точки входа с других экранов: положить prompt в композер, при scope — завести отдельный тред
   // с заголовком «Обсудить: …», без scope — использовать текущий активный тред (или завести новый,
-  // если активного нет). Каждый prefill обрабатывается ровно один раз (ref, не стейт — иначе
-  // повторный рендер после consumePrefill() до применения снёс бы ещё не использованный prefill).
-  // Ветка без scope ждёт первой загрузки списка тредов (threadsInitiallyLoaded) — иначе на самом
-  // первом рендере activeThread ещё пуст (треды летят асинхронно) и код завёл бы лишний тред, даже
-  // если активный уже есть и просто не успел подгрузиться.
+  // если активного нет). Ф8: autoSend (симпл-старт мастера) вместо композера СРАЗУ отправляет
+  // prompt существующим путём sendTurnMessage — и, если дан threadTitle, ВСЕГДА заводит новый
+  // тред (не сливается в уже открытый активный, даже если такой есть). Каждый prefill
+  // обрабатывается ровно один раз (ref, не стейт — иначе повторный рендер после consumePrefill()
+  // до применения снёс бы ещё не использованный prefill). Ветка без scope/autoSend+threadTitle
+  // ждёт первой загрузки списка тредов (threadsInitiallyLoaded) — иначе на самом первом рендере
+  // activeThread ещё пуст (треды летят асинхронно) и код завёл бы лишний тред, даже если активный
+  // уже есть и просто не успел подгрузиться.
   useEffect(() => {
     if (prefill === null || prefill === prefillHandledRef.current) {
       return;
     }
 
-    if (!prefill.scope && !threadsInitiallyLoaded) {
+    const forcesNewThread = Boolean(prefill.scope) || Boolean(prefill.autoSend && prefill.threadTitle);
+
+    if (!forcesNewThread && !threadsInitiallyLoaded) {
       return;
     }
 
@@ -313,17 +336,30 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
         return;
       }
 
+      let threadId = activeThreadId;
+
       if (prefill.scope) {
-        await createThread({
+        const created = await createThread({
           ...(prefill.threadTitle ? { title: prefill.threadTitle } : {}),
           scope: prefill.scope,
         });
+        threadId = created?.id ?? threadId;
+      } else if (prefill.autoSend && prefill.threadTitle) {
+        // Ф8: симпл-старт всегда даёт threadTitle «Черновик из идеи» — новый тред гарантированно
+        // не смешивается с уже открытым (пользовательским) активным тредом.
+        const created = await createThread({ title: prefill.threadTitle });
+        threadId = created?.id ?? threadId;
       } else if (activeThread === null || activeThread.status === 'archived') {
-        await createThread();
+        const created = await createThread();
+        threadId = created?.id ?? threadId;
       }
 
       if (prefill.prompt) {
-        setDraft(prefill.prompt);
+        if (prefill.autoSend && threadId !== null) {
+          await sendTurnMessage(threadId, prefill.prompt);
+        } else {
+          setDraft(prefill.prompt);
+        }
       }
 
       consumePrefill();
@@ -334,7 +370,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     // из замыкания в момент его появления, повторные ре-рендеры от смены треда не должны запускать
     // обработку заново — это делает prefillHandledRef.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefill, consumePrefill, createThread, threadsInitiallyLoaded]);
+  }, [prefill, consumePrefill, createThread, sendTurnMessage, threadsInitiallyLoaded]);
 
   async function handleCloseThread(): Promise<void> {
     if (activeThreadId === null) {
@@ -378,14 +414,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
       threadId = created.id;
     }
 
-    setDraft('');
-    setOperationError(null);
-
-    try {
-      await window.infinity.copilot.sendTurn({ projectId, threadSessionId: threadId, content });
-    } catch {
-      setOperationError('Не удалось отправить сообщение соавтору.');
-    }
+    await sendTurnMessage(threadId, content);
   }
 
   function updateProposal(
@@ -582,7 +611,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
       <form className={styles.composer} onSubmit={(event) => void handleSubmit(event)}>
         <ComposerBase
           aria-label="Сообщение соавтору"
-          className={styles.composerSurface}
+          surfaceClassName={styles.composerSurface}
           disabled={isRunning || isArchivedThread}
           onChange={(event) => setDraft(event.currentTarget.value)}
           placeholder={isArchivedThread ? 'Тред закрыт — только просмотр.' : 'Спросить, поручить, обсудить…'}

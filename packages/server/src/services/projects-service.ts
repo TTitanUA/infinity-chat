@@ -265,7 +265,11 @@ export function createProjectsService(
           chatModelId: project.chat_model_id,
           embeddingModelId: project.embedding_model_id,
           rerankerModelId: project.reranker_model_id ?? null,
-          settings: updateStoryDraftSettings(project.settings_json, parsed.draftMarkdown),
+          settings: updateStoryDraftSettings(
+            project.settings_json,
+            parsed.draftMarkdown,
+            parsed.copilotTrustMode,
+          ),
         }),
       );
     },
@@ -438,7 +442,14 @@ function selectStoryTemplateSettings(
   };
 }
 
-function updateStoryDraftSettings(value: unknown, draftMarkdown: string): Record<string, unknown> {
+// Ф8: copilotTrustMode — необязательный аргумент, задаётся симпл-стартом мастера сразу после
+// createStory (см. `projects:updateStoryDraft` контракт). undefined НЕ трогает текущее значение
+// флага в настройках проекта — только явный boolean переопределяет его.
+function updateStoryDraftSettings(
+  value: unknown,
+  draftMarkdown: string,
+  copilotTrustMode?: boolean,
+): Record<string, unknown> {
   const currentSettings = decodeJson<unknown>(value);
   const settings = isRecord(currentSettings) ? currentSettings : {};
   const currentStorySettings = readStoryDraftSettings(settings);
@@ -457,6 +468,7 @@ function updateStoryDraftSettings(value: unknown, draftMarkdown: string): Record
       ...currentStorySettings,
       draftMarkdown,
       setupPhase: nextSetupPhase,
+      ...(copilotTrustMode === undefined ? {} : { copilotTrustMode }),
     },
   };
 }

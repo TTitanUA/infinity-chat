@@ -769,6 +769,18 @@ describe('shared IPC contracts', () => {
       projectId: 'story-project-1',
       draftMarkdown: '# Завязка',
     });
+    // Ф8: опциональный copilotTrustMode — присутствует в parsed-выходе только если был на входе.
+    expect(
+      ipcContracts['projects:updateStoryDraft'].input.parse({
+        projectId: 'story-project-1',
+        draftMarkdown: '# Завязка',
+        copilotTrustMode: true,
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      draftMarkdown: '# Завязка',
+      copilotTrustMode: true,
+    });
     expect(
       ipcContracts['projects:updateStoryDraft'].output.parse({
         id: 'story-project-1',

@@ -16,14 +16,18 @@ import {
   ShieldAlert,
   Sparkles,
   Tags,
+  Wand2,
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { projectPath, projectSessionPath, routePaths } from '@app/routing/routePaths';
+import { projectPath, projectSessionPath, projectStoryDraftPath, routePaths } from '@app/routing/routePaths';
+import { useCopilotPanelController } from '@features/story/copilot/copilot-panel-controller';
 import type { IpcResponse } from '@shared/ipc';
 import { storyParameterPresets } from '@shared/story-settings';
-import { Button, StatusChip, TextInput } from '@shared/ui';
+import { Button, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
 import {
+  buildSimpleStartPrompt,
+  buildSimpleStartTitle,
   getEnabledProviders,
   parseTagsInput,
   validateProjectTitle,
@@ -36,6 +40,9 @@ type WizardStep = 'type' | 'details' | 'provider' | 'model' | 'settings' | 'conf
 type StepDirection = 'forward' | 'backward';
 type ProviderLocation = 'local' | 'external';
 type CreatableProjectType = 'chat' | 'interactive-story';
+// Ф8: режим шага 'details' для story-типа — «Симпл» (от идеи, автопанель соавтора) или «Мануал»
+// (текущая форма руками, без изменений).
+type StoryStartMode = 'simple' | 'manual';
 
 type ProviderLoadState =
   | { readonly status: 'idle' }
@@ -89,6 +96,10 @@ export function NewProjectScreen(): JSX.Element {
   const [nsfw, setNsfw] = useState(false);
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | null>(null);
+  // Ф8: симпл-старт («от идеи») — второй путь на шаге 'details' для story-типа, наравне с мануалом.
+  const [storyStartMode, setStoryStartMode] = useState<StoryStartMode>('simple');
+  const [idea, setIdea] = useState('');
+  const [simpleTrustMode, setSimpleTrustMode] = useState(false);
   const [providerLoadState, setProviderLoadState] = useState<ProviderLoadState>({
     status: 'idle',
   });
@@ -112,6 +123,9 @@ export function NewProjectScreen(): JSX.Element {
   const defaultSelectionRef = useRef<IpcResponse<'models:getDefaultSelection'> | null>(null);
 
   const isStoryProject = projectType === 'interactive-story';
+  // Ф8: финальный шаг story-мастера — 'details' (см. storyWizardSteps ниже) — ветвится на две
+  // независимые кнопки футера в зависимости от режима (симпл/мануал), см. рендер футера ниже.
+  const isSimpleStoryStart = isStoryProject && storyStartMode === 'simple';
   const activeWizardSteps = isStoryProject ? storyWizardSteps : wizardSteps;
   const currentStepIndex = activeWizardSteps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isCreating;
@@ -404,6 +418,63 @@ export function NewProjectScreen(): JSX.Element {
     }
   }
 
+  // Ф8: симпл-старт — отдельный от handleCreate поток (title необязателен, нет пресета/провайдера
+  // на этом шаге). createStory({title, nsfw}) → опционально copilotTrustMode через
+  // projects:updateStoryDraft (единственный подходящий канал ранней фазы драфтинга) → навигация на
+  // экран черновика → открытие панели соавтора с автоотправкой ПОСЛЕ навигации (панель живёт в
+  // AppShell и переживает переход, поэтому open можно звать сразу после await navigate).
+  async function handleSimpleCreate(): Promise<void> {
+    const trimmedIdea = idea.trim();
+
+    if (trimmedIdea.length === 0 || isCreatingRef.current) {
+      return;
+    }
+
+    isCreatingRef.current = true;
+    setIsCreating(true);
+    setCreateError(null);
+
+    try {
+      const resolvedTitle = title.trim().length > 0 ? title.trim() : buildSimpleStartTitle(trimmedIdea);
+      const result = await window.infinity.projects.createStory({
+        language: 'ru',
+        nsfw,
+        tags: [],
+        title: resolvedTitle,
+      });
+
+      if (simpleTrustMode) {
+        try {
+          await window.infinity.projects.updateStoryDraft({
+            projectId: result.project.id,
+            draftMarkdown: '',
+            copilotTrustMode: true,
+          });
+        } catch {
+          // Доверенный режим — удобство симпл-старта, а не блокер: без него проект и черновик
+          // всё равно создались, автор просто увидит обычные карточки предложений на подтверждение.
+        }
+      }
+
+      await navigate({ to: projectStoryDraftPath(result.project.id) });
+      useCopilotPanelController.getState().open({
+        threadTitle: 'Черновик из идеи',
+        prompt: buildSimpleStartPrompt(trimmedIdea),
+        autoSend: true,
+      });
+    } catch (error) {
+      if (isMountedRef.current) {
+        setCreateError(toErrorMessage(error, t('routes.newProject.createError')));
+      }
+    } finally {
+      isCreatingRef.current = false;
+
+      if (isMountedRef.current) {
+        setIsCreating(false);
+      }
+    }
+  }
+
   return (
     <div className={styles.screen}>
       <section
@@ -443,13 +514,26 @@ export function NewProjectScreen(): JSX.Element {
             {t('common.cancel')}
           </Link>
           {currentStepIndex === activeWizardSteps.length - 1 ? (
-            <Button disabled={isCreating} onClick={() => void handleCreate()} variant="primary">
-              {isCreating
-                ? t('routes.newProject.creating')
-                : isStoryProject
-                  ? t('routes.newProject.createStory')
-                  : t('routes.newProject.create')}
-            </Button>
+            isSimpleStoryStart ? (
+              <Button
+                disabled={isCreating || idea.trim().length === 0}
+                onClick={() => void handleSimpleCreate()}
+                variant="primary"
+              >
+                <Wand2 aria-hidden="true" size={14} />
+                {isCreating
+                  ? t('routes.newProject.creating')
+                  : t('routes.newProject.simple.expandButton')}
+              </Button>
+            ) : (
+              <Button disabled={isCreating} onClick={() => void handleCreate()} variant="primary">
+                {isCreating
+                  ? t('routes.newProject.creating')
+                  : isStoryProject
+                    ? t('routes.newProject.createStory')
+                    : t('routes.newProject.create')}
+              </Button>
+            )
           ) : (
             <Button disabled={nextDisabled} onClick={goNext} variant="primary">
               {t('routes.newProject.next')}
@@ -534,131 +618,208 @@ export function NewProjectScreen(): JSX.Element {
             title={t('routes.newProject.detailsTitle')}
             description={t('routes.newProject.detailsDescription')}
           />
-          <div className={styles.formGrid}>
-            <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="new-project-title-input">
-                <FileText size={16} aria-hidden="true" />
-                <span>{t('routes.newProject.fields.title')}</span>
+          {isStoryProject ? (
+            <div className={styles.modeSwitchRow}>
+              <SegmentedControl
+                ariaLabel={t('routes.newProject.simple.modeSwitchLabel')}
+                onSelect={(id) => setStoryStartMode(id as StoryStartMode)}
+                segments={[
+                  { id: 'simple', label: t('routes.newProject.simple.modeSimple') },
+                  { id: 'manual', label: t('routes.newProject.simple.modeManual') },
+                ]}
+                selectedId={storyStartMode}
+              />
+            </div>
+          ) : null}
+          {isSimpleStoryStart ? (
+            <div className={styles.formGrid}>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="new-project-idea-input">
+                  <Sparkles size={16} aria-hidden="true" />
+                  <span>{t('routes.newProject.simple.ideaLabel')}</span>
+                </label>
+                <textarea
+                  aria-label={t('routes.newProject.simple.ideaLabel')}
+                  className={styles.textarea}
+                  id="new-project-idea-input"
+                  maxLength={2000}
+                  onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setIdea(event.target.value)}
+                  placeholder={t('routes.newProject.simple.ideaPlaceholder')}
+                  rows={5}
+                  value={idea}
+                />
+                <span className={styles.fieldNotice}>{t('routes.newProject.simple.ideaNote')}</span>
+              </div>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="new-project-title-input">
+                  <FileText size={16} aria-hidden="true" />
+                  <span>{t('routes.newProject.simple.titleOptionalLabel')}</span>
+                </label>
+                <TextInput
+                  id="new-project-title-input"
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setTitle(event.target.value)}
+                  value={title}
+                />
+                <span className={styles.fieldNotice}>
+                  {t('routes.newProject.simple.titleOptionalNote')}
+                </span>
+              </div>
+              <label className={styles.checkRow}>
+                <input
+                  aria-label={t('routes.newProject.fields.nsfw')}
+                  checked={nsfw}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setNsfw(event.target.checked)}
+                  type="checkbox"
+                />
+                <ShieldAlert className={styles.checkIcon} size={18} aria-hidden="true" />
+                <span className={styles.checkText}>
+                  <strong>{t('routes.newProject.fields.nsfw')}</strong>
+                  <span>{t('routes.newProject.fields.nsfwNote')}</span>
+                </span>
               </label>
-              <TextInput
-                aria-invalid={titleError ? true : undefined}
-                aria-describedby={titleError ? 'new-project-title-error' : undefined}
-                id="new-project-title-input"
-                onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                  setTitle(event.target.value);
-                  setTitleError(null);
-                }}
-                value={title}
-              />
-              <span className={styles.fieldNotice}>{t('routes.newProject.fields.titleNote')}</span>
-            </div>
-            {titleError ? (
-              <span className={styles.fieldError} id="new-project-title-error">
-                {titleError}
-              </span>
-            ) : null}
-            <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="new-project-tags-input">
-                <Tags size={16} aria-hidden="true" />
-                <span>{t('routes.newProject.fields.tags')}</span>
+              <label className={styles.checkRow}>
+                <input
+                  aria-label={t('routes.newProject.simple.trustMode')}
+                  checked={simpleTrustMode}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setSimpleTrustMode(event.target.checked)
+                  }
+                  type="checkbox"
+                />
+                <Bot className={styles.checkIcon} size={18} aria-hidden="true" />
+                <span className={styles.checkText}>
+                  <strong>{t('routes.newProject.simple.trustMode')}</strong>
+                  <span>{t('routes.newProject.simple.trustModeNote')}</span>
+                </span>
               </label>
-              <TextInput
-                id="new-project-tags-input"
-                onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                  setTagsInput(event.target.value)
-                }
-                value={tagsInput}
-              />
-              <span className={styles.fieldNotice}>{t('routes.newProject.fields.tagsNote')}</span>
             </div>
-            <div className={styles.valueRow}>
-              <span className={styles.valueLabel}>
-                <Languages size={16} aria-hidden="true" />
-                <span>{t('routes.newProject.fields.language')}</span>
-              </span>
-              <strong>{t('routes.newProject.languageValue')}</strong>
-              <span className={styles.fieldNotice}>
-                {t('routes.newProject.fields.languageNote')}
-              </span>
-            </div>
-            <label className={styles.checkRow}>
-              <input
-                aria-label={t('routes.newProject.fields.nsfw')}
-                checked={nsfw}
-                onChange={(event: ChangeEvent<HTMLInputElement>) => setNsfw(event.target.checked)}
-                type="checkbox"
-              />
-              <ShieldAlert className={styles.checkIcon} size={18} aria-hidden="true" />
-              <span className={styles.checkText}>
-                <strong>{t('routes.newProject.fields.nsfw')}</strong>
-                <span>{t('routes.newProject.fields.nsfwNote')}</span>
-              </span>
-            </label>
-            {isStoryProject ? (
-              <>
-                <fieldset className={styles.fieldset}>
-                  <legend className={styles.srOnly}>
-                    {t('routes.newProject.storyPreset.title')}
-                  </legend>
-                  <span className={styles.fieldLabel}>
-                    <Sparkles size={16} aria-hidden="true" />
-                    <span>{t('routes.newProject.storyPreset.title')}</span>
-                  </span>
-                  <span className={styles.fieldNotice}>
-                    {t('routes.newProject.storyPreset.description')}
-                  </span>
-                  <div
-                    className={styles.choiceGrid}
-                    role="radiogroup"
-                    aria-label={t('routes.newProject.storyPreset.title')}
-                  >
-                    <label className={styles.choice}>
-                      <input
-                        aria-label={t('routes.newProject.storyPreset.none')}
-                        checked={selectedPresetId === null}
-                        name="story-preset"
-                        onChange={() => setSelectedPresetId(null)}
-                        type="radio"
-                      />
-                      <Sparkles className={styles.choiceIcon} size={18} aria-hidden="true" />
-                      <span className={styles.choiceText}>
-                        <strong>{t('routes.newProject.storyPreset.none')}</strong>
-                        <span>{t('routes.newProject.storyPreset.noneDescription')}</span>
-                      </span>
-                    </label>
-                    {storyParameterPresets.map((preset) => (
-                      <label className={styles.choice} key={preset.id}>
+          ) : (
+            <div className={styles.formGrid}>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="new-project-title-input">
+                  <FileText size={16} aria-hidden="true" />
+                  <span>{t('routes.newProject.fields.title')}</span>
+                </label>
+                <TextInput
+                  aria-invalid={titleError ? true : undefined}
+                  aria-describedby={titleError ? 'new-project-title-error' : undefined}
+                  id="new-project-title-input"
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                    setTitle(event.target.value);
+                    setTitleError(null);
+                  }}
+                  value={title}
+                />
+                <span className={styles.fieldNotice}>{t('routes.newProject.fields.titleNote')}</span>
+              </div>
+              {titleError ? (
+                <span className={styles.fieldError} id="new-project-title-error">
+                  {titleError}
+                </span>
+              ) : null}
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="new-project-tags-input">
+                  <Tags size={16} aria-hidden="true" />
+                  <span>{t('routes.newProject.fields.tags')}</span>
+                </label>
+                <TextInput
+                  id="new-project-tags-input"
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setTagsInput(event.target.value)
+                  }
+                  value={tagsInput}
+                />
+                <span className={styles.fieldNotice}>{t('routes.newProject.fields.tagsNote')}</span>
+              </div>
+              <div className={styles.valueRow}>
+                <span className={styles.valueLabel}>
+                  <Languages size={16} aria-hidden="true" />
+                  <span>{t('routes.newProject.fields.language')}</span>
+                </span>
+                <strong>{t('routes.newProject.languageValue')}</strong>
+                <span className={styles.fieldNotice}>
+                  {t('routes.newProject.fields.languageNote')}
+                </span>
+              </div>
+              <label className={styles.checkRow}>
+                <input
+                  aria-label={t('routes.newProject.fields.nsfw')}
+                  checked={nsfw}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setNsfw(event.target.checked)}
+                  type="checkbox"
+                />
+                <ShieldAlert className={styles.checkIcon} size={18} aria-hidden="true" />
+                <span className={styles.checkText}>
+                  <strong>{t('routes.newProject.fields.nsfw')}</strong>
+                  <span>{t('routes.newProject.fields.nsfwNote')}</span>
+                </span>
+              </label>
+              {isStoryProject ? (
+                <>
+                  <fieldset className={styles.fieldset}>
+                    <legend className={styles.srOnly}>
+                      {t('routes.newProject.storyPreset.title')}
+                    </legend>
+                    <span className={styles.fieldLabel}>
+                      <Sparkles size={16} aria-hidden="true" />
+                      <span>{t('routes.newProject.storyPreset.title')}</span>
+                    </span>
+                    <span className={styles.fieldNotice}>
+                      {t('routes.newProject.storyPreset.description')}
+                    </span>
+                    <div
+                      className={styles.choiceGrid}
+                      role="radiogroup"
+                      aria-label={t('routes.newProject.storyPreset.title')}
+                    >
+                      <label className={styles.choice}>
                         <input
-                          aria-label={preset.title}
-                          checked={selectedPresetId === preset.id}
+                          aria-label={t('routes.newProject.storyPreset.none')}
+                          checked={selectedPresetId === null}
                           name="story-preset"
-                          onChange={() => setSelectedPresetId(preset.id)}
+                          onChange={() => setSelectedPresetId(null)}
                           type="radio"
                         />
-                        <BookOpen className={styles.choiceIcon} size={18} aria-hidden="true" />
+                        <Sparkles className={styles.choiceIcon} size={18} aria-hidden="true" />
                         <span className={styles.choiceText}>
-                          <strong>{preset.title}</strong>
-                          <span>{preset.tagline}</span>
+                          <strong>{t('routes.newProject.storyPreset.none')}</strong>
+                          <span>{t('routes.newProject.storyPreset.noneDescription')}</span>
                         </span>
                       </label>
-                    ))}
+                      {storyParameterPresets.map((preset) => (
+                        <label className={styles.choice} key={preset.id}>
+                          <input
+                            aria-label={preset.title}
+                            checked={selectedPresetId === preset.id}
+                            name="story-preset"
+                            onChange={() => setSelectedPresetId(preset.id)}
+                            type="radio"
+                          />
+                          <BookOpen className={styles.choiceIcon} size={18} aria-hidden="true" />
+                          <span className={styles.choiceText}>
+                            <strong>{preset.title}</strong>
+                            <span>{preset.tagline}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div className={styles.noticeBlock}>
+                    <p className={styles.notice}>{t('routes.newProject.storyModelsNotice')}</p>
                   </div>
-                </fieldset>
-                <div className={styles.noticeBlock}>
-                  <p className={styles.notice}>{t('routes.newProject.storyModelsNotice')}</p>
-                </div>
-                {defaultSelectionLoadState.status === 'ready' &&
-                defaultSelectionLoadState.selection.providerId === null ? (
-                  <StatusChip
-                    dotLabel={t('routes.newProject.storyModelsMissingDefaults')}
-                    tone="warning"
-                  >
-                    {t('routes.newProject.storyModelsMissingDefaults')}
-                  </StatusChip>
-                ) : null}
-              </>
-            ) : null}
-          </div>
+                  {defaultSelectionLoadState.status === 'ready' &&
+                  defaultSelectionLoadState.selection.providerId === null ? (
+                    <StatusChip
+                      dotLabel={t('routes.newProject.storyModelsMissingDefaults')}
+                      tone="warning"
+                    >
+                      {t('routes.newProject.storyModelsMissingDefaults')}
+                    </StatusChip>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          )}
         </>
       );
     }

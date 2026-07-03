@@ -2290,5 +2290,148 @@ describe('copilot service', () => {
         expect(proposal.provenance).toMatchObject({ source: 'copilot-thread', operation: 'draft.extract' });
       }
     });
+
+    describe('copilotTrustMode (Ф8)', () => {
+      function trustModeProject(copilotTrustMode: boolean): ProjectRow {
+        return projectRow({ settings_json: { story: { copilotTrustMode } } });
+      }
+
+      it('trust=true: the created proposal is auto-applied (accepted, appliedAt set), and the reply notes it', async () => {
+        const entities = [storyEntityRow({ id: 'character-victor', label: 'Виктор' })];
+        const { repositories } = createRepositoriesMock({ project: trustModeProject(true), entities });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'entity.create',
+            kindId: 'character',
+            instruction: 'Создай антагониста истории.',
+          }),
+          JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: { role: 'враг' } }),
+          JSON.stringify({ relations: [] }),
+        );
+        const storyCodex = createStoryCodexServiceMock(entities);
+        const service = createCopilotServiceForTest({ repositories, adapter, storyCodex });
+
+        const result = await service.sendTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай антагониста.' },
+          () => {},
+        );
+
+        expect(storyCodex.createEntity).toHaveBeenCalledTimes(1);
+        expect(result.assistantMessage.content).toContain('Применено автоматически (доверенный режим).');
+
+        const [proposal] = await service.listProposals({ projectId: 'story-project-1' });
+        expect(proposal).toMatchObject({ status: 'accepted' });
+        expect(proposal?.appliedAt).not.toBeNull();
+        expect((proposal?.provenance as { appliedEntityId?: string } | null)?.appliedEntityId).toBeTruthy();
+      });
+
+      it('trust=true + applier throws: the proposal stays pending with an error, and the turn does not fail', async () => {
+        const { repositories } = createRepositoriesMock({ project: trustModeProject(true) });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'entity.create',
+            kindId: 'character',
+            instruction: 'Создай антагониста истории.',
+          }),
+          JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: {} }),
+          JSON.stringify({ relations: [] }),
+        );
+        const storyCodex = createStoryCodexServiceMock([]);
+        // Аппликатор реально недоступен (напр. БД временно не отвечает) — тот же путь, что и любой
+        // сбой applyPendingProposal, независимо от конкретной бизнес-валидации операции.
+        vi.mocked(storyCodex.createEntity).mockRejectedValueOnce(new Error('storage unavailable'));
+        const service = createCopilotServiceForTest({ repositories, adapter, storyCodex });
+
+        const result = await service.sendTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай антагониста.' },
+          () => {},
+        );
+
+        // Ход не упал — sendTurn вернул обычный результат, а не rejects.
+        expect(result.proposalIds).toHaveLength(1);
+        expect(storyCodex.createEntity).toHaveBeenCalledTimes(1);
+        expect(result.assistantMessage.content).toContain(
+          'Часть предложений не применилась — посмотрите карточки.',
+        );
+
+        const [proposal] = await service.listProposals({ projectId: 'story-project-1' });
+        expect(proposal).toMatchObject({
+          status: 'pending',
+          error: expect.stringContaining('storage unavailable'),
+        });
+      });
+
+      it('trust=false (default): the created proposal stays pending, unchanged from the pre-Ф8 behavior', async () => {
+        const entities = [storyEntityRow({ id: 'character-victor', label: 'Виктор' })];
+        const { repositories } = createRepositoriesMock({ project: trustModeProject(false), entities });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'entity.create',
+            kindId: 'character',
+            instruction: 'Создай антагониста истории.',
+          }),
+          JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: {} }),
+          JSON.stringify({ relations: [] }),
+        );
+        const storyCodex = createStoryCodexServiceMock(entities);
+        const service = createCopilotServiceForTest({ repositories, adapter, storyCodex });
+
+        const result = await service.sendTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай антагониста.' },
+          () => {},
+        );
+
+        expect(storyCodex.createEntity).not.toHaveBeenCalled();
+        expect(result.assistantMessage.content).not.toContain('доверенный режим');
+
+        const [proposal] = await service.listProposals({ projectId: 'story-project-1' });
+        expect(proposal).toMatchObject({ status: 'pending', appliedAt: null });
+      });
+
+      it('trust=true + multi-proposal operation (draft.extract): every proposal, including extras, is auto-applied', async () => {
+        const project = projectRow({
+          settings_json: {
+            story: {
+              setupPhase: 'drafting',
+              templateId: 'slice-of-life',
+              draftMarkdown: 'Макс и Ольга встречаются на площади у фонтана.',
+              copilotTrustMode: true,
+            },
+          },
+        });
+        const { repositories } = createRepositoriesMock({ project });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'draft.extract',
+            instruction: 'Извлеки новых персонажей из черновика.',
+          }),
+          JSON.stringify({
+            entities: [
+              { kindId: 'character', name: 'Макс', attributes: {} },
+              { kindId: 'character', name: 'Ольга', attributes: {} },
+            ],
+          }),
+          JSON.stringify({ relations: [] }),
+        );
+        const service = createCopilotServiceForTest({ repositories, adapter });
+
+        const result = await service.sendTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Извлеки персонажей.' },
+          () => {},
+        );
+
+        expect(result.proposalIds).toHaveLength(2);
+        expect(result.assistantMessage.content).toContain('Применено автоматически (доверенный режим).');
+
+        const stored = await service.listProposals({ projectId: 'story-project-1' });
+        expect(stored).toHaveLength(2);
+        expect(stored.every((proposal) => proposal.status === 'accepted')).toBe(true);
+        expect(stored.every((proposal) => proposal.appliedAt !== null)).toBe(true);
+      });
+    });
   });
 });

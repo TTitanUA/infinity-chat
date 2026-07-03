@@ -1309,6 +1309,11 @@ async function renderProjectRoute({
         regenerateAssistantMessage: chatRuntimeRegenerateAssistantMessage,
         sendMessage: chatRuntimeSendMessage,
       },
+      // Ф8: экран черновика подписывается на события соавтора (автоподтяжка draft.patch);
+      // остальные методы домена тесты экрана не дёргают, пока панель закрыта.
+      copilot: {
+        onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
+      },
       projectAiChats: {
         getSettings: projectAiChatsGetSettings,
         updateSettings: projectAiChatsUpdateSettings,

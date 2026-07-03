@@ -118,6 +118,9 @@ export const storyProjectDraftSettingsSchema = z
     canvasLayout: storyCanvasLayoutSchema.optional(),
     memoryEnabled: z.boolean().default(true),
     filesEnabled: z.boolean().default(false),
+    // Ф8: доверенный режим — предложения соавтора применяются сразу, без подтверждения;
+    // включается только явным opt-in при симпл-старте или в настройках.
+    copilotTrustMode: z.boolean().default(false),
   })
   .strict();
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   normalizeStoryProjectRuntimeSettings,
+  storyProjectDraftSettingsSchema,
   storyProjectSettingsSchema,
 } from '@shared/story-settings';
 
@@ -50,5 +51,19 @@ describe('story project runtime settings', () => {
     });
     expect(runtimeSettings.tone).toContain('Жанры: Драма.');
     expect(runtimeSettings.tone).toContain('Тон: Тревожный.');
+  });
+});
+
+describe('storyProjectDraftSettingsSchema — copilotTrustMode (Ф8)', () => {
+  it('defaults to false when omitted', () => {
+    const parsed = storyProjectDraftSettingsSchema.parse({});
+
+    expect(parsed.copilotTrustMode).toBe(false);
+  });
+
+  it('accepts an explicit true opt-in', () => {
+    const parsed = storyProjectDraftSettingsSchema.parse({ copilotTrustMode: true });
+
+    expect(parsed.copilotTrustMode).toBe(true);
   });
 });

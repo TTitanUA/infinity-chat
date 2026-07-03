@@ -507,6 +507,10 @@ export const updateStoryDraftInputSchema = z
   .object({
     projectId: entityIdSchema,
     draftMarkdown: z.string().max(200000),
+    // Ф8: опциональный opt-in доверенного режима соавтора — задаётся симпл-стартом мастера
+    // (единственный подходящий канал ранней фазы драфтинга, отдельный канал не заводим).
+    // Отсутствие поля НЕ трогает текущее значение copilotTrustMode проекта.
+    copilotTrustMode: z.boolean().optional(),
   })
   .strict();
 
