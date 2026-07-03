@@ -7,7 +7,18 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, Check, Info, Loader2, LoaderCircle, Plus, Sparkles, X } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Info,
+  Loader2,
+  LoaderCircle,
+  Plus,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import { STORY_COPILOT_DISPATCHER_CHAT_KEY, STORY_COPILOT_EXECUTOR_CHAT_KEY } from '@shared/story-stage-sampling';
 import type { CopilotProposalDto, CopilotThreadDto } from '@shared/story-copilot';
@@ -76,6 +87,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
   const [draft, setDraft] = useState('');
   const [operationError, setOperationError] = useState<string | null>(null);
   const [proposalActionId, setProposalActionId] = useState<string | null>(null);
+  const [showResolvedProposals, setShowResolvedProposals] = useState(false);
   const [modelFooter, setModelFooter] = useState<string | null>(null);
   const prefillHandledRef = useRef<CopilotPanelPrefill | null>(null);
 
@@ -460,14 +472,22 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
   }
 
   const threadOptions = useMemo(() => buildCopilotThreadOptions(threads), [threads]);
+  // Решённые карточки (принято/отклонено) не должны вечно копиться перед композером — по умолчанию
+  // секция показывает только pending, а история решений сворачивается за тогл «Решённые (N)».
   const proposalCards = useMemo(
-    () =>
-      [...proposals]
-        .sort((left, right) => (left.status === right.status ? 0 : left.status === 'pending' ? -1 : 1))
-        .map((proposal) => describeCopilotProposal(proposal, entityLabelById)),
+    () => proposals.map((proposal) => describeCopilotProposal(proposal, entityLabelById)),
     [proposals, entityLabelById],
   );
-  const pendingProposalCount = proposals.filter((proposal) => proposal.status === 'pending').length;
+  const pendingCards = useMemo(
+    () => proposalCards.filter((card) => card.status === 'pending'),
+    [proposalCards],
+  );
+  const resolvedCards = useMemo(
+    // Свежерешённые сверху: последним принятым интересуются чаще, чем первым.
+    () => proposalCards.filter((card) => card.status !== 'pending').reverse(),
+    [proposalCards],
+  );
+  const pendingProposalCount = pendingCards.length;
 
   return (
     <aside aria-label="Соавтор" className={styles.panel}>
@@ -582,12 +602,10 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
 
       {proposalCards.length > 0 ? (
         <div className={styles.proposals}>
-          {/* «Предложения (0)» над видимой карточкой сбивает с толку — pending-счётчик
-              показываем только пока есть что подтверждать, иначе просто заголовок секции. */}
-          <p className={styles.proposalsTitle}>
-            {pendingProposalCount > 0 ? `Предложения (${pendingProposalCount})` : 'Предложения'}
-          </p>
-          {proposalCards.map((card) => (
+          {pendingProposalCount > 0 ? (
+            <p className={styles.proposalsTitle}>Предложения ({pendingProposalCount})</p>
+          ) : null}
+          {pendingCards.map((card) => (
             <ProposalCard
               card={card}
               isBusy={proposalActionId === card.id}
@@ -596,6 +614,34 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
               onReject={() => void handleRejectProposal(card.id)}
             />
           ))}
+          {resolvedCards.length > 0 ? (
+            <>
+              <button
+                aria-expanded={showResolvedProposals}
+                className={styles.resolvedToggle}
+                onClick={() => setShowResolvedProposals((current) => !current)}
+                type="button"
+              >
+                {showResolvedProposals ? (
+                  <ChevronDown aria-hidden size={14} />
+                ) : (
+                  <ChevronRight aria-hidden size={14} />
+                )}
+                Решённые ({resolvedCards.length})
+              </button>
+              {showResolvedProposals
+                ? resolvedCards.map((card) => (
+                    <ProposalCard
+                      card={card}
+                      isBusy={proposalActionId === card.id}
+                      key={card.id}
+                      onApply={() => void handleApplyProposal(card.id)}
+                      onReject={() => void handleRejectProposal(card.id)}
+                    />
+                  ))
+                : null}
+            </>
+          ) : null}
         </div>
       ) : null}
 

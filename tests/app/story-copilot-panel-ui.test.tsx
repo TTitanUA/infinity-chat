@@ -318,6 +318,8 @@ describe('CopilotPanel', () => {
         proposalId: 'proposal-1',
       }),
     );
+    // Решённые карточки сворачиваются за тогл — статус виден после раскрытия «Решённые (N)».
+    fireEvent.click(await screen.findByRole('button', { name: /Решённые \(1\)/u }));
     expect(await screen.findByText('Принято')).toBeInTheDocument();
   });
 
@@ -335,6 +337,7 @@ describe('CopilotPanel', () => {
         proposalId: 'proposal-1',
       }),
     );
+    fireEvent.click(await screen.findByRole('button', { name: /Решённые \(1\)/u }));
     expect(await screen.findByText('Отклонено')).toBeInTheDocument();
   });
 

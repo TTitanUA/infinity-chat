@@ -267,9 +267,12 @@
 }
 
 .composerBase {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: end;
+  /* Flex вместо grid с тремя фиксированными колонками: leading/trailing-акции ОПЦИОНАЛЬНЫ, и при
+     отсутствующем leading текстовое поле съезжало в auto-колонку (сжималось по контенту), отдавая
+     1fr-ширину кнопке отправки — панель соавтора ловила это живьём (Ф8). Flex не зависит от
+     состава детей: поле всегда растягивается, акции остаются по контенту. */
+  display: flex;
+  align-items: flex-end;
   gap: 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -279,6 +282,8 @@
 }
 
 .composerTextarea {
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 72px;
   max-height: 180px;
   resize: vertical;
@@ -290,6 +295,7 @@
 
 .composerActions {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
   min-height: 34px;
