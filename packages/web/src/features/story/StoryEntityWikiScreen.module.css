@@ -95,7 +95,15 @@
 }
 
 .tocSearch {
+  align-items: center;
+  display: flex;
+  gap: 6px;
   margin-bottom: 8px;
+}
+
+.tocSearch > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .tocGroupBlock {
@@ -154,6 +162,18 @@
   font-size: 14.5px;
   line-height: 1.6;
   margin: 0;
+  position: relative;
+}
+
+/* Карандаш лида (Ф0-снос классики): плавает у правого края абзаца лида, не разрывая связный текст
+   описания/возраста/важности/пола внутри него. */
+.leadEditButton {
+  float: right;
+  margin-left: 8px;
+}
+
+.agentEditButton {
+  margin-left: auto;
 }
 
 .docSection {
@@ -426,6 +446,72 @@
   font-size: 13px;
   gap: 8px;
   margin: 0;
+}
+
+.saveError {
+  color: var(--color-danger, #c62828);
+  font-size: 13px;
+  margin: 0;
+}
+
+/* Инлайн-редактор лида/агента (Ф0-снос классики): тот же блочный каркас, что и .segEditor (см.
+   выше), но во всю ширину документа — заменяет собой абзац лида или секцию агента целиком, а не
+   один сегмент внутри потока текста, поэтому живёт как отдельный класс, а не переиспользует .segEditor. */
+.leadEditor {
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.leadEditorGrid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.leadEditorField {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.leadEditorField > span:first-child {
+  color: var(--color-text-subtle);
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.leadEditorField select,
+.leadEditorField input {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: inherit;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+.leadEditorControl {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: inherit;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+.checkField {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
 }
 
 @media (max-width: 980px) {

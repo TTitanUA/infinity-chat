@@ -17,6 +17,9 @@ import type { CharacterProfileFieldKey } from './story-character-profile-primiti
 export type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
+// Перенесено из снесённого story-character-screen-model.ts (Ф0-снос классики): тип нужен вики-модели
+// и вики-экрану для связей персонажа, живёт здесь — рядом с остальными IPC-производными алиасами.
+export type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
 export type { CharacterProfileFieldKey } from './story-character-profile-primitives';
 
 // Ф7b: перенесено из снесённого entity-drawer-model.ts (тип используется живым createAssistantProfile

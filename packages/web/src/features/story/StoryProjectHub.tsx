@@ -28,8 +28,9 @@ type StoryProjectHubProps = {
  * Ф5-снос hubView: канвас переехал на отдельный роут /story/map (StoryMapScreen) — этот компонент
  * теперь только диспетчер между template-picker'ом и дашбордом (+архив как оверлей). Весь
  * canvas-стейт (слои/сайдбары/extraction-диалоги/quick view) снесён вместе со
- * StoryProjectHubCanvas/-Overlays — операции соавтора (draft.extract/beliefs.extract, Ф7a) и
- * классические экраны (StoryCodexDrawer) — актуальные пути извлечения/ручного создания сущностей.
+ * StoryProjectHubCanvas/-Overlays — операции соавтора (draft.extract/beliefs.extract, Ф7a) и вики
+ * (лид/агент/архивация инлайн, Ф0-снос) закрывают то, что раньше делали классические формы; ручное
+ * создание сущности — кнопка «+ Создать» в TOC вики, открывающая StoryCodexDrawer.
  */
 export function StoryProjectHub({
   onProjectChanged,
@@ -183,13 +184,13 @@ export function StoryProjectHub({
       return;
     }
 
-    // «Исправить» из чек-листа ведёт в классическую форму — там редактируются и системные поля
-    // лида (возраст/пол), которых нет в инлайн-вики (Ф3c). Дефолтные *Open-экшены теперь ведут
-    // на вики — здесь нужен явный побег в классику.
+    // «Исправить» из чек-листа: character/location/faction ведут на вики — она теперь редактирует
+    // и системные поля лида (возраст/пол/важность/агент/архивация), классической формы больше нет
+    // (Ф0-снос). rule/quest остаются на канон/линии (классические экраны там намеренно не снесены).
     const openByKind: Record<string, (id: string) => void> = {
-      character: routeActions.openCharacterClassic,
-      location: routeActions.openLocationClassic,
-      faction: routeActions.openGroupClassic,
+      character: routeActions.openCharacter,
+      location: routeActions.openLocation,
+      faction: routeActions.openGroup,
       rule: routeActions.openCanon,
       quest: routeActions.openStoryline,
     };

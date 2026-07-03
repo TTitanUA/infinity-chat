@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { CharacterAgent, CharacterEntity } from '@features/story/story-character-profile-model';
-import type { ProfileFieldSchema } from '@features/story/story-character-profile-model';
-import type { StoryRelation } from '@features/story/story-character-screen-model';
+import type {
+  CharacterAgent,
+  CharacterEntity,
+  ProfileFieldSchema,
+  StoryRelation,
+} from '@features/story/story-character-profile-model';
 import {
   buildEntityAttributePatch,
+  buildEntityLeadPatch,
   buildStoryCodexToc,
   buildStoryEntityWikiDocument,
   describeStoryWikiInitiative,
@@ -30,8 +34,17 @@ describe('buildStoryEntityWikiDocument (character)', () => {
       importance: 3,
       name: 'Тобиас',
       summary: 'Городской писарь.',
+      visibility: 'assistant-visible',
     });
     expect(doc.kindId).toBe('character');
+  });
+
+  it('reads visibility from the entity for the lead editor initial state', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({ entity: characterEntity({ visibility: 'private' }) }),
+    );
+
+    expect(doc.lead.visibility).toBe('private');
   });
 
   it('reads importance when stored as a JSON number, not just a string (regression: live-run bug)', () => {
@@ -684,6 +697,173 @@ describe('buildEntityAttributePatch', () => {
     });
 
     expect(patch.attributeVisibility).toEqual({ extras: 'public' });
+  });
+
+  it('strips legacy status attributes from the clone (regression: classic form used to do this)', () => {
+    const entity = characterEntity({
+      attributes: { goals: 'старая цель', profileStatus: 'candidate', status: 'draft' },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'goals',
+      value: 'новая цель',
+      visibility: 'public',
+    });
+
+    expect(patch.attributes).toEqual({ goals: 'новая цель' });
+    expect(patch.attributes).not.toHaveProperty('profileStatus');
+    expect(patch.attributes).not.toHaveProperty('status');
+  });
+});
+
+describe('buildEntityLeadPatch', () => {
+  it('writes trimmed name/age/gender and a numeric clamped importance for a character', () => {
+    const entity = characterEntity({
+      attributes: { name: 'Тобиас', age: '20', gender: 'Мужчина', importance: 2, extras: 'заметка' },
+    });
+
+    const patch = buildEntityLeadPatch({
+      entity,
+      kindId: 'character',
+      lead: {
+        age: ' 23 года ',
+        gender: ' Женщина ',
+        importance: '4',
+        name: ' Лира ',
+        summary: ' Новое описание ',
+        visibility: 'user-visible',
+      },
+    });
+
+    expect(patch.attributes).toEqual({
+      name: 'Лира',
+      age: '23 года',
+      gender: 'Женщина',
+      importance: 4,
+      extras: 'заметка',
+    });
+    expect(patch.summary).toBe('Новое описание');
+    expect(patch.visibility).toBe('user-visible');
+  });
+
+  it('clamps importance to 0..5 and treats an empty string as 0', () => {
+    const entity = characterEntity({ attributes: {} });
+
+    const overImportance = buildEntityLeadPatch({
+      entity,
+      kindId: 'character',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '99',
+        name: 'X',
+        summary: '',
+        visibility: 'private',
+      },
+    });
+    expect(overImportance.attributes.importance).toBe(5);
+
+    const emptyImportance = buildEntityLeadPatch({
+      entity,
+      kindId: 'character',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '',
+        name: 'X',
+        summary: '',
+        visibility: 'private',
+      },
+    });
+    expect(emptyImportance.attributes.importance).toBe(0);
+  });
+
+  it('only writes name for a non-character kind (location/faction), leaving age/gender/importance untouched', () => {
+    const entity = locationEntity({ attributes: { name: 'Тихий Брод', visual: 'старый дом' } });
+
+    const patch = buildEntityLeadPatch({
+      entity,
+      kindId: 'location',
+      lead: {
+        age: 'должно игнорироваться',
+        gender: 'должно игнорироваться',
+        importance: '5',
+        name: ' Новое имя ',
+        summary: 'двор',
+        visibility: 'assistant-visible',
+      },
+    });
+
+    expect(patch.attributes).toEqual({ name: 'Новое имя', visual: 'старый дом' });
+    expect(patch.attributes).not.toHaveProperty('age');
+    expect(patch.attributes).not.toHaveProperty('gender');
+    expect(patch.attributes).not.toHaveProperty('importance');
+  });
+
+  it('clones attributes fully (does not drop unrelated fields)', () => {
+    const entity = characterEntity({
+      attributes: { name: 'Тобиас', goals: 'сохранить эту цель', appearance: ['высокий'] },
+    });
+
+    const patch = buildEntityLeadPatch({
+      entity,
+      kindId: 'character',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '0',
+        name: 'Тобиас',
+        summary: '',
+        visibility: 'private',
+      },
+    });
+
+    expect(patch.attributes.goals).toBe('сохранить эту цель');
+    expect(patch.attributes.appearance).toEqual(['высокий']);
+  });
+
+  it('strips legacy status attributes from the clone', () => {
+    const entity = characterEntity({
+      attributes: { name: 'Тобиас', profileStatus: 'candidate', status: 'draft' },
+    });
+
+    const patch = buildEntityLeadPatch({
+      entity,
+      kindId: 'character',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '0',
+        name: 'Тобиас',
+        summary: '',
+        visibility: 'private',
+      },
+    });
+
+    expect(patch.attributes).not.toHaveProperty('profileStatus');
+    expect(patch.attributes).not.toHaveProperty('status');
+  });
+
+  it('does not mutate the source entity', () => {
+    const entity = characterEntity({ attributes: { name: 'Тобиас' } });
+    const originalAttributes = entity.attributes;
+
+    buildEntityLeadPatch({
+      entity,
+      kindId: 'character',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '0',
+        name: 'Другое имя',
+        summary: '',
+        visibility: 'private',
+      },
+    });
+
+    expect(entity.attributes).toBe(originalAttributes);
+    expect((entity.attributes as Record<string, unknown>).name).toBe('Тобиас');
   });
 });
 

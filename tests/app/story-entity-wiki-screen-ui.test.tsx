@@ -1,18 +1,45 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
+import { useUiStore } from '@app/state';
 import {
   StoryCodexTocPanel,
   StoryEntityWikiDocumentView,
 } from '@features/story/StoryEntityWikiScreen';
-import type { ProfileFieldSchema } from '@features/story/story-character-profile-model';
+import type {
+  CharacterAgent,
+  CharacterAgentDraft,
+  ProfileFieldSchema,
+} from '@features/story/story-character-profile-model';
 import type { StoryEntityWikiDocument } from '@features/story/story-entity-wiki-model';
 import { buildStoryCodexToc } from '@features/story/story-entity-wiki-model';
 
-// Пропсы инлайн-редактирования (Ф3c) обязательны у StoryEntityWikiDocumentView — большинство
-// кейсов ниже не редактирует сегменты, поэтому используют один и тот же набор заглушек.
+// Пропсы инлайн-редактирования сегмента (Ф3c) и лида/агента (Ф0-снос классики) обязательны у
+// StoryEntityWikiDocumentView — большинство кейсов ниже ничего не редактирует, поэтому используют
+// один и тот же набор заглушек (agent=null: секция агента рендерит «Настроить агента», не мешает
+// остальным ассертам).
 function noEditProps(): {
+  readonly agent: CharacterAgent | null;
+  readonly agentSaveError: string;
+  readonly agentSaving: boolean;
   readonly editingFieldKey: string | null;
+  readonly isAgentEditing: boolean;
+  readonly isLeadEditing: boolean;
+  readonly leadSaveError: string;
+  readonly leadSaving: boolean;
+  readonly onAgentEditCancel: () => void;
+  readonly onAgentEditStart: () => void;
+  readonly onAgentSave: (draft: CharacterAgentDraft) => Promise<void>;
+  readonly onLeadEditCancel: () => void;
+  readonly onLeadEditStart: () => void;
+  readonly onLeadSave: (input: {
+    readonly age: string;
+    readonly gender: string;
+    readonly importance: string;
+    readonly name: string;
+    readonly summary: string;
+    readonly visibility: 'assistant-visible' | 'private' | 'user-visible';
+  }) => Promise<void>;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;
   readonly onSegmentSave: (input: {
@@ -23,7 +50,20 @@ function noEditProps(): {
   readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
 } {
   return {
+    agent: null,
+    agentSaveError: '',
+    agentSaving: false,
     editingFieldKey: null,
+    isAgentEditing: false,
+    isLeadEditing: false,
+    leadSaveError: '',
+    leadSaving: false,
+    onAgentEditCancel: vi.fn(),
+    onAgentEditStart: vi.fn(),
+    onAgentSave: vi.fn(async () => {}),
+    onLeadEditCancel: vi.fn(),
+    onLeadEditStart: vi.fn(),
+    onLeadSave: vi.fn(async () => {}),
     onSegmentEditCancel: vi.fn(),
     onSegmentEditStart: vi.fn(),
     onSegmentSave: vi.fn(async () => {}),
@@ -243,6 +283,34 @@ describe('StoryEntityWikiDocumentView', () => {
     expect(screen.getByText('← робеет рядом')).toBeInTheDocument();
   });
 
+  it('shows the "Агент выключен" placeholder for a character when no agent is configured (Ф0-снос классики: секция теперь видна всегда)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ agent: null })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Агент в сцене')).toBeInTheDocument();
+    expect(screen.getByText('Агент выключен.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Настроить агента' })).toBeInTheDocument();
+  });
+
+  it('hides the agent section entirely for a non-character kind (location/faction)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ kindId: 'location', agent: null })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.queryByText('Агент в сцене')).not.toBeInTheDocument();
+  });
+
   it('renders the agent block only when present, with human-readable initiative/voice', () => {
     const { rerender } = render(
       <StoryEntityWikiDocumentView
@@ -252,7 +320,6 @@ describe('StoryEntityWikiDocumentView', () => {
         {...noEditProps()}
       />,
     );
-    expect(screen.queryByText('Агент в сцене')).not.toBeInTheDocument();
 
     rerender(
       <StoryEntityWikiDocumentView
@@ -665,6 +732,21 @@ describe('StoryCodexTocPanel', () => {
     );
 
     expect(screen.getByText('Ничего не найдено.')).toBeInTheDocument();
+  });
+
+  it('opens the story codex drawer overlay via the "Создать сущность" button (Ф0-снос классики: единственный оставшийся ручной вход создания)', () => {
+    render(
+      <StoryCodexTocPanel
+        activeEntityId="ch-1"
+        onQueryChange={vi.fn()}
+        onSelect={vi.fn()}
+        query=""
+        toc={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Создать сущность' }));
+    expect(useUiStore.getState().activeOverlay).toBe('storyCodex');
   });
 });
 

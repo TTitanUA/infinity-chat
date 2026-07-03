@@ -1,18 +1,23 @@
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
-import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
+import type {
+  StoryAttributeVisibility,
+  StoryEntityKindId,
+  StoryEntityVisibility,
+} from '@shared/story-codex';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import {
   getStoryProfileFieldGroups,
   resolveStoryProfileFieldGroup,
   type StoryProfileFieldGroupKey,
 } from '@shared/story-profile-field-groups';
+import { normalizeImportanceNumber } from './story-character-profile-primitives';
 import type {
   CharacterAgent,
   CharacterEntity,
   ProfileFieldSchema,
+  StoryRelation,
 } from './story-character-profile-model';
-import type { StoryRelation } from './story-character-screen-model';
 import {
   buildStoryCharacterPerspectives,
   type PerspectiveState,
@@ -34,6 +39,7 @@ export type StoryEntityWikiLead = {
   readonly importance: number;
   readonly name: string;
   readonly summary: string;
+  readonly visibility: StoryEntityVisibility;
 };
 
 export type StoryEntityWikiFieldSegment = {
@@ -122,6 +128,7 @@ export function buildStoryEntityWikiDocument(input: {
     importance: parseImportance(getAttributeString(attributes, 'importance')),
     name: entity.name?.trim() || entity.label,
     summary: entity.summary,
+    visibility: entity.visibility,
   };
 
   // Отсортировано по sortOrder один раз здесь: и сегменты, и группировка по секциям должны видеть
@@ -337,8 +344,24 @@ function toRecord(value: unknown): Readonly<Record<string, unknown>> {
 }
 
 /* ------------------------------------------------------------------ */
-/* Инлайн-редактирование сегмента (Ф3c)                                */
+/* Инлайн-редактирование сегмента (Ф3c) и лида (Ф0-снос классики)      */
 /* ------------------------------------------------------------------ */
+
+// Легаси-ключи статусной модели сущностей (снесена из UI раньше, см. story-codex-drawer-model.ts
+// history): классические createCharacterAttributes/createLocationAttributes/createGroupAttributes
+// вычищали их при каждом сохранении, чтобы БД не консервировала мусор из старых проектов. Вики —
+// теперь единственная поверхность сохранения сущности, поэтому оба её патча (сегмент и лид) обязаны
+// повторить эту чистку, иначе она тихо перестанет применяться и легаси-ключи начнут переживать
+// каждое сохранение неограниченно (см. project-screen.test.tsx: «legacy поля не переписываются»).
+const LEGACY_STATUS_ATTRIBUTE_KEYS: readonly string[] = ['profileStatus', 'status'];
+
+function stripLegacyStatusAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
+  for (const key of LEGACY_STATUS_ATTRIBUTE_KEYS) {
+    delete attributes[key];
+  }
+
+  return attributes;
+}
 
 /**
  * Строит патч для `storyCodex:updateEntity` при инлайн-сохранении одного сегмента вики.
@@ -360,6 +383,7 @@ export function buildEntityAttributePatch(input: {
 
   const attributes: Record<string, unknown> = { ...toRecord(entity.attributes) };
   attributes[fieldKey] = value.trim();
+  stripLegacyStatusAttributes(attributes);
 
   const attributeVisibility: Record<string, StoryAttributeVisibility> = {
     ...normalizeAttributeVisibilityRecord(entity.attributeVisibility),
@@ -367,6 +391,53 @@ export function buildEntityAttributePatch(input: {
   attributeVisibility[fieldKey] = visibility;
 
   return { attributes, attributeVisibility };
+}
+
+export type StoryEntityWikiLeadEditInput = {
+  readonly age: string;
+  readonly gender: string;
+  readonly importance: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly visibility: StoryEntityVisibility;
+};
+
+/**
+ * Строит патч для `storyCodex:updateEntity` при сохранении инлайн-редактора шапки (лида) вики.
+ * Та же готча полного клона attributes, что и у buildEntityAttributePatch (сервер затирает
+ * attributes целиком) — плюс системные лид-поля (name/age/gender/importance для character; только
+ * name для location/faction, как в классической форме). importance пишется ЧИСЛОМ с clamp 0..5
+ * (normalizeImportanceNumber — та же функция, что классический createCharacterAttributes
+ * использовал через normalizeImportanceInput): пустая строка важности не должна тихо стать NaN,
+ * а должна стать 0, как и раньше.
+ */
+export function buildEntityLeadPatch(input: {
+  readonly entity: CharacterEntity;
+  readonly kindId: string;
+  readonly lead: StoryEntityWikiLeadEditInput;
+}): {
+  readonly attributes: Record<string, unknown>;
+  readonly summary: string;
+  readonly visibility: StoryEntityVisibility;
+} {
+  const { entity, kindId, lead } = input;
+
+  const attributes: Record<string, unknown> = { ...toRecord(entity.attributes) };
+  attributes.name = lead.name.trim();
+
+  if (kindId === 'character') {
+    attributes.age = lead.age.trim();
+    attributes.gender = lead.gender.trim();
+    attributes.importance = normalizeImportanceNumber(lead.importance);
+  }
+
+  stripLegacyStatusAttributes(attributes);
+
+  return {
+    attributes,
+    summary: lead.summary.trim(),
+    visibility: lead.visibility,
+  };
 }
 
 function normalizeAttributeVisibilityRecord(

@@ -2630,12 +2630,16 @@ describe('ProjectScreen', () => {
 
 
 
-  it('opens a dedicated character editor from the Story Hub and saves a real codex character', async () => {
+  it('opens the character wiki from the map, edits a segment and the lead inline, saving via storyCodex.updateEntity (Ф0-снос классики)', async () => {
     const maxim = storyCodexEntity({
       attributes: {
         age: '12 лет',
         appearance:
           'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
+        // Непустое стартовое значение — сегмент по умолчанию скрыт, пока не заполнен
+        // (showEmptyFields=false), кнопка «Изменить «Цели»» должна быть видна сразу.
+        goals: 'старая цель',
+        importance: 3,
         name: 'Максим',
         profileStatus: 'candidate',
       },
@@ -2684,57 +2688,72 @@ describe('ProjectScreen', () => {
     const maximNode = await screen.findByRole('button', { name: 'Максим' });
     fireEvent.click(maximNode);
 
-    // Ф3c: дефолтная навигация на сущность — вики (не классическая форма). Вики несёт кнопку
-    // «Классическая форма» — переходим по ней, чтобы дальше проверить именно классический экран
-    // (текстовые поля профиля, сохранение через storyCodex:updateEntity).
+    // Ф0-снос классики: вики теперь единственная поверхность — навигация с карты ведёт прямо туда,
+    // «Классической формы» больше нет вовсе.
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
         '/projects/project-1/story/characters/character-maxim/wiki',
       );
     });
     expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Классическая форма' }));
-
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe(
-        '/projects/project-1/story/characters/character-maxim',
-      );
-    });
-    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
-    expect(
-      await screen.findByText('Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1)'),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText('Максим (CH_MAKSIM_1) -> Неизвестная сущность'),
-    ).toBeInTheDocument();
+    // Вики рендерит связи своим форматом (Связи-секция документа): имя цели + стрелка направления +
+    // тип связи — не классический "имя (слаг) -> имя (слаг)".
+    expect(await screen.findByText('→ брат/сестра')).toBeInTheDocument();
+    expect(await screen.findByText('→ архивная зацепка')).toBeInTheDocument();
+    expect(screen.getAllByText('Алина')).not.toHaveLength(0);
+    expect(screen.getByText('Неизвестная сущность')).toBeInTheDocument();
     expect(screen.queryByText('missing-internal-location')).not.toBeInTheDocument();
 
+    // Сегмент профиля (goals) — инлайн-редактирование на месте, кликом по сегменту.
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Цели»' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Цели' }), {
       target: { value: 'помириться с сестрой; не признавать это напрямую' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Манеры' }), {
-      target: { value: 'колючие шутки; быстро смущается когда его слышат' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить персонажа' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
       expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
         projectId: 'project-1',
         id: 'character-maxim',
-        label: 'Максим',
-        summary: '12 лет, прячет обиду за иронией.',
-        visibility: 'assistant-visible',
-        attributeVisibility: {},
         attributes: expect.objectContaining({
-          sourceNodeId: 'character-maxim',
           name: 'Максим',
           age: '12 лет',
+          importance: 3,
           appearance:
             'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
           goals: 'помириться с сестрой; не признавать это напрямую',
-          manners: 'колючие шутки; быстро смущается когда его слышат',
-          storyCharacterProfileVersion: 2,
         }),
+        attributeVisibility: expect.objectContaining({ goals: expect.any(String) }),
+      });
+    });
+    // Легаси-чистка (снос статусной модели) применяется к обеим патч-функциям — сегмент тоже её
+    // задевает, потому что и он несёт полный клон attributes.
+    expect(storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes).not.toHaveProperty(
+      'profileStatus',
+    );
+
+    // Лид (шапка) — карандаш открывает инлайн-форму лида: возраст/важность для character.
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить шапку' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Важность' }), {
+      target: { value: '5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenLastCalledWith({
+        projectId: 'project-1',
+        id: 'character-maxim',
+        attributes: expect.objectContaining({
+          name: 'Максим',
+          age: '12 лет',
+          importance: 5,
+          appearance:
+            'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
+          // Полный клон: сегмент, сохранённый шагом раньше, остаётся в патче лида.
+          goals: 'помириться с сестрой; не признавать это напрямую',
+        }),
+        summary: '12 лет, прячет обиду за иронией.',
+        visibility: 'assistant-visible',
       });
     });
     // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
@@ -2742,10 +2761,9 @@ describe('ProjectScreen', () => {
       'profileStatus',
     );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
-    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
   });
 
-  it('opens a dedicated location editor from the Story Hub and saves a real codex location', async () => {
+  it('opens the location wiki from the map, edits an empty and a filled segment inline, saving via storyCodex.updateEntity (Ф0-снос классики)', async () => {
     const house = storyCodexEntity({
       attributes: {
         atmosphere: 'уютное лето; скрытая тревога',
@@ -2818,46 +2836,54 @@ describe('ProjectScreen', () => {
     // быстрого просмотра.
     fireEvent.click(await screen.findByRole('button', { name: 'Дом бабушки' }));
 
-    // Ф3c: дефолтная навигация на сущность — вики (не классическая форма). Переходим на
-    // классику через её кнопку, чтобы дальше проверить текстовые поля профиля и сохранение.
+    // Ф0-снос классики: вики — единственная поверхность, «Классической формы» больше нет.
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
         '/projects/project-1/story/locations/location-house/wiki',
       );
     });
     expect(await screen.findByRole('heading', { name: 'Дом бабушки' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Классическая форма' }));
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe(
-        '/projects/project-1/story/locations/location-house',
-      );
-    });
-    expect(await screen.findByRole('heading', { name: 'Дом бабушки' })).toBeInTheDocument();
-
-    fireEvent.change(screen.getByRole('textbox', { name: 'visual' }), {
+    // Заполненный сегмент (visual) — редактируется сразу.
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Визуал»' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Визуал' }), {
       target: { value: 'старый деревянный дом; широкая веранда; яблони у забора' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: 'secrets' }), {
-      target: { value: 'подпол под кухней; старый ключ за наличником' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить локацию' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
-      expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
+      expect(storyCodexUpdateEntity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attributes: expect.objectContaining({
+            visual: 'старый деревянный дом; широкая веранда; яблони у забора',
+          }),
+        }),
+      );
+    });
+
+    // Пустой сегмент (secrets) — скрыт по умолчанию, «Показать пустые» открывает его как
+    // «+ добавить…» — тот же клик создаёт значение поля.
+    fireEvent.click(await screen.findByRole('button', { name: /Показать пустые/u }));
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Секреты»' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Секреты' }), {
+      target: { value: 'подпол под кухней; старый ключ за наличником' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenLastCalledWith({
         projectId: 'project-1',
         id: 'location-house',
-        label: 'Дом бабушки',
-        summary: 'Деревянный дом с верандой и база летних каникул.',
-        visibility: 'assistant-visible',
-        attributes: expect.objectContaining({
+        attributes: {
           atmosphere: 'уютное лето; скрытая тревога',
           name: 'Дом бабушки',
           secrets: 'подпол под кухней; старый ключ за наличником',
-          storyLocationProfileVersion: 1,
           type: 'дом; семейная база',
+          // Полный клон: сохранение первого сегмента (visual) уже отразилось на снапшоте entity,
+          // которое читает этот патч.
           visual: 'старый деревянный дом; широкая веранда; яблони у забора',
-        }),
+        },
+        attributeVisibility: expect.any(Object),
       });
     });
     // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
@@ -2865,10 +2891,9 @@ describe('ProjectScreen', () => {
       'profileStatus',
     );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
-    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
   });
 
-  it('opens a dedicated group editor and saves a real faction codex entity', async () => {
+  it('opens the group (faction) wiki, edits a segment inline and opens profile fields (Ф0-снос классики)', async () => {
     const family = storyCodexEntity({
       attributes: {
         members_summary: 'Максим; Алина; бабушка',
@@ -2883,7 +2908,7 @@ describe('ProjectScreen', () => {
       summary: 'Семья, вокруг которой собирается летняя история.',
     });
     const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = await renderProjectRoute({
-      initialEntries: ['/projects/project-1/story/groups/faction-family'],
+      initialEntries: ['/projects/project-1/story/groups/faction-family/wiki'],
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2939,27 +2964,26 @@ describe('ProjectScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Семья Максимовых' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'conflicts' }), {
+    // conflicts не заполнено в фикстуре — пустой сегмент, «Показать пустые» открывает его.
+    fireEvent.click(await screen.findByRole('button', { name: /Показать пустые/u }));
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Конфликты»' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Конфликты' }), {
       target: { value: 'Максим спорит с Алиной; взрослые скрывают старую ссору' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить группу' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
       expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
         projectId: 'project-1',
         id: 'faction-family',
-        label: 'Семья Максимовых',
-        summary: 'Семья, вокруг которой собирается летняя история.',
-        visibility: 'assistant-visible',
-        attributes: expect.objectContaining({
+        attributes: {
           conflicts: 'Максим спорит с Алиной; взрослые скрывают старую ссору',
           members_summary: 'Максим; Алина; бабушка',
           name: 'Семья Максимовых',
           role: 'летняя семья; источник давления и заботы',
-          sourceNodeId: 'faction-family',
-          storyGroupProfileVersion: 1,
           type: 'семья',
-        }),
+        },
+        attributeVisibility: expect.any(Object),
       });
     });
     // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
@@ -2967,9 +2991,9 @@ describe('ProjectScreen', () => {
       'profileStatus',
     );
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
-    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Настроить поля профиля' }));
+    // «Поля профиля» — IconButton в шапке вики (заменил кнопку внутри классической формы).
+    fireEvent.click(screen.getByRole('button', { name: 'Поля профиля' }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
@@ -2978,7 +3002,7 @@ describe('ProjectScreen', () => {
     });
   });
 
-  it('archives a group from the dedicated group editor after confirmation', async () => {
+  it('archives a group (faction) from its wiki after confirmation (Ф0-снос классики)', async () => {
     const family = storyCodexEntity({
       attributes: {
         name: 'Семья Максимовых',
@@ -2990,7 +3014,7 @@ describe('ProjectScreen', () => {
       summary: 'Семейный круг летней истории.',
     });
     const { router, storyCodexArchiveEntity } = await renderProjectRoute({
-      initialEntries: ['/projects/project-1/story/groups/faction-family'],
+      initialEntries: ['/projects/project-1/story/groups/faction-family/wiki'],
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -3005,12 +3029,12 @@ describe('ProjectScreen', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Семья Максимовых' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Вывести группу из игры' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Вывести группу из игры?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Архивировать сущность?' });
 
     expect(within(dialog).getByText('Семья Максимовых')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Архивировать' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
@@ -3021,7 +3045,7 @@ describe('ProjectScreen', () => {
     expect(router.state.location.pathname).toBe('/projects/project-1');
   });
 
-  it('archives a character from the dedicated character editor after confirmation', async () => {
+  it('archives a character from its wiki after confirmation (Ф0-снос классики)', async () => {
     const maxim = storyCodexEntity({
       attributes: {
         age: '12 лет',
@@ -3033,7 +3057,7 @@ describe('ProjectScreen', () => {
       summary: '12 лет, прячет обиду за иронией.',
     });
     const { router, storyCodexArchiveEntity } = await renderProjectRoute({
-      initialEntries: ['/projects/project-1/story/characters/character-maxim'],
+      initialEntries: ['/projects/project-1/story/characters/character-maxim/wiki'],
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -3048,12 +3072,12 @@ describe('ProjectScreen', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Вывести персонажа из игры' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Вывести персонажа из игры?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Архивировать сущность?' });
 
     expect(within(dialog).getByText('Максим')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Архивировать' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
@@ -3064,15 +3088,46 @@ describe('ProjectScreen', () => {
     expect(router.state.location.pathname).toBe('/projects/project-1');
   });
 
-  it('renders only enabled character profile fields from the project schema', async () => {
+  it('does not call the archive channel when the confirm dialog is cancelled from the wiki (Ф0-снос классики)', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      label: 'Максим',
+    });
+    const { storyCodexArchiveEntity } = await renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/characters/character-maxim/wiki'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [maxim],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Архивировать сущность?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Архивировать сущность?' })).not.toBeInTheDocument();
+    expect(storyCodexArchiveEntity).not.toHaveBeenCalled();
+  });
+
+  it('renders only enabled character profile fields as wiki segments (Ф0-снос классики)', async () => {
     const storyCodexListProfileFields = vi.fn(
       async (input: IpcRequest<'storyCodex:listProfileFields'>) =>
         [
           storyProfileField({
-            id: 'field-age',
-            key: 'age',
-            label: 'Возраст',
-            storagePath: 'attributes.age',
+            id: 'field-role',
+            key: 'role',
+            label: 'Роль',
+            storagePath: 'attributes.role',
             isSystem: true,
             sortOrder: 30,
           }),
@@ -3096,7 +3151,7 @@ describe('ProjectScreen', () => {
     );
 
     await renderProjectRoute({
-      initialEntries: ['/projects/project-1/story/characters/character-maxim'],
+      initialEntries: ['/projects/project-1/story/characters/character-maxim/wiki'],
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -3110,19 +3165,20 @@ describe('ProjectScreen', () => {
       storyCodexEntitiesValue: [
         storyCodexEntity({
           attributes: {
-            age: '12 лет',
             goals: 'найти общий язык с сестрой',
             name: 'Максим',
+            role: 'младший брат',
           },
+          id: 'character-maxim',
         }),
       ],
       storyCodexListProfileFields,
     });
 
     expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
-    expect(await screen.findByRole('textbox', { name: 'Возраст' })).toBeInTheDocument();
-    expect(await screen.findByRole('textbox', { name: 'Цели' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Внешность' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Изменить «Роль»' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Изменить «Цели»' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Изменить «Внешность»' })).not.toBeInTheDocument();
     expect(storyCodexListProfileFields).toHaveBeenCalledWith({
       projectId: 'project-1',
       kindId: 'character',
