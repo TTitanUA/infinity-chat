@@ -12,6 +12,7 @@ import {
   buildStoryEntityWikiDocument,
   describeStoryWikiInitiative,
   describeStoryWikiVoice,
+  migrateStoryQuestLegacyAttributes,
 } from '@features/story/story-entity-wiki-model';
 import type { PerspectiveState } from '@features/story/story-character-perspectives-model';
 
@@ -576,6 +577,432 @@ describe('buildStoryEntityWikiDocument (faction)', () => {
   });
 });
 
+describe('buildStoryEntityWikiDocument (rule)', () => {
+  it('builds the lead as name/visibility/summary only (no age/gender/importance) and groups fields core/bounds/notes', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: ruleEntity({
+          name: 'Обряд привязки',
+          summary: 'Принятый факт истории.',
+          visibility: 'private',
+          attributes: {
+            name: 'Обряд привязки',
+            fact: 'Обряд навсегда привязывает Алину к деревне.',
+            status: 'секрет',
+            scope: 'семья; деревня',
+            evidence: 'слова старейшины',
+          },
+        }),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'rule',
+            key: 'fact',
+            label: 'Факт',
+            storagePath: 'attributes.fact',
+            settings: {},
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'rule',
+            key: 'status',
+            label: 'Статус',
+            fieldType: 'select',
+            storagePath: 'attributes.status',
+            settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'] },
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'rule',
+            key: 'scope',
+            label: 'Область',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.scope',
+            settings: {},
+            sortOrder: 120,
+          }),
+          profileFieldSchema({
+            kindId: 'rule',
+            key: 'evidence',
+            label: 'Основание',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.evidence',
+            settings: {},
+            sortOrder: 140,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.kindId).toBe('rule');
+    expect(doc.lead).toEqual({
+      age: '',
+      gender: '',
+      importance: 0,
+      name: 'Обряд привязки',
+      summary: 'Принятый факт истории.',
+      visibility: 'private',
+    });
+    expect(doc.sections.map((section) => section.groupKey)).toEqual(['core', 'bounds']);
+    expect(doc.sections[0]?.label).toBe('Суть');
+    expect(doc.sections[1]?.label).toBe('Границы и следствия');
+    // rule исключён из связей/перспектив по дизайну — оба блока пусты даже если что-то передали.
+    expect(doc.relations).toEqual([]);
+    expect(doc.perspectives.asTarget).toEqual([]);
+    expect(doc.agent).toBeNull();
+  });
+
+  it('falls back to core/bounds/notes ordering for a status select field without settings.group', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: ruleEntity({ attributes: { extras: 'нюанс' } }),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'rule',
+            key: 'extras',
+            label: 'Заметки',
+            storagePath: 'attributes.extras',
+            settings: {},
+            sortOrder: 170,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.sections).toEqual([expect.objectContaining({ groupKey: 'notes', label: 'Заметки' })]);
+  });
+});
+
+describe('buildStoryEntityWikiDocument (quest)', () => {
+  it('groups seed-like fields core/development/notes and reads current-key values normally', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: questEntity({
+          name: 'Примирение брата и сестры',
+          summary: 'Долгая линия про доверие.',
+          attributes: {
+            name: 'Примирение брата и сестры',
+            dramatic_question: 'Поверят ли они друг другу?',
+            engine: 'обида после исчезновения письма',
+            beats: 'ключ найден; брат отказывается говорить',
+            state: 'активна',
+          },
+        }),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'dramatic_question',
+            label: 'Драматический вопрос',
+            storagePath: 'attributes.dramatic_question',
+            settings: {},
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'engine',
+            label: 'Движок',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.engine',
+            settings: {},
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'beats',
+            label: 'Биты',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.beats',
+            settings: {},
+            sortOrder: 140,
+          }),
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'state',
+            label: 'Состояние',
+            fieldType: 'select',
+            storagePath: 'attributes.state',
+            settings: { options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'] },
+            sortOrder: 170,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.kindId).toBe('quest');
+    expect(doc.sections.map((section) => section.groupKey)).toEqual(['core', 'development']);
+    expect(doc.sections[0]?.label).toBe('Суть');
+    expect(doc.sections[1]?.label).toBe('Развитие');
+    const dramaticQuestionSegment = doc.sections[0]?.segments.find(
+      (segment) => segment.fieldKey === 'dramatic_question',
+    );
+    expect(dramaticQuestionSegment?.text).toBe('Поверят ли они друг другу?');
+    // quest тоже исключён из связей/перспектив/агента по дизайну.
+    expect(doc.relations).toEqual([]);
+    expect(doc.perspectives.asTarget).toEqual([]);
+    expect(doc.agent).toBeNull();
+  });
+
+  it('shows legacy-keyed values (question/conflict) in the current segments (legacy migration applied at document build)', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: questEntity({
+          attributes: {
+            name: 'Доверие семьи',
+            // Легаси-ключи классики (never migrated in DB yet) — документ обязан прочитать их в
+            // новые сегменты, а не показать пустыми (регрессия: перенос легаси-миграции из
+            // story-storyline-screen-model.ts в вики-модель, Ф3d).
+            question: 'Поверят ли они друг другу?',
+            conflict: 'обида после исчезновения письма',
+            progression: ['ключ найден', 'брат отказывается говорить'],
+          },
+        }),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'dramatic_question',
+            label: 'Драматический вопрос',
+            storagePath: 'attributes.dramatic_question',
+            settings: {},
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'engine',
+            label: 'Движок',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.engine',
+            settings: {},
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'quest',
+            key: 'beats',
+            label: 'Биты',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.beats',
+            settings: {},
+            sortOrder: 140,
+          }),
+        ],
+      }),
+    );
+
+    const segmentByKey = new Map(
+      doc.sections.flatMap((section) => section.segments).map((segment) => [segment.fieldKey, segment]),
+    );
+    expect(segmentByKey.get('dramatic_question')?.text).toBe('Поверят ли они друг другу?');
+    expect(segmentByKey.get('engine')?.text).toBe('обида после исчезновения письма');
+    expect(segmentByKey.get('beats')?.text).toBe('ключ найден; брат отказывается говорить');
+  });
+});
+
+describe('migrateStoryQuestLegacyAttributes', () => {
+  it('migrates legacy keys to current keys when the current key is empty', () => {
+    const migrated = migrateStoryQuestLegacyAttributes({
+      question: 'Поверят ли они друг другу?',
+      conflict: 'обида',
+      progression: 'ключ найден',
+      resolution_hint: 'примирение; открытый разрыв',
+      role: 'старая роль',
+      status: 'спорная',
+    });
+
+    expect(migrated).toEqual({
+      dramatic_question: 'Поверят ли они друг другу?',
+      engine: 'обида',
+      beats: 'ключ найден',
+      resolution_options: 'примирение; открытый разрыв',
+      state: 'спорная',
+    });
+    expect(migrated).not.toHaveProperty('question');
+    expect(migrated).not.toHaveProperty('conflict');
+    expect(migrated).not.toHaveProperty('progression');
+    expect(migrated).not.toHaveProperty('resolution_hint');
+    expect(migrated).not.toHaveProperty('role');
+    expect(migrated).not.toHaveProperty('status');
+  });
+
+  it('migrates the camelCase legacy aliases (entryPoint/relatedEntities/resolutionHint)', () => {
+    const migrated = migrateStoryQuestLegacyAttributes({
+      entryPoint: 'Анна находит старый ключ',
+      relatedEntities: 'Анна; Макс',
+      resolutionHint: 'примирение',
+    });
+
+    expect(migrated).toEqual({
+      entry_point: 'Анна находит старый ключ',
+      related_entities: 'Анна; Макс',
+      resolution_options: 'примирение',
+    });
+  });
+
+  it('prefers the current key value over the legacy key when both are filled', () => {
+    const migrated = migrateStoryQuestLegacyAttributes({
+      dramatic_question: 'новый вопрос',
+      question: 'старый вопрос',
+      engine: 'новый движок',
+      conflict: 'старый конфликт',
+    });
+
+    expect(migrated.dramatic_question).toBe('новый вопрос');
+    expect(migrated.engine).toBe('новый движок');
+    expect(migrated).not.toHaveProperty('question');
+    expect(migrated).not.toHaveProperty('conflict');
+  });
+
+  it('leaves unrelated keys untouched and does not mutate the input', () => {
+    const input = { name: 'Линия', extras: 'заметка', sourceNodeId: 'node-1' };
+    const migrated = migrateStoryQuestLegacyAttributes(input);
+
+    expect(migrated).toEqual({ name: 'Линия', extras: 'заметка', sourceNodeId: 'node-1' });
+    expect(input).toEqual({ name: 'Линия', extras: 'заметка', sourceNodeId: 'node-1' });
+  });
+
+  it('treats an empty/blank legacy value as not filled (does not overwrite with blank)', () => {
+    const migrated = migrateStoryQuestLegacyAttributes({ question: '   ' });
+
+    expect(migrated).not.toHaveProperty('dramatic_question');
+    expect(migrated).not.toHaveProperty('question');
+  });
+});
+
+describe('buildEntityAttributePatch (quest legacy migration)', () => {
+  it('builds the segment patch from migrated attributes, moving legacy values into current keys', () => {
+    const entity = questEntity({
+      attributes: {
+        name: 'Доверие семьи',
+        question: 'старый вопрос',
+        conflict: 'старое давление',
+      },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'beats',
+      value: 'новый бит',
+      visibility: 'public',
+    });
+
+    expect(patch.attributes).toEqual({
+      name: 'Доверие семьи',
+      dramatic_question: 'старый вопрос',
+      engine: 'старое давление',
+      beats: 'новый бит',
+    });
+    expect(patch.attributes).not.toHaveProperty('question');
+    expect(patch.attributes).not.toHaveProperty('conflict');
+  });
+});
+
+describe('buildEntityLeadPatch (quest legacy migration)', () => {
+  it('builds the lead patch from migrated attributes for a quest entity', () => {
+    const entity = questEntity({
+      attributes: {
+        name: 'Старое имя',
+        question: 'старый вопрос',
+        progression: 'старый бит',
+      },
+    });
+
+    const patch = buildEntityLeadPatch({
+      entity,
+      kindId: 'quest',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '0',
+        name: 'Доверие семьи',
+        summary: 'Новое описание',
+        visibility: 'user-visible',
+      },
+    });
+
+    expect(patch.attributes).toEqual({
+      name: 'Доверие семьи',
+      dramatic_question: 'старый вопрос',
+      beats: 'старый бит',
+    });
+    expect(patch.attributes).not.toHaveProperty('question');
+    expect(patch.attributes).not.toHaveProperty('progression');
+    // quest не несёт age/gender/importance — тот же путь, что и location/faction.
+    expect(patch.attributes).not.toHaveProperty('age');
+    expect(patch.attributes).not.toHaveProperty('gender');
+    expect(patch.attributes).not.toHaveProperty('importance');
+  });
+});
+
+describe('rule domain status attribute is not stripped as legacy', () => {
+  // Регрессия поймана в project-screen.test.tsx (Ф3d): attributes.status у rule (канона) — это
+  // ЖИВОЕ доменное поле «Статус факта канона» (принято/секрет/гипотеза/отклонено), омоним легаси-
+  // ключа старой статусной модели других видов. stripLegacyStatusAttributes должна пропускать его
+  // для kindId==='rule', иначе КАЖДОЕ сохранение факта канона стирало бы выбранный статус.
+  it('buildEntityAttributePatch keeps attributes.status for a rule entity', () => {
+    const entity = ruleEntity({
+      attributes: { fact: 'старый факт', status: 'секрет' },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'fact',
+      value: 'новый факт',
+      visibility: 'public',
+    });
+
+    expect(patch.attributes).toEqual({ fact: 'новый факт', status: 'секрет' });
+  });
+
+  it('buildEntityLeadPatch keeps attributes.status for a rule entity', () => {
+    const entity = ruleEntity({
+      attributes: { name: 'Старое имя', status: 'гипотеза' },
+    });
+
+    const patch = buildEntityLeadPatch({
+      entity,
+      kindId: 'rule',
+      lead: {
+        age: '',
+        gender: '',
+        importance: '0',
+        name: 'Новое имя',
+        summary: '',
+        visibility: 'private',
+      },
+    });
+
+    expect(patch.attributes).toEqual({ name: 'Новое имя', status: 'гипотеза' });
+  });
+
+  it('still strips profileStatus (universal legacy key) for a rule entity', () => {
+    const entity = ruleEntity({
+      attributes: { fact: 'факт', status: 'принято', profileStatus: 'confirmed' },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'fact',
+      value: 'факт',
+      visibility: 'public',
+    });
+
+    expect(patch.attributes).not.toHaveProperty('profileStatus');
+    expect(patch.attributes.status).toBe('принято');
+  });
+
+  it('still strips attributes.status as legacy for a character entity (unaffected by the rule carve-out)', () => {
+    const entity = characterEntity({
+      attributes: { name: 'Тобиас', status: 'draft' },
+    });
+
+    const patch = buildEntityAttributePatch({
+      entity,
+      fieldKey: 'goals',
+      value: 'цель',
+      visibility: 'public',
+    });
+
+    expect(patch.attributes).not.toHaveProperty('status');
+  });
+});
+
 describe('describeStoryWikiInitiative / describeStoryWikiVoice', () => {
   it('maps the orchestration scales to Russian labels', () => {
     expect(describeStoryWikiInitiative('low')).toContain('сдержанная');
@@ -919,6 +1346,26 @@ function factionEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntit
     kindId: 'faction',
     label: 'FN_1',
     refSlug: 'FN_1',
+    ...overrides,
+  });
+}
+
+function ruleEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return characterEntity({
+    id: 'rule-1',
+    kindId: 'rule',
+    label: 'RULE_1',
+    refSlug: 'RULE_1',
+    ...overrides,
+  });
+}
+
+function questEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return characterEntity({
+    id: 'quest-1',
+    kindId: 'quest',
+    label: 'QUEST_1',
+    refSlug: 'QUEST_1',
     ...overrides,
   });
 }

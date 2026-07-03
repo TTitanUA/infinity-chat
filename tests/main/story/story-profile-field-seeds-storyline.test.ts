@@ -55,6 +55,7 @@ describe('story profile field storyline seeds', () => {
         valueFormat: 'free_text',
         storagePath: 'attributes.dramatic_question',
         sortOrder: 100,
+        settings: { group: 'core' },
       }),
     );
     expect(getField(fields, 'beats')).toEqual(
@@ -63,6 +64,7 @@ describe('story profile field storyline seeds', () => {
         valueFormat: 'compact_tags',
         storagePath: 'attributes.beats',
         sortOrder: 140,
+        settings: { separator: '; ', group: 'development' },
       }),
     );
     expect(getField(fields, 'state')).toEqual(
@@ -70,9 +72,26 @@ describe('story profile field storyline seeds', () => {
         fieldType: 'select',
         valueFormat: 'enum_one',
         storagePath: 'attributes.state',
-        settings: { options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'] },
+        settings: {
+          options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'],
+          group: 'core',
+        },
       }),
     );
+    // Каждое пользовательское поле несёт явную group в settings (Ф3d) — не полагаемся только на
+    // фолбэк-резолвер клиента.
+    expect(getField(fields, 'engine').settings).toEqual({ separator: '; ', group: 'core' });
+    expect(getField(fields, 'stakes').settings).toEqual({ separator: '; ', group: 'core' });
+    expect(getField(fields, 'entry_point').settings).toEqual({ group: 'development' });
+    expect(getField(fields, 'resolution_options').settings).toEqual({
+      separator: '; ',
+      group: 'development',
+    });
+    expect(getField(fields, 'related_entities').settings).toEqual({
+      separator: '; ',
+      group: 'notes',
+    });
+    expect(getField(fields, 'extras').settings).toEqual({ group: 'notes' });
   });
 
   it('keeps the legacy seed module as a compatibility re-export', () => {

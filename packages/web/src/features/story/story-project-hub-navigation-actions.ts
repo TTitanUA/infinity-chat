@@ -1,5 +1,5 @@
 import {
-  projectStoryCanonPath,
+  projectStoryCanonWikiPath,
   projectStoryCharacterWikiPath,
   projectStoryDraftPath,
   projectStoryGroupWikiPath,
@@ -9,7 +9,7 @@ import {
   projectStoryParametersPath,
   projectStoryRelationPath,
   projectStoryScenePath,
-  projectStoryStorylinePath,
+  projectStoryStorylineWikiPath,
 } from '@app/routing/routePaths';
 
 type StoryProjectHubNavigate = (input: { readonly to: string }) => unknown;
@@ -18,7 +18,8 @@ export type StoryProjectHubRouteActions = {
   readonly openCanon: (canonId: string) => void;
   // Ф0-снос классики: вики теперь единственная поверхность редактирования character/location/
   // faction (лид/агент/архивация/поля — всё инлайн) — классические формы снесены целиком, поэтому
-  // *Classic-побега больше нет.
+  // *Classic-побега больше нет. Ф3d снесла классику canon/storyline тем же путём — openCanon/
+  // openStoryline тоже ведут на вики-пути.
   readonly openCharacter: (characterId: string) => void;
   readonly openDraft: () => void;
   readonly openGroup: (groupId: string) => void;
@@ -41,7 +42,7 @@ export function createStoryProjectHubRouteActions({
 }): StoryProjectHubRouteActions {
   return {
     openCanon: (canonId) => {
-      void navigate({ to: projectStoryCanonPath(projectId, canonId) });
+      void navigate({ to: projectStoryCanonWikiPath(projectId, canonId) });
     },
     openCharacter: (characterId) => {
       void navigate({ to: projectStoryCharacterWikiPath(projectId, characterId) });
@@ -71,7 +72,7 @@ export function createStoryProjectHubRouteActions({
       void navigate({ to: projectStoryScenePath(projectId, sceneId) });
     },
     openStoryline: (storylineId) => {
-      void navigate({ to: projectStoryStorylinePath(projectId, storylineId) });
+      void navigate({ to: projectStoryStorylineWikiPath(projectId, storylineId) });
     },
   };
 }

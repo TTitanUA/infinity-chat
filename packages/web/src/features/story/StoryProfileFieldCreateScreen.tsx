@@ -35,9 +35,15 @@ type StoryProfileFieldUpdateInput = IpcRequest<'storyCodex:updateProfileField'>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
-// Виды с собственной вики-страницей (Ф3b character; Ф3c location/faction) — только для них есть
-// смысл показывать селект «Группа в вики» на форме поля профиля.
-const FIELD_GROUP_KIND_IDS: ReadonlySet<string> = new Set(['character', 'location', 'faction']);
+// Виды с собственной вики-страницей (Ф3b character; Ф3c location/faction; Ф3d rule/quest) —
+// только для них есть смысл показывать селект «Группа в вики» на форме поля профиля.
+const FIELD_GROUP_KIND_IDS: ReadonlySet<string> = new Set([
+  'character',
+  'location',
+  'faction',
+  'rule',
+  'quest',
+]);
 
 type StoryProfileFieldCreateScreenProps = {
   readonly fieldId?: string;

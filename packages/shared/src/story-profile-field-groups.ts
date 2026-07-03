@@ -1,12 +1,14 @@
 /**
- * Группировка полей профиля для вики-страницы кодекса (Ф3b character; Ф3c location/faction).
+ * Группировка полей профиля для вики-страницы кодекса (Ф3b character; Ф3c location/faction; Ф3d
+ * rule/quest).
  * Понятия «группа» нет в серверной модели поля (`storyCodex:listProfileFields` несёт только
  * key/label/settings/sortOrder) — это чисто клиентская классификация для читабельного документа:
  * секции вики собираются из полей, сгруппированных по смыслу, а не единым плоским списком textarea.
  *
- * Группы теперь per-kind: у character/location/faction свой словарь секций (разный набор ключей,
- * разные русские подписи) — общего "универсального" словаря групп нет, т.к. смысл секций разный для
- * персонажа ("Облик"/"Внутренний мир") и локации ("Устройство"/"Жизнь и связи").
+ * Группы теперь per-kind: у character/location/faction/rule/quest свой словарь секций (разный набор
+ * ключей, разные русские подписи) — общего "универсального" словаря групп нет, т.к. смысл секций
+ * разный для персонажа ("Облик"/"Внутренний мир"), локации ("Устройство"/"Жизнь и связи") и факта
+ * канона ("Суть"/"Границы и следствия").
  *
  * Группа хранится в `field.settings.group` (JSONB, пишет редактор поля). Для системных сидов и
  * старых проектов без явного `settings.group` есть DEFAULT_<KIND>_FIELD_GROUP_BY_KEY — единая
@@ -24,7 +26,10 @@ export type StoryProfileFieldGroupKey =
   | 'life'
   | 'essence'
   | 'people'
-  | 'dynamics';
+  | 'dynamics'
+  | 'core'
+  | 'bounds'
+  | 'development';
 
 export type StoryProfileFieldGroupDefinition = {
   readonly key: StoryProfileFieldGroupKey;
@@ -53,9 +58,21 @@ export const STORY_FACTION_FIELD_GROUPS: readonly StoryProfileFieldGroupDefiniti
   { key: 'notes', label: 'Заметки', order: 40 },
 ];
 
-// Фолбэк-словарь для видов без собственной группировки (rule/quest/item/species/magic-system —
-// вики для них не строится, но getStoryProfileFieldGroups обязан вернуть что-то непустое, чтобы
-// модель документа не падала, если её случайно вызовут на будущем виде).
+export const STORY_RULE_FIELD_GROUPS: readonly StoryProfileFieldGroupDefinition[] = [
+  { key: 'core', label: 'Суть', order: 10 },
+  { key: 'bounds', label: 'Границы и следствия', order: 20 },
+  { key: 'notes', label: 'Заметки', order: 30 },
+];
+
+export const STORY_QUEST_FIELD_GROUPS: readonly StoryProfileFieldGroupDefinition[] = [
+  { key: 'core', label: 'Суть', order: 10 },
+  { key: 'development', label: 'Развитие', order: 20 },
+  { key: 'notes', label: 'Связи и заметки', order: 30 },
+];
+
+// Фолбэк-словарь для видов без собственной группировки (item/species/magic-system — вики для них
+// не строится, но getStoryProfileFieldGroups обязан вернуть что-то непустое, чтобы модель документа
+// не падала, если её случайно вызовут на будущем виде).
 const FALLBACK_FIELD_GROUPS: readonly StoryProfileFieldGroupDefinition[] = [
   { key: 'notes', label: 'Профиль', order: 10 },
 ];
@@ -96,6 +113,29 @@ export type DefaultFactionFieldGroupKey =
   | 'rules'
   | 'conflicts'
   | 'relations_summary'
+  | 'extras';
+
+/** Ключи полей факта канона (rule), покрытые дефолтным маппингом группы. */
+export type DefaultRuleFieldGroupKey =
+  | 'fact'
+  | 'status'
+  | 'scope'
+  | 'source'
+  | 'evidence'
+  | 'implications'
+  | 'contradictions'
+  | 'extras';
+
+/** Ключи полей линии истории (quest), покрытые дефолтным маппингом группы. */
+export type DefaultQuestFieldGroupKey =
+  | 'dramatic_question'
+  | 'engine'
+  | 'stakes'
+  | 'state'
+  | 'entry_point'
+  | 'beats'
+  | 'resolution_options'
+  | 'related_entities'
   | 'extras';
 
 /**
@@ -153,11 +193,39 @@ export const DEFAULT_FACTION_FIELD_GROUP_BY_KEY: Readonly<
   extras: 'notes',
 };
 
+/** Дефолтный маппинг полей факта канона (rule) на группы вики. */
+export const DEFAULT_RULE_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultRuleFieldGroupKey, StoryProfileFieldGroupKey>
+> = {
+  fact: 'core',
+  status: 'core',
+  scope: 'bounds',
+  source: 'bounds',
+  evidence: 'bounds',
+  implications: 'bounds',
+  contradictions: 'bounds',
+  extras: 'notes',
+};
+
+/** Дефолтный маппинг полей линии истории (quest) на группы вики. */
+export const DEFAULT_QUEST_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultQuestFieldGroupKey, StoryProfileFieldGroupKey>
+> = {
+  dramatic_question: 'core',
+  engine: 'core',
+  stakes: 'core',
+  state: 'core',
+  entry_point: 'development',
+  beats: 'development',
+  resolution_options: 'development',
+  related_entities: 'notes',
+  extras: 'notes',
+};
+
 /**
- * Словарь секций вики для вида сущности. character/location/faction несут собственную
- * группировку; любой другой вид (rule/quest/item/species/magic-system — вики для них не
- * строится) получает фолбэк с одной секцией, чтобы модель документа не падала при случайном
- * вызове на будущем виде.
+ * Словарь секций вики для вида сущности. character/location/faction/rule/quest несут собственную
+ * группировку; любой другой вид (item/species/magic-system — вики для них не строится) получает
+ * фолбэк с одной секцией, чтобы модель документа не падала при случайном вызове на будущем виде.
  */
 export function getStoryProfileFieldGroups(
   kindId: string,
@@ -172,6 +240,14 @@ export function getStoryProfileFieldGroups(
 
   if (kindId === 'faction') {
     return STORY_FACTION_FIELD_GROUPS;
+  }
+
+  if (kindId === 'rule') {
+    return STORY_RULE_FIELD_GROUPS;
+  }
+
+  if (kindId === 'quest') {
+    return STORY_QUEST_FIELD_GROUPS;
   }
 
   return FALLBACK_FIELD_GROUPS;
@@ -189,6 +265,8 @@ const DEFAULT_FIELD_GROUP_BY_KEY_BY_KIND: Readonly<
   character: DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY,
   location: DEFAULT_LOCATION_FIELD_GROUP_BY_KEY,
   faction: DEFAULT_FACTION_FIELD_GROUP_BY_KEY,
+  rule: DEFAULT_RULE_FIELD_GROUP_BY_KEY,
+  quest: DEFAULT_QUEST_FIELD_GROUP_BY_KEY,
 };
 
 /**

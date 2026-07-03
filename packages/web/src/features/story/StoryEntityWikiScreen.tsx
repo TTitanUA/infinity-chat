@@ -58,18 +58,32 @@ import styles from './StoryEntityWikiScreen.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
-export type StoryWikiEntityKindId = 'character' | 'location' | 'faction';
+export type StoryWikiEntityKindId = 'character' | 'location' | 'faction' | 'rule' | 'quest';
+
+// rule/quest исключены из связей/перспектив по дизайну (тематические сущности кодекса — это
+// утверждения о сюжете, а не акторы; см. selectStoryNonThemeRelationRows,
+// story-relation-candidates.ts) — их вики не грузит и не рендерит эти секции, как и агента
+// (агент существует только у character).
+const RELATIONAL_KIND_IDS: ReadonlySet<StoryWikiEntityKindId> = new Set([
+  'character',
+  'location',
+  'faction',
+]);
 
 const NOT_FOUND_MESSAGE_BY_KIND: Record<StoryWikiEntityKindId, string> = {
   character: 'Персонаж не найден.',
   faction: 'Группа не найдена.',
   location: 'Локация не найдена.',
+  quest: 'Линия не найдена.',
+  rule: 'Факт канона не найден.',
 };
 
 const DISCUSS_NOUN_BY_KIND: Record<StoryWikiEntityKindId, string> = {
   character: 'персонажа',
   faction: 'группу',
   location: 'локацию',
+  quest: 'линию истории',
+  rule: 'факт канона',
 };
 
 type StoryEntityWikiScreenProps = {
@@ -155,10 +169,15 @@ export function StoryEntityWikiScreen({
           return;
         }
 
+        const isRelationalKind = RELATIONAL_KIND_IDS.has(kindId);
         const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields] =
           await Promise.all([
             window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
-            window.infinity.storyCodex.listRelations({ projectId }),
+            // rule/quest исключены из связей по дизайну (RELATIONAL_KIND_IDS) — их вики не грузит
+            // и не рендерит секцию связей.
+            isRelationalKind
+              ? window.infinity.storyCodex.listRelations({ projectId })
+              : Promise.resolve([]),
             kindId === 'character'
               ? window.infinity.storyCharacterAgents.list({ projectId })
               : Promise.resolve([]),
@@ -181,10 +200,14 @@ export function StoryEntityWikiScreen({
           return;
         }
 
-        const loadedPerspectives = await window.infinity.storyCodex.listEntityPerspectives({
-          projectId,
-          entityId: loadedEntity.id,
-        });
+        // Перспективы имеют смысл только для акторов сцены (rule/quest — тематические сущности,
+        // не акторы) — тот же RELATIONAL_KIND_IDS-гард, что и у связей выше.
+        const loadedPerspectives = isRelationalKind
+          ? await window.infinity.storyCodex.listEntityPerspectives({
+              projectId,
+              entityId: loadedEntity.id,
+            })
+          : [];
 
         if (cancelled) {
           return;

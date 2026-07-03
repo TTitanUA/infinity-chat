@@ -66,12 +66,12 @@ export function projectStoryRelationPath(projectId: string, relationId: string):
   return `/projects/${projectId}/story/relations/${relationId}`;
 }
 
-export function projectStoryStorylinePath(projectId: string, storylineId: string): string {
-  return `/projects/${projectId}/story/storylines/${storylineId}`;
+export function projectStoryStorylineWikiPath(projectId: string, storylineId: string): string {
+  return `/projects/${projectId}/story/storylines/${storylineId}/wiki`;
 }
 
-export function projectStoryCanonPath(projectId: string, canonId: string): string {
-  return `/projects/${projectId}/story/canon/${canonId}`;
+export function projectStoryCanonWikiPath(projectId: string, canonId: string): string {
+  return `/projects/${projectId}/story/canon/${canonId}/wiki`;
 }
 
 export function projectStoryScenePath(projectId: string, sceneId: string): string {

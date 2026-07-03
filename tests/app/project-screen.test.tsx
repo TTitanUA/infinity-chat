@@ -2355,12 +2355,15 @@ describe('ProjectScreen', () => {
     expect(within(dialog).getByRole('tab', { name: 'Модель' })).toBeInTheDocument();
   });
 
-  it('opens a dedicated storyline editor and saves a real quest codex entity', async () => {
+  it('opens the storyline (quest) wiki, migrates legacy attributes into current segments, edits a segment and the lead, saves via storyCodex.updateEntity (Ф3d-снос классики)', async () => {
     const storyline = storyCodexEntity({
       attributes: {
-        beats: 'поездка в деревню; первое столкновение; общий выбор у реки',
-        dramatic_question: 'Смогут ли Максим и Алина снова доверять друг другу?',
-        engine: 'обида Максима; попытка Алины вернуть тепло',
+        // Легаси-ключи классики (question/conflict/progression) — вики обязана прочитать их в
+        // текущие сегменты (dramatic_question/engine/beats) при сборке документа, а первое же
+        // сохранение обязано закрепить миграцию в БД (см. migrateStoryQuestLegacyAttributes).
+        question: 'Смогут ли Максим и Алина снова доверять друг другу?',
+        conflict: 'обида Максима; попытка Алины вернуть тепло',
+        progression: 'поездка в деревню; первое столкновение; общий выбор у реки',
         name: 'Примирение брата и сестры',
         profileStatus: 'candidate',
         related_entities: 'Максим; Алина; Дом бабушки',
@@ -2372,7 +2375,7 @@ describe('ProjectScreen', () => {
       summary: 'Главная эмоциональная линия летней истории.',
     });
     const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = await renderProjectRoute({
-      initialEntries: ['/projects/project-1/story/storylines/storyline-siblings'],
+      initialEntries: ['/projects/project-1/story/storylines/storyline-siblings/wiki'],
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2405,6 +2408,7 @@ describe('ProjectScreen', () => {
           sortOrder: 30,
           valueFormat: 'free_text',
           fieldType: 'short_text',
+          settings: { group: 'core' },
         }),
         storyProfileField({
           id: 'storyline-engine',
@@ -2414,6 +2418,7 @@ describe('ProjectScreen', () => {
           storagePath: 'attributes.engine',
           sortOrder: 40,
           valueFormat: 'compact_tags',
+          settings: { group: 'core' },
         }),
         storyProfileField({
           id: 'storyline-beats',
@@ -2423,6 +2428,7 @@ describe('ProjectScreen', () => {
           storagePath: 'attributes.beats',
           sortOrder: 70,
           valueFormat: 'compact_tags',
+          settings: { group: 'development' },
         }),
       ],
     });
@@ -2430,51 +2436,76 @@ describe('ProjectScreen', () => {
     expect(
       await screen.findByRole('heading', { name: 'Примирение брата и сестры' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Зачем нужна линия истории')).toBeInTheDocument();
-    expect(screen.getByText(/Линия истории держит долгую драматическую нить/i)).toBeInTheDocument();
+    // Легаси-миграция при СБОРКЕ документа: значения из question/conflict/progression рендерятся
+    // как текст сегментов dramatic_question/engine/beats, а не пустуют.
+    expect(
+      screen.getByText(/Смогут ли Максим и Алина снова доверять друг другу\?/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/обида Максима; попытка Алины вернуть тепло/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'dramatic_question' }), {
+    // Сегмент профиля (dramatic_question) — инлайн-редактирование на месте, кликом по сегменту.
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Драматический вопрос»' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Драматический вопрос' }), {
       target: { value: 'Смогут ли брат и сестра вернуть доверие?' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: 'beats' }), {
-      target: { value: 'поездка; ссора; совместная тайна; выбор у реки' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить линию истории' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
       expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
         projectId: 'project-1',
         id: 'storyline-siblings',
-        label: 'Примирение брата и сестры',
-        summary: 'Главная эмоциональная линия летней истории.',
-        visibility: 'assistant-visible',
         attributes: expect.objectContaining({
-          beats: 'поездка; ссора; совместная тайна; выбор у реки',
+          beats: 'поездка в деревню; первое столкновение; общий выбор у реки',
           dramatic_question: 'Смогут ли брат и сестра вернуть доверие?',
           engine: 'обида Максима; попытка Алины вернуть тепло',
           name: 'Примирение брата и сестры',
           related_entities: 'Максим; Алина; Дом бабушки',
-          sourceNodeId: 'storyline-siblings',
           state: 'активна',
-          storyLineProfileVersion: 2,
+        }),
+        attributeVisibility: expect.objectContaining({
+          dramatic_question: expect.any(String),
         }),
       });
     });
+    // Легаси-миграция закреплена в БД первым же сохранением: клон уже не несёт старые ключи.
+    const firstSaveAttributes = storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes;
+    expect(firstSaveAttributes).not.toHaveProperty('question');
+    expect(firstSaveAttributes).not.toHaveProperty('conflict');
+    expect(firstSaveAttributes).not.toHaveProperty('progression');
     // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
-    expect(storyCodexUpdateEntity.mock.calls.at(-1)?.[0].attributes).not.toHaveProperty(
-      'profileStatus',
-    );
-    expect(storyCodexCreateEntity).not.toHaveBeenCalled();
-    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+    expect(firstSaveAttributes).not.toHaveProperty('profileStatus');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Настроить поля профиля' }));
+    // Лид (шапка) — карандаш открывает инлайн-форму лида: только имя/видимость/описание (quest не
+    // несёт age/gender/importance).
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить шапку' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
+      target: { value: 'Обновлённое описание линии.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenLastCalledWith({
+        projectId: 'project-1',
+        id: 'storyline-siblings',
+        attributes: expect.objectContaining({
+          name: 'Примирение брата и сестры',
+          // Полный клон: сегмент, сохранённый шагом раньше, остаётся в патче лида.
+          dramatic_question: 'Смогут ли брат и сестра вернуть доверие?',
+        }),
+        summary: 'Обновлённое описание линии.',
+        visibility: 'assistant-visible',
+      });
+    });
+    expect(storyCodexCreateEntity).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Поля профиля' }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projects/project-1/story/profile-fields/quest');
     });
   });
 
-  it('archives a storyline from the dedicated storyline editor after confirmation', async () => {
+  it('archives a storyline (quest) from its wiki after confirmation (Ф3d-снос классики)', async () => {
     const storyline = storyCodexEntity({
       attributes: {
         name: 'Примирение брата и сестры',
@@ -2486,7 +2517,7 @@ describe('ProjectScreen', () => {
       summary: 'Главная эмоциональная линия.',
     });
     const { router, storyCodexArchiveEntity } = await renderProjectRoute({
-      initialEntries: ['/projects/project-1/story/storylines/storyline-siblings'],
+      initialEntries: ['/projects/project-1/story/storylines/storyline-siblings/wiki'],
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -2503,12 +2534,12 @@ describe('ProjectScreen', () => {
     expect(
       await screen.findByRole('heading', { name: 'Примирение брата и сестры' }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Вывести линию истории из игры' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Вывести линию истории из игры?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Архивировать сущность?' });
 
     expect(within(dialog).getByText('Примирение брата и сестры')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Вывести из игры' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Архивировать' }));
 
     await waitFor(() => {
       expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
@@ -2519,7 +2550,117 @@ describe('ProjectScreen', () => {
     expect(router.state.location.pathname).toBe('/projects/project-1');
   });
 
+  it('opens the canon (rule) wiki from the TOC, edits the fact segment and the status select inline (Ф3d-снос классики)', async () => {
+    const ritual = storyCodexEntity({
+      attributes: {
+        fact: 'Обряд навсегда привязывает Алину к деревне.',
+        name: 'Обряд привязки',
+        profileStatus: 'confirmed',
+        status: 'принято',
+      },
+      id: 'canon-ritual',
+      kindId: 'rule',
+      label: 'Обряд привязки',
+      refSlug: 'RULE_RITUAL_1',
+      summary: 'Принятый факт истории.',
+    });
+    const { router, storyCodexUpdateEntity } = await renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/canon/canon-ritual/wiki'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про обряд.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [ritual],
+      storyProfileFieldsValue: [
+        storyProfileField({
+          id: 'canon-name',
+          key: 'name',
+          kindId: 'rule',
+          label: 'Название',
+          storagePath: 'attributes.name',
+          isSystem: true,
+          sortOrder: 20,
+          valueFormat: 'free_text',
+          fieldType: 'short_text',
+        }),
+        storyProfileField({
+          id: 'canon-fact',
+          key: 'fact',
+          kindId: 'rule',
+          label: 'Факт',
+          storagePath: 'attributes.fact',
+          sortOrder: 100,
+          valueFormat: 'free_text',
+          fieldType: 'short_text',
+          settings: { group: 'core' },
+        }),
+        storyProfileField({
+          id: 'canon-status',
+          key: 'status',
+          kindId: 'rule',
+          label: 'Статус',
+          storagePath: 'attributes.status',
+          sortOrder: 110,
+          valueFormat: 'enum_one',
+          fieldType: 'select',
+          settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'], group: 'core' },
+        }),
+      ],
+    });
 
+    // Открываем вики канона из TOC (панель оглавления кодекса общая для всех видов).
+    expect(
+      await screen.findByRole('heading', { name: 'Обряд привязки' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Обряд навсегда привязывает Алину к деревне/)).toBeInTheDocument();
+
+    // Инлайн-правка факта (short_text сегмент).
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Факт»' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Факт' }), {
+      target: { value: 'Обряд теперь можно снять только новой клятвой.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'canon-ritual',
+        attributes: expect.objectContaining({
+          fact: 'Обряд теперь можно снять только новой клятвой.',
+          name: 'Обряд привязки',
+          status: 'принято',
+        }),
+        attributeVisibility: expect.objectContaining({ fact: expect.any(String) }),
+      });
+    });
+
+    // select-сегмент статуса — опции берутся из settings.options поля (не из снесённого
+    // canonStatusOptions классики).
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить «Статус»' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Статус' }), {
+      target: { value: 'секрет' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenLastCalledWith({
+        projectId: 'project-1',
+        id: 'canon-ritual',
+        attributes: expect.objectContaining({
+          fact: 'Обряд теперь можно снять только новой клятвой.',
+          status: 'секрет',
+        }),
+        attributeVisibility: expect.objectContaining({ status: expect.any(String) }),
+      });
+    });
+    expect(router.state.location.pathname).toBe('/projects/project-1/story/canon/canon-ritual/wiki');
+  });
 
 
 

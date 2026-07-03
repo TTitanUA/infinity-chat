@@ -41,6 +41,7 @@ describe('story profile field canon seeds', () => {
       'status',
       'scope',
       'source',
+      'evidence',
       'implications',
       'contradictions',
       'extras',
@@ -52,7 +53,19 @@ describe('story profile field canon seeds', () => {
         fieldType: 'select',
         valueFormat: 'enum_one',
         storagePath: 'attributes.status',
-        settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'] },
+        settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'], group: 'core' },
+      }),
+    );
+    // Ф3d: evidence раньше не имел серверного сида, хотя UI-модель (story-canon-screen-model.ts)
+    // всегда несла его в CanonAttributesDraft — без сида данные evidence старых проектов были
+    // невидимы на вики (listProfileFields не знал о нём).
+    expect(getField(fields, 'evidence')).toEqual(
+      expect.objectContaining({
+        fieldType: 'tag_list',
+        valueFormat: 'compact_tags',
+        storagePath: 'attributes.evidence',
+        sortOrder: 140,
+        settings: { separator: '; ', group: 'bounds' },
       }),
     );
     expect(getField(fields, 'implications')).toEqual(
@@ -60,16 +73,27 @@ describe('story profile field canon seeds', () => {
         fieldType: 'tag_list',
         valueFormat: 'compact_tags',
         storagePath: 'attributes.implications',
-        sortOrder: 140,
+        sortOrder: 150,
+        settings: { separator: '; ', group: 'bounds' },
       }),
     );
     expect(getField(fields, 'extras')).toEqual(
       expect.objectContaining({
         fieldType: 'short_text',
         storagePath: 'attributes.extras',
-        sortOrder: 160,
+        sortOrder: 170,
+        settings: { group: 'notes' },
       }),
     );
+    // Каждое пользовательское поле несёт явную group в settings (Ф3d) — не полагаемся только на
+    // фолбэк-резолвер клиента.
+    expect(getField(fields, 'fact').settings).toEqual({ group: 'core' });
+    expect(getField(fields, 'scope').settings).toEqual({ separator: '; ', group: 'bounds' });
+    expect(getField(fields, 'source').settings).toEqual({ separator: '; ', group: 'bounds' });
+    expect(getField(fields, 'contradictions').settings).toEqual({
+      separator: '; ',
+      group: 'bounds',
+    });
   });
 
   it('keeps the legacy seed module as a compatibility re-export', () => {

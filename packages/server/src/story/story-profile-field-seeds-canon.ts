@@ -1,4 +1,5 @@
 import type { StoryProfileFieldInput } from '@main/db/repositories';
+import { DEFAULT_RULE_FIELD_GROUP_BY_KEY } from '@shared/story-profile-field-groups';
 
 const RULE_KIND = 'rule';
 
@@ -53,7 +54,7 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isRequired: false,      includeInContext: true,
       sortOrder: 100,
       promptHint: 'Формулируй как устойчивый факт, без вариантов и вопросов.',
-      settings: {},
+      settings: { group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.fact },
     },
     {
       kindId: RULE_KIND,
@@ -68,7 +69,10 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isRequired: false,      includeInContext: true,
       sortOrder: 110,
       promptHint: 'Обычно используй "принято"; спорное выноси в черновик, а не в канон.',
-      settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'] },
+      settings: {
+        options: ['принято', 'секрет', 'гипотеза', 'отклонено'],
+        group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.status,
+      },
     },
     {
       kindId: RULE_KIND,
@@ -83,7 +87,7 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isRequired: false,      includeInContext: true,
       sortOrder: 120,
       promptHint: 'Короткие области влияния через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.scope },
     },
     {
       kindId: RULE_KIND,
@@ -98,7 +102,26 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isRequired: false,      includeInContext: true,
       sortOrder: 130,
       promptHint: 'Коротко укажи источник или основание факта.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.source },
+    },
+    {
+      // Ф3d: недостающее поле — UI-модель канона (story-canon-screen-model.ts) всегда несла
+      // evidence в CanonAttributesDraft, но серверных сидов для него не было ни разу. Без сида
+      // старые проекты с данными в attributes.evidence не видят их на вики (listProfileFields не
+      // возвращает схему поля -> buildStoryEntityWikiDocument фильтрует его как неизвестный ключ).
+      kindId: RULE_KIND,
+      key: 'evidence',
+      label: 'Основание',
+      description: 'Подтверждающие детали или обоснование факта.',
+      fieldType: 'tag_list',
+      valueFormat: 'compact_tags',
+      storagePath: 'attributes.evidence',
+      isSystem: false,
+      isEnabled: true,
+      isRequired: false,      includeInContext: true,
+      sortOrder: 140,
+      promptHint: 'Короткие подтверждающие детали через точку с запятой.',
+      settings: { separator: '; ', group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.evidence },
     },
     {
       kindId: RULE_KIND,
@@ -111,9 +134,9 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isSystem: false,
       isEnabled: true,
       isRequired: false,      includeInContext: true,
-      sortOrder: 140,
+      sortOrder: 150,
       promptHint: 'Короткие последствия для логики истории через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.implications },
     },
     {
       kindId: RULE_KIND,
@@ -126,9 +149,9 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isSystem: false,
       isEnabled: true,
       isRequired: false,      includeInContext: true,
-      sortOrder: 150,
+      sortOrder: 160,
       promptHint: 'Потенциальные противоречия или проверки через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.contradictions },
     },
     {
       kindId: RULE_KIND,
@@ -141,9 +164,9 @@ export function createSliceOfLifeCanonProfileFields(): readonly StoryProfileFiel
       isSystem: false,
       isEnabled: true,
       isRequired: false,      includeInContext: true,
-      sortOrder: 160,
+      sortOrder: 170,
       promptHint: 'Используй сдержанно: только важные нюансы факта.',
-      settings: {},
+      settings: { group: DEFAULT_RULE_FIELD_GROUP_BY_KEY.extras },
     },
   ];
 }

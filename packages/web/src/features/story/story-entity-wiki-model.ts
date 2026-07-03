@@ -119,7 +119,14 @@ export function buildStoryEntityWikiDocument(input: {
 }): StoryEntityWikiDocument {
   const { agent, entities, entity, perspectiveStates, profileFields, relations } = input;
   const kindId = entity.kindId;
-  const attributes = toRecord(entity.attributes);
+  // Легаси-миграция quest (Ф3d, перенесена из снесённого story-storyline-screen-model.ts): старые
+  // проекты хранят значения под легаси-ключами (question/conflict/…) — документ должен показать их
+  // в новых сегментах (dramatic_question/engine/…), а не молча пустовать. canon специальной миграции
+  // не имеет — общий легаси-блоклист (profileStatus) применяется в патчах ниже для всех видов.
+  const attributes =
+    kindId === 'quest'
+      ? migrateStoryQuestLegacyAttributes(toRecord(entity.attributes))
+      : toRecord(entity.attributes);
   const genderValue = getAttributeString(attributes, 'gender');
 
   const lead: StoryEntityWikiLead = {
@@ -353,14 +360,99 @@ function toRecord(value: unknown): Readonly<Record<string, unknown>> {
 // теперь единственная поверхность сохранения сущности, поэтому оба её патча (сегмент и лид) обязаны
 // повторить эту чистку, иначе она тихо перестанет применяться и легаси-ключи начнут переживать
 // каждое сохранение неограниченно (см. project-screen.test.tsx: «legacy поля не переписываются»).
+//
+// ГОТЧА (Ф3d): `attributes.status` у rule (канона) — это НЕ легаси, а живое доменное поле «Статус
+// факта канона» (принято/секрет/гипотеза/отклонено, сид story-profile-field-seeds-canon.ts) —
+// омоним легаси-ключа старой статусной модели других видов. Вычищать его для rule нельзя: каждое
+// сохранение стёрло бы выбранный статус факта. quest тоже использовал `status` как легаси-алиас
+// своего текущего `state` — там его вычищает migrateStoryQuestLegacyAttributes ДО этой функции
+// (двойное delete безвредно), поэтому quest не нужно исключать явно.
 const LEGACY_STATUS_ATTRIBUTE_KEYS: readonly string[] = ['profileStatus', 'status'];
+const LEGACY_STATUS_ATTRIBUTE_KEYS_EXCLUDING_STATUS: readonly string[] = ['profileStatus'];
 
-function stripLegacyStatusAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
-  for (const key of LEGACY_STATUS_ATTRIBUTE_KEYS) {
+function stripLegacyStatusAttributes(
+  attributes: Record<string, unknown>,
+  kindId: string,
+): Record<string, unknown> {
+  const keysToStrip =
+    kindId === 'rule' ? LEGACY_STATUS_ATTRIBUTE_KEYS_EXCLUDING_STATUS : LEGACY_STATUS_ATTRIBUTE_KEYS;
+
+  for (const key of keysToStrip) {
     delete attributes[key];
   }
 
   return attributes;
+}
+
+// Легаси-миграция quest (Ф3d, перенесена из снесённого story-storyline-screen-model.ts): старые
+// ключи атрибутов линии истории → текущие. Каждый новый ключ побеждает, если уже заполнен (проект
+// уже сохранялся через новую форму) — старый читается только как фолбэк. Легаси-ключи, включая
+// синонимы camelCase (entryPoint/relatedEntities/resolutionHint) снесённой классики, вычищаются из
+// результата, чтобы БД не консервировала их бесконечно — то же обязательство, что и
+// stripLegacyStatusAttributes несёт для профильного статуса всех видов.
+const QUEST_LEGACY_ATTRIBUTE_KEYS: readonly string[] = [
+  'question',
+  'conflict',
+  'progression',
+  'resolutionHint',
+  'resolution_hint',
+  'role',
+  'entryPoint',
+  'relatedEntities',
+  'status',
+];
+
+/**
+ * Мигрирует легаси-ключи атрибутов quest (линии истории) на текущие. Чистая функция: не мутирует
+ * вход, возвращает новый record. Применяется (а) при СБОРКЕ вики-документа — старые проекты с
+ * данными только в legacy-ключах показывают их в новых сегментах; (б) в обоих патчах вики
+ * (buildEntityAttributePatch/buildEntityLeadPatch) для quest — первое же сохранение закрепляет
+ * миграцию в БД и убирает легаси-ключи, как раньше делала классика при каждом createStorylineAttributes.
+ */
+export function migrateStoryQuestLegacyAttributes(
+  attributes: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const migrated: Record<string, unknown> = { ...attributes };
+
+  migrateAttributeKey(migrated, 'dramatic_question', 'question');
+  migrateAttributeKey(migrated, 'engine', 'conflict');
+  migrateAttributeKey(migrated, 'engine', 'role');
+  migrateAttributeKey(migrated, 'beats', 'progression');
+  migrateAttributeKey(migrated, 'entry_point', 'entryPoint');
+  migrateAttributeKey(migrated, 'related_entities', 'relatedEntities');
+  migrateAttributeKey(migrated, 'resolution_options', 'resolution_hint');
+  migrateAttributeKey(migrated, 'resolution_options', 'resolutionHint');
+  migrateAttributeKey(migrated, 'state', 'status');
+
+  for (const legacyKey of QUEST_LEGACY_ATTRIBUTE_KEYS) {
+    delete migrated[legacyKey];
+  }
+
+  return migrated;
+}
+
+/** Переносит значение легаси-ключа под новый ключ, если новый ещё не заполнен. Не мутирует чужие
+ * непустые значения — новая форма всегда побеждает над легаси-фолбэком. */
+function migrateAttributeKey(
+  attributes: Record<string, unknown>,
+  targetKey: string,
+  legacyKey: string,
+): void {
+  if (!isFilledAttributeValue(attributes[targetKey]) && isFilledAttributeValue(attributes[legacyKey])) {
+    attributes[targetKey] = attributes[legacyKey];
+  }
+}
+
+function isFilledAttributeValue(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return value.trim().length > 0;
+  }
+
+  if (Array.isArray(value)) {
+    return value.length > 0;
+  }
+
+  return typeof value === 'number' || typeof value === 'boolean';
 }
 
 /**
@@ -368,7 +460,9 @@ function stripLegacyStatusAttributes(attributes: Record<string, unknown>): Recor
  * Канал НА СЕРВЕРЕ затирает `attributes`/`attributeVisibility` целиком (нет per-key merge), поэтому
  * патч ОБЯЗАН нести полный клон текущего состояния сущности плюс одно изменённое поле — иначе
  * сохранение одного атрибута молча стирает все остальные. Никакой нормализации чужих ключей: числа,
- * массивы и прочие атрибуты уходят как лежали в `entity.attributes`.
+ * массивы и прочие атрибуты уходят как лежали в `entity.attributes`, кроме quest — там клон строится
+ * от МИГРИРОВАННЫХ attributes (см. migrateStoryQuestLegacyAttributes), поэтому первое сохранение
+ * любого сегмента quest закрепляет миграцию в БД.
  */
 export function buildEntityAttributePatch(input: {
   readonly entity: CharacterEntity;
@@ -381,9 +475,13 @@ export function buildEntityAttributePatch(input: {
 } {
   const { entity, fieldKey, value, visibility } = input;
 
-  const attributes: Record<string, unknown> = { ...toRecord(entity.attributes) };
+  const baseAttributes = toRecord(entity.attributes);
+  const attributes: Record<string, unknown> =
+    entity.kindId === 'quest'
+      ? migrateStoryQuestLegacyAttributes(baseAttributes)
+      : { ...baseAttributes };
   attributes[fieldKey] = value.trim();
-  stripLegacyStatusAttributes(attributes);
+  stripLegacyStatusAttributes(attributes, entity.kindId);
 
   const attributeVisibility: Record<string, StoryAttributeVisibility> = {
     ...normalizeAttributeVisibilityRecord(entity.attributeVisibility),
@@ -406,10 +504,11 @@ export type StoryEntityWikiLeadEditInput = {
  * Строит патч для `storyCodex:updateEntity` при сохранении инлайн-редактора шапки (лида) вики.
  * Та же готча полного клона attributes, что и у buildEntityAttributePatch (сервер затирает
  * attributes целиком) — плюс системные лид-поля (name/age/gender/importance для character; только
- * name для location/faction, как в классической форме). importance пишется ЧИСЛОМ с clamp 0..5
- * (normalizeImportanceNumber — та же функция, что классический createCharacterAttributes
+ * name для location/faction/rule/quest, как в классической форме). importance пишется ЧИСЛОМ с
+ * clamp 0..5 (normalizeImportanceNumber — та же функция, что классический createCharacterAttributes
  * использовал через normalizeImportanceInput): пустая строка важности не должна тихо стать NaN,
- * а должна стать 0, как и раньше.
+ * а должна стать 0, как и раньше. Для quest клон строится от МИГРИРОВАННЫХ attributes — та же
+ * готча, что и у buildEntityAttributePatch (см. migrateStoryQuestLegacyAttributes).
  */
 export function buildEntityLeadPatch(input: {
   readonly entity: CharacterEntity;
@@ -422,7 +521,9 @@ export function buildEntityLeadPatch(input: {
 } {
   const { entity, kindId, lead } = input;
 
-  const attributes: Record<string, unknown> = { ...toRecord(entity.attributes) };
+  const baseAttributes = toRecord(entity.attributes);
+  const attributes: Record<string, unknown> =
+    kindId === 'quest' ? migrateStoryQuestLegacyAttributes(baseAttributes) : { ...baseAttributes };
   attributes.name = lead.name.trim();
 
   if (kindId === 'character') {
@@ -431,7 +532,7 @@ export function buildEntityLeadPatch(input: {
     attributes.importance = normalizeImportanceNumber(lead.importance);
   }
 
-  stripLegacyStatusAttributes(attributes);
+  stripLegacyStatusAttributes(attributes, kindId);
 
   return {
     attributes,

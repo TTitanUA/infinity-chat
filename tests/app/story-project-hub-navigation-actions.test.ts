@@ -12,7 +12,8 @@ describe('story-project-hub-navigation-actions', () => {
     actions.openDraft();
     actions.openMap();
     actions.openParameters();
-    // Ф0-снос классики: вики — единственная поверхность для character/location/faction.
+    // Ф0-снос классики: вики — единственная поверхность для character/location/faction (Ф3d
+    // расширила это на rule/quest — openCanon/openStoryline ниже тоже ведут на вики-пути).
     actions.openCharacter('character-1');
     actions.openLocation('location-1');
     actions.openGroup('group-1');
@@ -37,13 +38,13 @@ describe('story-project-hub-navigation-actions', () => {
       to: '/projects/project-1/story/relations/relation-1',
     });
     expect(navigate).toHaveBeenNthCalledWith(8, {
-      to: '/projects/project-1/story/storylines/storyline-1',
+      to: '/projects/project-1/story/storylines/storyline-1/wiki',
     });
     expect(navigate).toHaveBeenNthCalledWith(9, {
       to: '/projects/project-1/story/scenes/scene-1',
     });
     expect(navigate).toHaveBeenNthCalledWith(10, {
-      to: '/projects/project-1/story/canon/canon-1',
+      to: '/projects/project-1/story/canon/canon-1/wiki',
     });
   });
 });

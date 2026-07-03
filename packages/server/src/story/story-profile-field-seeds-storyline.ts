@@ -1,4 +1,5 @@
 import type { StoryProfileFieldInput } from '@main/db/repositories';
+import { DEFAULT_QUEST_FIELD_GROUP_BY_KEY } from '@shared/story-profile-field-groups';
 
 const QUEST_KIND = 'quest';
 
@@ -54,7 +55,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 100,
       promptHint: 'Формулируй как открытый вопрос, на который будущие сцены будут отвечать.',
-      settings: {},
+      settings: { group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.dramatic_question },
     },
     {
       kindId: QUEST_KIND,
@@ -70,7 +71,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 110,
       promptHint: 'Коротко перечисляй силы, которые заставляют линию продолжаться.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.engine },
     },
     {
       kindId: QUEST_KIND,
@@ -85,7 +86,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 120,
       promptHint: 'Ставки линии через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.stakes },
     },
     {
       kindId: QUEST_KIND,
@@ -101,7 +102,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 130,
       promptHint: 'Коротко укажи стартовый триггер или первую сцену линии.',
-      settings: {},
+      settings: { group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.entry_point },
     },
     {
       kindId: QUEST_KIND,
@@ -117,7 +118,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 140,
       promptHint: 'Пиши как цепочку: старт; проверка; осложнение; перелом; возможный выход.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.beats },
     },
     {
       kindId: QUEST_KIND,
@@ -134,7 +135,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       sortOrder: 150,
       promptHint:
         'Короткие варианты исхода через точку с запятой, без жесткого единственного финала.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.resolution_options },
     },
     {
       kindId: QUEST_KIND,
@@ -149,7 +150,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 160,
       promptHint: 'Перечисляй уже известные сущности через точку с запятой.',
-      settings: { separator: '; ' },
+      settings: { separator: '; ', group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.related_entities },
     },
     {
       kindId: QUEST_KIND,
@@ -164,7 +165,10 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 170,
       promptHint: 'Выбирай ближайшее рабочее состояние линии.',
-      settings: { options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'] },
+      settings: {
+        options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'],
+        group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.state,
+      },
     },
     {
       kindId: QUEST_KIND,
@@ -179,7 +183,7 @@ export function createSliceOfLifeStorylineProfileFields(): readonly StoryProfile
       isRequired: false,      includeInContext: true,
       sortOrder: 180,
       promptHint: 'Используй сдержанно: только важные нюансы линии.',
-      settings: {},
+      settings: { group: DEFAULT_QUEST_FIELD_GROUP_BY_KEY.extras },
     },
   ];
 }

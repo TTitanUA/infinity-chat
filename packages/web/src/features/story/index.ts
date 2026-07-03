@@ -1,5 +1,4 @@
 export { StorySessionScreen } from './StorySessionScreen';
-export { StoryCanonScreen } from './StoryCanonScreen';
 export { StoryCodexDrawer } from './StoryCodexDrawer';
 export { StoryEntityWikiScreen } from './StoryEntityWikiScreen';
 export { StoryDraftScreen } from './StoryDraftScreen';
@@ -10,5 +9,4 @@ export { StoryProfileFieldsScreen } from './StoryProfileFieldsScreen';
 export { StoryRelationScreen } from './StoryRelationScreen';
 export { StorySceneCompletionReviewScreen } from './StorySceneCompletionReviewScreen';
 export { StorySceneScreen } from './StorySceneScreen';
-export { StoryStorylineScreen } from './StoryStorylineScreen';
 export { StoryProjectHub } from './StoryProjectHub';

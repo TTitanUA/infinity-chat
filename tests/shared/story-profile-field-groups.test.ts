@@ -3,9 +3,13 @@ import {
   DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY,
   DEFAULT_FACTION_FIELD_GROUP_BY_KEY,
   DEFAULT_LOCATION_FIELD_GROUP_BY_KEY,
+  DEFAULT_QUEST_FIELD_GROUP_BY_KEY,
+  DEFAULT_RULE_FIELD_GROUP_BY_KEY,
   STORY_CHARACTER_FIELD_GROUPS,
   STORY_FACTION_FIELD_GROUPS,
   STORY_LOCATION_FIELD_GROUPS,
+  STORY_QUEST_FIELD_GROUPS,
+  STORY_RULE_FIELD_GROUPS,
   getStoryProfileFieldGroups,
   resolveStoryProfileFieldGroup,
 } from '@shared/story-profile-field-groups';
@@ -58,18 +62,52 @@ describe('STORY_FACTION_FIELD_GROUPS', () => {
   });
 });
 
+describe('STORY_RULE_FIELD_GROUPS', () => {
+  it('is ordered core -> bounds -> notes', () => {
+    expect(STORY_RULE_FIELD_GROUPS.map((group) => group.key)).toEqual([
+      'core',
+      'bounds',
+      'notes',
+    ]);
+    expect(STORY_RULE_FIELD_GROUPS.map((group) => group.order)).toEqual([10, 20, 30]);
+    expect(STORY_RULE_FIELD_GROUPS.map((group) => group.label)).toEqual([
+      'Суть',
+      'Границы и следствия',
+      'Заметки',
+    ]);
+  });
+});
+
+describe('STORY_QUEST_FIELD_GROUPS', () => {
+  it('is ordered core -> development -> notes', () => {
+    expect(STORY_QUEST_FIELD_GROUPS.map((group) => group.key)).toEqual([
+      'core',
+      'development',
+      'notes',
+    ]);
+    expect(STORY_QUEST_FIELD_GROUPS.map((group) => group.order)).toEqual([10, 20, 30]);
+    expect(STORY_QUEST_FIELD_GROUPS.map((group) => group.label)).toEqual([
+      'Суть',
+      'Развитие',
+      'Связи и заметки',
+    ]);
+  });
+});
+
 describe('getStoryProfileFieldGroups', () => {
-  it('returns the matching dictionary for character/location/faction', () => {
+  it('returns the matching dictionary for character/location/faction/rule/quest', () => {
     expect(getStoryProfileFieldGroups('character')).toBe(STORY_CHARACTER_FIELD_GROUPS);
     expect(getStoryProfileFieldGroups('location')).toBe(STORY_LOCATION_FIELD_GROUPS);
     expect(getStoryProfileFieldGroups('faction')).toBe(STORY_FACTION_FIELD_GROUPS);
+    expect(getStoryProfileFieldGroups('rule')).toBe(STORY_RULE_FIELD_GROUPS);
+    expect(getStoryProfileFieldGroups('quest')).toBe(STORY_QUEST_FIELD_GROUPS);
   });
 
   it('falls back to a single "notes" group for a kind without its own wiki', () => {
-    expect(getStoryProfileFieldGroups('quest')).toEqual([
+    expect(getStoryProfileFieldGroups('item')).toEqual([
       { key: 'notes', label: 'Профиль', order: 10 },
     ]);
-    expect(getStoryProfileFieldGroups('rule')).toEqual([
+    expect(getStoryProfileFieldGroups('species')).toEqual([
       { key: 'notes', label: 'Профиль', order: 10 },
     ]);
   });
@@ -214,7 +252,7 @@ describe('resolveStoryProfileFieldGroup', () => {
   });
 
   it('falls back to notes for an unrecognized kindId (no dictionary at all)', () => {
-    expect(resolveStoryProfileFieldGroup({ key: 'anything', settings: {} }, 'quest')).toBe(
+    expect(resolveStoryProfileFieldGroup({ key: 'anything', settings: {} }, 'item')).toBe(
       'notes',
     );
   });
@@ -224,5 +262,83 @@ describe('resolveStoryProfileFieldGroup', () => {
     expect(DEFAULT_LOCATION_FIELD_GROUP_BY_KEY.label).toBeUndefined();
     expect(DEFAULT_FACTION_FIELD_GROUP_BY_KEY.name).toBeUndefined();
     expect(DEFAULT_FACTION_FIELD_GROUP_BY_KEY.label).toBeUndefined();
+  });
+
+  it('falls back to the default key mapping for rule fields', () => {
+    expect(resolveStoryProfileFieldGroup({ key: 'fact', settings: {} }, 'rule')).toBe('core');
+    expect(resolveStoryProfileFieldGroup({ key: 'status', settings: {} }, 'rule')).toBe('core');
+    expect(resolveStoryProfileFieldGroup({ key: 'scope', settings: {} }, 'rule')).toBe('bounds');
+    expect(resolveStoryProfileFieldGroup({ key: 'source', settings: {} }, 'rule')).toBe('bounds');
+    expect(resolveStoryProfileFieldGroup({ key: 'evidence', settings: {} }, 'rule')).toBe(
+      'bounds',
+    );
+    expect(resolveStoryProfileFieldGroup({ key: 'implications', settings: {} }, 'rule')).toBe(
+      'bounds',
+    );
+    expect(resolveStoryProfileFieldGroup({ key: 'contradictions', settings: {} }, 'rule')).toBe(
+      'bounds',
+    );
+    expect(resolveStoryProfileFieldGroup({ key: 'extras', settings: {} }, 'rule')).toBe('notes');
+  });
+
+  it('resolves an explicit valid settings.group for rule', () => {
+    expect(
+      resolveStoryProfileFieldGroup({ key: 'scope', settings: { group: 'core' } }, 'rule'),
+    ).toBe('core');
+  });
+
+  it("rejects a settings.group belonging to a different kind's dictionary (rule)", () => {
+    // 'social' is a valid character group key, but not part of the rule dictionary — falls back
+    // to the default key mapping for 'fact'.
+    expect(
+      resolveStoryProfileFieldGroup({ key: 'fact', settings: { group: 'social' } }, 'rule'),
+    ).toBe('core');
+  });
+
+  it('falls back to notes for an unknown custom rule field key', () => {
+    expect(resolveStoryProfileFieldGroup({ key: 'custom_note', settings: {} }, 'rule')).toBe(
+      'notes',
+    );
+  });
+
+  it('falls back to the default key mapping for quest fields', () => {
+    expect(
+      resolveStoryProfileFieldGroup({ key: 'dramatic_question', settings: {} }, 'quest'),
+    ).toBe('core');
+    expect(resolveStoryProfileFieldGroup({ key: 'engine', settings: {} }, 'quest')).toBe('core');
+    expect(resolveStoryProfileFieldGroup({ key: 'stakes', settings: {} }, 'quest')).toBe('core');
+    expect(resolveStoryProfileFieldGroup({ key: 'state', settings: {} }, 'quest')).toBe('core');
+    expect(resolveStoryProfileFieldGroup({ key: 'entry_point', settings: {} }, 'quest')).toBe(
+      'development',
+    );
+    expect(resolveStoryProfileFieldGroup({ key: 'beats', settings: {} }, 'quest')).toBe(
+      'development',
+    );
+    expect(
+      resolveStoryProfileFieldGroup({ key: 'resolution_options', settings: {} }, 'quest'),
+    ).toBe('development');
+    expect(
+      resolveStoryProfileFieldGroup({ key: 'related_entities', settings: {} }, 'quest'),
+    ).toBe('notes');
+    expect(resolveStoryProfileFieldGroup({ key: 'extras', settings: {} }, 'quest')).toBe('notes');
+  });
+
+  it('resolves an explicit valid settings.group for quest', () => {
+    expect(
+      resolveStoryProfileFieldGroup({ key: 'beats', settings: { group: 'core' } }, 'quest'),
+    ).toBe('core');
+  });
+
+  it('falls back to notes for an unknown custom quest field key', () => {
+    expect(resolveStoryProfileFieldGroup({ key: 'custom_note', settings: {} }, 'quest')).toBe(
+      'notes',
+    );
+  });
+
+  it('keeps DEFAULT_RULE_FIELD_GROUP_BY_KEY and DEFAULT_QUEST_FIELD_GROUP_BY_KEY free of lead fields', () => {
+    expect(DEFAULT_RULE_FIELD_GROUP_BY_KEY.name).toBeUndefined();
+    expect(DEFAULT_RULE_FIELD_GROUP_BY_KEY.label).toBeUndefined();
+    expect(DEFAULT_QUEST_FIELD_GROUP_BY_KEY.name).toBeUndefined();
+    expect(DEFAULT_QUEST_FIELD_GROUP_BY_KEY.label).toBeUndefined();
   });
 });

@@ -13,7 +13,7 @@ import {
   projectPath,
   projectSessionCompletionReviewPath,
   projectSessionPath,
-  projectStoryCanonPath,
+  projectStoryCanonWikiPath,
   projectStoryCharacterWikiPath,
   projectStoryGroupWikiPath,
   projectStoryLocationWikiPath,
@@ -21,7 +21,7 @@ import {
   projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
   projectStoryRelationPath,
-  projectStoryStorylinePath,
+  projectStoryStorylineWikiPath,
   routePaths,
 } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
@@ -36,7 +36,6 @@ import { ProjectsScreen } from '@features/projects/ProjectsScreen';
 import { SettingsScreen } from '@features/settings/SettingsScreen';
 import { SetupScreen } from '@features/setup/SetupScreen';
 import {
-  StoryCanonScreen,
   StoryDraftScreen,
   StoryEntityWikiScreen,
   StoryMapScreen,
@@ -46,7 +45,6 @@ import {
   StoryRelationScreen,
   StorySceneCompletionReviewScreen,
   StorySceneScreen,
-  StoryStorylineScreen,
 } from '@features/story';
 
 const rootRoute = createRootRoute({
@@ -161,16 +159,16 @@ const projectStoryRelationRoute = createRoute({
   component: ProjectStoryRelationRouteScreen,
 });
 
-const projectStoryStorylineRoute = createRoute({
+const projectStoryStorylineWikiRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/projects/$projectId/story/storylines/$storylineId',
-  component: ProjectStoryStorylineRouteScreen,
+  path: '/projects/$projectId/story/storylines/$storylineId/wiki',
+  component: ProjectStoryStorylineWikiRouteScreen,
 });
 
-const projectStoryCanonRoute = createRoute({
+const projectStoryCanonWikiRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/projects/$projectId/story/canon/$canonId',
-  component: ProjectStoryCanonRouteScreen,
+  path: '/projects/$projectId/story/canon/$canonId/wiki',
+  component: ProjectStoryCanonWikiRouteScreen,
 });
 
 const projectStorySceneRoute = createRoute({
@@ -443,11 +441,11 @@ function ProjectStoryProfileFieldEditRouteScreen(): JSX.Element {
   );
 }
 
-// Общая фабрика TOC-обработчика для всех трёх вики-роутов (character/group/location): выбор
-// сущности в оглавлении кодекса ведёт на её вики (единственная поверхность редактирования
-// character/location/faction — классика снесена, Ф0), rule/quest — на канон/линии (классические
-// экраны там остаются намеренно). kindId без экрана вовсе (item/species/magic-system) — no-op, для
-// них навигация ещё не построена нигде в приложении.
+// Общая фабрика TOC-обработчика для всех пяти вики-роутов (character/group/location/rule/quest):
+// выбор сущности в оглавлении кодекса ведёт на её вики — единственную поверхность редактирования
+// этих видов (Ф0 снесла классику character/location/faction, Ф3d — canon/storyline). kindId без
+// экрана вовсе (item/species/magic-system) — no-op, для них навигация ещё не построена нигде в
+// приложении.
 function createCodexEntityNavigator(
   navigate: ReturnType<typeof useNavigate>,
   projectId: string,
@@ -469,12 +467,12 @@ function createCodexEntityNavigator(
     }
 
     if (kindId === 'rule') {
-      await navigate({ to: projectStoryCanonPath(projectId, entityId) });
+      await navigate({ to: projectStoryCanonWikiPath(projectId, entityId) });
       return;
     }
 
     if (kindId === 'quest') {
-      await navigate({ to: projectStoryStorylinePath(projectId, entityId) });
+      await navigate({ to: projectStoryStorylineWikiPath(projectId, entityId) });
     }
   };
 }
@@ -582,9 +580,10 @@ function ProjectStoryRelationRouteScreen(): JSX.Element {
   );
 }
 
-function ProjectStoryStorylineRouteScreen(): JSX.Element {
-  const { projectId, storylineId } = projectStoryStorylineRoute.useParams();
+function ProjectStoryStorylineWikiRouteScreen(): JSX.Element {
+  const { projectId, storylineId } = projectStoryStorylineWikiRoute.useParams();
   const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -595,18 +594,21 @@ function ProjectStoryStorylineRouteScreen(): JSX.Element {
   }
 
   return (
-    <StoryStorylineScreen
+    <StoryEntityWikiScreen
+      entityId={storylineId}
+      kindId="quest"
       onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
       projectId={projectId}
-      storylineId={storylineId}
     />
   );
 }
 
-function ProjectStoryCanonRouteScreen(): JSX.Element {
-  const { canonId, projectId } = projectStoryCanonRoute.useParams();
+function ProjectStoryCanonWikiRouteScreen(): JSX.Element {
+  const { canonId, projectId } = projectStoryCanonWikiRoute.useParams();
   const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -617,9 +619,11 @@ function ProjectStoryCanonRouteScreen(): JSX.Element {
   }
 
   return (
-    <StoryCanonScreen
-      canonId={canonId}
+    <StoryEntityWikiScreen
+      entityId={canonId}
+      kindId="rule"
       onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
       projectId={projectId}
     />
@@ -730,8 +734,8 @@ export const routeTree = rootRoute.addChildren([
   projectStoryGroupWikiRoute,
   projectStoryLocationWikiRoute,
   projectStoryRelationRoute,
-  projectStoryStorylineRoute,
-  projectStoryCanonRoute,
+  projectStoryStorylineWikiRoute,
+  projectStoryCanonWikiRoute,
   projectStorySceneRoute,
   projectSessionRoute,
   projectSessionCompletionReviewRoute,
