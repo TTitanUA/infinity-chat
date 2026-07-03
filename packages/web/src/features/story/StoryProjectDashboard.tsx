@@ -1,24 +1,28 @@
 import { useEffect, useState, type JSX } from 'react';
 import {
+  Archive,
   BookOpen,
+  Brain,
   CircleAlert,
   CircleCheck,
   ClipboardCheck,
   Map,
   PenLine,
   PlayCircle,
+  Settings,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { Badge, Button } from '@shared/ui';
+import { Badge, Button, IconButton } from '@shared/ui';
 import { buildChecklistCopilotPrompt } from './copilot/copilot-panel-model';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import {
   buildStoryDashboardCards,
+  buildStoryDashboardLayerStats,
   resolveStoryReadinessChecklistNavigation,
   type StoryDashboardCard,
   type StoryDashboardCardId,
   type StoryDashboardChecklistNavigation,
-  type StoryDashboardLayerStat,
   type StoryProjectDashboardStorySetup,
   type StoryReadinessChecklistItem,
 } from './story-project-dashboard-model';
@@ -39,10 +43,13 @@ const dashboardCardIcons: Record<StoryDashboardCardId, typeof PenLine> = {
 
 type StoryProjectDashboardProps = {
   readonly entities: readonly StoryCodexEntity[];
-  readonly layerStats: readonly StoryDashboardLayerStat[];
   readonly onNavigateChecklistTarget: (navigation: StoryDashboardChecklistNavigation) => void;
+  readonly onOpenArchive: () => void;
   readonly onOpenCard: (cardId: StoryDashboardCardId) => void;
   readonly onOpenMap: () => void;
+  readonly onOpenMemory: () => void;
+  readonly onOpenParameters: () => void;
+  readonly onProjectSettingsOpen: () => void;
   readonly projectId: string;
   readonly projectTitle: string;
   readonly sessions: readonly StoryHubSession[];
@@ -51,16 +58,20 @@ type StoryProjectDashboardProps = {
 
 export function StoryProjectDashboard({
   entities,
-  layerStats,
   onNavigateChecklistTarget,
+  onOpenArchive,
   onOpenCard,
   onOpenMap,
+  onOpenMemory,
+  onOpenParameters,
+  onProjectSettingsOpen,
   projectId,
   projectTitle,
   sessions,
   storySetup,
 }: StoryProjectDashboardProps): JSX.Element {
   const [readinessState, setReadinessState] = useState<ReadinessLoadState>({ status: 'loading' });
+  const layerStats = buildStoryDashboardLayerStats(entities);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,10 +108,24 @@ export function StoryProjectDashboard({
           <span className={styles.kicker}>Story Hub</span>
           <h1 id="project-title">{projectTitle}</h1>
         </div>
-        <Button onClick={onOpenMap} variant="secondary">
-          <Map aria-hidden="true" size={16} />
-          Карта
-        </Button>
+        <div className={styles.headerActions}>
+          <IconButton label="Настройки проекта" onClick={onProjectSettingsOpen}>
+            <Settings aria-hidden="true" size={17} />
+          </IconButton>
+          <IconButton label="Открыть параметры истории" onClick={onOpenParameters}>
+            <SlidersHorizontal aria-hidden="true" size={17} />
+          </IconButton>
+          <IconButton label="Открыть память проекта" onClick={onOpenMemory}>
+            <Brain aria-hidden="true" size={17} />
+          </IconButton>
+          <IconButton label="Открыть архив" onClick={onOpenArchive}>
+            <Archive aria-hidden="true" size={17} />
+          </IconButton>
+          <Button onClick={onOpenMap} variant="secondary">
+            <Map aria-hidden="true" size={16} />
+            Карта
+          </Button>
+        </div>
       </header>
 
       <section aria-label="Что дальше" className={styles.nextCard}>

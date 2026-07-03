@@ -1,6 +1,5 @@
-import { BookOpen, MapPin, Route, ScrollText, User, Users } from 'lucide-react';
-import type { StoryHubLayer } from './story-project-hub-ui';
-
+// Ф5-снос hubView: storyHubLayers (6 слоёв с иконками для layerRail канваса) удалён вместе со
+// StoryProjectHubCanvas — карта (StoryMapScreen) больше не различает слои как режим навигации.
 export const sliceOfLifeStoryHubTemplate = {
   id: 'slice-of-life',
   name: 'Slice of life',
@@ -13,48 +12,3 @@ export const sliceOfLifeStoryHubTemplate = {
     'Подходит для камерных историй, бытовой мистики, романтики, взросления и городских зарисовок.',
   ],
 } as const;
-
-export const storyHubLayers: readonly StoryHubLayer[] = [
-  {
-    buttonLabel: 'Показать слой персонажей',
-    icon: User,
-    id: 'characters',
-    label: 'Персонажи',
-    summary: 'Кто действует в истории и кому нужен отдельный экран настройки.',
-  },
-  {
-    buttonLabel: 'Показать слой групп',
-    icon: Users,
-    id: 'groups',
-    label: 'Группы',
-    summary: 'Семьи, компании, организации и другие коллективные акторы истории.',
-  },
-  {
-    buttonLabel: 'Показать слой локаций',
-    icon: MapPin,
-    id: 'locations',
-    label: 'Локации',
-    summary: 'Где происходят события и какие места уже просматриваются из черновика.',
-  },
-  {
-    buttonLabel: 'Показать слой канона',
-    icon: BookOpen,
-    id: 'canon',
-    label: 'Канон',
-    summary: 'Принятые факты, ограничения и решения, которые нельзя случайно переписать.',
-  },
-  {
-    buttonLabel: 'Показать слой линий истории',
-    icon: Route,
-    id: 'storylines',
-    label: 'Линии истории',
-    summary: 'Конфликты, тайны, эмоциональные арки и открытые сюжетные нити.',
-  },
-  {
-    buttonLabel: 'Показать слой сцен',
-    icon: ScrollText,
-    id: 'scenes',
-    label: 'Сцены',
-    summary: 'Будущие игровые сцены. Пока это подготовочный слой, не список сессий.',
-  },
-] as const;

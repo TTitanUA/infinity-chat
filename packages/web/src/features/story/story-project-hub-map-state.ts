@@ -4,60 +4,12 @@ import type {
   StoryHubSession,
 } from './story-project-hub-map-model';
 
+// Ф5-снос hubView: мутационные хелперы (prepend*/remove*) обслуживали canvas-only extraction/
+// manual-create/relation-delete потоки — все они сносены вместе со StoryProjectHubCanvas. Тип
+// остаётся: StoryProjectHub загружает entities/relations/sessions одним снимком для дашборда.
 export type StoryMapLoadState = {
   readonly entities: readonly StoryCodexEntity[];
   readonly relations: readonly StoryCodexRelation[];
   readonly sessions: readonly StoryHubSession[];
   readonly status: 'error' | 'loaded' | 'loading';
 };
-
-export function prependStoryHubMapEntities(
-  current: StoryMapLoadState,
-  entities: readonly StoryCodexEntity[],
-): StoryMapLoadState {
-  return {
-    ...current,
-    entities: [...entities, ...current.entities],
-    status: 'loaded',
-  };
-}
-
-export function prependStoryHubMapEntity(
-  current: StoryMapLoadState,
-  entity: StoryCodexEntity,
-): StoryMapLoadState {
-  return prependStoryHubMapEntities(current, [entity]);
-}
-
-export function prependStoryHubMapRelations(
-  current: StoryMapLoadState,
-  relations: readonly StoryCodexRelation[],
-): StoryMapLoadState {
-  return {
-    ...current,
-    relations: [...relations, ...current.relations],
-    status: 'loaded',
-  };
-}
-
-export function prependStoryHubMapSession(
-  current: StoryMapLoadState,
-  session: StoryHubSession,
-): StoryMapLoadState {
-  return {
-    ...current,
-    sessions: [session, ...current.sessions],
-    status: 'loaded',
-  };
-}
-
-export function removeStoryHubMapRelation(
-  current: StoryMapLoadState,
-  relationId: string,
-): StoryMapLoadState {
-  return {
-    ...current,
-    relations: current.relations.filter((relation) => relation.id !== relationId),
-    status: 'loaded',
-  };
-}

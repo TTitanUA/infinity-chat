@@ -6,10 +6,7 @@ import {
   type StoryFlowNode,
   type StoryMapNode,
 } from '@features/story/story-project-hub-map-model';
-import {
-  createStoryProjectHubCanvasInteractionHandlers,
-  createStoryProjectHubLayerFocusHandler,
-} from '@features/story/story-project-hub-canvas-interactions';
+import { createStoryProjectHubNodesChangeHandler } from '@features/story/story-project-hub-canvas-interactions';
 
 const mapNode = (overrides: Partial<StoryMapNode> = {}): StoryMapNode => ({
   detail: 'Деталь узла.',
@@ -24,40 +21,15 @@ const mapNode = (overrides: Partial<StoryMapNode> = {}): StoryMapNode => ({
   ...overrides,
 });
 
+// Ф5-снос hubView: layer/node-select хендлеры этого модуля удалены вместе со
+// StoryProjectHubCanvas/-Overlays (карта больше не различает активный слой и не открывает
+// quick view). Единственная живая функция — сохранение лейаута при drag/resize (StoryMapScreen).
 describe('story-project-hub-canvas-interactions', () => {
-  it('focuses the selected layer group through the current React Flow viewport', () => {
-    const setViewport = vi.fn(async () => undefined);
-    const layoutNodes = createInitialStoryFlowNodes([mapNode()]);
-    const focusLayerGroup = createStoryProjectHubLayerFocusHandler({
-      getFlowInstance: () => ({ setViewport }),
-      getLayoutNodes: () => layoutNodes,
-      getViewportSize: () => ({ height: 820, width: 1280 }),
-    });
-
-    focusLayerGroup('characters');
-
-    expect(setViewport).toHaveBeenCalledWith({
-      x: expect.any(Number),
-      y: expect.any(Number),
-      zoom: expect.any(Number),
-    });
-  });
-
-  it('maps node/layer selections and node changes into Hub state callbacks', () => {
+  it('applies position/dimension node changes and schedules a layout save', () => {
     let layoutState: StoryFlowLayoutState = {
-      nodes: createInitialStoryFlowNodes([
-        mapNode(),
-        mapNode({
-          id: 'location-house',
-          layerId: 'locations',
-          tone: 'location',
-        }),
-      ]),
+      nodes: createInitialStoryFlowNodes([mapNode()]),
       signature: 'story-map-a',
     };
-    const setActiveLayerId = vi.fn();
-    const setLayerActionStatus = vi.fn();
-    const setLayerSidebarMode = vi.fn();
     const setLayoutState = vi.fn(
       (
         updater: StoryFlowLayoutState | ((current: StoryFlowLayoutState) => StoryFlowLayoutState),
@@ -65,59 +37,15 @@ describe('story-project-hub-canvas-interactions', () => {
         layoutState = typeof updater === 'function' ? updater(layoutState) : updater;
       },
     );
-    const setSelectedNodeId = vi.fn();
     const scheduleLayoutSave = vi.fn();
-    const focusLayerGroup = vi.fn();
-    const handlers = createStoryProjectHubCanvasInteractionHandlers({
-      activeLayerId: 'characters',
-      focusLayerGroup,
+    const handleNodesChange = createStoryProjectHubNodesChangeHandler({
       initialLayoutNodes: layoutState.nodes,
       scheduleLayoutSave,
-      setActiveLayerId,
-      setLayerActionStatus,
-      setLayerSidebarMode,
       setLayoutState,
-      setSelectedNodeId,
-      storyMapNodes: [
-        mapNode(),
-        mapNode({
-          id: 'location-house',
-          layerId: 'locations',
-          tone: 'location',
-        }),
-      ],
       storyMapSignature: 'story-map-a',
     });
 
-    handlers.handleNodeSelect('missing-node');
-
-    expect(setLayerSidebarMode).not.toHaveBeenCalled();
-    expect(setActiveLayerId).not.toHaveBeenCalled();
-    expect(setSelectedNodeId).not.toHaveBeenCalled();
-
-    handlers.handleNodeSelect('location-house');
-
-    expect(setLayerSidebarMode).toHaveBeenCalledWith(null);
-    expect(setActiveLayerId).toHaveBeenCalledWith('locations');
-    expect(setSelectedNodeId).toHaveBeenCalledWith(null);
-
-    vi.clearAllMocks();
-    handlers.handleNodeSelect('character-nika');
-
-    expect(setLayerSidebarMode).toHaveBeenCalledWith(null);
-    expect(setSelectedNodeId).toHaveBeenCalledWith('character-nika');
-    expect(setActiveLayerId).not.toHaveBeenCalled();
-
-    vi.clearAllMocks();
-    handlers.handleLayerSelect('groups');
-
-    expect(setActiveLayerId).toHaveBeenCalledWith('groups');
-    expect(focusLayerGroup).toHaveBeenCalledWith('groups');
-    expect(setSelectedNodeId).toHaveBeenCalledWith(null);
-    expect(setLayerSidebarMode).toHaveBeenCalledWith(null);
-    expect(setLayerActionStatus).toHaveBeenCalledWith(null);
-
-    handlers.handleNodesChange([
+    handleNodesChange([
       {
         id: 'character-nika',
         position: { x: 180, y: 240 },
@@ -130,9 +58,23 @@ describe('story-project-hub-canvas-interactions', () => {
       x: 180,
       y: 240,
     });
+  });
 
-    scheduleLayoutSave.mockClear();
-    handlers.handleNodesChange([
+  it('does not schedule a layout save for non-position/dimension changes (e.g. select)', () => {
+    const layoutState: StoryFlowLayoutState = {
+      nodes: createInitialStoryFlowNodes([mapNode()]),
+      signature: 'story-map-a',
+    };
+    const setLayoutState = vi.fn();
+    const scheduleLayoutSave = vi.fn();
+    const handleNodesChange = createStoryProjectHubNodesChangeHandler({
+      initialLayoutNodes: layoutState.nodes,
+      scheduleLayoutSave,
+      setLayoutState,
+      storyMapSignature: 'story-map-a',
+    });
+
+    handleNodesChange([
       {
         id: 'character-nika',
         selected: true,
@@ -141,5 +83,36 @@ describe('story-project-hub-canvas-interactions', () => {
     ] as NodeChange<StoryFlowNode>[]);
 
     expect(scheduleLayoutSave).not.toHaveBeenCalled();
+  });
+
+  it('resets to initialLayoutNodes when the current layout signature is stale', () => {
+    const initialLayoutNodes = createInitialStoryFlowNodes([mapNode()]);
+    let layoutState: StoryFlowLayoutState = {
+      nodes: createInitialStoryFlowNodes([mapNode({ position: { x: 999, y: 999 } })]),
+      signature: 'story-map-stale',
+    };
+    const setLayoutState = vi.fn(
+      (
+        updater: StoryFlowLayoutState | ((current: StoryFlowLayoutState) => StoryFlowLayoutState),
+      ) => {
+        layoutState = typeof updater === 'function' ? updater(layoutState) : updater;
+      },
+    );
+    const handleNodesChange = createStoryProjectHubNodesChangeHandler({
+      initialLayoutNodes,
+      scheduleLayoutSave: vi.fn(),
+      setLayoutState,
+      storyMapSignature: 'story-map-fresh',
+    });
+
+    handleNodesChange([
+      { id: 'character-nika', position: { x: 5, y: 6 }, type: 'position' },
+    ] as NodeChange<StoryFlowNode>[]);
+
+    expect(layoutState.signature).toBe('story-map-fresh');
+    expect(layoutState.nodes.find((node) => node.id === 'character-nika')?.position).toMatchObject({
+      x: 5,
+      y: 6,
+    });
   });
 });

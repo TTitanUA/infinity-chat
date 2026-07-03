@@ -1,6 +1,11 @@
 import type { IpcResponse } from '@shared/ipc';
 import { getStoryScenePhase, isStorySceneSession } from './story-scene-screen-model';
-import type { StoryCodexEntity, StoryHubLayerId, StoryHubSession } from './story-project-hub-map-model';
+import {
+  getStoryEntityLayerId,
+  type StoryCodexEntity,
+  type StoryHubLayerId,
+  type StoryHubSession,
+} from './story-project-hub-map-model';
 
 export type StoryReadinessChecklistItem = IpcResponse<'storyReadiness:getChecklist'>['items'][number];
 export type StoryProjectDashboardStorySetup = {
@@ -16,9 +21,6 @@ export type StoryDashboardCard = {
   readonly meta: string;
   readonly badge: { readonly label: string; readonly tone: 'default' | 'warning' | 'success' } | null;
 };
-
-// Дефолтный вид корня story-проекта (Ф2): дашборд теперь первичен, канвас — вторичный вид «Карта».
-export type StoryHubView = 'dashboard' | 'map';
 
 const DASHBOARD_LAYER_IDS = ['characters', 'groups', 'locations', 'canon', 'storylines'] as const;
 
@@ -85,6 +87,30 @@ export type StoryDashboardLayerStat = {
   readonly count: number;
   readonly layer: { readonly id: StoryHubLayerId; readonly label: string };
 };
+
+const DASHBOARD_LAYER_LABELS: Record<StoryHubLayerId, string> = {
+  canon: 'Канон',
+  characters: 'Персонажи',
+  groups: 'Группы',
+  locations: 'Локации',
+  scenes: 'Сцены',
+  storylines: 'Линии истории',
+};
+
+/**
+ * layerStats для карточки «Мир» и чек-листа (Ф5-снос hubView): раньше считалось из storyMapNodes
+ * канваса (там были только сущности, попавшие на карту); теперь source-of-truth — entities
+ * напрямую, без прогона через StoryMapNode (карта строит ноды только для character/faction/
+ * location, а счётчик «Мир» должен видеть все 5 доменных категорий, включая канон/линии).
+ */
+export function buildStoryDashboardLayerStats(
+  entities: readonly StoryCodexEntity[],
+): readonly StoryDashboardLayerStat[] {
+  return DASHBOARD_LAYER_IDS.map((layerId) => ({
+    count: entities.filter((entity) => getStoryEntityLayerId(entity.kindId) === layerId).length,
+    layer: { id: layerId, label: DASHBOARD_LAYER_LABELS[layerId] },
+  }));
+}
 
 /**
  * 4 карточки деятельности («Что дальше» рядом, отдельно): счётчики берутся из уже загруженных
@@ -219,4 +245,58 @@ export function resolveStoryReadinessChecklistNavigation(
   }
 
   return { type: 'entity', kindId: entity.kindId, entityId: entity.id };
+}
+
+export type StoryDashboardCardTarget =
+  | { readonly type: 'scene'; readonly sceneId: string }
+  | { readonly type: 'completion-review'; readonly sessionId: string }
+  | { readonly type: 'none' };
+
+/**
+ * Куда ведёт карточка «Подготовка» (Ф5-снос hubView): первая сцена в черновике, иначе первая
+ * готовая к игре — обе открываются как обычная сцена (StorySceneScreen продолжает подготовку).
+ * Сцен нет вовсе → 'none' (карты для этого больше нет — чек-лист и так предложит создать сцену
+ * через соавтора).
+ */
+export function resolveStoryPreparationCardTarget(
+  sessions: readonly StoryHubSession[],
+): StoryDashboardCardTarget {
+  const scenesByPhase = groupStorySceneSessionsByPhase(sessions);
+  const draftScene = scenesByPhase.draft[0];
+
+  if (draftScene !== undefined) {
+    return { type: 'scene', sceneId: draftScene.id };
+  }
+
+  const readyScene = scenesByPhase.ready[0];
+
+  if (readyScene !== undefined) {
+    return { type: 'scene', sceneId: readyScene.id };
+  }
+
+  return { type: 'none' };
+}
+
+/**
+ * Куда ведёт карточка «Игра и последствия»: сцена, которая сейчас идёт, иначе первая завершённая
+ * сцена с ревью последствий в статусе pending (существующий путь completion review). Ни того ни
+ * другого нет → 'none'.
+ */
+export function resolveStoryPlayCardTarget(
+  sessions: readonly StoryHubSession[],
+): StoryDashboardCardTarget {
+  const scenesByPhase = groupStorySceneSessionsByPhase(sessions);
+  const playingScene = scenesByPhase.playing[0];
+
+  if (playingScene !== undefined) {
+    return { type: 'scene', sceneId: playingScene.id };
+  }
+
+  const pendingReviewScene = scenesByPhase.completed.find(hasPendingCompletionReview);
+
+  if (pendingReviewScene !== undefined) {
+    return { type: 'completion-review', sessionId: pendingReviewScene.id };
+  }
+
+  return { type: 'none' };
 }

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStoryDashboardCards,
+  buildStoryDashboardLayerStats,
   countPendingCompletionReviews,
   countStoryDraftWords,
   groupStorySceneSessionsByPhase,
+  resolveStoryPlayCardTarget,
+  resolveStoryPreparationCardTarget,
   resolveStoryReadinessChecklistNavigation,
   resolveStoryWorldCardTarget,
   type StoryDashboardLayerStat,
@@ -270,5 +273,81 @@ describe('resolveStoryWorldCardTarget', () => {
   it('returns null when the codex has no wiki-capable entities', () => {
     expect(resolveStoryWorldCardTarget([])).toBeNull();
     expect(resolveStoryWorldCardTarget([entity({ id: 'rule-1', kindId: 'rule', label: 'Канон' })])).toBeNull();
+  });
+});
+
+describe('buildStoryDashboardLayerStats', () => {
+  it('counts entities by their 5 domain layers (canon/storylines included, map does not see them)', () => {
+    const stats = buildStoryDashboardLayerStats([
+      entity({ id: 'character-1', kindId: 'character' }),
+      entity({ id: 'character-2', kindId: 'character' }),
+      entity({ id: 'faction-1', kindId: 'faction' }),
+      entity({ id: 'location-1', kindId: 'location' }),
+      entity({ id: 'rule-1', kindId: 'rule' }),
+      entity({ id: 'quest-1', kindId: 'quest' }),
+    ]);
+
+    expect(stats.map((stat) => [stat.layer.id, stat.count])).toEqual([
+      ['characters', 2],
+      ['groups', 1],
+      ['locations', 1],
+      ['canon', 1],
+      ['storylines', 1],
+    ]);
+  });
+});
+
+describe('resolveStoryPreparationCardTarget', () => {
+  it('prefers the first draft-phase scene', () => {
+    const target = resolveStoryPreparationCardTarget([
+      scene({ id: 'ready-1', settings: { story: { sessionKind: 'scene', phase: 'ready', preparationRequired: true } } }),
+      scene({ id: 'draft-1' }),
+    ]);
+
+    expect(target).toEqual({ type: 'scene', sceneId: 'draft-1' });
+  });
+
+  it('falls back to the first ready-phase scene when there is no draft', () => {
+    const target = resolveStoryPreparationCardTarget([
+      scene({ id: 'ready-1', settings: { story: { sessionKind: 'scene', phase: 'ready', preparationRequired: true } } }),
+    ]);
+
+    expect(target).toEqual({ type: 'scene', sceneId: 'ready-1' });
+  });
+
+  it('returns none when there are no scenes to prepare', () => {
+    expect(resolveStoryPreparationCardTarget([])).toEqual({ type: 'none' });
+    expect(
+      resolveStoryPreparationCardTarget([
+        scene({ id: 'playing-1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
+      ]),
+    ).toEqual({ type: 'none' });
+  });
+});
+
+describe('resolveStoryPlayCardTarget', () => {
+  it('prefers the first playing scene', () => {
+    const target = resolveStoryPlayCardTarget([
+      completedSceneWithReviewStatus('pending'),
+      scene({ id: 'playing-1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
+    ]);
+
+    expect(target).toEqual({ type: 'scene', sceneId: 'playing-1' });
+  });
+
+  it('falls back to a completed scene with a pending completion review', () => {
+    const target = resolveStoryPlayCardTarget([
+      completedSceneWithReviewStatus('applied'),
+      completedSceneWithReviewStatus('pending'),
+    ]);
+
+    expect(target).toEqual({ type: 'completion-review', sessionId: 'scene-pending' });
+  });
+
+  it('returns none when nothing is playing and no review is pending', () => {
+    expect(resolveStoryPlayCardTarget([])).toEqual({ type: 'none' });
+    expect(resolveStoryPlayCardTarget([completedSceneWithReviewStatus('applied')])).toEqual({
+      type: 'none',
+    });
   });
 });

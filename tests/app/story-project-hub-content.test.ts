@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  sliceOfLifeStoryHubTemplate,
-  storyHubLayers,
-} from '@features/story/story-project-hub-content';
+import { sliceOfLifeStoryHubTemplate } from '@features/story/story-project-hub-content';
 
 describe('story-project-hub-content', () => {
   it('exports the default slice-of-life template copy', () => {
@@ -18,25 +15,5 @@ describe('story-project-hub-content', () => {
         'Подходит для камерных историй, бытовой мистики, романтики, взросления и городских зарисовок.',
       ],
     });
-  });
-
-  it('exports Story Hub layers in rail order with icons', () => {
-    expect(storyHubLayers.map((layer) => layer.id)).toEqual([
-      'characters',
-      'groups',
-      'locations',
-      'canon',
-      'storylines',
-      'scenes',
-    ]);
-    expect(storyHubLayers.map((layer) => layer.label)).toEqual([
-      'Персонажи',
-      'Группы',
-      'Локации',
-      'Канон',
-      'Линии истории',
-      'Сцены',
-    ]);
-    expect(storyHubLayers.every((layer) => layer.icon !== undefined)).toBe(true);
   });
 });

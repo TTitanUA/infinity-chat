@@ -6,6 +6,7 @@ export { StoryEntityWikiScreen } from './StoryEntityWikiScreen';
 export { StoryDraftScreen } from './StoryDraftScreen';
 export { StoryGroupScreen } from './StoryGroupScreen';
 export { StoryLocationScreen } from './StoryLocationScreen';
+export { StoryMapScreen } from './StoryMapScreen';
 export { StoryParametersScreen } from './StoryParametersScreen';
 export { StoryProfileFieldCreateScreen } from './StoryProfileFieldCreateScreen';
 export { StoryProfileFieldsScreen } from './StoryProfileFieldsScreen';

@@ -91,32 +91,6 @@
   color: #86efac;
 }
 
-.mapGroup[data-layer='canon'] {
-  border-color: color-mix(in srgb, #eab308 38%, var(--color-border));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, #ca8a04 11%, transparent),
-    color-mix(in srgb, #854d0e 5%, transparent)
-  );
-}
-
-.mapGroup[data-layer='canon'] .mapGroupHeader span {
-  color: #fde68a;
-}
-
-.mapGroup[data-layer='scenes'] {
-  border-color: color-mix(in srgb, #f59e0b 38%, var(--color-border));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, #d97706 11%, transparent),
-    color-mix(in srgb, #d97706 5%, transparent)
-  );
-}
-
-.mapGroup[data-layer='scenes'] .mapGroupHeader span {
-  color: #fbbf24;
-}
-
 .mapNode {
   display: grid;
   min-width: 150px;
@@ -139,21 +113,11 @@
     transform 140ms ease;
 }
 
-.mapNode:hover,
-.mapNode[data-selected='true'] {
+.mapNode:hover {
   border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-border));
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--color-accent) 22%, transparent),
     0 18px 34px color-mix(in srgb, #000 24%, transparent);
-}
-
-.mapNode[data-active-layer='false'] {
-  opacity: 0.42;
-}
-
-.mapNode[data-active-layer='false']:hover {
-  opacity: 0.72;
-  transform: translateY(-1px);
 }
 
 .mapNode[data-tone='character'] {
@@ -164,21 +128,6 @@
 .mapNode[data-tone='location'] {
   border-color: color-mix(in srgb, #22c55e 54%, var(--color-border));
   background: color-mix(in srgb, #16a34a 12%, var(--color-surface) 94%);
-}
-
-.mapNode[data-tone='canon'] {
-  border-color: color-mix(in srgb, #eab308 56%, var(--color-border));
-  background: color-mix(in srgb, #ca8a04 12%, var(--color-surface) 94%);
-}
-
-.mapNode[data-tone='storyline'] {
-  border-color: color-mix(in srgb, #f472b6 56%, var(--color-border));
-  background: color-mix(in srgb, #be185d 12%, var(--color-surface) 94%);
-}
-
-.mapNode[data-tone='scene'] {
-  border-color: color-mix(in srgb, #f59e0b 58%, var(--color-border));
-  background: color-mix(in srgb, #d97706 13%, var(--color-surface) 94%);
 }
 
 .mapNode strong {
@@ -263,14 +212,3 @@
   color: #86efac;
 }
 
-.mapNode[data-tone='canon'] .nodeType {
-  color: #fde68a;
-}
-
-.mapNode[data-tone='storyline'] .nodeType {
-  color: #fbcfe8;
-}
-
-.mapNode[data-tone='scene'] .nodeType {
-  color: #fbbf24;
-}

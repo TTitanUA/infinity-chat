@@ -78,7 +78,12 @@ const storyCanvasNodeLayoutSchema = z
 
 export const storyCanvasLayoutSchema = z
   .object({
-    version: z.literal(1).default(1),
+    // v1 — фиксированные зоны (характеры/группы/локации/линии/канон/сцены), давали наложения нод
+    // и содержат снесённые зоны сцен/канона/линий; v2 — 3 зоны (characters/groups/locations) с
+    // авто-размером от контента (см. story-project-hub-flow-layout-model.ts). Схема принимает обе
+    // версии на вход (старые сохранённые лейауты не должны падать при чтении/валидации), но
+    // применяет к раскладке только v2 — applyStoryCanvasLayoutToFlowNodes игнорирует v1.
+    version: z.union([z.literal(1), z.literal(2)]).default(2),
     groups: z.array(storyCanvasGroupLayoutSchema).max(64).default([]),
     nodes: z.array(storyCanvasNodeLayoutSchema).max(2000).default([]),
   })

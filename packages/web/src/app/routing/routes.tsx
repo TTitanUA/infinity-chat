@@ -23,6 +23,7 @@ import {
   projectStoryProfileFieldCreatePath,
   projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
+  projectStoryRelationPath,
   projectStoryStorylinePath,
   routePaths,
 } from '@app/routing/routePaths';
@@ -44,6 +45,7 @@ import {
   StoryEntityWikiScreen,
   StoryGroupScreen,
   StoryLocationScreen,
+  StoryMapScreen,
   StoryParametersScreen,
   StoryProfileFieldCreateScreen,
   StoryProfileFieldsScreen,
@@ -103,6 +105,12 @@ const projectStoryDraftRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/draft',
   component: ProjectStoryDraftRouteScreen,
+});
+
+const projectStoryMapRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/map',
+  component: ProjectStoryMapRouteScreen,
 });
 
 const projectStoryMemoryRoute = createRoute({
@@ -359,6 +367,29 @@ function ProjectStoryDraftRouteScreen(): JSX.Element {
   }
 
   return <StoryDraftScreen onBackToProject={handleBackToProject} projectId={projectId} />;
+}
+
+function ProjectStoryMapRouteScreen(): JSX.Element {
+  const { projectId } = projectStoryMapRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+
+  function handleBackToProject(): void {
+    void navigate({ to: projectPath(projectId) });
+  }
+
+  function handleOpenRelation(relationId: string): void {
+    void navigate({ to: projectStoryRelationPath(projectId, relationId) });
+  }
+
+  return (
+    <StoryMapScreen
+      onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
+      onOpenRelation={handleOpenRelation}
+      projectId={projectId}
+    />
+  );
 }
 
 function ProjectStoryParametersRouteScreen(): JSX.Element {
@@ -793,6 +824,7 @@ export const routeTree = rootRoute.addChildren([
   newProjectRoute,
   projectRoute,
   projectStoryDraftRoute,
+  projectStoryMapRoute,
   projectStoryMemoryRoute,
   projectStoryParametersRoute,
   projectStoryProfileFieldCreateRoute,

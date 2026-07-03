@@ -1,10 +1,11 @@
 import type { Edge, Node, NodeChange } from '@xyflow/react';
 import type { StoryCanvasLayout } from '@shared/story-settings';
-import type {
-  StoryHubLayerId,
-  StoryMapEdge,
-  StoryMapGroup,
-  StoryMapNode,
+import {
+  getStoryMapZoneColumnCount,
+  type StoryHubLayerId,
+  type StoryMapEdge,
+  type StoryMapGroup,
+  type StoryMapNode,
 } from './story-project-hub-map-model';
 import {
   getStoryFlowGroupNodeSize,
@@ -49,7 +50,19 @@ export type StoryFlowEdgeLabel = {
 
 const noopStoryNodeSelect = (): void => {};
 
-export const storyFlowCanvasSize = {
+// Раскладка v2 (фидбек 2026-07-03): зоны — производная от контента, не фиксированные прямоугольники
+// v1. Три зоны (characters/groups/locations) в ряд слева направо, выровнены по верху; canon/
+// storylines/scenes с карты убраны вместе со сцен-нодами (см. story-project-hub-map-model.ts).
+const storyMapZonePadX = 70;
+const storyMapZoneColumnGap = 90; // шаг колонок 320 = nodeWidth(230) + colGap(90)
+const storyMapZoneRowGap = 64; // шаг рядов 146 = nodeHeight(82) + rowGap(64)
+const storyMapZoneHeaderPad = 82; // первая нода в зоне начинается на y=82 (место под заголовок зоны)
+const storyMapZonePadY = 40;
+const storyMapZoneGap = 320; // gap между зонами в ряду (было 260 в v1, юзер просил пошире)
+const storyMapOrigin = { x: 180, y: 120 } as const;
+// Запасной «пол» размера полотна — покрывает малые и средние карты без пересчёта; для карт с
+// большим количеством сущностей ниже вычисляется фактический bbox зон поверх этого минимума.
+const storyFlowCanvasMinSize = {
   height: 2800,
   width: 3200,
 } as const;
@@ -59,58 +72,68 @@ const storyFlowNodeSize = {
   width: 230,
 } as const;
 
-const storyMapGroups: readonly StoryMapGroup[] = [
-  {
+const storyMapZoneOrder = ['characters', 'groups', 'locations'] as const satisfies readonly StoryHubLayerId[];
+
+const storyMapZoneContent: Record<
+  (typeof storyMapZoneOrder)[number],
+  { readonly id: string; readonly summary: string; readonly title: string }
+> = {
+  characters: {
     id: 'characters-zone',
-    layerId: 'characters',
-    position: { x: 1160, y: 520 },
-    size: { height: 540, width: 720 },
     summary: 'Действующие лица истории.',
     title: 'Персонажи',
   },
-  {
+  groups: {
     id: 'groups-zone',
-    layerId: 'groups',
-    position: { x: 180, y: 520 },
-    size: { height: 420, width: 720 },
     summary: 'Семьи, компании, клубы и институции.',
     title: 'Группы',
   },
-  {
+  locations: {
     id: 'locations-zone',
-    layerId: 'locations',
-    position: { x: 2140, y: 520 },
-    size: { height: 590, width: 720 },
     summary: 'Места, маршруты и точки событий.',
     title: 'Локации',
   },
-  {
-    id: 'storylines-zone',
-    layerId: 'storylines',
-    position: { x: 1160, y: 1240 },
-    size: { height: 360, width: 720 },
-    summary: 'Конфликты, тайны и эмоциональные арки.',
-    title: 'Линии',
-  },
-  {
-    id: 'canon-zone',
-    layerId: 'canon',
-    position: { x: 180, y: -260 },
-    size: { height: 240, width: 1320 },
-    summary: 'Принятые факты и ограничения истории.',
-    title: 'Канон',
-  },
-  {
-    id: 'scenes-zone',
-    layerId: 'scenes',
-    position: { x: 360, y: 1560 },
-    size: { height: 285, width: 1160 },
-    summary: 'Будущие сцены истории.',
-    title: 'Сцены',
-  },
-] as const;
-const storyMapGroupColumnGap = 260;
-const storyMapGroupRowGap = 260;
+};
+
+// Размер зоны — прямая функция числа нод (без опоры на уже размещённые ноды): та же лестница
+// колонок, что и позиционирование нод в story-project-hub-map-model.ts.
+function getStoryMapZoneSize(nodeCount: number): StoryMapGroup['size'] {
+  const cols = getStoryMapZoneColumnCount(Math.max(nodeCount, 1));
+  const rows = Math.ceil(Math.max(nodeCount, 1) / cols);
+
+  return {
+    height:
+      storyMapZoneHeaderPad +
+      rows * storyFlowNodeSize.height +
+      (rows - 1) * storyMapZoneRowGap +
+      storyMapZonePadY,
+    width:
+      2 * storyMapZonePadX +
+      cols * storyFlowNodeSize.width +
+      (cols - 1) * storyMapZoneColumnGap,
+  };
+}
+
+// storyFlowCanvasSize — исторически была константой; теперь вычисляется от фактического bbox зон
+// (с запасом), но не меньше storyFlowCanvasMinSize — малые/средние карты не пересчитываются.
+export function computeStoryFlowCanvasSize(groups: readonly StoryMapGroup[]): {
+  readonly height: number;
+  readonly width: number;
+} {
+  const bounds = groups.reduce(
+    (acc, group) => ({
+      height: Math.max(acc.height, group.position.y + group.size.height),
+      width: Math.max(acc.width, group.position.x + group.size.width),
+    }),
+    { height: 0, width: 0 },
+  );
+  const canvasPadding = 400;
+
+  return {
+    height: Math.max(storyFlowCanvasMinSize.height, bounds.height + canvasPadding),
+    width: Math.max(storyFlowCanvasMinSize.width, bounds.width + canvasPadding),
+  };
+}
 
 export function createFlowEdgeLabels({
   edges,
@@ -170,14 +193,15 @@ export function createInitialStoryFlowNodes(
 ): StoryFlowNode[] {
   const groupLayouts = createStoryMapGroupLayouts(mapNodes);
   const groupNodes = groupLayouts.map((group): StoryFlowGroupNode => {
-    const minSize = getStoryMapGroupMinSize(group.layerId, mapNodes);
-
+    // Начальный minSize = сам вычисленный размер зоны (та же формула от nodeCount) — «минимум =
+    // вычисленный размер от контента» (ТЗ). Ручное уменьшение (NodeResizer) дальше ограничивает
+    // enforceStoryFlowGroupMinSizes/updateStoryFlowNodeData через getStoryFlowGroupMinSizeFromLayout.
     return {
       id: group.id,
       data: {
         ...group,
         isActiveLayer: false,
-        minSize,
+        minSize: group.size,
         size: group.size,
       },
       focusable: false,
@@ -225,7 +249,11 @@ export function applyStoryCanvasLayoutToFlowNodes(
   nodes: StoryFlowNode[],
   canvasLayout?: StoryCanvasLayout,
 ): StoryFlowNode[] {
-  if (!canvasLayout) {
+  // v1 хранил фиксированные зоны (characters/groups/locations/storylines/canon/scenes) — те давали
+  // наложения нод и содержат позиции/размеры зон, снесённых вместе со сцен-/канон-/линия-нодами.
+  // Применять их к раскладке v2 бессмысленно (id зон не совпадают, кроме трёх общих), поэтому
+  // старые проекты просто получают чистую v2-раскладку — первое же перетаскивание сохранит version:2.
+  if (!canvasLayout || canvasLayout.version !== 2) {
     return nodes;
   }
 
@@ -275,7 +303,7 @@ export function createStoryCanvasLayoutFromFlowNodes(
   nodes: readonly StoryFlowNode[],
 ): StoryCanvasLayout {
   return {
-    version: 1,
+    version: 2,
     groups: nodes.filter(isStoryFlowGroupNode).map((node) => ({
       id: node.id,
       position: normalizeStoryCanvasPosition(node.position),
@@ -373,108 +401,46 @@ function normalizeStoryCanvasSize(size: {
   };
 }
 
+// Раскладка v2: три зоны (characters/groups/locations) в ряд слева направо, выровнены по верху,
+// gap между зонами storyMapZoneGap. Каждая зона размерена под своё фактическое число нод —
+// наложений быть не может, потому что высота/ширина зоны считается от того же nodeCount, что и
+// число колонок для позиционирования нод внутри неё (getStoryMapZoneColumnCount).
 export function createStoryMapGroupLayouts(
   mapNodes: readonly StoryMapNode[],
 ): readonly StoryMapGroup[] {
-  const sizedGroups = storyMapGroups.map((group): StoryMapGroup => {
-    const minSize = getStoryMapGroupMinSize(group.layerId, mapNodes);
+  let cursorX = storyMapOrigin.x;
 
-    return {
-      ...group,
-      size: {
-        height: Math.max(group.size.height, minSize.height),
-        width: Math.max(group.size.width, minSize.width),
-      },
+  return storyMapZoneOrder.map((layerId): StoryMapGroup => {
+    const nodeCount = mapNodes.filter((node) => node.layerId === layerId).length;
+    const size = getStoryMapZoneSize(nodeCount);
+    const content = storyMapZoneContent[layerId];
+    const group: StoryMapGroup = {
+      id: content.id,
+      layerId,
+      position: { x: cursorX, y: storyMapOrigin.y },
+      size,
+      summary: content.summary,
+      title: content.title,
     };
-  });
-  const rawGroupsGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'groups');
-  const rawCharactersGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'characters');
-  const rawLocationsGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'locations');
-  const rawStorylinesGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'storylines');
-  const groupsGroup = rawGroupsGroup;
-  const charactersGroup = {
-    ...rawCharactersGroup,
-    position: {
-      ...rawCharactersGroup.position,
-      x: Math.max(
-        rawCharactersGroup.position.x,
-        groupsGroup.position.x + groupsGroup.size.width + storyMapGroupColumnGap,
-      ),
-      y: groupsGroup.position.y,
-    },
-  };
-  const locationsGroup = {
-    ...rawLocationsGroup,
-    position: {
-      ...rawLocationsGroup.position,
-      x: Math.max(
-        rawLocationsGroup.position.x,
-        charactersGroup.position.x + charactersGroup.size.width + storyMapGroupColumnGap,
-      ),
-      y: groupsGroup.position.y,
-    },
-  };
-  const lowerGroupY =
-    Math.max(
-      groupsGroup.position.y + groupsGroup.size.height,
-      charactersGroup.position.y + charactersGroup.size.height,
-      locationsGroup.position.y + locationsGroup.size.height,
-    ) + storyMapGroupRowGap;
-  const storylinesGroup = {
-    ...rawStorylinesGroup,
-    position: {
-      ...rawStorylinesGroup.position,
-      x: charactersGroup.position.x,
-      y: Math.max(rawStorylinesGroup.position.y, lowerGroupY),
-    },
-  };
-  const scenesGroupY =
-    Math.max(
-      storylinesGroup.position.y + storylinesGroup.size.height,
-      getStoryMapGroupLayoutByLayerId(sizedGroups, 'scenes').position.y,
-    ) + storyMapGroupRowGap;
 
-  return sizedGroups.map((group): StoryMapGroup => {
-    if (group.layerId === 'groups') {
-      return groupsGroup;
-    }
-
-    if (group.layerId === 'characters') {
-      return charactersGroup;
-    }
-
-    if (group.layerId === 'locations') {
-      return locationsGroup;
-    }
-
-    if (group.layerId === 'storylines') {
-      return storylinesGroup;
-    }
-
-    if (group.layerId === 'scenes') {
-      return {
-        ...group,
-        position: {
-          ...group.position,
-          y: Math.max(group.position.y, scenesGroupY),
-        },
-      };
-    }
+    cursorX += size.width + storyMapZoneGap;
 
     return group;
   });
 }
 
+// «Просто карта» (StoryMapScreen) больше не различает активный/неактивный слой — раньше
+// activeLayerId управлял приглушением нод чужого слоя и видимостью resize-хендлов зоны при
+// навигации по слоям через layerRail; теперь слоёв-как-режима-навигации нет, все зоны/ноды
+// одинаково «активны» (isActiveLayer=true всегда, resize доступен на любой зоне, ноды не тускнеют).
+// isSelected тоже всегда false — клик по ноде сразу ведёт на вики (onSelect), не открывает
+// промежуточный quick-view с подсветкой выбора.
 export function updateStoryFlowNodeData({
-  activeLayerId,
   handleNodeSelect,
   nodes,
-  selectedNodeId,
 }: {
-  readonly activeLayerId: StoryHubLayerId;
   readonly handleNodeSelect: (nodeId: string) => void;
   readonly nodes: readonly StoryFlowNode[];
-  readonly selectedNodeId: string | null;
 }): StoryFlowNode[] {
   return nodes.map((node): StoryFlowNode => {
     if (isStoryFlowGroupNode(node)) {
@@ -492,7 +458,7 @@ export function updateStoryFlowNodeData({
         ...node,
         data: {
           ...node.data,
-          isActiveLayer: activeLayerId === node.data.layerId,
+          isActiveLayer: true,
           minSize,
           position: node.position,
           size,
@@ -511,46 +477,29 @@ export function updateStoryFlowNodeData({
       ...node,
       data: {
         ...node.data,
-        isActiveLayer: activeLayerId === node.data.layerId,
-        isSelected: selectedNodeId === node.id,
+        isActiveLayer: true,
+        isSelected: false,
         onSelect: handleNodeSelect,
         position: node.position,
       },
-      zIndex: activeLayerId === node.data.layerId ? 2 : 1,
+      zIndex: 1,
     };
   });
 }
 
-function getStoryMapGroupByLayerId(layerId: StoryHubLayerId): StoryMapGroup {
-  return storyMapGroups.find((group) => group.layerId === layerId) ?? storyMapGroups[0]!;
+// storyMapZoneOrder — единственные id зон в раскладке v2, поэтому «зона по layerId» — простой
+// поиск по контенту, без отдельного каталога позиций (тот считается в createStoryMapGroupLayouts).
+function getStoryMapGroupIdByLayerId(layerId: StoryHubLayerId): string {
+  return storyMapZoneContent[layerId as keyof typeof storyMapZoneContent]?.id ?? layerId;
 }
 
-function getStoryMapGroupLayoutByLayerId(
-  groups: readonly StoryMapGroup[],
-  layerId: StoryHubLayerId,
-): StoryMapGroup {
-  return groups.find((group) => group.layerId === layerId) ?? getStoryMapGroupByLayerId(layerId);
+function getStoryMapGroupByLayerId(layerId: StoryHubLayerId): { readonly id: string } {
+  return { id: getStoryMapGroupIdByLayerId(layerId) };
 }
 
-function getStoryMapGroupMinSize(
-  layerId: StoryHubLayerId,
-  mapNodes: readonly StoryMapNode[],
-): StoryMapGroup['size'] {
-  const groupNodes = mapNodes.filter((node) => node.layerId === layerId);
-  const contentBounds = groupNodes.reduce(
-    (bounds, node) => ({
-      height: Math.max(bounds.height, node.position.y + storyFlowNodeSize.height),
-      width: Math.max(bounds.width, node.position.x + storyFlowNodeSize.width),
-    }),
-    { height: 0, width: 0 },
-  );
-
-  return {
-    height: Math.max(220, contentBounds.height + 74),
-    width: Math.max(420, contentBounds.width + 82),
-  };
-}
-
+// Минимум зоны = максимум из (а) формулы «размер под фактическое число нод слоя» — покрывает
+// обычный случай без ручного вмешательства, и (б) bbox реально размещённых нод — подстраховка на
+// случай, если пользователь перетащил ноду ближе к краю зоны, чем предполагала формула позиции.
 function getStoryFlowGroupMinSizeFromLayout({
   layerId,
   nodes,
@@ -558,23 +507,19 @@ function getStoryFlowGroupMinSizeFromLayout({
   readonly layerId: StoryHubLayerId;
   readonly nodes: readonly StoryFlowNode[];
 }): StoryMapGroup['size'] {
-  const contentBounds = nodes.filter(isStoryFlowMapNode).reduce(
-    (bounds, node) => {
-      if (node.data.layerId !== layerId) {
-        return bounds;
-      }
-
-      return {
-        height: Math.max(bounds.height, node.position.y + storyFlowNodeSize.height),
-        width: Math.max(bounds.width, node.position.x + storyFlowNodeSize.width),
-      };
-    },
+  const layerNodes = nodes.filter(isStoryFlowMapNode).filter((node) => node.data.layerId === layerId);
+  const contentBounds = layerNodes.reduce(
+    (bounds, node) => ({
+      height: Math.max(bounds.height, node.position.y + storyFlowNodeSize.height),
+      width: Math.max(bounds.width, node.position.x + storyFlowNodeSize.width),
+    }),
     { height: 0, width: 0 },
   );
+  const formulaSize = getStoryMapZoneSize(layerNodes.length);
 
   return {
-    height: Math.max(220, contentBounds.height + 74),
-    width: Math.max(420, contentBounds.width + 82),
+    height: Math.max(formulaSize.height, contentBounds.height + storyMapZonePadY),
+    width: Math.max(formulaSize.width, contentBounds.width + storyMapZonePadX),
   };
 }
 

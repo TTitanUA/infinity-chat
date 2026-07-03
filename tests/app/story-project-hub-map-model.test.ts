@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { NodeChange } from '@xyflow/react';
 import type { IpcResponse } from '@shared/ipc';
 import {
-  createDefaultStoryEntityLabel,
-  createDefaultStorySceneTitle,
   createInitialStoryFlowNodes,
   createStoryCanvasLayoutFromFlowNodes,
   createStoryLayerFocusViewport,
@@ -13,17 +11,8 @@ import {
   updateStoryFlowNodeData,
 } from '@features/story/story-project-hub-map-model';
 
-type StorySetup = NonNullable<IpcResponse<'projects:get'>>['storySetup'];
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
-type StoryHubSession = IpcResponse<'sessions:list'>[number];
-
-const storySetup = (overrides: Partial<NonNullable<StorySetup>> = {}): NonNullable<StorySetup> => ({
-  draftMarkdown: '# Завязка\nНика приезжает в дом у маяка.',
-  setupPhase: 'drafting',
-  templateId: 'slice-of-life',
-  ...overrides,
-});
 
 const storyEntity = (overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity => ({
   attributes: {},
@@ -55,27 +44,6 @@ const storyRelation = (overrides: Partial<StoryCodexRelation> = {}): StoryCodexR
   ...overrides,
 });
 
-const storySession = (overrides: Partial<StoryHubSession> = {}): StoryHubSession => ({
-  archivedAt: null,
-  createdAt: '2026-05-18T08:00:00.000Z',
-  id: 'session-1',
-  projectId: 'project-1',
-  settings: {
-    story: {
-      sessionKind: 'scene',
-      phase: 'draft',
-      sceneSetup: {
-        location: 'Дом у маяка',
-        openingSituation: 'Ника впервые слышит стук за стеной.',
-      },
-    },
-  },
-  summary: null,
-  title: 'Сцена 1',
-  updatedAt: '2026-05-18T08:00:00.000Z',
-  ...overrides,
-});
-
 describe('story-project-hub-map-model', () => {
   it('creates story map nodes and active relation edges from real Story data', () => {
     const nodes = createStoryMapNodes({
@@ -88,8 +56,6 @@ describe('story-project-hub-map-model', () => {
           summary: 'Ключевая локация летних каникул.',
         }),
       ],
-      sessions: [storySession()],
-      storySetup: storySetup(),
     });
     const edges = createStoryMapEdges({
       nodes,
@@ -105,7 +71,6 @@ describe('story-project-hub-map-model', () => {
     expect(nodes.map((node) => [node.id, node.layerId, node.tone])).toEqual([
       ['character-nika', 'characters', 'character'],
       ['location-lighthouse-house', 'locations', 'location'],
-      ['session-1', 'scenes', 'scene'],
     ]);
     expect(edges).toEqual([
       {
@@ -118,14 +83,30 @@ describe('story-project-hub-map-model', () => {
     ]);
   });
 
-  it('applies saved canvas layout, updates active data, and serializes rounded layout', () => {
+  it('keeps rule/quest entities off the map (canon/storylines are not carded)', () => {
     const nodes = createStoryMapNodes({
-      entities: [storyEntity()],
-      sessions: [],
-      storySetup: storySetup(),
+      entities: [
+        storyEntity(),
+        storyEntity({
+          id: 'rule-memory',
+          kindId: 'rule',
+          label: 'Правило памяти',
+        }),
+        storyEntity({
+          id: 'storyline-siblings',
+          kindId: 'quest',
+          label: 'Примирение брата и сестры',
+        }),
+      ],
     });
+
+    expect(nodes.map((node) => node.id)).toEqual(['character-nika']);
+  });
+
+  it('applies saved canvas layout, updates active data, and serializes rounded layout', () => {
+    const nodes = createStoryMapNodes({ entities: [storyEntity()] });
     const flowNodes = createInitialStoryFlowNodes(nodes, {
-      version: 1,
+      version: 2,
       groups: [
         {
           id: 'characters-zone',
@@ -141,10 +122,8 @@ describe('story-project-hub-map-model', () => {
       ],
     });
     const updatedNodes = updateStoryFlowNodeData({
-      activeLayerId: 'characters',
       handleNodeSelect: () => undefined,
       nodes: flowNodes,
-      selectedNodeId: 'character-nika',
     });
     const characterGroup = updatedNodes.find((node) => node.id === 'characters-zone');
     const characterNode = updatedNodes.find((node) => node.id === 'character-nika');
@@ -157,9 +136,10 @@ describe('story-project-hub-map-model', () => {
     });
     expect(characterNode?.data).toMatchObject({
       isActiveLayer: true,
-      isSelected: true,
+      isSelected: false,
       position: { x: 180.111, y: 140.222 },
     });
+    expect(serialized.version).toBe(2);
     expect(serialized.groups.find((group) => group.id === 'characters-zone')).toMatchObject({
       position: { x: 420.12, y: 640.46 },
       size: { height: 620.99, width: 860.65 },
@@ -171,13 +151,7 @@ describe('story-project-hub-map-model', () => {
   });
 
   it('derives layer focus viewport and persistence signals', () => {
-    const nodes = createInitialStoryFlowNodes(
-      createStoryMapNodes({
-        entities: [storyEntity()],
-        sessions: [],
-        storySetup: storySetup(),
-      }),
-    );
+    const nodes = createInitialStoryFlowNodes(createStoryMapNodes({ entities: [storyEntity()] }));
     const groupNode = nodes.find((node) => node.id === 'characters-zone');
 
     expect(groupNode?.type).toBe('storyGroup');
@@ -195,20 +169,5 @@ describe('story-project-hub-map-model', () => {
     expect(
       shouldPersistStoryFlowNodeChanges([{ id: 'character-nika', selected: true, type: 'select' }]),
     ).toBe(false);
-  });
-
-  it('creates stable default labels for scenes and new entities', () => {
-    expect(createDefaultStorySceneTitle([storySession()])).toBe('Сцена 2');
-    expect(
-      createDefaultStoryEntityLabel('faction', [
-        storyEntity({ id: 'group-1', kindId: 'faction', label: 'Группа 1' }),
-        storyEntity({ id: 'group-2', kindId: 'faction', label: 'Группа 2' }),
-      ]),
-    ).toBe('Группа 3');
-    expect(
-      createDefaultStoryEntityLabel('character', [
-        storyEntity({ id: 'character-new', label: 'Новый персонаж' }),
-      ]),
-    ).toBe('Новый персонаж 2');
   });
 });

@@ -7,6 +7,9 @@ export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 export type StoryHubSession = IpcResponse<'sessions:list'>[number];
 
+// Дашборд (счётчики карточки «Мир», чек-лист) по-прежнему считает по всем 5 доменным категориям
+// кодекса, включая канон/линии/сцены — только карта (StoryMapScreen) сузилась до character/faction/
+// location (виды, между которыми бывают relations).
 export type StoryHubLayerId =
   | 'canon'
   | 'characters'
@@ -14,10 +17,6 @@ export type StoryHubLayerId =
   | 'locations'
   | 'scenes'
   | 'storylines';
-export type StoryLayerProfileKindId = Extract<
-  StoryCodexEntity['kindId'],
-  'character' | 'faction' | 'location' | 'quest' | 'rule'
->;
 
 export type StoryMapNode = {
   readonly detail: string;
@@ -59,6 +58,7 @@ export type StoryMapEdge = {
 
 export {
   applyStoryCanvasLayoutToFlowNodes,
+  computeStoryFlowCanvasSize,
   createFlowEdgeLabels,
   createInitialStoryFlowNodes,
   createStoryCanvasLayoutFromFlowNodes,
@@ -68,7 +68,6 @@ export {
   isStoryFlowGroupNode,
   isStoryFlowMapNode,
   shouldPersistStoryFlowNodeChanges,
-  storyFlowCanvasSize,
   updateStoryFlowNodeData,
 } from './story-project-hub-flow-layout-model';
 export type {
@@ -82,26 +81,41 @@ export type {
   StoryFlowNodeData,
 } from './story-project-hub-flow-layout-model';
 
+// Виды сущностей, между которыми на карте бывают relations (фидбек 2026-07-03: карта — «просто
+// карта для сущностей, у которых могут быть связи», без канона/линий/сцен).
+const STORY_MAP_ENTITY_KIND_IDS: ReadonlySet<StoryCodexEntity['kindId']> = new Set([
+  'character',
+  'faction',
+  'location',
+]);
+
 export function createStoryMapNodes({
   entities,
-  sessions,
 }: {
   readonly entities: readonly StoryCodexEntity[];
-  readonly sessions: readonly StoryHubSession[];
-  readonly storySetup: StorySetup;
 }): readonly StoryMapNode[] {
-  const layerIndexes = new Map<StoryHubLayerId, number>();
-  const entityNodes = entities.map((entity) => createEntityStoryMapNode(entity, layerIndexes));
-  const sceneNodes = sessions
-    .filter(isStorySceneSession)
-    .map((session) => createSceneStoryMapNode(session, layerIndexes));
+  const mapEntities = entities.filter((entity) => STORY_MAP_ENTITY_KIND_IDS.has(entity.kindId));
+  // Число колонок зоны зависит от итогового количества нод в ней, поэтому сначала считаем размер
+  // каждой зоны по всем сущностям, а уже потом раздаём позиции по индексу внутри зоны.
+  const layerSizes = new Map<StoryHubLayerId, number>();
 
-  return [...entityNodes, ...sceneNodes];
+  for (const entity of mapEntities) {
+    const layerId = getStoryEntityLayerId(entity.kindId);
+
+    layerSizes.set(layerId, (layerSizes.get(layerId) ?? 0) + 1);
+  }
+
+  const layerIndexes = new Map<StoryHubLayerId, number>();
+
+  return mapEntities.map((entity) =>
+    createEntityStoryMapNode(entity, layerIndexes, layerSizes),
+  );
 }
 
 function createEntityStoryMapNode(
   entity: StoryCodexEntity,
   layerIndexes: Map<StoryHubLayerId, number>,
+  layerSizes: ReadonlyMap<StoryHubLayerId, number>,
 ): StoryMapNode {
   const layerId = getStoryEntityLayerId(entity.kindId);
   const attributes = toRecord(entity.attributes);
@@ -150,43 +164,11 @@ function createEntityStoryMapNode(
     id: entity.id,
     layerId,
     openLabel: getStoryEntityOpenLabel(entity.kindId),
-    position: takeStoryMapNodePosition(layerId, layerIndexes),
+    position: takeStoryMapNodePosition(layerId, layerIndexes, layerSizes),
     summary: truncateStoryMapText(summary, 120),
     title: entity.label,
     tone: getStoryEntityTone(entity.kindId),
     typeLabel: getStoryEntityTypeLabel(entity.kindId),
-  };
-}
-
-function createSceneStoryMapNode(
-  session: StoryHubSession,
-  layerIndexes: Map<StoryHubLayerId, number>,
-): StoryMapNode {
-  const storySettings = toRecord(toRecord(session.settings).story);
-  const sceneSetup = toRecord(storySettings.sceneSetup);
-  const openingSituation = getRecordString(sceneSetup, 'openingSituation');
-  const location = getRecordString(sceneSetup, 'location');
-  const phase = getRecordString(storySettings, 'phase') || 'draft';
-  const summary =
-    normalizeInlineText(openingSituation) ||
-    (phase === 'draft' ? 'Подготовка сцены еще не заполнена.' : 'Сцена готова к игре.');
-  const details = [
-    location ? `Место: ${location}.` : '',
-    openingSituation || 'Стартовая ситуация пока не задана.',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  return {
-    detail: details,
-    id: session.id,
-    layerId: 'scenes',
-    openLabel: 'Открыть сцену',
-    position: takeStoryMapNodePosition('scenes', layerIndexes),
-    summary: truncateStoryMapText(summary, 120),
-    title: session.title,
-    tone: 'scene',
-    typeLabel: 'сцена',
   };
 }
 
@@ -218,15 +200,29 @@ export function createStoryMapEdges({
 function takeStoryMapNodePosition(
   layerId: StoryHubLayerId,
   layerIndexes: Map<StoryHubLayerId, number>,
+  layerSizes: ReadonlyMap<StoryHubLayerId, number>,
 ): StoryMapNode['position'] {
   const index = layerIndexes.get(layerId) ?? 0;
   layerIndexes.set(layerId, index + 1);
 
-  return createStoryMapNodePosition(index);
+  return createStoryMapNodePosition(index, getStoryMapZoneColumnCount(layerSizes.get(layerId) ?? 1));
 }
 
-function createStoryMapNodePosition(index: number): StoryMapNode['position'] {
-  const columns = 2;
+// Раскладка v2: число колонок растёт со скоплением нод в зоне, чтобы зона не тянулась вниз
+// бесконечной узкой полосой. Пороги согласованы с getStoryMapZoneSize (та же лестница колонок).
+export function getStoryMapZoneColumnCount(nodeCount: number): number {
+  if (nodeCount <= 4) {
+    return 2;
+  }
+
+  if (nodeCount <= 12) {
+    return 3;
+  }
+
+  return 4;
+}
+
+function createStoryMapNodePosition(index: number, columns: number): StoryMapNode['position'] {
   const column = index % columns;
   const row = Math.floor(index / columns);
 
@@ -236,7 +232,9 @@ function createStoryMapNodePosition(index: number): StoryMapNode['position'] {
   };
 }
 
-function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLayerId {
+// Экспортируется для дашборда: layerStats карточки «Мир» считает сущности по тем же 5 доменным
+// категориям без прогона через StoryMapNode (карта теперь строит ноды только для 3 из них).
+export function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLayerId {
   if (kindId === 'character') {
     return 'characters';
   }
@@ -258,127 +256,6 @@ function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLaye
   }
 
   return 'canon';
-}
-
-export function getStoryLayerProfileKindId(
-  layerId: StoryHubLayerId,
-): StoryLayerProfileKindId | null {
-  if (layerId === 'characters') {
-    return 'character';
-  }
-
-  if (layerId === 'groups') {
-    return 'faction';
-  }
-
-  if (layerId === 'locations') {
-    return 'location';
-  }
-
-  if (layerId === 'canon') {
-    return 'rule';
-  }
-
-  if (layerId === 'storylines') {
-    return 'quest';
-  }
-
-  return null;
-}
-
-export function getStoryLayerProfileFieldsLabel(layerId: StoryHubLayerId): string {
-  switch (layerId) {
-    case 'characters':
-      return 'Настроить поля персонажей';
-    case 'groups':
-      return 'Настроить поля групп';
-    case 'locations':
-      return 'Настроить поля локаций';
-    case 'canon':
-      return 'Настроить поля канона';
-    case 'storylines':
-      return 'Настроить поля линий истории';
-    default:
-      return 'Настроить поля слоя';
-  }
-}
-
-export function getStoryLayerCreateEntityLabel(layerId: StoryHubLayerId): string {
-  switch (layerId) {
-    case 'characters':
-      return 'Создать персонажа';
-    case 'groups':
-      return 'Создать группу';
-    case 'locations':
-      return 'Создать локацию';
-    case 'canon':
-      return 'Создать факт канона';
-    case 'storylines':
-      return 'Создать линию истории';
-    case 'scenes':
-      return 'Создать сцену';
-    default:
-      return 'Создать сущность';
-  }
-}
-
-export function createDefaultStorySceneTitle(sessions: readonly StoryHubSession[]): string {
-  const sceneCount = sessions.filter(isStorySceneSession).length;
-
-  return `Сцена ${sceneCount + 1}`;
-}
-
-function isStorySceneSession(session: StoryHubSession): boolean {
-  const settings = toRecord(session.settings);
-  const storySettings = toRecord(settings.story);
-
-  return getRecordString(storySettings, 'sessionKind') === 'scene';
-}
-
-export function createDefaultStoryEntityLabel(
-  kindId: StoryLayerProfileKindId,
-  entities: readonly StoryCodexEntity[],
-): string {
-  if (kindId === 'faction') {
-    const existingLabels = new Set(
-      entities
-        .filter((entity) => entity.kindId === kindId)
-        .map((entity) => normalizeComparableText(entity.label)),
-    );
-    let nextIndex = 1;
-
-    while (existingLabels.has(normalizeComparableText(`Группа ${nextIndex}`))) {
-      nextIndex += 1;
-    }
-
-    return `Группа ${nextIndex}`;
-  }
-
-  const baseLabel =
-    kindId === 'character'
-      ? 'Новый персонаж'
-      : kindId === 'rule'
-        ? 'Новый факт'
-        : kindId === 'quest'
-          ? 'Новая линия'
-          : 'Новая локация';
-  const existingLabels = new Set(
-    entities
-      .filter((entity) => entity.kindId === kindId)
-      .map((entity) => normalizeComparableText(entity.label)),
-  );
-
-  if (!existingLabels.has(normalizeComparableText(baseLabel))) {
-    return baseLabel;
-  }
-
-  let nextIndex = 2;
-
-  while (existingLabels.has(normalizeComparableText(`${baseLabel} ${nextIndex}`))) {
-    nextIndex += 1;
-  }
-
-  return `${baseLabel} ${nextIndex}`;
 }
 
 function getStoryEntityTone(kindId: StoryCodexEntity['kindId']): StoryMapNode['tone'] {
@@ -470,10 +347,6 @@ export function truncateStoryMapText(value: string, maxLength: number): string {
 
 export function normalizeInlineText(value: string): string {
   return value.trim().replace(/\s+/g, ' ');
-}
-
-export function normalizeComparableText(value: string): string {
-  return normalizeInlineText(value).toLocaleLowerCase('ru-RU');
 }
 
 export function getRecordString(record: Record<string, JsonValue>, key: string): string {

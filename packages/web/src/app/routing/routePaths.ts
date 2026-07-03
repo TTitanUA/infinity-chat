@@ -22,6 +22,10 @@ export function projectStoryDraftPath(projectId: string): string {
   return `/projects/${projectId}/story/draft`;
 }
 
+export function projectStoryMapPath(projectId: string): string {
+  return `/projects/${projectId}/story/map`;
+}
+
 export function projectStoryMemoryPath(projectId: string): string {
   return `/projects/${projectId}/story/memory`;
 }

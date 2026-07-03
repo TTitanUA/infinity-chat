@@ -128,15 +128,8 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-location-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-parameters-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-relation-screen-model.test.ts');
-    expect(storyTestSuites.app).toContain(
-      'tests/app/story-project-hub-manual-create-actions.test.ts',
-    );
-    expect(storyTestSuites.app).toContain(
-      'tests/app/story-project-hub-extraction-dialog-bindings.test.ts',
-    );
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-flow-renderers.test.tsx');
-    expect(storyTestSuites.app).toContain('tests/app/story-project-hub-canvas.test.tsx');
-    expect(storyTestSuites.app).toContain('tests/app/story-project-hub-overlays.test.tsx');
+    expect(storyTestSuites.app).toContain('tests/app/story-map-screen-ui.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-template-screen.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-player-role.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-model.test.ts');
