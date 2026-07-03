@@ -7,11 +7,9 @@ import {
   createStoryAssistantProviderSelectionPatch,
   createStoryAssistantTemperaturePatch,
   createStoryAssistantTopPPatch,
-  resolveStoryAssistantModelPill,
 } from '@features/story/story-assistant-model-settings';
 
 type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
-type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 
 const timestamp = '2026-06-08T15:30:00.000Z';
@@ -70,29 +68,6 @@ describe('story assistant model settings', () => {
     expect(createStoryAssistantModelSelectionPatch('')).toEqual({ chatModelId: null });
     expect(createStoryAssistantModelSelectionPatch('model-fast')).toEqual({
       chatModelId: 'model-fast',
-    });
-  });
-
-  it('resolves model pill labels for selected provider and model', () => {
-    expect(
-      resolveStoryAssistantModelPill({
-        models: [providerModel({ displayName: '', id: 'model-chat', name: 'Local Chat Name' })],
-        providers: [provider()],
-        settings: projectAiChatSettings(),
-      }),
-    ).toEqual({
-      ariaLabel: 'Текущая модель: Local Provider / Local Chat Name',
-      modelLabel: 'Local Chat Name',
-    });
-    expect(
-      resolveStoryAssistantModelPill({
-        models: [],
-        providers: [],
-        settings: projectAiChatSettings({ chatModelId: 'missing-model', providerId: null }),
-      }),
-    ).toEqual({
-      ariaLabel: 'Текущая модель: Модель',
-      modelLabel: 'Модель',
     });
   });
 
@@ -190,20 +165,6 @@ function providerModel(overrides: Partial<ProviderModel> = {}): ProviderModel {
     tokenizerProfile: {
       kind: 'estimated',
     },
-    updatedAt: timestamp,
-    ...overrides,
-  };
-}
-
-function provider(overrides: Partial<Provider> = {}): Provider {
-  return {
-    baseUrl: 'http://127.0.0.1:1234/v1',
-    createdAt: timestamp,
-    enabled: true,
-    id: 'provider-local',
-    kind: 'openai-compatible',
-    name: 'Local Provider',
-    settings: {},
     updatedAt: timestamp,
     ...overrides,
   };

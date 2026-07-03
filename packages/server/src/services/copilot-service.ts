@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
@@ -32,6 +33,9 @@ import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-pat
 import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
 import { runBeliefsExtractOperation } from '@main/story/copilot-operations/beliefs-extract';
 import { runParametersPatchOperation } from '@main/story/copilot-operations/parameters-patch';
+import { runScenePatchOperation } from '@main/story/copilot-operations/scene-patch';
+import { runProfileFieldCreateOperation } from '@main/story/copilot-operations/profile-field-create';
+import { runAttributeTemplateCreateOperation } from '@main/story/copilot-operations/attribute-template-create';
 import { recordCopilotTraceGraph } from '@main/story/copilot-trace';
 import type { StoryStageTrace } from '@main/story/story-llm-json';
 import { resolveStoryStageCall, type StoryStageCall } from '@main/story/story-stage-model-selection';
@@ -39,6 +43,7 @@ import type { StoryRuntimeJournal } from '@main/story/story-runtime-narrator-jou
 import { persistStoryTraceSafely } from '@main/story/story-runtime-narrator-trace';
 import type { StoryScenesService } from './story-scenes-service';
 import type { StoryCodexService } from './story-codex-service';
+import type { StoryAttributeLibraryService } from './story-attribute-library-service';
 import type { ProjectsService } from './projects-service';
 import { mapMessage } from './mappers';
 import {
@@ -49,13 +54,16 @@ import {
 } from '@shared/ipc';
 import {
   buildCopilotThreadSettings,
+  copilotAttributeTemplatePayloadSchema,
   copilotBeliefAuthorPayloadSchema,
   copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotParametersPatchPayloadSchema,
+  copilotProfileFieldCreatePayloadSchema,
   copilotProposalPayloadSchema,
   copilotProposalProvenanceSchema,
+  copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
   isCopilotThreadSession,
   type CopilotDispatcherDecision,
@@ -69,7 +77,11 @@ import {
   STORY_COPILOT_DISPATCHER_CHAT_KEY,
   STORY_COPILOT_EXECUTOR_CHAT_KEY,
 } from '@shared/story-stage-sampling';
-import { storySceneDraftPreparationInputSchema } from '@shared/story-scene-settings';
+import {
+  storyScenePreparationSchema,
+  storySceneDraftPreparationInputSchema,
+  type StorySceneActor,
+} from '@shared/story-scene-settings';
 import { storyCharacterAgentConfigSchema } from '@shared/story-character-agents';
 import {
   createDefaultStoryParameters,
@@ -117,6 +129,9 @@ export type CopilotServiceDependencies = {
   readonly storyCodex: StoryCodexService;
   readonly adapterRegistry: ProviderAdapterRegistry;
   readonly storyScenes: StoryScenesService;
+  // Ф7c: аппликатор attribute-template.create создаёт шаблон ТЕМ ЖЕ сервисным методом, что канал
+  // storyLibrary:createTemplate (дубль key уже проверяет сам сервис — RangeError).
+  readonly storyLibrary: StoryAttributeLibraryService;
   // Ф7a: аппликатор draft.patch сохраняет markdown ТЕМ ЖЕ сервисным методом, что канал
   // projects:updateStoryDraft (не сырой репозиторий — метод сам решает setupPhase/settingsVersion).
   readonly projects: ProjectsService;
@@ -126,8 +141,17 @@ export type CopilotServiceDependencies = {
 };
 
 export function createCopilotService(input: CopilotServiceDependencies): CopilotService {
-  const { repositories, storyCodex, adapterRegistry, storyScenes, projects, storyCanonSemanticRetriever, journal, traceMode } =
-    input;
+  const {
+    repositories,
+    storyCodex,
+    adapterRegistry,
+    storyScenes,
+    storyLibrary,
+    projects,
+    storyCanonSemanticRetriever,
+    journal,
+    traceMode,
+  } = input;
 
   return {
     async createThread(rawInput) {
@@ -250,7 +274,14 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
       }
 
       try {
-        const entityId = await applyPendingProposal(repositories, storyCodex, storyScenes, projects, row);
+        const entityId = await applyPendingProposal(
+          repositories,
+          storyCodex,
+          storyScenes,
+          storyLibrary,
+          projects,
+          row,
+        );
         const applied = await repositories.copilotProposals.updateStatus({
           id: row.id,
           status: 'accepted',
@@ -645,7 +676,19 @@ async function runCopilotOperation(
     return runBeliefsExtractOperation(ctx);
   }
 
-  return runParametersPatchOperation(ctx);
+  if (operation === 'parameters.patch') {
+    return runParametersPatchOperation(ctx);
+  }
+
+  if (operation === 'scene.patch') {
+    return runScenePatchOperation(ctx);
+  }
+
+  if (operation === 'profile-field.create') {
+    return runProfileFieldCreateOperation(ctx);
+  }
+
+  return runAttributeTemplateCreateOperation(ctx);
 }
 
 // История треда для промпта диспетчера/сводки закрытия: последние сообщения треда в
@@ -758,6 +801,7 @@ async function applyPendingProposal(
   repositories: Repositories,
   storyCodex: StoryCodexService,
   storyScenes: StoryScenesService,
+  storyLibrary: StoryAttributeLibraryService,
   projects: ProjectsService,
   row: CopilotProposalRow,
 ): Promise<string> {
@@ -785,6 +829,18 @@ async function applyPendingProposal(
 
   if (row.kind === 'parameters.patch') {
     return applyParametersPatchProposal(repositories, projects, row.project_id, payload);
+  }
+
+  if (row.kind === 'scene.patch') {
+    return applyScenePatchProposal(repositories, storyScenes, row.project_id, payload);
+  }
+
+  if (row.kind === 'profile-field.create') {
+    return applyProfileFieldCreateProposal(storyCodex, row.project_id, payload);
+  }
+
+  if (row.kind === 'attribute-template.create') {
+    return applyAttributeTemplateCreateProposal(storyLibrary, payload);
   }
 
   throw new RangeError(`Неизвестный тип предложения: ${row.kind}.`);
@@ -1067,6 +1123,170 @@ async function applyParametersPatchProposal(
   return updated.id;
 }
 
+// Ф7c: scene.patch применяется каналом storyScenes:updatePreparation, но тот канал ЗАМЕНЯЕТ
+// sceneSetup ЦЕЛИКОМ (полная перезапись, не мерж — см. story-scenes-service.ts updatePreparation),
+// поэтому здесь читается ТЕКУЩАЯ подготовка сцены НА МОМЕНТ apply (могла измениться с момента, когда
+// операция сформировала payload) и мержится с частичным патчем ДО вызова сервисного метода: скалярные
+// поля — замена, actors — мерж ПО entityId (патч-актёр обновляет существующего или добавляется,
+// поля актёра внутри — только заданные, массивы goals/conditions — замена целиком, как и у самого
+// патча). participants/locationEntityId/actors[].entityId валидируются как активные сущности ДО
+// записи — validatePreparationReferences сервиса это НЕ делает (проверяет только files/memoryItems),
+// поэтому битая ссылка иначе тихо долетела бы до сцены (см. applySceneProposeProposal — тот же паттерн
+// валидации для scene.propose).
+async function applyScenePatchProposal(
+  repositories: Repositories,
+  storyScenes: StoryScenesService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string> {
+  const patch = copilotScenePatchPayloadSchema.parse(rawPayload);
+  const session = await repositories.sessions.getSession(patch.sceneSessionId);
+
+  if (session === null || session.project_id !== projectId) {
+    throw new RangeError(`Сцена недоступна: ${patch.sceneSessionId}.`);
+  }
+
+  const settings = decodeJson<unknown>(session.settings_json);
+  const storySettings = isRecord(settings) && isRecord(settings.story) ? settings.story : {};
+  const currentPreparation = storyScenePreparationSchema.parse(storySettings.sceneSetup ?? {});
+
+  const participantEntityIds = patch.participantEntityIds ?? currentPreparation.participants;
+  const locationEntityId =
+    patch.locationEntityId === undefined ? currentPreparation.locationEntityId : patch.locationEntityId;
+  const mergedActors = mergeScenePatchActors(currentPreparation.actors, patch.actors);
+
+  await requireActiveScenePatchEntities(repositories, projectId, {
+    participantEntityIds,
+    locationEntityId,
+    actorEntityIds: mergedActors.map((actor) => actor.entityId),
+  });
+
+  const preparation = storySceneDraftPreparationInputSchema.parse({
+    ...currentPreparation,
+    ...(patch.location === undefined ? {} : { location: patch.location }),
+    locationEntityId,
+    participants: participantEntityIds,
+    ...(patch.openingSituation === undefined ? {} : { openingSituation: patch.openingSituation }),
+    ...(patch.possibleDevelopments === undefined
+      ? {}
+      : { possibleDevelopments: patch.possibleDevelopments }),
+    ...(patch.direction === undefined
+      ? {}
+      : { sceneDirection: { ...currentPreparation.sceneDirection, ...patch.direction } }),
+    actors: mergedActors,
+  });
+
+  const updated = await storyScenes.updatePreparation({
+    sessionId: patch.sceneSessionId,
+    preparation,
+  });
+
+  // title сцены живёт на самой session (колонка title), НЕ внутри sceneSetup/preparation —
+  // storySceneDraftPreparationInputSchema его не несёт. Обновляем ПОСЛЕ успешного updatePreparation
+  // (та же логика, что агент-секция ПОСЛЕ карточки в applyEntityPatchProposal): если updatePreparation
+  // упадёт на валидации, title не должен успеть смениться зря.
+  if (patch.title !== undefined) {
+    await repositories.sessions.updateSession({ id: patch.sceneSessionId, title: patch.title });
+  }
+
+  return updated.id;
+}
+
+// Мерж патча актёров с текущими ПО entityId: патч-актёр из payload обновляет существующего актёра
+// (только заданные поля патча меняются — незаданные остаются как в текущем состоянии) либо
+// добавляется новым, если entityId ещё не в списке. Порядок текущих актёров сохраняется, новые —
+// в конце (тот же порядок, в котором их прислал патч).
+function mergeScenePatchActors(
+  currentActors: readonly StorySceneActor[],
+  patchActors: NonNullable<z.output<typeof copilotScenePatchPayloadSchema>['actors']> | undefined,
+): StorySceneActor[] {
+  if (patchActors === undefined) {
+    return [...currentActors];
+  }
+
+  const merged = new Map(currentActors.map((actor) => [actor.entityId, actor] as const));
+
+  for (const actorPatch of patchActors) {
+    const current = merged.get(actorPatch.entityId);
+    const base: Partial<StorySceneActor> =
+      current ?? { entityId: actorPatch.entityId, controller: 'ai-personal' };
+
+    merged.set(actorPatch.entityId, {
+      ...base,
+      entityId: actorPatch.entityId,
+      controller: base.controller ?? 'ai-personal',
+      ...(actorPatch.roleLabel === undefined ? {} : { roleLabel: actorPatch.roleLabel }),
+      ...(actorPatch.instructions === undefined ? {} : { instructions: actorPatch.instructions }),
+      ...(actorPatch.goals === undefined ? {} : { goals: actorPatch.goals }),
+      ...(actorPatch.conditions === undefined ? {} : { conditions: actorPatch.conditions }),
+      ...(actorPatch.position === undefined ? {} : { position: { pose: actorPatch.position } }),
+    } as StorySceneActor);
+  }
+
+  return [...merged.values()];
+}
+
+// Валидация участников/локации/актёров как активных сущностей ДО записи (см. комментарий
+// applyScenePatchProposal выше — сервис updatePreparation этого не делает).
+async function requireActiveScenePatchEntities(
+  repositories: Repositories,
+  projectId: string,
+  refs: {
+    readonly participantEntityIds: readonly string[];
+    readonly locationEntityId: string | null;
+    readonly actorEntityIds: readonly string[];
+  },
+): Promise<void> {
+  const entities = await repositories.storyCodex.listEntities({ projectId, includeArchived: true });
+  const activeIds = new Set(entities.filter((entity) => entity.status === 'active').map((entity) => entity.id));
+
+  for (const participantEntityId of refs.participantEntityIds) {
+    if (!activeIds.has(participantEntityId)) {
+      throw new RangeError(`Участник сцены недоступен: ${participantEntityId}.`);
+    }
+  }
+
+  if (refs.locationEntityId !== null && !activeIds.has(refs.locationEntityId)) {
+    throw new RangeError(`Локация сцены недоступна: ${refs.locationEntityId}.`);
+  }
+
+  for (const actorEntityId of refs.actorEntityIds) {
+    if (!activeIds.has(actorEntityId)) {
+      throw new RangeError(`Актёр сцены недоступен: ${actorEntityId}.`);
+    }
+  }
+}
+
+// Ф7c: profile-field.create применяется ТЕМ ЖЕ сервисным методом, что канал
+// storyCodex:createProfileField — дубль key уже проверяет сам сервис (RangeError), поэтому здесь
+// НЕТ отдельной проверки уникальности. Возвращает id созданного поля профиля.
+async function applyProfileFieldCreateProposal(
+  storyCodex: StoryCodexService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string> {
+  const field = copilotProfileFieldCreatePayloadSchema.parse(rawPayload);
+
+  const created = await storyCodex.createProfileField({ projectId, ...field });
+
+  return created.id;
+}
+
+// Ф7c: attribute-template.create применяется ТЕМ ЖЕ сервисным методом, что канал
+// storyLibrary:createTemplate — дубль key уже проверяет сам сервис (RangeError). Библиотека
+// атрибутов ГЛОБАЛЬНАЯ (без project_id — см. @shared/story-attribute-library.ts), поэтому projectId
+// сюда не передаётся. Возвращает id созданного шаблона.
+async function applyAttributeTemplateCreateProposal(
+  storyLibrary: StoryAttributeLibraryService,
+  rawPayload: unknown,
+): Promise<string> {
+  const { template } = copilotAttributeTemplatePayloadSchema.parse(rawPayload);
+
+  const created = await storyLibrary.createTemplate(template);
+
+  return created.id;
+}
+
 // Копия узкого среза читателя параметров из copilot-operations/parameters-patch.ts (та же операция
 // читает settings_json.story.parameters ДО генерации патча) — здесь тот же путь нужен ПОСЛЕ, на
 // применении, чтобы смержить патч с актуальным состоянием проекта на момент apply (могло измениться
@@ -1223,6 +1443,24 @@ function describeProposalForSummary(proposal: CopilotProposalRow): string {
 
   if (proposal.kind === 'parameters.patch') {
     return 'параметры истории';
+  }
+
+  if (proposal.kind === 'scene.patch') {
+    const parsed = copilotScenePatchPayloadSchema.safeParse(payload);
+
+    return parsed.success ? `правка сцены ${parsed.data.sceneSessionId}` : 'правка сцены';
+  }
+
+  if (proposal.kind === 'profile-field.create') {
+    const parsed = copilotProfileFieldCreatePayloadSchema.safeParse(payload);
+
+    return parsed.success ? `поле профиля «${parsed.data.label}»` : 'поле профиля';
+  }
+
+  if (proposal.kind === 'attribute-template.create') {
+    const parsed = copilotAttributeTemplatePayloadSchema.safeParse(payload);
+
+    return parsed.success ? `шаблон атрибута «${parsed.data.template.label}»` : 'шаблон атрибута';
   }
 
   return proposal.kind;

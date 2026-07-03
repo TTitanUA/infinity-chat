@@ -329,7 +329,28 @@ per-`chat_key` с nullable-моделью (наследует проект) и s
 > per-карточка (мультипредложений на ход пока не бывает: диспетчер запускает одну
 > операцию); «Показать диффы» = строки изменений прямо в карточке.
 
-### Ф7 — Миграция ассистентов и снос (M/L) — Ф7a ✅ ВЫПОЛНЕНА (2026-07-03, live), Ф7b/Ф7c остаются
+### Ф7 — Миграция ассистентов и снос (M/L) — ✅ ВЫПОЛНЕНА ЦЕЛИКОМ (2026-07-03, live; a/b/c)
+
+> **Ф7b (`fd1ec860`):** parameters.patch (аппликатор читает АКТУАЛЬНЫЕ параметры на момент
+> apply и мержит: genreDynamics по-ключево, массивы заменой — канал заменяет целиком;
+> готча Zod: .partial() не отменяет .default()); снос character/group/location/parameters
+> drawer'ов + транзитивно осиротевшего proposal-UI (−8158 строк). Live Котелок: «тон
+> мрачнее, темп медленнее» → {pace, toneTags}, жанры пережили мерж.
+> **Ф7c:** снапшот += sceneDirectory + resolveCopilotSceneRef; операции scene.patch
+> (мерж подготовки на apply, актёры по entityId, title сцены — отдельным updateSession
+> ПОСЛЕ подготовки: он не в preparation — баг найден тестом исполнителя),
+> profile-field.create (storyCodex.createProfileField), attribute-template.create
+> (storyLibrary.createTemplate); финальный снос scene/scene-setup/profile-field/library
+> drawer'ов + StoryAssistantModelSettingsDialog (живой NumberSliderControl вынесен;
+> CSS-модуль переименован в story-assistant-chat.module.css — им живёт диалог стадий).
+> **ГЕЙТ ДОСТИГНУТ: grep «AssistantDrawer» в packages/web = 0.** Live Котелок: scene.patch
+> на «Тени Магистра» — Фенвик добавлен в участники, цели актёрам, опенинг и прежние
+> участники пережили мерж; сцена резолвнута по названию из инструкции.
+> Решение пользователя (2026-07-03): «строй операции» — мини-формам построен полный
+> паритет, ничего не упрощалось.
+> Попутно закрыт тестовый долг project-screen.test.tsx (не входит в story-сюиты):
+> 5 тестов мёртвых ассистентов удалены, 2 обновлены под Ф0c-каталог, 1 — под
+> privacy-by-default (4453e296). 74/74.
 
 > **Разбивка и карта:** `00plans/story-author-copilot-plan-f7-map.md` (`a4cbf9f8`).
 > **Ф7a (черновик):** операции `draft.patch` (СЫРОЙ полный markdown-выход, не JSON — большой

@@ -11,7 +11,6 @@ import {
   ScrollText,
   Settings,
   Trash2,
-  X,
 } from 'lucide-react';
 import type { StoryScenePreparationReadinessItem } from '@features/projects/story-scene-preparation-model';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
@@ -25,9 +24,8 @@ import {
   ModalHeader,
   StatusChip,
 } from '@shared/ui';
-import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
-import type { StorySceneScreenLoadStatus } from './story-scene-screen-content';
+import type { StorySceneForm, StorySceneScreenLoadStatus } from './story-scene-screen-content';
 import {
   describeScenePhase,
   isSceneReferenceSelected,
@@ -38,14 +36,8 @@ import type {
   StorySceneAgentClarityRow,
   StorySceneAgentClarityTone,
 } from './story-scene-agent-clarity-model';
-import type {
-  SceneProfileProposal,
-  SceneProfileProposalChange,
-  StorySceneForm,
-} from './story-scene-proposals';
 
 type StorySceneScreenHeaderProps = {
-  readonly assistantOpen: boolean;
   readonly deleteStatus: 'deleting' | 'error' | 'idle';
   readonly isEditable: boolean;
   // Чек-лист готовности (Ф2, тот же evaluateStoryScenePreparationReadiness, что и сайдбар) — кнопка
@@ -54,9 +46,11 @@ type StorySceneScreenHeaderProps = {
   // источник правды; этот проп лишь синхронизирует disabled-состояние с тем же результатом.
   readonly isReadyToStart: boolean;
   readonly loadStatus: StorySceneScreenLoadStatus;
-  readonly onAssistantToggle: () => void;
   readonly onBack: () => void;
   readonly onDelete: () => void;
+  // Ф7c: открывает панель соавтора (глобальный overlay в AppShell, см. useCopilotPanelController) —
+  // не локальный toggle-drawer, поэтому больше нет состояния assistantOpen/aria-expanded.
+  readonly onOpenCopilot: () => void;
   readonly onResetGenerated: () => void;
   readonly onSave: () => void;
   readonly onStart: () => void;
@@ -69,14 +63,13 @@ type StorySceneScreenHeaderProps = {
 };
 
 export function StorySceneScreenHeader({
-  assistantOpen,
   deleteStatus,
   isEditable,
   isReadyToStart,
   loadStatus,
-  onAssistantToggle,
   onBack,
   onDelete,
+  onOpenCopilot,
   onResetGenerated,
   onSave,
   onStart,
@@ -105,10 +98,9 @@ export function StorySceneScreenHeader({
           <ArrowLeft size={17} aria-hidden="true" />
         </IconButton>
         <IconButton
-          aria-expanded={assistantOpen}
           disabled={loadStatus !== 'loaded' || !isEditable}
-          label="AI ассистент"
-          onClick={onAssistantToggle}
+          label="Соавтор"
+          onClick={onOpenCopilot}
         >
           <Bot size={17} aria-hidden="true" />
         </IconButton>
@@ -484,138 +476,6 @@ export function SceneSummary({
           }
         />
       </dl>
-    </section>
-  );
-}
-
-export function SceneInlineProposal({
-  change,
-  onChangeStatus,
-}: {
-  readonly change: SceneProfileProposalChange;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-}): JSX.Element {
-  return (
-    <div className={proposalStyles.inlineProposal}>
-      <div>
-        <strong>AI предлагает</strong>
-        <p>{change.displayNextValue ?? change.nextValue ?? 'пусто'}</p>
-        {change.validationError ? (
-          <StatusChip dotLabel={change.validationError} role="alert" tone="warning">
-            {change.validationError}
-          </StatusChip>
-        ) : null}
-      </div>
-      <div className={proposalStyles.inlineProposalActions}>
-        <Button
-          aria-label={`Отклонить поле ${change.label}`}
-          onClick={() => onChangeStatus(change.id, false)}
-          type="button"
-          variant="ghost"
-        >
-          <X size={14} aria-hidden="true" />
-          Отклонить
-        </Button>
-        <Button
-          aria-label={`Принять поле ${change.label}`}
-          disabled={change.validationError !== undefined}
-          onClick={() => onChangeStatus(change.id, true)}
-          type="button"
-          variant="primary"
-        >
-          <Check size={14} aria-hidden="true" />
-          Принять
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function SceneProfileProposalPreview({
-  onAllChangesStatus,
-  onChangeStatus,
-  proposal,
-}: {
-  readonly onAllChangesStatus: (accepted: boolean) => void;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly proposal: SceneProfileProposal;
-}): JSX.Element {
-  const hasApplicableChanges = proposal.changes.some(
-    (change) => change.validationError === undefined,
-  );
-
-  return (
-    <section
-      aria-label="Предложенные правки сцены"
-      className={proposalStyles.proposal}
-      role="region"
-    >
-      <header className={proposalStyles.proposalHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.changes.length} полей ожидают решения</span>
-        </div>
-        <div className={proposalStyles.proposalActions}>
-          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить все
-          </Button>
-          <Button
-            disabled={!hasApplicableChanges}
-            onClick={() => onAllChangesStatus(true)}
-            type="button"
-            variant="primary"
-          >
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={proposalStyles.proposalList}>
-        {proposal.changes.map((change) => (
-          <article className={proposalStyles.proposalChange} key={change.id}>
-            <header>
-              <strong>{change.label}</strong>
-              <div className={proposalStyles.proposalActions}>
-                <Button
-                  aria-label={`Отклонить поле ${change.label}`}
-                  onClick={() => onChangeStatus(change.id, false)}
-                  type="button"
-                  variant="ghost"
-                >
-                  <X size={15} aria-hidden="true" />
-                  Отклонить
-                </Button>
-                <Button
-                  aria-label={`Принять поле ${change.label}`}
-                  disabled={change.validationError !== undefined}
-                  onClick={() => onChangeStatus(change.id, true)}
-                  type="button"
-                  variant="primary"
-                >
-                  <Check size={15} aria-hidden="true" />
-                  Принять
-                </Button>
-              </div>
-            </header>
-            <div className={proposalStyles.proposalDiff}>
-              <p className={proposalStyles.proposalBefore}>
-                <span>Было</span>
-                {change.displayPreviousValue ?? change.previousValue ?? 'пусто'}
-              </p>
-              <p className={proposalStyles.proposalAfter}>
-                <span>Стало</span>
-                {change.displayNextValue ?? change.nextValue ?? 'пусто'}
-              </p>
-            </div>
-            {change.validationError ? (
-              <StatusChip dotLabel={change.validationError} role="alert" tone="warning">
-                {change.validationError}
-              </StatusChip>
-            ) : null}
-          </article>
-        ))}
-      </div>
     </section>
   );
 }

@@ -15,6 +15,7 @@ import type { ProviderAdapter, ProviderAdapterRegistry, ProviderChatCompletionRe
 import { createCopilotService } from '@main/services/copilot-service';
 import type { StoryCodexService } from '@main/services/story-codex-service';
 import type { StoryScenesService } from '@main/services/story-scenes-service';
+import type { StoryAttributeLibraryService } from '@main/services/story-attribute-library-service';
 import type { ProjectsService } from '@main/services/projects-service';
 
 const timestamp = '2026-07-01T10:00:00.000Z';
@@ -597,12 +598,65 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
     }),
   );
 
+  // Ф7c: аппликатор profile-field.create вызывает ЭТОТ метод (тот же путь, что канал
+  // storyCodex:createProfileField) — минимально валидный мок, id стабильно предсказуем ключом поля.
+  const createProfileField = vi.fn(
+    async (input: { projectId: string; kindId: string; key: string; label: string }) => ({
+      id: `field-${input.key}`,
+      projectId: input.projectId,
+      kindId: input.kindId,
+      key: input.key,
+      label: input.label,
+      description: '',
+      fieldType: 'tag_list' as const,
+      valueFormat: 'compact_tags' as const,
+      storagePath: `attributes.${input.key}`,
+      isSystem: false,
+      isEnabled: true,
+      isRequired: false,
+      includeInContext: true,
+      genderScope: 'all' as const,
+      defaultVisibility: 'private' as const,
+      sortOrder: 10,
+      promptHint: '',
+      settings: {},
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }),
+  );
+
   return {
     updateEntity,
     createEntity,
     createRelation,
     authorCharacterBelief,
+    createProfileField,
   } as unknown as StoryCodexService;
+}
+
+// Ф7c: мок библиотеки атрибутов — аппликатор attribute-template.create вызывает ТОЛЬКО createTemplate.
+function createStoryAttributeLibraryServiceMock() {
+  const createTemplate = vi.fn(async (input: { key: string; label: string; kindId?: string }) => ({
+    id: `template-${input.key}`,
+    kindId: input.kindId ?? 'character',
+    key: input.key,
+    label: input.label,
+    description: '',
+    fieldType: 'tag_list' as const,
+    valueFormat: 'compact_tags' as const,
+    genderScope: 'all' as const,
+    defaultVisibility: 'private' as const,
+    includeInContext: true,
+    isRequired: false,
+    isNsfw: false,
+    promptHint: '',
+    settings: {},
+    sortOrder: 10,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }));
+
+  return { createTemplate } as unknown as StoryAttributeLibraryService;
 }
 
 // Ф7a: мок projects-сервиса — аппликатор draft.patch зовёт ТОЛЬКО updateStoryDraft.
@@ -661,7 +715,10 @@ function createProjectsServiceMock(overrides: { readonly title?: string } = {}) 
   return { updateStoryDraft, updateStoryParameters } as unknown as ProjectsService;
 }
 
-function createStoryScenesServiceMock() {
+// Ф7c: updatePreparation опционально пишет в ТОТ ЖЕ sessions Map, что читает repositories.sessions
+// (applyScenePatchProposal читает текущую подготовку через repositories.sessions.getSession) — так
+// повторный apply (идемпотентность) видит актуальное записанное состояние, как в реальном сервисе.
+function createStoryScenesServiceMock(sessions?: Map<string, SessionRow>) {
   const create = vi.fn(async (input: { projectId: string; title: string; preparation?: unknown }) => ({
     id: 'scene-session-1',
     projectId: input.projectId,
@@ -674,8 +731,40 @@ function createStoryScenesServiceMock() {
     updatedAt: timestamp,
     lastMessageAt: null,
   }));
+  const updatePreparation = vi.fn(async (input: { sessionId: string; preparation: unknown }) => {
+    const existing = sessions?.get(input.sessionId);
 
-  return { create } as unknown as StoryScenesService;
+    if (existing !== undefined && sessions !== undefined) {
+      const existingSettings = (existing.settings_json ?? {}) as { story?: Record<string, unknown> };
+      sessions.set(input.sessionId, {
+        ...existing,
+        settings_json: {
+          story: {
+            ...existingSettings.story,
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: input.preparation,
+          },
+        },
+      } as SessionRow);
+    }
+
+    return {
+      id: input.sessionId,
+      projectId: 'story-project-1',
+      title: existing?.title ?? 'Сцена',
+      status: 'active',
+      settings: { sessionKind: 'scene', phase: 'draft', preparationRequired: true, sceneSetup: input.preparation },
+      storyTimeOrdinal: null,
+      storyTimeLabel: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      lastMessageAt: null,
+    };
+  });
+
+  return { create, updatePreparation } as unknown as StoryScenesService;
 }
 
 function createCopilotServiceForTest(input: {
@@ -683,6 +772,7 @@ function createCopilotServiceForTest(input: {
   readonly storyCodex?: StoryCodexService;
   readonly adapter?: ProviderAdapter;
   readonly storyScenes?: StoryScenesService;
+  readonly storyLibrary?: StoryAttributeLibraryService;
   readonly projects?: ProjectsService;
   // 'development' по умолчанию — большинство sendTurn-тестов проверяет, что трасса реально
   // записывается (upsertTrace вызван, узлы содержат copilotDispatcher); 'production' (recorder
@@ -697,6 +787,7 @@ function createCopilotServiceForTest(input: {
     storyCodex: input.storyCodex ?? createStoryCodexServiceMock([]),
     adapterRegistry: adapterRegistryFor(input.adapter ?? adapter),
     storyScenes: input.storyScenes ?? createStoryScenesServiceMock(),
+    storyLibrary: input.storyLibrary ?? createStoryAttributeLibraryServiceMock(),
     projects: input.projects ?? createProjectsServiceMock(),
     traceMode: input.traceMode ?? 'development',
   });
@@ -1570,6 +1661,373 @@ describe('copilot service', () => {
 
       expect(second.result.entityId).toBe('story-project-1');
       expect(projects.updateStoryParameters).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('applyProposal — scene.patch (Ф7c)', () => {
+    function sceneSessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
+      return {
+        id: 'scene-1',
+        project_id: 'story-project-1',
+        title: 'Разговор в таверне',
+        status: 'active',
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              location: 'Таверна «Полынь»',
+              locationEntityId: null,
+              participants: ['character-anna'],
+              actors: [
+                {
+                  entityId: 'character-anna',
+                  controller: 'ai-personal',
+                  roleLabel: 'Хозяйка таверны',
+                  instructions: '',
+                  goals: ['старая цель'],
+                  conditions: ['спокойна'],
+                },
+              ],
+              openingSituation: 'Вечер, зал почти пуст.',
+              possibleDevelopments: [],
+              sceneDirection: { tempo: 'auto', toneTags: [], notes: '', maxReactors: 3 },
+            },
+          },
+        },
+        story_time_ordinal: null,
+        story_time_label: null,
+        created_at: timestamp,
+        updated_at: timestamp,
+        last_message_at: null,
+        ...overrides,
+      } as SessionRow;
+    }
+
+    it('merges a partial patch into the current scene preparation without dropping untouched fields', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow()],
+        ['scene-1', sceneSessionRow()],
+      ]);
+      const entities = [storyEntityRow({ id: 'character-anna' })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.patch',
+            payload_json: { sceneSessionId: 'scene-1', title: 'Тихий разговор' },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions, entities, proposals });
+      const storyScenes = createStoryScenesServiceMock(sessions);
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(storyScenes.updatePreparation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: 'scene-1',
+          preparation: expect.objectContaining({
+            // Нетронутые патчем поля целы: место, участники, опенинг, направление, актёр не пропали.
+            location: 'Таверна «Полынь»',
+            participants: ['character-anna'],
+            openingSituation: 'Вечер, зал почти пуст.',
+            actors: [
+              expect.objectContaining({
+                entityId: 'character-anna',
+                roleLabel: 'Хозяйка таверны',
+                goals: ['старая цель'],
+              }),
+            ],
+          }),
+        }),
+      );
+      expect(result.result.entityId).toBe('scene-1');
+      expect(result.proposal.status).toBe('accepted');
+    });
+
+    it('updates an existing actor by entityId, replacing only the patched fields', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow()],
+        ['scene-1', sceneSessionRow()],
+      ]);
+      const entities = [storyEntityRow({ id: 'character-anna' })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.patch',
+            payload_json: {
+              sceneSessionId: 'scene-1',
+              actors: [{ entityId: 'character-anna', goals: ['новая цель'] }],
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions, entities, proposals });
+      const storyScenes = createStoryScenesServiceMock(sessions);
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+
+      expect(storyScenes.updatePreparation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preparation: expect.objectContaining({
+            actors: [
+              expect.objectContaining({
+                entityId: 'character-anna',
+                goals: ['новая цель'],
+                // Незаданное патчем поле (roleLabel) осталось от текущего состояния актёра.
+                roleLabel: 'Хозяйка таверны',
+              }),
+            ],
+          }),
+        }),
+      );
+    });
+
+    it('adds a new actor by entityId when it is not among the current actors', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow()],
+        ['scene-1', sceneSessionRow()],
+      ]);
+      const entities = [
+        storyEntityRow({ id: 'character-anna' }),
+        storyEntityRow({ id: 'character-victor', label: 'Виктор' }),
+      ];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.patch',
+            payload_json: {
+              sceneSessionId: 'scene-1',
+              participantEntityIds: ['character-anna', 'character-victor'],
+              actors: [{ entityId: 'character-victor', roleLabel: 'Случайный гость' }],
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions, entities, proposals });
+      const storyScenes = createStoryScenesServiceMock(sessions);
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+
+      expect(storyScenes.updatePreparation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preparation: expect.objectContaining({
+            actors: expect.arrayContaining([
+              expect.objectContaining({ entityId: 'character-anna' }),
+              expect.objectContaining({ entityId: 'character-victor', roleLabel: 'Случайный гость' }),
+            ]),
+          }),
+        }),
+      );
+    });
+
+    it('fails loud before any writes when a participant does not exist, leaving the proposal pending', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow()],
+        ['scene-1', sceneSessionRow()],
+      ]);
+      const entities = [storyEntityRow({ id: 'character-anna' })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.patch',
+            payload_json: {
+              sceneSessionId: 'scene-1',
+              participantEntityIds: ['character-anna', 'ghost-character'],
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions, entities, proposals });
+      const storyScenes = createStoryScenesServiceMock(sessions);
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      await expect(
+        service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
+      ).rejects.toThrow('Участник сцены недоступен');
+
+      expect(storyScenes.updatePreparation).not.toHaveBeenCalled();
+
+      const stored = await repositories.copilotProposals.getById('proposal-1');
+      expect(stored).toMatchObject({ status: 'pending', error: expect.stringContaining('Участник сцены недоступен') });
+    });
+
+    it('fails loud when the target scene session does not belong to the project', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow()],
+        ['scene-1', sceneSessionRow({ project_id: 'other-project' })],
+      ]);
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.patch',
+            payload_json: { sceneSessionId: 'scene-1', title: 'Тихий разговор' },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions, proposals });
+      const storyScenes = createStoryScenesServiceMock(sessions);
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      await expect(
+        service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
+      ).rejects.toThrow('Сцена недоступна');
+    });
+
+    it('is idempotent on re-apply (no second updatePreparation call)', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow()],
+        ['scene-1', sceneSessionRow()],
+      ]);
+      const entities = [storyEntityRow({ id: 'character-anna' })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'scene.patch',
+            payload_json: { sceneSessionId: 'scene-1', title: 'Тихий разговор' },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions, entities, proposals });
+      const storyScenes = createStoryScenesServiceMock(sessions);
+      const service = createCopilotServiceForTest({ repositories, storyScenes });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+      const second = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(second.result.entityId).toBe('scene-1');
+      expect(storyScenes.updatePreparation).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('applyProposal — profile-field.create (Ф7c)', () => {
+    it('creates the field through storyCodex.createProfileField and returns its id', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'profile-field.create',
+            payload_json: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyCodex = createStoryCodexServiceMock([]);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      // Payload несёт УЖЕ полный parse()d объект операции (дефолты схемы storyProfileFieldCreateSchema
+      // заполнены на операции — см. copilot-operations/profile-field-create.ts), поэтому здесь
+      // objectContaining, а не точный объект из 4 полей.
+      expect(storyCodex.createProfileField).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'story-project-1',
+          kindId: 'character',
+          key: 'combat_style',
+          label: 'Боевой стиль',
+        }),
+      );
+      expect(result.result.entityId).toBe('field-combat_style');
+      expect(result.proposal.status).toBe('accepted');
+    });
+
+    it('is idempotent on re-apply (no second createProfileField call)', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'profile-field.create',
+            payload_json: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyCodex = createStoryCodexServiceMock([]);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+      const second = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(second.result.entityId).toBe('field-combat_style');
+      expect(storyCodex.createProfileField).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('applyProposal — attribute-template.create (Ф7c)', () => {
+    it('creates the template through storyLibrary.createTemplate (no projectId — the library is global) and returns its id', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'attribute-template.create',
+            payload_json: { template: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' } },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyLibrary = createStoryAttributeLibraryServiceMock();
+      const service = createCopilotServiceForTest({ repositories, storyLibrary });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(storyLibrary.createTemplate).toHaveBeenCalledWith(
+        expect.objectContaining({ kindId: 'character', key: 'combat_style', label: 'Боевой стиль' }),
+      );
+      expect(storyLibrary.createTemplate).not.toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: expect.anything() }),
+      );
+      expect(result.result.entityId).toBe('template-combat_style');
+      expect(result.proposal.status).toBe('accepted');
+    });
+
+    it('is idempotent on re-apply (no second createTemplate call)', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'attribute-template.create',
+            payload_json: { template: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' } },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyLibrary = createStoryAttributeLibraryServiceMock();
+      const service = createCopilotServiceForTest({ repositories, storyLibrary });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+      const second = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(second.result.entityId).toBe('template-combat_style');
+      expect(storyLibrary.createTemplate).toHaveBeenCalledTimes(1);
     });
   });
 

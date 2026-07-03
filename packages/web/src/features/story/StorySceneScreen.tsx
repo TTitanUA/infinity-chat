@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
   collectStorySceneCastEntityIds,
@@ -12,14 +11,11 @@ import {
   StorySceneActorSetupDialog,
   type StorySceneActorSetupValues,
 } from './StorySceneActorSetupDialog';
-import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
-import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import { enableMissingSelectedCharacterAgents } from './story-scene-screen-actions';
 import {
   clearStorySceneValidationError,
-  createAssistantProfile,
-  createSceneAssistantChatKey,
   createSceneForm,
   getErrorMessage,
   getStoryScenePhase,
@@ -34,6 +30,7 @@ import {
 } from './story-scene-screen-model';
 import {
   StorySceneScreenContent,
+  type StorySceneForm,
   type StorySceneScreenLoadStatus,
 } from './story-scene-screen-content';
 import {
@@ -41,12 +38,6 @@ import {
   ResetSceneGeneratedDialog,
   StorySceneScreenHeader,
 } from './story-scene-screen-ui';
-import {
-  applySceneProposalChange,
-  createSceneProfileProposal,
-  type SceneProfileProposal,
-  type StorySceneForm,
-} from './story-scene-proposals';
 
 type DeleteStatus = 'deleting' | 'error' | 'idle';
 type ResetStatus = 'error' | 'idle' | 'resetting';
@@ -65,9 +56,7 @@ export function StorySceneScreen({
   projectId,
   sceneId,
 }: StorySceneScreenProps): JSX.Element {
-  const activeOverlay = useUiStore(selectActiveOverlay);
-  const closeOverlay = useUiStore((state) => state.closeOverlay);
-  const openOverlay = useUiStore((state) => state.openOverlay);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [agents, setAgents] = useState<readonly CharacterAgent[]>([]);
   const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
   const [configuringActorId, setConfiguringActorId] = useState<string | null>(null);
@@ -78,7 +67,6 @@ export function StorySceneScreen({
   const [locations, setLocations] = useState<readonly LocationEntity[]>([]);
   const [loadStatus, setLoadStatus] = useState<StorySceneScreenLoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
-  const [proposal, setProposal] = useState<SceneProfileProposal | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resetErrorMessage, setResetErrorMessage] = useState('');
   const [resetStatus, setResetStatus] = useState<ResetStatus>('idle');
@@ -88,24 +76,9 @@ export function StorySceneScreen({
   const [validationErrors, setValidationErrors] = useState<StoryScenePreparationValidationErrors>(
     {},
   );
-  const assistantOpen = activeOverlay === 'storySceneAssistant';
   const scenePhase = getStoryScenePhase(session);
   const isEditable = scenePhase === 'draft';
   const title = form?.title.trim() || session?.title || 'Сцена';
-  const assistantProfile = useMemo(
-    () =>
-      form === null || project === null
-        ? null
-        : createAssistantProfile({
-            characters,
-            form,
-            locations,
-            project,
-            sceneId,
-          }),
-    [characters, form, locations, project, sceneId],
-  );
-  const assistantChatKey = useMemo(() => createSceneAssistantChatKey(sceneId), [sceneId]);
   // Гейт кнопки «Запустить сцену» синхронизирован с той же валидацией, что и реальный сабмит
   // (saveScene({requireValid: true}) → handleStartScene) — location/участники/opening. «Цели
   // ai-персонажей» — отдельный (некритичный) пункт полного чек-листа в сайдбаре, сервер их не
@@ -173,7 +146,6 @@ export function StorySceneScreen({
         setCharacters(loadedCharacters);
         setLocations(loadedLocations);
         setProject(loadedProject);
-        setProposal(null);
         setSession(loadedSession);
         setForm(createSceneForm(loadedSession, loadedCharacters));
         setLoadStatus('loaded');
@@ -191,40 +163,19 @@ export function StorySceneScreen({
     };
   }, [projectId, sceneId]);
 
-  useEffect(() => {
-    return () => {
-      if (useUiStore.getState().activeOverlay === 'storySceneAssistant') {
-        useUiStore.getState().closeOverlay();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (
-      (loadStatus === 'template-required' ||
-        loadStatus === 'not-found' ||
-        loadStatus === 'error') &&
-      assistantOpen
-    ) {
-      closeOverlay();
-    }
-  }, [assistantOpen, closeOverlay, loadStatus]);
-
   function handleBack(): void {
-    if (assistantOpen) {
-      closeOverlay();
-    }
-
     void onBackToProject();
   }
 
-  function handleAssistantToggle(): void {
-    if (assistantOpen) {
-      closeOverlay();
-      return;
-    }
-
-    openOverlay('storySceneAssistant');
+  // Ф7c: кнопка «Соавтор» открывает панель соавтора (глобальный overlay в AppShell) с префиллом
+  // промпта про эту сцену — целевую сцену для scene.patch модель находит сама по названию/id из
+  // блока [Сцены проекта] снапшота (см. copilot-project-snapshot.ts sceneDirectory), явный targetId
+  // тут не нужен, panel-controller его и не принимает (только scope 'entity').
+  function handleOpenCopilot(): void {
+    openCopilotPanel({
+      threadTitle: `Сцена: ${title}`,
+      prompt: `Помоги с подготовкой сцены «${title}»: `,
+    });
   }
 
   function handleDeleteRequest(): void {
@@ -257,10 +208,6 @@ export function StorySceneScreen({
 
     try {
       await window.infinity.sessions.delete({ id: sceneId });
-
-      if (assistantOpen) {
-        closeOverlay();
-      }
 
       setDeleteConfirmOpen(false);
       setDeleteStatus('idle');
@@ -307,7 +254,6 @@ export function StorySceneScreen({
 
       setSession(resetSession);
       setForm(createSceneForm(resetSession, characters));
-      setProposal(null);
       setSaveErrorMessage('');
       setSaveStatus('saved');
       setValidationErrors({});
@@ -519,7 +465,6 @@ export function StorySceneScreen({
 
       setSession(savedSession);
       setForm(createSceneForm(savedSession, characters));
-      setProposal(null);
       setSaveStatus('saved');
       return savedSession;
     } catch (error) {
@@ -529,81 +474,16 @@ export function StorySceneScreen({
     }
   }
 
-  function handleSceneProposal(toolCall: SceneProfilePatchToolCall): void {
-    if (form === null) {
-      return;
-    }
-
-    const nextProposal = createSceneProfileProposal(toolCall, form, characters, locations);
-
-    if (nextProposal !== null) {
-      setProposal(nextProposal);
-    }
-  }
-
-  function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
-    setProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      const change = currentProposal.changes.find((item) => item.id === changeId);
-
-      if (change !== undefined && accepted && change.validationError === undefined) {
-        setForm((currentForm) =>
-          currentForm === null ? currentForm : applySceneProposalChange(currentForm, change),
-        );
-        setSaveErrorMessage('');
-        setSaveStatus('idle');
-      }
-
-      const nextChanges = currentProposal.changes.filter((item) => item.id !== changeId);
-
-      return nextChanges.length > 0 ? { ...currentProposal, changes: nextChanges } : null;
-    });
-  }
-
-  function handleAllProposalChanges(accepted: boolean): void {
-    setProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      if (accepted) {
-        const acceptedChanges = currentProposal.changes.filter(
-          (change) => change.validationError === undefined,
-        );
-
-        setForm((currentForm) =>
-          currentForm === null
-            ? currentForm
-            : acceptedChanges.reduce(applySceneProposalChange, currentForm),
-        );
-        setSaveErrorMessage('');
-        setSaveStatus('idle');
-
-        const invalidChanges = currentProposal.changes.filter(
-          (change) => change.validationError !== undefined,
-        );
-
-        return invalidChanges.length > 0 ? { ...currentProposal, changes: invalidChanges } : null;
-      }
-
-      return null;
-    });
-  }
-
   return (
     <section aria-labelledby="story-scene-title" className={styles.screen}>
       <StorySceneScreenHeader
-        assistantOpen={assistantOpen}
         deleteStatus={deleteStatus}
         isEditable={isEditable}
         isReadyToStart={isReadyToStart}
         loadStatus={loadStatus}
-        onAssistantToggle={handleAssistantToggle}
         onBack={handleBack}
         onDelete={handleDeleteRequest}
+        onOpenCopilot={handleOpenCopilot}
         onResetGenerated={handleResetGeneratedRequest}
         onSave={() => void saveScene({ requireValid: false })}
         onStart={() => void handleStartScene()}
@@ -629,32 +509,18 @@ export function StorySceneScreen({
         loadStatus={loadStatus}
         locations={locations}
         onActorControllerChange={updateActorController}
-        onAllProposalChangesStatus={handleAllProposalChanges}
         onClearValidationError={clearValidationError}
         onConfigureActor={handleConfigureActor}
         onFormSubmit={() => void saveScene({ requireValid: false })}
         onOpenScene={onOpenScene}
         onParticipantReferenceChange={updateParticipantReference}
-        onProposalChangeStatus={handleProposalChangeStatus}
         onRoleCharacterChange={updateRoleCharacter}
         onUpdateForm={updateForm}
-        proposal={proposal}
         sceneId={sceneId}
         scenePhase={scenePhase}
         validationErrors={validationErrors}
       />
 
-      {assistantOpen && loadStatus === 'loaded' && project !== null && assistantProfile !== null ? (
-        <StorySceneAssistantDrawer
-          chatKey={assistantChatKey}
-          onClose={closeOverlay}
-          onSceneProposal={handleSceneProposal}
-          profile={assistantProfile}
-          project={project}
-          projectId={projectId}
-          sceneId={sceneId}
-        />
-      ) : null}
       {deleteConfirmOpen ? (
         <DeleteSceneDialog
           errorMessage={deleteErrorMessage}

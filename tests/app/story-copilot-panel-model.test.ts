@@ -354,6 +354,67 @@ describe('describeCopilotProposal', () => {
     ]);
   });
 
+  it('scene.patch — заголовок из title (или резолв по entityLabelById), строка изменённых полей', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'scene.patch',
+        payload: {
+          sceneSessionId: 'scene-1',
+          title: 'Новое название сцены',
+          openingSituation: 'Новая опенинг-ситуация.',
+        },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.kindLabel).toBe('Правка сцены');
+    expect(card.title).toBe('Новое название сцены');
+    expect(card.lines).toEqual(['Изменённые поля: title, openingSituation']);
+  });
+
+  it('scene.patch — без title заголовок падает на sceneSessionId (нет резолва в entityLabelById)', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'scene.patch',
+        payload: { sceneSessionId: 'scene-unknown', location: 'Новое место' },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.title).toBe('scene-unknown');
+    expect(card.lines).toEqual(['Изменённые поля: location']);
+  });
+
+  it('profile-field.create — заголовок из label, строки ключа и вида сущности', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'profile-field.create',
+        payload: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.kindLabel).toBe('Новое поле профиля');
+    expect(card.title).toBe('Боевой стиль');
+    expect(card.lines).toEqual(['Ключ: combat_style', 'Вид сущности: character']);
+  });
+
+  it('attribute-template.create — заголовок из template.label, строки ключа и вида сущности', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'attribute-template.create',
+        payload: {
+          template: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' },
+        },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.kindLabel).toBe('Новый шаблон атрибута');
+    expect(card.title).toBe('Боевой стиль');
+    expect(card.lines).toEqual(['Ключ: combat_style', 'Вид сущности: character']);
+  });
+
   it('битый payload — заголовок по kindLabel, пустые строки, без падения', () => {
     const card = describeCopilotProposal(
       proposal({ kind: 'scene.propose', payload: { totally: 'wrong shape' } }),
@@ -362,6 +423,17 @@ describe('describeCopilotProposal', () => {
 
     expect(card.kindLabel).toBe('Черновик сцены');
     expect(card.title).toBe('Черновик сцены');
+    expect(card.lines).toEqual([]);
+  });
+
+  it('битый payload attribute-template.create — заголовок по kindLabel, пустые строки, без падения', () => {
+    const card = describeCopilotProposal(
+      proposal({ kind: 'attribute-template.create', payload: { totally: 'wrong shape' } }),
+      entityLabelById,
+    );
+
+    expect(card.kindLabel).toBe('Новый шаблон атрибута');
+    expect(card.title).toBe('Новый шаблон атрибута');
     expect(card.lines).toEqual([]);
   });
 

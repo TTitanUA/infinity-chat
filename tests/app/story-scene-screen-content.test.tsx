@@ -2,9 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
-import { StorySceneScreenContent } from '@features/story/story-scene-screen-content';
+import {
+  StorySceneScreenContent,
+  type StorySceneForm,
+} from '@features/story/story-scene-screen-content';
 import type { CharacterEntity, LocationEntity } from '@features/story/story-scene-screen-model';
-import type { SceneProfileProposal, StorySceneForm } from '@features/story/story-scene-proposals';
 
 const timestamp = '2026-06-08T12:00:00.000Z';
 
@@ -42,12 +44,11 @@ describe('story scene screen content', () => {
     expect(onOpenScene).toHaveBeenCalledWith('scene-1');
   });
 
-  it('renders editable form and emits field, proposal and submit callbacks', () => {
+  it('renders editable form and emits field and submit callbacks', () => {
     const onActorControllerChange = vi.fn();
     const onClearValidationError = vi.fn();
     const onFormSubmit = vi.fn();
     const onParticipantReferenceChange = vi.fn();
-    const onProposalChangeStatus = vi.fn();
     const onRoleCharacterChange = vi.fn();
     const onUpdateForm = vi.fn();
     const hero = character({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' });
@@ -60,14 +61,11 @@ describe('story scene screen content', () => {
       onClearValidationError,
       onFormSubmit,
       onParticipantReferenceChange,
-      onProposalChangeStatus,
       onRoleCharacterChange,
       onUpdateForm,
-      proposal: proposal(),
       validationErrors: { location: 'locationRequired' },
     });
 
-    expect(screen.getByRole('region', { name: 'Предложенные правки сцены' })).toBeInTheDocument();
     expect(screen.getByText('Кто на сцене')).toBeInTheDocument();
     expect(screen.queryByText('Дополнительные AI-персонажи')).not.toBeInTheDocument();
     expect(screen.getByText('Укажите место сцены.')).toBeInTheDocument();
@@ -76,7 +74,6 @@ describe('story scene screen content', () => {
     fireEvent.change(screen.getByLabelText('Название сцены'), {
       target: { value: 'Новая сцена' },
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле Название' })[0]!);
     fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
     fireEvent.change(screen.getByLabelText('Персонаж игрока'), {
       target: { value: 'mila' },
@@ -87,7 +84,6 @@ describe('story scene screen content', () => {
     fireEvent.submit(screen.getByRole('form', { name: 'Форма сцены' }));
 
     expect(onUpdateForm).toHaveBeenCalledWith({ title: 'Новая сцена' });
-    expect(onProposalChangeStatus).toHaveBeenCalledWith('title-0', true);
     expect(onParticipantReferenceChange).toHaveBeenCalledWith('CH_MILA_1', true);
     expect(onRoleCharacterChange).toHaveBeenCalledWith('mila');
     expect(onActorControllerChange).toHaveBeenCalledWith(hero, 'player');
@@ -109,15 +105,12 @@ function content(overrides: Partial<ComponentProps<typeof StorySceneScreenConten
       loadStatus="loaded"
       locations={[]}
       onActorControllerChange={() => undefined}
-      onAllProposalChangesStatus={() => undefined}
       onClearValidationError={() => undefined}
       onFormSubmit={() => undefined}
       onOpenScene={() => undefined}
       onParticipantReferenceChange={() => undefined}
-      onProposalChangeStatus={() => undefined}
       onRoleCharacterChange={() => undefined}
       onUpdateForm={() => undefined}
-      proposal={null}
       sceneId="scene-1"
       scenePhase="draft"
       validationErrors={{}}
@@ -157,21 +150,6 @@ function locationEntity(overrides: Partial<LocationEntity> = {}): LocationEntity
     createdAt: timestamp,
     updatedAt: timestamp,
     ...overrides,
-  };
-}
-
-function proposal(): SceneProfileProposal {
-  return {
-    summary: 'Уточнить сцену',
-    changes: [
-      {
-        field: 'title',
-        id: 'title-0',
-        label: 'Название',
-        nextValue: 'Новая сцена',
-        previousValue: 'Кухня утром',
-      },
-    ],
   };
 }
 

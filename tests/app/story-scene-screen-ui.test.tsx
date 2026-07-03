@@ -5,13 +5,12 @@ import type { IpcResponse } from '@shared/ipc';
 import type { StorySceneAgentClarityRow } from '@features/story/story-scene-agent-clarity-model';
 import {
   ActorControllerControls,
-  SceneProfileProposalPreview,
   SceneReferenceChecklist,
   SceneSummary,
   SceneValidationError,
   StorySceneScreenHeader,
 } from '@features/story/story-scene-screen-ui';
-import type { SceneProfileProposal, StorySceneForm } from '@features/story/story-scene-proposals';
+import type { StorySceneForm } from '@features/story/story-scene-screen-content';
 
 type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 
@@ -19,23 +18,22 @@ const timestamp = '2026-05-29T10:00:00.000Z';
 
 describe('story scene screen UI', () => {
   it('renders scene header controls and emits action callbacks', () => {
-    const onAssistantToggle = vi.fn();
     const onBack = vi.fn();
     const onDelete = vi.fn();
+    const onOpenCopilot = vi.fn();
     const onResetGenerated = vi.fn();
     const onSave = vi.fn();
     const onStart = vi.fn();
 
     const { rerender } = render(
       <StorySceneScreenHeader
-        assistantOpen={false}
         deleteStatus="idle"
         isEditable
         isReadyToStart
         loadStatus="loaded"
-        onAssistantToggle={onAssistantToggle}
         onBack={onBack}
         onDelete={onDelete}
+        onOpenCopilot={onOpenCopilot}
         onResetGenerated={onResetGenerated}
         onSave={onSave}
         onStart={onStart}
@@ -54,14 +52,14 @@ describe('story scene screen UI', () => {
     expect(screen.getByText('Сохранено')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Назад к пульту' }));
-    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Соавтор' }));
     fireEvent.click(screen.getByRole('button', { name: 'Очистить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
 
     expect(onBack).toHaveBeenCalledTimes(1);
-    expect(onAssistantToggle).toHaveBeenCalledTimes(1);
+    expect(onOpenCopilot).toHaveBeenCalledTimes(1);
     expect(onResetGenerated).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -69,14 +67,13 @@ describe('story scene screen UI', () => {
 
     rerender(
       <StorySceneScreenHeader
-        assistantOpen
         deleteStatus="deleting"
         isEditable={false}
         isReadyToStart={false}
         loadStatus="error"
-        onAssistantToggle={onAssistantToggle}
         onBack={onBack}
         onDelete={onDelete}
+        onOpenCopilot={onOpenCopilot}
         onResetGenerated={onResetGenerated}
         onSave={onSave}
         onStart={onStart}
@@ -90,20 +87,20 @@ describe('story scene screen UI', () => {
     );
 
     expect(screen.getByText('Редактор сцены')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'AI ассистент' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Соавтор' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Очистить сцену' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Удалить сцену' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Не сохранено');
 
-    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Соавтор' }));
     fireEvent.click(screen.getByRole('button', { name: 'Очистить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
 
-    expect(onAssistantToggle).toHaveBeenCalledTimes(1);
+    expect(onOpenCopilot).toHaveBeenCalledTimes(1);
     expect(onResetGenerated).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -111,14 +108,13 @@ describe('story scene screen UI', () => {
 
     rerender(
       <StorySceneScreenHeader
-        assistantOpen={false}
         deleteStatus="idle"
         isEditable
         isReadyToStart
         loadStatus="loaded"
-        onAssistantToggle={onAssistantToggle}
         onBack={onBack}
         onDelete={onDelete}
+        onOpenCopilot={onOpenCopilot}
         onResetGenerated={onResetGenerated}
         onSave={onSave}
         onStart={onStart}
@@ -138,14 +134,13 @@ describe('story scene screen UI', () => {
   it('disables the start button when the readiness checklist is not satisfied yet', () => {
     render(
       <StorySceneScreenHeader
-        assistantOpen={false}
         deleteStatus="idle"
         isEditable
         isReadyToStart={false}
         loadStatus="loaded"
-        onAssistantToggle={vi.fn()}
         onBack={vi.fn()}
         onDelete={vi.fn()}
+        onOpenCopilot={vi.fn()}
         onResetGenerated={vi.fn()}
         onSave={vi.fn()}
         onStart={vi.fn()}
@@ -263,32 +258,6 @@ describe('story scene screen UI', () => {
     expect(onChange).toHaveBeenCalledWith(mila, 'player');
   });
 
-  it('renders proposal preview while disabling invalid accept actions', () => {
-    const onAllChangesStatus = vi.fn();
-    const onChangeStatus = vi.fn();
-
-    render(
-      <SceneProfileProposalPreview
-        onAllChangesStatus={onAllChangesStatus}
-        onChangeStatus={onChangeStatus}
-        proposal={proposal()}
-      />,
-    );
-
-    expect(screen.getByText('2 полей ожидают решения')).toBeInTheDocument();
-    expect(screen.getByText('Неизвестная ссылка')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Принять все' })).not.toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Принять поле Участники' })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Отклонить поле Название' }));
-
-    expect(onChangeStatus).toHaveBeenCalledWith('title-0', false);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Принять все' }));
-
-    expect(onAllChangesStatus).toHaveBeenCalledWith(true);
-  });
-
   it('renders scene summary and validation errors', () => {
     render(
       <>
@@ -353,29 +322,6 @@ function agentRow(
     },
     isParticipant: true,
     selectedForScene,
-  };
-}
-
-function proposal(): SceneProfileProposal {
-  return {
-    summary: 'Уточнить сцену',
-    changes: [
-      {
-        field: 'title',
-        id: 'title-0',
-        label: 'Название',
-        nextValue: 'Новое название',
-        previousValue: 'Старое название',
-      },
-      {
-        field: 'participantsText',
-        id: 'participants-1',
-        label: 'Участники',
-        nextValue: 'missing-ref',
-        previousValue: '',
-        validationError: 'Неизвестная ссылка',
-      },
-    ],
   };
 }
 

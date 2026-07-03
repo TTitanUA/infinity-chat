@@ -2,6 +2,7 @@ import { type FormEvent, type JSX } from 'react';
 import { Bot, Eye, Play } from 'lucide-react';
 import {
   evaluateStoryScenePreparationReadiness,
+  type StoryScenePreparationDraft,
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
@@ -18,18 +19,17 @@ import {
 } from './story-scene-screen-model';
 import {
   ActorControllerControls,
-  SceneInlineProposal,
-  SceneProfileProposalPreview,
   SceneReadinessChecklist,
   SceneReferenceChecklist,
   SceneSummary,
   SceneValidationError,
 } from './story-scene-screen-ui';
-import type {
-  SceneProfileProposal,
-  SceneProposalField,
-  StorySceneForm,
-} from './story-scene-proposals';
+
+// Ф7c: снесённый story-scene-proposals.ts (diff предложений drawer'а) держал этот тип рядом со
+// схемой формы — единственный оставшийся потребитель типа переносит его сюда же.
+export type StorySceneForm = StoryScenePreparationDraft & {
+  readonly title: string;
+};
 
 export type StorySceneScreenLoadStatus =
   | 'error'
@@ -49,16 +49,13 @@ type StorySceneScreenContentProps = {
     character: CharacterEntity,
     controller: 'ai-personal' | 'player',
   ) => void;
-  readonly onAllProposalChangesStatus: (accepted: boolean) => void;
   readonly onConfigureActor: (character: CharacterEntity) => void;
   readonly onClearValidationError: (field: keyof StoryScenePreparationValidationErrors) => void;
   readonly onFormSubmit: () => void;
   readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
   readonly onParticipantReferenceChange: (refSlug: string, selected: boolean) => void;
-  readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly onRoleCharacterChange: (characterId: string) => void;
   readonly onUpdateForm: (patch: Partial<StorySceneForm>) => void;
-  readonly proposal: SceneProfileProposal | null;
   readonly sceneId: string;
   readonly scenePhase: string;
   readonly validationErrors: StoryScenePreparationValidationErrors;
@@ -72,16 +69,13 @@ export function StorySceneScreenContent({
   loadStatus,
   locations,
   onActorControllerChange,
-  onAllProposalChangesStatus,
   onClearValidationError,
   onConfigureActor,
   onFormSubmit,
   onOpenScene,
   onParticipantReferenceChange,
-  onProposalChangeStatus,
   onRoleCharacterChange,
   onUpdateForm,
-  proposal,
   sceneId,
   scenePhase,
   validationErrors,
@@ -153,16 +147,6 @@ export function StorySceneScreenContent({
     ? LEGACY_LOCATION_OPTION_VALUE
     : (form.locationEntityId ?? '');
 
-  function renderInlineProposal(field: SceneProposalField): JSX.Element | null {
-    const change = proposal?.changes.find((item) => item.field === field);
-
-    if (change === undefined) {
-      return null;
-    }
-
-    return <SceneInlineProposal change={change} onChangeStatus={onProposalChangeStatus} />;
-  }
-
   function handleFormSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     onFormSubmit();
@@ -171,14 +155,6 @@ export function StorySceneScreenContent({
   return (
     <main className={styles.layout}>
       <form aria-label="Форма сцены" className={styles.form} onSubmit={handleFormSubmit}>
-        {proposal !== null ? (
-          <SceneProfileProposalPreview
-            onAllChangesStatus={onAllProposalChangesStatus}
-            onChangeStatus={onProposalChangeStatus}
-            proposal={proposal}
-          />
-        ) : null}
-
         <section className={styles.block}>
           <header>
             <h2>Карточка сцены</h2>
@@ -191,7 +167,6 @@ export function StorySceneScreenContent({
               onChange={(event) => onUpdateForm({ title: event.currentTarget.value })}
               value={form.title}
             />
-            {renderInlineProposal('title')}
           </label>
           <div className={styles.twoColumns}>
             <label className={styles.field}>
@@ -227,7 +202,6 @@ export function StorySceneScreenContent({
                 ) : null}
               </select>
               <SceneValidationError code={validationErrors.location} />
-              {renderInlineProposal('location')}
             </label>
             <label className={styles.field}>
               <span>Мягкая длина</span>
@@ -238,7 +212,6 @@ export function StorySceneScreenContent({
                 type="number"
                 value={form.softLengthValue}
               />
-              {renderInlineProposal('softLengthValue')}
             </label>
           </div>
           <label className={styles.field}>
@@ -248,7 +221,6 @@ export function StorySceneScreenContent({
               onChange={(event) => onUpdateForm({ softLengthNote: event.currentTarget.value })}
               value={form.softLengthNote}
             />
-            {renderInlineProposal('softLengthNote')}
           </label>
           <div className={styles.field}>
             <span>Участники</span>
@@ -261,7 +233,6 @@ export function StorySceneScreenContent({
               selectedText={form.participantsText}
             />
             <SceneValidationError code={validationErrors.participantsText} />
-            {renderInlineProposal('participantsText')}
           </div>
           <ActorControllerControls
             agentRows={agentRows}
@@ -284,7 +255,6 @@ export function StorySceneScreenContent({
               value={form.openingSituation}
             />
             <SceneValidationError code={validationErrors.openingSituation} />
-            {renderInlineProposal('openingSituation')}
           </label>
           <label className={styles.field}>
             <span>Возможные развития</span>
@@ -296,7 +266,6 @@ export function StorySceneScreenContent({
               rows={5}
               value={form.possibleDevelopmentsText}
             />
-            {renderInlineProposal('possibleDevelopmentsText')}
           </label>
         </section>
 
@@ -320,7 +289,6 @@ export function StorySceneScreenContent({
                   </option>
                 ))}
               </select>
-              {renderInlineProposal('playerRoleEntityId')}
             </label>
           </div>
           <label className={styles.field}>
@@ -330,7 +298,6 @@ export function StorySceneScreenContent({
               onChange={(event) => onUpdateForm({ playerRoleLabel: event.currentTarget.value })}
               value={form.playerRoleLabel}
             />
-            {renderInlineProposal('playerRoleLabel')}
           </label>
           <label className={styles.field}>
             <span>Инструкции роли</span>
@@ -342,7 +309,6 @@ export function StorySceneScreenContent({
               rows={4}
               value={form.playerRoleInstructions}
             />
-            {renderInlineProposal('playerRoleInstructions')}
           </label>
         </section>
       </form>

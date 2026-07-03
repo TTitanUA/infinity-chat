@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCopilotThreadSettings,
+  copilotAttributeTemplatePayloadSchema,
   copilotBeliefAuthorPayloadSchema,
   copilotDispatcherDecisionSchema,
   copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotParametersPatchPayloadSchema,
+  copilotProfileFieldCreatePayloadSchema,
   copilotProposalPayloadSchema,
+  copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
   copilotThreadSettingsSchema,
   isCopilotThreadSession,
@@ -683,5 +686,257 @@ describe('copilotParametersPatchPayloadSchema (Ф7b)', () => {
     });
 
     expect(result.success).toBe(true);
+  });
+});
+
+describe('copilotScenePatchPayloadSchema (Ф7c)', () => {
+  it('accepts a sceneSessionId-only patch (all other fields optional)', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({ sceneSessionId: 'scene-1' });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full patch with direction and one actor', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({
+      sceneSessionId: 'scene-1',
+      title: 'Разговор в таверне',
+      location: 'Таверна «Полынь»',
+      locationEntityId: 'location-tavern',
+      participantEntityIds: ['character-anna', 'character-max'],
+      openingSituation: 'Вечер, дождь за окном.',
+      possibleDevelopments: ['Анна признаётся', 'Макс уходит'],
+      direction: {
+        tempo: 'slow',
+        toneTags: ['Тревожный'],
+        notes: 'Держать напряжение.',
+        maxReactors: 2,
+      },
+      actors: [
+        {
+          entityId: 'character-anna',
+          roleLabel: 'Хозяйка таверны',
+          instructions: 'Скрывает тревогу.',
+          goals: ['узнать правду о письме'],
+          conditions: ['встревожена'],
+          position: 'за барной стойкой',
+        },
+      ],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts locationEntityId: null to explicitly unlink the location entity', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({
+      sceneSessionId: 'scene-1',
+      locationEntityId: null,
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a payload without sceneSessionId', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({ title: 'Без цели патча.' });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects more than 12 actors', () => {
+    const actors = Array.from({ length: 13 }, (_, index) => ({ entityId: `character-${index}` }));
+    const result = copilotScenePatchPayloadSchema.safeParse({ sceneSessionId: 'scene-1', actors });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an invalid tempo enum value', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({
+      sceneSessionId: 'scene-1',
+      direction: { tempo: 'сверхбыстрый' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields on an actor (strict)', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({
+      sceneSessionId: 'scene-1',
+      actors: [{ entityId: 'character-anna', unknownField: 'мусор' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown top-level fields (strict)', () => {
+    const result = copilotScenePatchPayloadSchema.safeParse({
+      sceneSessionId: 'scene-1',
+      unknownField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotProfileFieldCreatePayloadSchema (Ф7c)', () => {
+  it('accepts a minimal valid field-create payload (kindId, key, label only)', () => {
+    const result = copilotProfileFieldCreatePayloadSchema.safeParse({
+      kindId: 'character',
+      key: 'combat_style',
+      label: 'Боевой стиль',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full field-create payload with select settings', () => {
+    const result = copilotProfileFieldCreatePayloadSchema.safeParse({
+      kindId: 'character',
+      key: 'combat_style',
+      label: 'Боевой стиль',
+      description: 'Как персонаж дерётся.',
+      fieldType: 'select',
+      valueFormat: 'enum_one',
+      genderScope: 'all',
+      defaultVisibility: 'public',
+      isRequired: false,
+      includeInContext: true,
+      promptHint: 'Одно из значений списка.',
+      settings: { options: ['Фехтование', 'Магия'] },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a key with uppercase or non-snake_case characters', () => {
+    const result = copilotProfileFieldCreatePayloadSchema.safeParse({
+      kindId: 'character',
+      key: 'CombatStyle',
+      label: 'Боевой стиль',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a payload missing label', () => {
+    const result = copilotProfileFieldCreatePayloadSchema.safeParse({
+      kindId: 'character',
+      key: 'combat_style',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotAttributeTemplatePayloadSchema (Ф7c)', () => {
+  it('accepts a minimal valid template payload wrapped in `template`', () => {
+    const result = copilotAttributeTemplatePayloadSchema.safeParse({
+      template: { key: 'combat_style', label: 'Боевой стиль' },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full template payload', () => {
+    const result = copilotAttributeTemplatePayloadSchema.safeParse({
+      template: {
+        kindId: 'character',
+        key: 'combat_style',
+        label: 'Боевой стиль',
+        description: 'Как персонаж дерётся.',
+        fieldType: 'select',
+        valueFormat: 'enum_one',
+        genderScope: 'all',
+        defaultVisibility: 'public',
+        includeInContext: true,
+        isRequired: false,
+        isNsfw: false,
+        promptHint: 'Одно из значений списка.',
+        settings: { options: ['Фехтование', 'Магия'] },
+      },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a payload without the `template` wrapper (flattened fields at top level)', () => {
+    const result = copilotAttributeTemplatePayloadSchema.safeParse({
+      key: 'combat_style',
+      label: 'Боевой стиль',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a template missing the required key', () => {
+    const result = copilotAttributeTemplatePayloadSchema.safeParse({
+      template: { label: 'Боевой стиль' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotProposalPayloadSchema (Ф7c: scene.patch, profile-field.create, attribute-template.create)', () => {
+  it('routes scene.patch to the scene patch schema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'scene.patch',
+      payload: { sceneSessionId: 'scene-1', title: 'Новое название' },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('routes profile-field.create to the profile field create schema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'profile-field.create',
+      payload: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('routes attribute-template.create to the attribute template schema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'attribute-template.create',
+      payload: { template: { key: 'combat_style', label: 'Боевой стиль' } },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a scene.patch kind with a profile-field.create-shaped payload', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'scene.patch',
+      payload: { kindId: 'character', key: 'combat_style', label: 'Боевой стиль' },
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotDispatcherDecisionSchema (Ф7c: scene.patch, profile-field.create, attribute-template.create)', () => {
+  it('accepts operation decisions for the three new operations', () => {
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'scene.patch',
+        targetEntityId: 'scene-1',
+        instruction: 'Добавь актёра в сцену.',
+      }).success,
+    ).toBe(true);
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'profile-field.create',
+        kindId: 'character',
+        instruction: 'Предложи поле «боевой стиль».',
+      }).success,
+    ).toBe(true);
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'attribute-template.create',
+        instruction: 'Предложи шаблон атрибута для боевого стиля.',
+      }).success,
+    ).toBe(true);
   });
 });

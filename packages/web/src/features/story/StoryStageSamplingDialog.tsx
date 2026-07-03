@@ -26,7 +26,7 @@ import {
   ModalFooter,
   ModalHeader,
 } from '@shared/ui';
-import { NumberSliderControl } from './StoryAssistantModelSettingsDialog';
+import { NumberSliderControl } from './NumberSliderControl';
 import {
   createStoryAssistantExtraSettingsPatch,
   createStoryAssistantModelSelectionPatch,
@@ -36,7 +36,7 @@ import {
   createStoryAssistantTopPPatch,
   loadChatModels,
 } from './story-assistant-model-settings';
-import draftStyles from './StoryDraftAssistantDrawer.module.css';
+import draftStyles from './story-assistant-chat.module.css';
 import styles from './StoryStageSamplingDialog.module.css';
 
 type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;

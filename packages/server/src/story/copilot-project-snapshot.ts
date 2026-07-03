@@ -3,6 +3,7 @@ import type { Repositories, StoryCharacterAgentListRow } from '@main/db/reposito
 import type { JsonValue, ProjectRow } from '@main/db/schema';
 import { isCopilotThreadSession } from '@shared/story-copilot';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
+import type { StorySceneSessionSettings } from '@shared/story-scene-settings';
 import { mapStoryCodexEntity } from './story-codex-dtos';
 import {
   buildStoryReadinessChecklist,
@@ -25,6 +26,10 @@ export const COPILOT_DIRECTORY_LIMIT = 40;
 const COPILOT_DIRECTORY_SUMMARY_MAX = 160;
 const COPILOT_THREAD_DIGEST_LIMIT = 5;
 const COPILOT_THREAD_DIGEST_SUMMARY_MAX = 300;
+// Ф7c: кап на список сцен проекта — тот же дух, что и у директории сущностей выше (промпт не должен
+// раздуваться на проекте с десятками сцен). 20 достаточно даже для активно играемого проекта: черновики
+// (обычно то, что автор просит доработать через scene.patch) сортируются первыми внутри капа.
+const COPILOT_SCENE_DIRECTORY_LIMIT = 20;
 
 export type CopilotDirectoryEntry = {
   readonly id: string;
@@ -41,8 +46,18 @@ export type CopilotProjectSnapshot = {
   // Директория отрезана капом COPILOT_DIRECTORY_LIMIT — форматтер должен это упомянуть в промпте,
   // иначе модель решит, что в проекте больше ничего нет.
   readonly entityDirectoryTruncated: boolean;
+  // Ф7c: список сцен проекта — нужен диспетчеру (резолв цели scene.patch по названию/id) и самой
+  // операции scene.patch (тот же резолвер). Черновики первыми: обычно именно черновик — то, что
+  // автор просит доработать, а не завершённая/играющаяся сцена.
+  readonly sceneDirectory: readonly CopilotSceneDirectoryEntry[];
   readonly checklist: readonly StoryReadinessChecklistItem[];
   readonly threadDigest: readonly string[];
+};
+
+export type CopilotSceneDirectoryEntry = {
+  readonly id: string;
+  readonly title: string;
+  readonly phase: StorySceneSessionSettings['phase'];
 };
 
 export async function buildCopilotProjectSnapshot(input: {
@@ -57,17 +72,42 @@ export async function buildCopilotProjectSnapshot(input: {
     repositories.storyCharacterAgents.listByProject(project.id),
   ]);
 
+  // Ф7c: та же коллекция сцен, что уже парсится для чек-листа готовности (parseStoryReadinessSceneSettings
+  // отфильтровывает не-сценовые/битые сессии) — переиспользуем её, а не парсим сессии дважды.
+  const sceneSessions = collectStoryReadinessSceneSessions(sessions);
+
   return {
     storySettingsBlock: buildStorySettingsBlock(project.settings_json),
     ...buildCopilotEntityDirectory(entityRows),
+    sceneDirectory: buildCopilotSceneDirectory(sceneSessions),
     checklist: buildStoryReadinessChecklist({
       draftMarkdown: readDraftMarkdown(project.settings_json),
-      sceneSessions: collectStoryReadinessSceneSessions(sessions),
+      sceneSessions,
       entities: entityRows.map(mapStoryCodexEntity),
       agents: agentRows.filter(isSavedAgent).map(mapAgentListRow),
     }),
     threadDigest: buildCopilotThreadDigest(sessions),
   };
+}
+
+// Сортировка: draft первыми (обычно то, что автор просит доработать через scene.patch), затем
+// ready/playing/completed — в этом порядке. Внутри одной фазы порядок сохраняется как пришёл от
+// listSessions (сервер не переопределяет вторичный ключ — избыточно для промпт-директории).
+const COPILOT_SCENE_PHASE_ORDER: Readonly<Record<StorySceneSessionSettings['phase'], number>> = {
+  draft: 0,
+  ready: 1,
+  playing: 2,
+  completed: 3,
+};
+
+function buildCopilotSceneDirectory(
+  sceneSessions: readonly StoryReadinessSceneSession[],
+): readonly CopilotSceneDirectoryEntry[] {
+  const entries = sceneSessions
+    .map((session) => ({ id: session.id, title: session.title, phase: session.story.phase }))
+    .sort((left, right) => COPILOT_SCENE_PHASE_ORDER[left.phase] - COPILOT_SCENE_PHASE_ORDER[right.phase]);
+
+  return entries.slice(0, COPILOT_SCENE_DIRECTORY_LIMIT);
 }
 
 function buildStorySettingsBlock(settingsJson: JsonValue): string {
@@ -210,6 +250,9 @@ export function formatCopilotProjectSnapshot(snapshot: CopilotProjectSnapshot): 
     '[Сущности проекта]',
     ...formatCopilotDirectory(snapshot),
     '',
+    '[Сцены проекта]',
+    ...formatCopilotSceneDirectory(snapshot.sceneDirectory),
+    '',
     '[Чек-лист готовности]',
     ...formatCopilotChecklist(snapshot.checklist),
   ];
@@ -244,6 +287,38 @@ function formatCopilotChecklist(checklist: readonly StoryReadinessChecklistItem[
   }
 
   return checklist.map((item) => `${item.kind}: ${item.title} — ${item.description}`);
+}
+
+function formatCopilotSceneDirectory(sceneDirectory: readonly CopilotSceneDirectoryEntry[]): string[] {
+  if (sceneDirectory.length === 0) {
+    return ['Сцен пока нет.'];
+  }
+
+  return sceneDirectory.map((entry) => `${entry.id} | ${entry.title} | ${entry.phase}`);
+}
+
+// Резолв ссылки локальной модели на сцену директории (Ф7c): тот же дух, что resolveCopilotEntityRef
+// (id → точное совпадение, иначе title без учёта регистра) — сцены не носят refSlug, поэтому здесь
+// только два уровня матчинга, не три.
+export function resolveCopilotSceneRef(
+  sceneDirectory: readonly CopilotSceneDirectoryEntry[],
+  ref: string,
+): CopilotSceneDirectoryEntry | null {
+  const normalized = ref.trim();
+
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  const byId = sceneDirectory.find((entry) => entry.id === normalized);
+
+  if (byId !== undefined) {
+    return byId;
+  }
+
+  const normalizedLower = normalized.toLocaleLowerCase('ru');
+
+  return sceneDirectory.find((entry) => entry.title.trim().toLocaleLowerCase('ru') === normalizedLower) ?? null;
 }
 
 // Резолв ссылки локальной модели на сущность директории: локалка почти всегда называет сущности

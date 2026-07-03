@@ -157,6 +157,19 @@ describe('sanitizeCopilotDispatcherRaw', () => {
     });
   });
 
+  // Ф7c: алиасы для scene.patch/profile-field.create/attribute-template.create.
+  it('maps scene_patch, field, and template aliases (Ф7c)', () => {
+    expect(sanitizeCopilotDispatcherRaw({ action: 'operation', operation: 'scene_patch' })).toMatchObject({
+      operation: 'scene.patch',
+    });
+    expect(sanitizeCopilotDispatcherRaw({ action: 'operation', operation: 'field' })).toMatchObject({
+      operation: 'profile-field.create',
+    });
+    expect(sanitizeCopilotDispatcherRaw({ action: 'operation', operation: 'template' })).toMatchObject({
+      operation: 'attribute-template.create',
+    });
+  });
+
   it('returns non-record input unchanged', () => {
     expect(sanitizeCopilotDispatcherRaw('мусор')).toBe('мусор');
     expect(sanitizeCopilotDispatcherRaw(null)).toBeNull();

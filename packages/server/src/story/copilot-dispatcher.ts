@@ -44,6 +44,9 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- "draft.extract" — извлечь из черновика новые сущности (персонажей, локации, группы) в кодекс проекта.',
   '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
   '- "parameters.patch" — изменить параметры истории (жанры, тон, темп, рейтинг, перспектива).',
+  '- "scene.patch" — изменить ПОДГОТОВКУ существующей сцены (участники, место, опенинг, цели актёров). targetEntityId — id или название сцены из списка сцен проекта в снапшоте.',
+  '- "profile-field.create" — предложить новое поле профиля вида сущности (kindId).',
+  '- "attribute-template.create" — предложить новый шаблон в глобальную библиотеку атрибутов.',
   '',
   'Ответ — строго один JSON-объект без markdown:',
   '{"action":"reply","text":"..."}',
@@ -53,9 +56,12 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   'Правила:',
   '- instruction — подробная инструкция исполнителю по-русски: что сделать, с деталями из контекста (имена, id, факты).',
   '- Просят создать/добавить — entity.create. Изменить/дополнить существующее — entity.patch (найди id в директории).',
-  '- «Заполни пробелы/пропуски» — audit.fill. Просят сцену — scene.propose.',
+  '- «Заполни пробелы/пропуски» — audit.fill. Просят НОВУЮ сцену — scene.propose.',
+  '- Просят изменить/дополнить УЖЕ СУЩЕСТВУЮЩУЮ сцену (добавить участника, поменять место, задать цели актёру) — scene.patch, targetEntityId ищи в блоке [Сцены проекта] снапшота (id или title сцены).',
   '- Просят про черновик (написать/править/переписать/извлечь) — draft.patch (написать/поправить текст) или draft.extract/beliefs.extract (извлечь сущности/убеждения из уже написанного текста).',
   '- Просят пожанровое/тон/темп/рейтинг — parameters.patch.',
+  '- Просят новое поле профиля персонажа/сущности — profile-field.create (kindId — вид сущности).',
+  '- Просят новый шаблон в библиотеку атрибутов — attribute-template.create.',
   '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
 ].join('\n');
 
@@ -171,6 +177,13 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   parameters: 'parameters.patch',
   params: 'parameters.patch',
   parameters_patch: 'parameters.patch',
+  scene_patch: 'scene.patch',
+  field: 'profile-field.create',
+  profile_field_create: 'profile-field.create',
+  field_create: 'profile-field.create',
+  template: 'attribute-template.create',
+  attribute_template_create: 'attribute-template.create',
+  template_create: 'attribute-template.create',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

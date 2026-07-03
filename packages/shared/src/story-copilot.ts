@@ -11,6 +11,9 @@ import {
   storyParameterRatingSchema,
   storyParameterToneSchema,
 } from './story-settings';
+import { storySceneTempoSchema } from './story-scene-settings';
+import { storyProfileFieldCreateSchema } from './story-profile-fields';
+import { storyAttributeLibraryCreateSchema } from './story-attribute-library';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
@@ -22,6 +25,9 @@ const isoTimestampSchema = trimmedStringSchema.min(1);
 // в патч сущности, плюс схему решения диспетчера (reply | operation). Ф7a добавляет 'draft.patch'
 // (правка черновика истории целиком) и 'belief.author' (авторское убеждение персонажа о другом).
 // Ф7b добавляет 'parameters.patch' (частичная правка параметров истории — жанры/тон/темп/рейтинг).
+// Ф7c добавляет 'scene.patch' (правка подготовки существующей сцены), 'profile-field.create'
+// (новое поле профиля вида сущности) и 'attribute-template.create' (новый шаблон библиотеки
+// атрибутов) — финальная тройка операций, закрывающая снос клиентских drawer-ассистентов.
 
 export const copilotProposalKindSchema = z.enum([
   'entity.patch',
@@ -30,6 +36,9 @@ export const copilotProposalKindSchema = z.enum([
   'draft.patch',
   'belief.author',
   'parameters.patch',
+  'scene.patch',
+  'profile-field.create',
+  'attribute-template.create',
 ]);
 
 // Ф5: секция агента персонажа в патче — те же оркестрационные ручки, что и
@@ -169,6 +178,71 @@ export const copilotParametersPatchPayloadSchema = z
 
 export type CopilotParametersPatchPayload = z.output<typeof copilotParametersPatchPayloadSchema>;
 
+// Ф7c: частичная правка подготовки СУЩЕСТВУЮЩЕЙ сцены — та же форма патча, что у клиентского
+// снесённого story-scene-assistant-tools.ts SceneProfilePatch, но перенесённая на сервер как
+// операция-исполнитель. Лимиты полей actors — ТЕ ЖЕ, что storySceneActorSchema
+// (@shared/story-scene-settings.ts): не изобретаем отдельные капы, иначе аппликатор мог бы принять
+// патч, который не пройдёт валидацию самой сцены при мерже. locationEntityId: null явно отвязывает
+// сцену от сущности-локации (оставляя текстовое `location` как есть) — undefined просто не меняет
+// поле (частичный патч).
+export const copilotScenePatchPayloadSchema = z
+  .object({
+    sceneSessionId: storyIdSchema,
+    title: trimmedStringSchema.min(1).max(200).optional(),
+    location: trimmedStringSchema.max(500).optional(),
+    locationEntityId: storyIdSchema.nullable().optional(),
+    participantEntityIds: z.array(storyIdSchema).max(50).optional(),
+    openingSituation: trimmedStringSchema.max(5000).optional(),
+    possibleDevelopments: z.array(trimmedStringSchema.min(1).max(1000)).max(20).optional(),
+    direction: z
+      .object({
+        tempo: storySceneTempoSchema.optional(),
+        toneTags: z.array(trimmedStringSchema.max(60)).max(12).optional(),
+        notes: trimmedStringSchema.max(2000).optional(),
+        maxReactors: z.number().int().min(1).max(8).optional(),
+      })
+      .strict()
+      .optional(),
+    actors: z
+      .array(
+        z
+          .object({
+            entityId: storyIdSchema,
+            roleLabel: trimmedStringSchema.max(240).optional(),
+            instructions: trimmedStringSchema.max(2000).optional(),
+            goals: z.array(trimmedStringSchema.max(240)).max(10).optional(),
+            conditions: z.array(trimmedStringSchema.max(80)).max(10).optional(),
+            position: trimmedStringSchema.max(200).optional(),
+          })
+          .strict(),
+      )
+      .max(12)
+      .optional(),
+  })
+  .strict();
+
+export type CopilotScenePatchPayload = z.output<typeof copilotScenePatchPayloadSchema>;
+
+// Ф7c: предложение нового поля профиля вида сущности — payload несёт готовый create-запрос (те же
+// поля, что и IPC-канал storyCodex:createProfileField, переиспользуем схему целиком импортом, а не
+// дублируем поля/лимиты). kindId живёт здесь же — операция создаётся для конкретного вида сущности
+// (character/location/faction/...), диспетчер передаёт его через ctx.kindId.
+export const copilotProfileFieldCreatePayloadSchema = storyProfileFieldCreateSchema;
+
+export type CopilotProfileFieldCreatePayload = z.output<typeof copilotProfileFieldCreatePayloadSchema>;
+
+// Ф7c: предложение нового шаблона в глобальную библиотеку атрибутов — payload оборачивает готовый
+// create-запрос библиотеки (storyLibrary:createTemplate) полем `template`, а не расплющивает его на
+// верхний уровень — так describeCopilotProposal/панель могут строить карточку без риска коллизии
+// имён полей с другими kind (напр. будущий summary верхнего уровня).
+export const copilotAttributeTemplatePayloadSchema = z
+  .object({
+    template: storyAttributeLibraryCreateSchema,
+  })
+  .strict();
+
+export type CopilotAttributeTemplatePayload = z.output<typeof copilotAttributeTemplatePayloadSchema>;
+
 export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entity.patch'), payload: copilotEntityPatchPayloadSchema }).strict(),
   z
@@ -181,6 +255,19 @@ export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('belief.author'), payload: copilotBeliefAuthorPayloadSchema }).strict(),
   z
     .object({ kind: z.literal('parameters.patch'), payload: copilotParametersPatchPayloadSchema })
+    .strict(),
+  z.object({ kind: z.literal('scene.patch'), payload: copilotScenePatchPayloadSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('profile-field.create'),
+      payload: copilotProfileFieldCreatePayloadSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('attribute-template.create'),
+      payload: copilotAttributeTemplatePayloadSchema,
+    })
     .strict(),
 ]);
 
@@ -196,6 +283,9 @@ export type CopilotProposalPayload = z.output<typeof copilotProposalPayloadSchem
 // и 'beliefs.extract' (убеждения персонажей из черновика) — все три читают черновик сами, поэтому
 // не нуждаются в отдельных полях контракта диспетчера (targetEntityId/kindId остаются опциональными).
 // Ф7b добавляет 'parameters.patch' (настройка параметров истории) — тоже без отдельных полей.
+// Ф7c добавляет 'scene.patch' (targetEntityId несёт ref СЦЕНЫ — резолвится по snapshot.sceneDirectory,
+// не entityDirectory), 'profile-field.create' и 'attribute-template.create' (kindId — вид сущности,
+// для которой предлагается поле; у attribute-template.create kindId в самом payload шаблона).
 export const copilotOperationKindSchema = z.enum([
   'entity.patch',
   'entity.create',
@@ -205,6 +295,9 @@ export const copilotOperationKindSchema = z.enum([
   'draft.extract',
   'beliefs.extract',
   'parameters.patch',
+  'scene.patch',
+  'profile-field.create',
+  'attribute-template.create',
 ]);
 
 export type CopilotOperationKind = z.output<typeof copilotOperationKindSchema>;

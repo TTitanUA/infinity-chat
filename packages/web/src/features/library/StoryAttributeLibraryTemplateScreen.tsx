@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Bot, Database, Library, Save } from 'lucide-react';
 import { Button, IconButton, StatusChip } from '@shared/ui';
+import { useCopilotPanelController } from '@features/story/copilot/copilot-panel-controller';
 import styles from '@features/story/StoryProfileFieldsScreen.module.css';
 import {
   createProfileFieldFormWithFieldType,
@@ -12,11 +13,6 @@ import {
   type NewProfileFieldSettingsForm,
   type StoryProfileField,
 } from '@features/story/story-profile-fields-screen-model';
-import {
-  applyProfileFieldCreateProposalToForm,
-  type ProfileFieldCreateToolCall,
-} from '@features/story/story-profile-field-assistant-tools';
-import { StoryAttributeLibraryAssistantDrawer } from './StoryAttributeLibraryAssistantDrawer';
 import {
   buildLibraryTemplateSettings,
   createEmptyLibraryTemplateForm,
@@ -42,7 +38,7 @@ export function StoryAttributeLibraryTemplateScreen({
   onBack,
   onSaved,
 }: StoryAttributeLibraryTemplateScreenProps): JSX.Element {
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [templates, setTemplates] = useState<readonly StoryAttributeLibraryTemplate[]>([]);
   const [form, setForm] = useState<LibraryTemplateForm>(() => createEmptyLibraryTemplateForm());
   const [isKeyTouched, setIsKeyTouched] = useState(false);
@@ -119,19 +115,11 @@ export function StoryAttributeLibraryTemplateScreen({
     setForm((current) => ({ ...current, settings: { ...current.settings, ...patch } }));
   }
 
-  function handleAssistantProposal(toolCall: ProfileFieldCreateToolCall): void {
-    setForm((current) => {
-      const proposed = applyProfileFieldCreateProposalToForm(current, toolCall.proposal);
-
-      return {
-        ...proposed,
-        isNsfw: current.isNsfw,
-        ...(isEditMode ? { key: current.key } : {}),
-      };
-    });
-    setIsKeyTouched(isEditMode || toolCall.proposal.key !== undefined);
-    setSaveError('');
-    setSaveStatus('idle');
+  // Ф7c: AI-предложение шаблона теперь идёт через панель соавтора (attribute-template.create) —
+  // предложенный шаблон создаётся отдельным действием автора (apply), а не подставляется в этот
+  // черновик формы, как это делал снесённый drawer.
+  function handleOpenCopilot(): void {
+    openCopilotPanel({ prompt: 'Предложи шаблон атрибута: ' });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -209,12 +197,9 @@ export function StoryAttributeLibraryTemplateScreen({
         </div>
         <div className={styles.actions}>
           {loadStatus === 'loaded' ? (
-            <Button
-              aria-expanded={assistantOpen}
-              onClick={() => setAssistantOpen((current) => !current)}
-            >
+            <Button onClick={handleOpenCopilot}>
               <Bot size={16} aria-hidden="true" />
-              AI ассистент
+              Соавтор
             </Button>
           ) : null}
           <IconButton label="Назад к библиотеке" onClick={handleBack}>
@@ -251,16 +236,6 @@ export function StoryAttributeLibraryTemplateScreen({
       ) : null}
 
       {renderContent()}
-
-      {assistantOpen && loadStatus === 'loaded' ? (
-        <StoryAttributeLibraryAssistantDrawer
-          currentForm={form}
-          existingTemplates={templates}
-          mode={isEditMode ? 'edit' : 'create'}
-          onClose={() => setAssistantOpen(false)}
-          onProposal={handleAssistantProposal}
-        />
-      ) : null}
     </section>
   );
 

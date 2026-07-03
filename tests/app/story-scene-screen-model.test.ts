@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   clearStorySceneValidationError,
-  createAssistantProfile,
-  createSceneAssistantChatKey,
   createSceneForm,
   describeParticipantText,
   describeScenePhase,
@@ -14,7 +12,6 @@ import {
   updateSceneReferenceText,
 } from '@features/story/story-scene-screen-model';
 
-type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type StoryEntity = IpcResponse<'storyCodex:listEntities'>[number];
 
@@ -72,54 +69,6 @@ describe('story scene screen model', () => {
     });
   });
 
-  it('builds assistant profile with entity directories and selected player refSlug', () => {
-    const characters = [
-      storyEntity({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' }),
-      storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
-    ];
-    const locations = [
-      storyEntity({
-        id: 'kitchen',
-        kindId: 'location',
-        label: 'Кухня',
-        refSlug: 'LC_KITCHEN_1',
-      }),
-    ];
-
-    const profile = createAssistantProfile({
-      characters,
-      form: {
-        ...createSceneForm(null),
-        location: 'Кухня',
-        openingSituation: 'Чайник уже свистит.',
-        participantsText: 'CH_HERO_1\nCH_MILA_1',
-        playerRoleEntityId: 'hero',
-        playerRoleInstructions: 'Игрок действует через героя.',
-        playerRoleLabel: 'Герой',
-        playerRoleMode: 'character',
-        title: 'Утро на кухне',
-      },
-      locations,
-      project: project(),
-      sceneId: 'scene-1',
-    });
-
-    expect(profile).toMatchObject({
-      location: 'Кухня',
-      playerRoleRefSlug: 'CH_HERO_1',
-      projectTitle: 'Тихий город',
-      sceneId: 'scene-1',
-      title: 'Утро на кухне',
-      availableCharacters: [
-        { label: 'Герой', refSlug: 'CH_HERO_1' },
-        { label: 'Мила', refSlug: 'CH_MILA_1' },
-      ],
-      availableLocations: [{ label: 'Кухня', refSlug: 'LC_KITCHEN_1' }],
-    });
-    expect(profile.entityReferenceDirectory).toContain('Герой (CH_HERO_1) - character');
-    expect(profile.entityReferenceDirectory).toContain('Кухня (LC_KITCHEN_1) - location');
-  });
-
   it('updates and resolves scene participant references by refSlug, id and label', () => {
     const characters = [
       storyEntity({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' }),
@@ -154,7 +103,6 @@ describe('story scene screen model', () => {
     expect(describeScenePhase('playing')).toBe('Идет');
     expect(describeScenePhase('ready')).toBe('Готова');
     expect(describeScenePhase('unknown')).toBe('Черновик');
-    expect(createSceneAssistantChatKey(' Scene 1 / Draft ')).toBe('story-scene-scene-1-draft');
   });
 
   it('clears one validation error while preserving unchanged error state', () => {
@@ -171,32 +119,6 @@ describe('story scene screen model', () => {
     expect(clearStorySceneValidationError(errors, 'openingSituation')).toBe(errors);
   });
 });
-
-function project(overrides: Partial<StoryProject> = {}): StoryProject {
-  return {
-    id: 'project-1',
-    type: 'interactive-story',
-    title: 'Тихий город',
-    language: 'ru',
-    nsfw: false,
-    tags: [],
-    status: 'active',
-    providerId: null,
-    chatModelId: null,
-    embeddingModelId: null,
-    rerankerModelId: null,
-    settings: {},
-    storySetup: {
-      draftMarkdown: '',
-      setupPhase: 'ready',
-      templateId: 'slice-of-life',
-    },
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    lastOpenedAt: null,
-    ...overrides,
-  };
-}
 
 function session(overrides: Partial<Session> = {}): Session {
   return {

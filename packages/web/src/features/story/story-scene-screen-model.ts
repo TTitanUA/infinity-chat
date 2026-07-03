@@ -5,12 +5,8 @@ import {
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
 import type { IpcResponse } from '@shared/ipc';
-import {
-  formatStoryEntityRef,
-  formatStoryEntityReferenceDirectory,
-} from '@shared/story-entity-refs';
-import type { StorySceneAssistantProfile } from './story-scene-assistant-prompt';
-import type { StorySceneForm } from './story-scene-proposals';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
+import type { StorySceneForm } from './story-scene-screen-content';
 
 export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type StorySceneSession = NonNullable<IpcResponse<'sessions:get'>>;
@@ -47,52 +43,6 @@ export function createSceneForm(
   return {
     ...deriveStoryScenePreparationDraft(session, characters),
     title: session?.title ?? '',
-  };
-}
-
-export function createAssistantProfile({
-  characters,
-  form,
-  locations,
-  project,
-  sceneId,
-}: {
-  readonly characters: readonly CharacterEntity[];
-  readonly form: StorySceneForm;
-  readonly locations: readonly LocationEntity[];
-  readonly project: StoryProject;
-  readonly sceneId: string;
-}): StorySceneAssistantProfile {
-  const playerRoleCharacter =
-    form.playerRoleEntityId === null
-      ? null
-      : (characters.find((character) => character.id === form.playerRoleEntityId) ?? null);
-
-  return {
-    entityReferenceDirectory: formatStoryEntityReferenceDirectory([...characters, ...locations]),
-    location: form.location,
-    openingSituation: form.openingSituation,
-    participantsText: form.participantsText,
-    playerRoleRefSlug: playerRoleCharacter?.refSlug ?? null,
-    playerRoleInstructions: form.playerRoleInstructions,
-    playerRoleLabel: form.playerRoleLabel,
-    playerRoleMode: form.playerRoleMode,
-    possibleDevelopmentsText: form.possibleDevelopmentsText,
-    projectTitle: project.title,
-    sceneId,
-    softLengthNote: form.softLengthNote,
-    softLengthValue: form.softLengthValue,
-    title: form.title,
-    availableCharacters: characters.map((character) => ({
-      label: character.label,
-      refSlug: character.refSlug,
-      summary: character.summary,
-    })),
-    availableLocations: locations.map((location) => ({
-      label: location.label,
-      refSlug: location.refSlug,
-      summary: location.summary,
-    })),
   };
 }
 
@@ -189,16 +139,6 @@ export function isStorySceneSession(session: StorySceneSession): boolean {
   const story = getStorySettings(session);
 
   return story?.sessionKind === 'scene';
-}
-
-export function createSceneAssistantChatKey(sceneId: string): string {
-  const normalized = sceneId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return `story-scene-${normalized || 'scene'}`;
 }
 
 export function getErrorMessage(error: unknown, fallback: string): string {

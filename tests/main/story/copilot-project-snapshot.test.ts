@@ -7,7 +7,9 @@ import {
   buildCopilotProjectSnapshot,
   formatCopilotProjectSnapshot,
   resolveCopilotEntityRef,
+  resolveCopilotSceneRef,
   type CopilotDirectoryEntry,
+  type CopilotSceneDirectoryEntry,
 } from '@main/story/copilot-project-snapshot';
 
 function project(overrides: Partial<ProjectRow> = {}): ProjectRow {
@@ -76,6 +78,26 @@ function session(overrides: Partial<SessionRow> = {}): SessionRow {
     last_message_at: null,
     ...overrides,
   } as SessionRow;
+}
+
+function sceneSession(overrides: Partial<SessionRow> & { readonly phase?: string } = {}): SessionRow {
+  const { phase, ...sessionOverrides } = overrides;
+
+  return session({
+    id: 'scene-1',
+    title: 'Разговор в таверне',
+    status: 'active',
+    // Настройки сцены живут ПОД ключом `story` (как их пишет storyScenes.create/updatePreparation —
+    // см. story-scenes-service.ts createSceneSettings), а не на верхнем уровне settings_json.
+    settings_json: {
+      story: {
+        sessionKind: 'scene',
+        phase: phase ?? 'draft',
+        preparationRequired: true,
+      },
+    },
+    ...sessionOverrides,
+  });
 }
 
 function createRepositories(input: {
@@ -247,6 +269,47 @@ describe('buildCopilotProjectSnapshot', () => {
 
     expect(snapshot.checklist.some((item) => item.kind === 'no-scenes')).toBe(true);
   });
+
+  it('sorts the scene directory draft-first, then ready/playing/completed', async () => {
+    const completed = sceneSession({ id: 'scene-completed', title: 'Финал', phase: 'completed' });
+    const playing = sceneSession({ id: 'scene-playing', title: 'В процессе', phase: 'playing' });
+    const ready = sceneSession({ id: 'scene-ready', title: 'Готова к игре', phase: 'ready' });
+    const draft = sceneSession({ id: 'scene-draft', title: 'Черновик', phase: 'draft' });
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ sessions: [completed, playing, ready, draft] }),
+      project: project(),
+    });
+
+    expect(snapshot.sceneDirectory.map((entry) => entry.id)).toEqual([
+      'scene-draft',
+      'scene-ready',
+      'scene-playing',
+      'scene-completed',
+    ]);
+  });
+
+  it('caps the scene directory at 20 entries', async () => {
+    const scenes = Array.from({ length: 25 }, (_, index) =>
+      sceneSession({ id: `scene-${index}`, title: `Сцена ${index}` }),
+    );
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ sessions: scenes }),
+      project: project(),
+    });
+
+    expect(snapshot.sceneDirectory).toHaveLength(20);
+  });
+
+  it('produces an empty scene directory when the project has no scenes', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project(),
+    });
+
+    expect(snapshot.sceneDirectory).toEqual([]);
+  });
 });
 
 describe('formatCopilotProjectSnapshot', () => {
@@ -256,17 +319,29 @@ describe('formatCopilotProjectSnapshot', () => {
     );
 
     const snapshot = await buildCopilotProjectSnapshot({
-      repositories: createRepositories({ entities: many }),
+      repositories: createRepositories({ entities: many, sessions: [sceneSession()] }),
       project: project(),
     });
     const formatted = formatCopilotProjectSnapshot(snapshot);
 
     expect(formatted).toContain('[Параметры истории]');
     expect(formatted).toContain('[Сущности проекта]');
+    expect(formatted).toContain('[Сцены проекта]');
+    expect(formatted).toContain('scene-1 | Разговор в таверне | draft');
     expect(formatted).toContain('[Чек-лист готовности]');
     expect(formatted).toContain('директория неполная');
     expect(formatted.indexOf('[Параметры истории]')).toBeLessThan(formatted.indexOf('[Сущности проекта]'));
-    expect(formatted.indexOf('[Сущности проекта]')).toBeLessThan(formatted.indexOf('[Чек-лист готовности]'));
+    expect(formatted.indexOf('[Сущности проекта]')).toBeLessThan(formatted.indexOf('[Сцены проекта]'));
+    expect(formatted.indexOf('[Сцены проекта]')).toBeLessThan(formatted.indexOf('[Чек-лист готовности]'));
+  });
+
+  it('shows a placeholder line when the project has no scenes', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project(),
+    });
+
+    expect(formatCopilotProjectSnapshot(snapshot)).toContain('Сцен пока нет.');
   });
 
   it('appends the thread digest section only when non-empty', async () => {
@@ -310,5 +385,28 @@ describe('resolveCopilotEntityRef', () => {
 
   it('returns null for an empty ref', () => {
     expect(resolveCopilotEntityRef(directory, '   ')).toBeNull();
+  });
+});
+
+describe('resolveCopilotSceneRef', () => {
+  const sceneDirectory: CopilotSceneDirectoryEntry[] = [
+    { id: 'scene-tavern', title: 'Разговор в таверне', phase: 'draft' },
+    { id: 'scene-square', title: 'Встреча на площади', phase: 'ready' },
+  ];
+
+  it('resolves by exact id', () => {
+    expect(resolveCopilotSceneRef(sceneDirectory, 'scene-tavern')?.id).toBe('scene-tavern');
+  });
+
+  it('resolves by title, case-insensitively and trimmed', () => {
+    expect(resolveCopilotSceneRef(sceneDirectory, '  РАЗГОВОР В ТАВЕРНЕ  ')?.id).toBe('scene-tavern');
+  });
+
+  it('returns null when nothing matches', () => {
+    expect(resolveCopilotSceneRef(sceneDirectory, 'несуществующая сцена')).toBeNull();
+  });
+
+  it('returns null for an empty ref', () => {
+    expect(resolveCopilotSceneRef(sceneDirectory, '   ')).toBeNull();
   });
 });

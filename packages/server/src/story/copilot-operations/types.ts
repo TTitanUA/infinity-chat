@@ -2,12 +2,15 @@ import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow } from '@main/db/schema';
 import type { ZodType } from 'zod';
 import type {
+  CopilotAttributeTemplatePayload,
   CopilotBeliefAuthorPayload,
   CopilotDraftPatchPayload,
   CopilotEntityCreatePayload,
   CopilotEntityPatchPayload,
   CopilotParametersPatchPayload,
+  CopilotProfileFieldCreatePayload,
   CopilotProposalKind,
+  CopilotScenePatchPayload,
   CopilotSceneProposePayload,
 } from '@shared/story-copilot';
 import type { StoryEntityKindId } from '@shared/story-codex';
@@ -44,7 +47,10 @@ export type CopilotOperationPayload =
   | CopilotSceneProposePayload
   | CopilotDraftPatchPayload
   | CopilotBeliefAuthorPayload
-  | CopilotParametersPatchPayload;
+  | CopilotParametersPatchPayload
+  | CopilotScenePatchPayload
+  | CopilotProfileFieldCreatePayload
+  | CopilotAttributeTemplatePayload;
 
 export type CopilotOperationResult = {
   readonly kind: CopilotProposalKind;

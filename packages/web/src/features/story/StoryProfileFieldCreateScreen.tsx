@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Bot, Database, Save, SlidersHorizontal } from 'lucide-react';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { StoryProfileFieldAssistantDrawer } from './StoryProfileFieldAssistantDrawer';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryProfileFieldsScreen.module.css';
 import {
   buildProfileFieldSettings,
@@ -25,8 +25,6 @@ import {
   type StoryProfileField,
 } from './story-profile-fields-screen-model';
 import type { StoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
-import { applyProfileFieldCreateProposalToForm } from './story-profile-field-assistant-tools';
-import type { ProfileFieldCreateToolCall } from './story-profile-field-assistant-tools';
 import {
   libraryTemplateToProfileFieldForm,
   type StoryAttributeLibraryTemplate,
@@ -52,8 +50,8 @@ export function StoryProfileFieldCreateScreen({
   onSaved,
   projectId,
 }: StoryProfileFieldCreateScreenProps): JSX.Element {
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
-  const [assistantOpen, setAssistantOpen] = useState(false);
   const [fields, setFields] = useState<readonly StoryProfileField[]>([]);
   const [libraryTemplates, setLibraryTemplates] = useState<
     readonly StoryAttributeLibraryTemplate[]
@@ -197,25 +195,13 @@ export function StoryProfileFieldCreateScreen({
     }));
   }
 
-  function handleAssistantProposal(toolCall: ProfileFieldCreateToolCall): void {
-    setNewFieldForm((current) => {
-      const proposedForm = applyProfileFieldCreateProposalToForm(current, toolCall.proposal);
-
-      return {
-        ...proposedForm,
-        ...(isEditMode ? { key: current.key } : {}),
-        ...(canEditSchema
-          ? {}
-          : {
-              fieldType: current.fieldType,
-              settings: current.settings,
-              valueFormat: current.valueFormat,
-            }),
-      };
+  // Ф7c: AI-предложение поля теперь идёт через панель соавтора (profile-field.create) — правка
+  // формы применяется отдельным действием автора (создать реальное поле через apply), а не сразу
+  // подставляется в этот черновик формы, как это делал снесённый drawer.
+  function handleOpenCopilot(): void {
+    openCopilotPanel({
+      prompt: `Предложи поле профиля для ${kindLabel}: `,
     });
-    setIsNewFieldKeyTouched(isEditMode || toolCall.proposal.key !== undefined);
-    setSaveErrorMessage('');
-    setSaveStatus('idle');
   }
 
   function handlePickLibraryTemplate(templateId: string): void {
@@ -314,12 +300,9 @@ export function StoryProfileFieldCreateScreen({
         </div>
         <div className={styles.actions}>
           {loadStatus === 'loaded' ? (
-            <Button
-              aria-expanded={assistantOpen}
-              onClick={() => setAssistantOpen((current) => !current)}
-            >
+            <Button onClick={handleOpenCopilot}>
               <Bot size={16} aria-hidden="true" />
-              AI ассистент
+              Соавтор
             </Button>
           ) : null}
           <IconButton label="Назад к полям профиля" onClick={handleBack}>
@@ -356,20 +339,6 @@ export function StoryProfileFieldCreateScreen({
       ) : null}
 
       {renderContent()}
-
-      {assistantOpen && loadStatus === 'loaded' && project !== null && normalizedKindId !== null ? (
-        <StoryProfileFieldAssistantDrawer
-          currentForm={newFieldForm}
-          fields={fields}
-          kindId={normalizedKindId}
-          kindLabel={kindLabel}
-          mode={isEditMode ? 'edit' : 'create'}
-          onClose={() => setAssistantOpen(false)}
-          onProposal={handleAssistantProposal}
-          project={project}
-          projectId={projectId}
-        />
-      ) : null}
     </section>
   );
 

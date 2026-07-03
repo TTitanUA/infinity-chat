@@ -1,10 +1,13 @@
 import { mergeMessage, sortMessagesForDisplay, type ChatMessage } from '@features/chat/chat-message-model';
 import {
+  copilotAttributeTemplatePayloadSchema,
   copilotBeliefAuthorPayloadSchema,
   copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotParametersPatchPayloadSchema,
+  copilotProfileFieldCreatePayloadSchema,
+  copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
 } from '@shared/story-copilot';
 import type {
@@ -123,6 +126,9 @@ const proposalKindLabels: Record<CopilotProposalKind, string> = {
   'draft.patch': 'Правка черновика',
   'belief.author': 'Убеждение персонажа',
   'parameters.patch': 'Параметры истории',
+  'scene.patch': 'Правка сцены',
+  'profile-field.create': 'Новое поле профиля',
+  'attribute-template.create': 'Новый шаблон атрибута',
 };
 
 const ENTITY_PATCH_ATTRIBUTE_LIMIT = 6;
@@ -248,28 +254,70 @@ export function describeCopilotProposal(
     return { ...base, title: `Убеждение: ${holderLabel}`, lines };
   }
 
-  const parsed = copilotParametersPatchPayloadSchema.safeParse(proposal.payload);
+  if (proposal.kind === 'parameters.patch') {
+    const parsed = copilotParametersPatchPayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const { genreDynamics, ...scalarPatch } = data.patch;
+    const lines = [
+      ...Object.entries(scalarPatch).map(([key, value]) =>
+        Array.isArray(value) ? `${key}: ${value.join(', ')}` : `${key}: ${value}`,
+      ),
+      ...(genreDynamics === undefined
+        ? []
+        : [
+            `genreDynamics: ${Object.entries(genreDynamics)
+              .map(([key, value]) => `${key} = ${value}`)
+              .join('; ')}`,
+          ]),
+    ];
+
+    return { ...base, title: 'Параметры', lines };
+  }
+
+  if (proposal.kind === 'scene.patch') {
+    const parsed = copilotScenePatchPayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const patchKeys = Object.keys(data).filter((key) => key !== 'sceneSessionId');
+    const title = data.title ?? entityLabelById.get(data.sceneSessionId) ?? data.sceneSessionId;
+
+    return { ...base, title, lines: [`Изменённые поля: ${patchKeys.join(', ')}`] };
+  }
+
+  if (proposal.kind === 'profile-field.create') {
+    const parsed = copilotProfileFieldCreatePayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+
+    return { ...base, title: data.label, lines: [`Ключ: ${data.key}`, `Вид сущности: ${data.kindId}`] };
+  }
+
+  const parsed = copilotAttributeTemplatePayloadSchema.safeParse(proposal.payload);
 
   if (!parsed.success) {
     return { ...base, title: kindLabel, lines: [] };
   }
 
   const { data } = parsed;
-  const { genreDynamics, ...scalarPatch } = data.patch;
-  const lines = [
-    ...Object.entries(scalarPatch).map(([key, value]) =>
-      Array.isArray(value) ? `${key}: ${value.join(', ')}` : `${key}: ${value}`,
-    ),
-    ...(genreDynamics === undefined
-      ? []
-      : [
-          `genreDynamics: ${Object.entries(genreDynamics)
-            .map(([key, value]) => `${key} = ${value}`)
-            .join('; ')}`,
-        ]),
-  ];
 
-  return { ...base, title: 'Параметры', lines };
+  return {
+    ...base,
+    title: data.template.label,
+    lines: [`Ключ: ${data.template.key}`, `Вид сущности: ${data.template.kindId}`],
+  };
 }
 
 /**

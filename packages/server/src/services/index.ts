@@ -434,6 +434,12 @@ export function createBackendServices(
     ...(semanticIndex === undefined ? {} : { semanticIndex }),
     ...(ensureSemanticCollections === undefined ? {} : { ensureSemanticCollections }),
   });
+  // Вынесен в переменную (Ф7c): copilot-сервис применяет profile-field.create/attribute-template.create
+  // ТЕМИ ЖЕ методами (storyCodex.createProfileField уже доступен через storyCodexService выше;
+  // storyLibrary.createTemplate требует отдельный сервис) — создаётся здесь один раз, до copilot.
+  const storyAttributeLibraryService = createStoryAttributeLibraryService(repositories, {
+    assistant: storyAttributeLibraryAssistant,
+  });
   // Вынесен в переменную (Ф5-B): copilot-сервис применяет scene.propose ТЕМ ЖЕ storyScenes.create,
   // которым создаётся обычный черновик сцены — сервис создаётся здесь один раз, до copilot.
   const storyScenesService = createStoryScenesService(repositories, {
@@ -464,6 +470,7 @@ export function createBackendServices(
       storyCodex: storyCodexService,
       adapterRegistry: providerAdapters,
       storyScenes: storyScenesService,
+      storyLibrary: storyAttributeLibraryService,
       projects: projectsService,
       ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
       journal,
@@ -500,9 +507,7 @@ export function createBackendServices(
         ? { fileVaultToken: options.localServicesConfig.fileVault.token }
         : {}),
     }),
-    storyAttributeLibrary: createStoryAttributeLibraryService(repositories, {
-      assistant: storyAttributeLibraryAssistant,
-    }),
+    storyAttributeLibrary: storyAttributeLibraryService,
     storyCharacterAgents: createStoryCharacterAgentsService(repositories),
     storyCodex: storyCodexService,
     storyReadiness: createStoryReadinessService(repositories),

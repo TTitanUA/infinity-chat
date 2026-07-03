@@ -3,13 +3,11 @@ import {
   assistantModelExtraSettingsSchema,
   parseAssistantModelExtraSettings,
   type AssistantModelExtraSettings,
-  type AssistantModelSamplingPreset,
   type AssistantSamplingPresetId,
 } from '@shared/assistant-model-settings';
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 
 type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
-type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 type RuntimeSettings = IpcRequest<'chatRuntime:sendMessage'>['runtimeSettings'];
 export type StoryAssistantSettingsPatch = Partial<
@@ -120,27 +118,6 @@ export function createStoryAssistantModelSelectionPatch(
   };
 }
 
-export function resolveStoryAssistantModelPill({
-  models,
-  providers,
-  settings,
-}: {
-  readonly models: readonly ProviderModel[];
-  readonly providers: readonly Provider[];
-  readonly settings: ProjectAiChatSettings | null;
-}): { readonly ariaLabel: string; readonly modelLabel: string } {
-  const selectedProvider = providers.find((provider) => provider.id === settings?.providerId);
-  const selectedModel = models.find((model) => model.id === settings?.chatModelId);
-  const modelLabel = selectedModel?.displayName || selectedModel?.name || 'Модель';
-
-  return {
-    ariaLabel: `Текущая модель: ${
-      selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
-    }`,
-    modelLabel,
-  };
-}
-
 export function createStoryAssistantTemperaturePatch(
   currentSettings: ProjectAiChatSettings | null,
   value: number,
@@ -210,48 +187,6 @@ export function mergeStoryAssistantExtraSettings(
     samplingPreset: nextExtra.samplingPreset,
     topK: nextExtra.topK,
   };
-}
-
-export function resolveActiveStoryAssistantPreset(
-  settings: ProjectAiChatSettings | null,
-): AssistantModelSamplingPreset | null {
-  if (settings === null) {
-    return null;
-  }
-
-  const extraSettings = parseAssistantModelExtraSettings(settings.settings);
-
-  return (
-    ASSISTANT_MODEL_SAMPLING_PRESETS.find((preset) =>
-      presetMatchesSettings(preset, settings, extraSettings),
-    ) ?? null
-  );
-}
-
-function presetMatchesSettings(
-  preset: AssistantModelSamplingPreset,
-  settings: ProjectAiChatSettings,
-  extraSettings: AssistantModelExtraSettings,
-): boolean {
-  return (
-    extraSettings.samplingPreset === preset.id &&
-    numbersEqual(settings.temperature, preset.values.temperature) &&
-    numbersEqual(settings.topP, preset.values.topP) &&
-    nullableNumbersEqual(extraSettings.frequencyPenalty, preset.values.frequencyPenalty) &&
-    nullableNumbersEqual(extraSettings.maxTokens, preset.values.maxTokens) &&
-    nullableNumbersEqual(extraSettings.presencePenalty, preset.values.presencePenalty) &&
-    extraSettings.reasoningEffort === preset.values.reasoningEffort &&
-    nullableNumbersEqual(extraSettings.repeatPenalty, preset.values.repeatPenalty) &&
-    nullableNumbersEqual(extraSettings.topK, preset.values.topK)
-  );
-}
-
-function numbersEqual(left: number, right: number): boolean {
-  return Math.abs(left - right) < 0.0001;
-}
-
-function nullableNumbersEqual(left: number | null, right: number | null): boolean {
-  return left === null || right === null ? left === right : numbersEqual(left, right);
 }
 
 function clamp(value: number, min: number, max: number): number {
