@@ -254,7 +254,41 @@ per-`chat_key` с nullable-моделью (наследует проект) и s
   фикстурах, применение/отклонение предложения с провенансом (и идемпотентность
   повторного apply).
 
-### Ф5 — Диспетчер + операции v1 (L)
+### Ф5 — Диспетчер + операции v1 (L) — ✅ ВЫПОЛНЕНА (2026-07-03, live-gated)
+
+> Ядро: `@main/story/copilot-{project-snapshot,recall,dispatcher,trace}.ts` +
+> `copilot-operations/{types,entity-patch,entity-create,audit-fill,scene-propose}.ts`.
+> Проводка: `copilot:sendTurn` (SSE, streaming-channels + register-ipc-handlers +
+> infinity-http-client), sendTurn/closeThread-LLM/аппликаторы в copilot-service.ts.
+> **Live-gate пройден в «Пёстром Котелке»**: ход 1 — диспетчер уточнил направление (reply,
+> 3 варианта антагониста со знанием Дорна/Фенвика/слухов — recall работает); ход 2 —
+> entity.create 2 стадии → «Магистр Олрик» с 5 валидными связями (вкл. гильдию по UUID);
+> apply → сущность+связи в кодексе; closeThread → LLM-сводка + детерминированный протокол.
+> Обе LLM-стадии и диспетчер — с 1-й попытки на локалке (gemma4-26b).
+>
+> **Отклонения от исходного скетча (все осознанные):**
+> - **Recall — детерминированный** (всегда перед диспетчером, query = сообщение; у операции
+>   свой recall под instruction), НЕ tool-цикл «модель решает» — паттерн character-setup,
+>   надёжнее для локалки. tools-цикл в кодовой базе так и не появился.
+> - **Без jobs-очереди**: операции v1 = 1–3 вызова, живут синхронно в SSE-запросе (как ход);
+>   PostgresJobQueue не подключён — вопрос «где воркер» снят за ненадобностью.
+> - **entity.patch: профиль + agent-секция** (enabled/displayName/initiative/voice/goals/
+>   boundaries; аппликатор мержит с текущим конфигом, fail-loud на не-character ДО записи
+>   карточки). **Перспективы/beliefs — НЕ в v1**, уедут в Ф7 с миграцией ассистентов.
+> - **audit.fill выдаёт kind='entity.patch'** (provenance.operation='audit.fill'), свой kind
+>   не заводился; покрывает entity-missing-fields + agent-without-goals.
+> - **scene.propose — новый kind предложения**; аппликатор валидирует участников/локацию до
+>   записи и создаёт сцену-черновик через storyScenes.create (actors=[], автор доподготовит).
+> - **Заметка сводки в память проекта НЕ пишется**: общий пул памяти проекта читают
+>   НПС-контуры хода (FM1) — авторская мета утекла бы в промпты персонажей. Дайджест новых
+>   тредов читает closedSummary архивных сессий напрямую (buildCopilotThreadDigest).
+> - **Деградации**: провал диспетчера (3 попытки) → reply-заглушка + error в трассе (ход НЕ
+>   падает); провал операции → сообщение об ошибке, proposal не создаётся. Санитайзеры режут
+>   излишки до капов (связи 10, участники 6), резолв ссылок id→refSlug→label во всех
+>   операциях (локалка называет сущности именами). Ранний провал операции оставляет
+>   error-узел в трассе.
+> - `chatMessageTraceNodeKindSchema` += copilotDispatcher/copilotOperationStage (+ internal
+>   тип в message-trace-recorder.ts). UI-панель — Ф6; сейчас ход доступен по RPC/SSE.
 
 - **Диспетчер:** серверный цикл по образцу character-setup: вход = срез проекта
   (детерминированный: параметры, список сущностей, аудит, дайджест сводок) + сообщение
