@@ -122,10 +122,11 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-debug-display.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-codex-drawer-dialogs.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-codex-drawer-model.test.ts');
-    expect(storyTestSuites.app).toContain('tests/app/story-character-screen-model.test.ts');
-    expect(storyTestSuites.app).toContain('tests/app/story-character-screen-ui.test.tsx');
-    expect(storyTestSuites.app).toContain('tests/app/story-group-screen-model.test.ts');
-    expect(storyTestSuites.app).toContain('tests/app/story-location-screen-model.test.ts');
+    // Классические экраны сущностей снесены (вики — единственная поверхность): канарейки
+    // указывают на их преемников — вики-модель и вики-экран.
+    expect(storyTestSuites.app).toContain('tests/app/story-entity-wiki-model.test.ts');
+    expect(storyTestSuites.app).toContain('tests/app/story-entity-wiki-screen-ui.test.tsx');
+    expect(storyTestSuites.app).toContain('tests/app/story-entity-wiki-inline-edit.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-parameters-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-relation-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-flow-renderers.test.tsx');
@@ -135,9 +136,9 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-content.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-ui.test.tsx');
-    expect(storyTestSuites.app).toContain(
-      'tests/app/story-scene-preparation-assistant-tools.test.ts',
-    );
+    // story-scene-preparation-assistant-tools снесён в Ф7c вместе с drawer-ассистентами
+    // (подготовка сцены переехала на операции соавтора) — канарейки-преемника нет,
+    // preparation-model ниже покрывает оставшуюся модель подготовки.
     expect(storyTestSuites.app).toContain('tests/app/story-scene-preparation-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-subjective-inbox-dialog.test.tsx');
     expect(storyTestSuites.app).toContain(
