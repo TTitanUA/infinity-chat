@@ -25,7 +25,7 @@ import {
 import { storyHubLayers } from './story-project-hub-content';
 import { createStoryProjectHubDerivedState } from './story-project-hub-derived-state';
 import { StoryArchivePanel } from './StoryArchivePanel';
-import { StoryDraftBeliefExtractionDialog } from './StoryDraftBeliefExtractionDialog';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import { StoryProjectDashboard } from './StoryProjectDashboard';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryProjectHubOverlays } from './story-project-hub-overlays';
@@ -115,7 +115,7 @@ export function StoryProjectHub({
     status: 'loading',
   });
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [beliefExtractionOpen, setBeliefExtractionOpen] = useState(false);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   // Бамп для принудительной перезагрузки карты (после возврата сущности/связи из архива).
   const [mapReloadToken, setMapReloadToken] = useState(0);
   const [characterExtractionPipeline, setCharacterExtractionPipeline] =
@@ -714,7 +714,9 @@ export function StoryProjectHub({
             onCreateLocationsFromDraft={() => layerExtractionHandlers.locations.openConfig()}
             onCreateRelationsFromDraft={(toolId) => relationExtractionHandlers.openConfig(toolId)}
             onCreateStorylinesFromDraft={() => layerExtractionHandlers.storylines.openConfig()}
-            onExtractCharacterBeliefs={() => setBeliefExtractionOpen(true)}
+            onExtractCharacterBeliefs={() =>
+              openCopilotPanel({ prompt: 'Извлеки убеждения персонажей из черновика.' })
+            }
             onGroupOpen={routeActions.openGroup}
             onLayerSidebarModeChange={setLayerSidebarMode}
             onLocationOpen={routeActions.openLocation}
@@ -750,13 +752,6 @@ export function StoryProjectHub({
           onClose={() => setArchiveOpen(false)}
           onRestored={() => setMapReloadToken((token) => token + 1)}
           projectId={project.id}
-        />
-      ) : null}
-      {beliefExtractionOpen ? (
-        <StoryDraftBeliefExtractionDialog
-          onClose={() => setBeliefExtractionOpen(false)}
-          projectId={project.id}
-          projectTitle={project.title}
         />
       ) : null}
     </div>

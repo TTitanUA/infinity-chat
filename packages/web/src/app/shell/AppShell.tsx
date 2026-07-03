@@ -16,7 +16,6 @@ export function AppShell({ children }: AppShellProps): JSX.Element {
     isMemoryDrawerOpen ||
     activeOverlay === 'storyCodex' ||
     activeOverlay === 'storyCharacterAssistant' ||
-    activeOverlay === 'storyDraftAssistant' ||
     activeOverlay === 'storyLocationAssistant' ||
     activeOverlay === 'storyParametersAssistant' ||
     activeOverlay === 'storySceneAssistant';

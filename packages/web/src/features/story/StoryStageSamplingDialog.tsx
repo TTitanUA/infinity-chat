@@ -34,8 +34,8 @@ import {
   createStoryAssistantProviderSelectionPatch,
   createStoryAssistantTemperaturePatch,
   createStoryAssistantTopPPatch,
+  loadChatModels,
 } from './story-assistant-model-settings';
-import { loadChatModels } from './story-draft-assistant-runtime';
 import draftStyles from './StoryDraftAssistantDrawer.module.css';
 import styles from './StoryStageSamplingDialog.module.css';
 

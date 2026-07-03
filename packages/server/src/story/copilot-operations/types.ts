@@ -2,6 +2,8 @@ import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow } from '@main/db/schema';
 import type { ZodType } from 'zod';
 import type {
+  CopilotBeliefAuthorPayload,
+  CopilotDraftPatchPayload,
   CopilotEntityCreatePayload,
   CopilotEntityPatchPayload,
   CopilotProposalKind,
@@ -33,10 +35,27 @@ export type CopilotOperationContext = {
   readonly signal?: AbortSignal;
 };
 
+// Полный union payload'ов, которые может вернуть операция-исполнитель (главный proposal ИЛИ
+// элемент extraProposals — оба поля используют один и тот же союз).
+export type CopilotOperationPayload =
+  | CopilotEntityPatchPayload
+  | CopilotEntityCreatePayload
+  | CopilotSceneProposePayload
+  | CopilotDraftPatchPayload
+  | CopilotBeliefAuthorPayload;
+
 export type CopilotOperationResult = {
   readonly kind: CopilotProposalKind;
-  readonly payload: CopilotEntityPatchPayload | CopilotEntityCreatePayload | CopilotSceneProposePayload;
+  readonly payload: CopilotOperationPayload;
   readonly summaryText: string;
+  // Ф7a: мульти-proposal операции (draft.extract, beliefs.extract) возвращают ОДИН главный
+  // proposal (payload выше) + произвольное число дополнительных — каждый создаётся тем же путём,
+  // что и главный (repositories.copilotProposals.create с тем же provenance), но не несёт
+  // отдельного summaryText — вся сводка для чата уже в summaryText главного результата.
+  readonly extraProposals?: readonly {
+    readonly kind: CopilotProposalKind;
+    readonly payload: CopilotOperationPayload;
+  }[];
 };
 
 export class CopilotOperationError extends Error {
@@ -48,14 +67,26 @@ export class CopilotOperationError extends Error {
 
 const COPILOT_OPERATION_MAX_ATTEMPTS = 3;
 
+// Типовой сбой локальной модели в JSON-стадиях (пойман live-гейтом Ф7a): стиль compact tag-list
+// («значение; значение») просачивается в СИНТАКСИС — пары объекта разделяются точкой с запятой
+// («"age":"старик";"occupation":…»), и весь ответ перестаёт парситься. Чиним ТОЛЬКО этот паттерн:
+// «";» перед следующим ключом («"ключ":») → «",» — внутри строковых значений такая последовательность
+// невозможна без закрывающей кавычки, поэтому замена безопасна.
+export function fixCopilotJsonSemicolons(rawText: string): string {
+  return rawText.replace(/";(?=\s*"[^"\n]*"\s*:)/gu, '",');
+}
+
 // Общий retry-хелпер для одной LLM-стадии операции: тот же цикл, что у диспетчера/планировщика
 // (retry×3, retry-hint отдельной system-репликой, fail-loud после провала), но параметризован
-// произвольной Zod-схемой + опциональным best-effort санитайзером формы (перед safeParse).
+// произвольной Zod-схемой + опциональным best-effort санитайзером формы (перед safeParse) и
+// опциональным препроцессором СЫРОГО текста (до extractStoryJsonObject) — для починки типовых
+// синтаксических сбоев вроде fixCopilotJsonSemicolons.
 export async function completeCopilotStageJson<T>(input: {
   readonly call: StoryStageCall;
   readonly messages: readonly { readonly role: 'system' | 'user'; readonly content: string }[];
   readonly schema: ZodType<T>;
   readonly sanitize?: (raw: unknown) => unknown;
+  readonly preprocessRaw?: (rawText: string) => string;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
   readonly signal?: AbortSignal;
   readonly retryHint: string;
@@ -84,7 +115,9 @@ export async function completeCopilotStageJson<T>(input: {
       }),
     );
 
-    const extracted = extractStoryJsonObject(completion.content);
+    const rawText =
+      input.preprocessRaw === undefined ? completion.content : input.preprocessRaw(completion.content);
+    const extracted = extractStoryJsonObject(rawText);
     const sanitized = input.sanitize === undefined ? extracted : input.sanitize(extracted);
     const parsed = input.schema.safeParse(sanitized);
 

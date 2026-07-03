@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCopilotThreadSettings,
+  copilotBeliefAuthorPayloadSchema,
   copilotDispatcherDecisionSchema,
+  copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotProposalPayloadSchema,
@@ -380,6 +382,30 @@ describe('copilotDispatcherDecisionSchema', () => {
     ).toBe(true);
   });
 
+  it('accepts an operation decision for draft.patch, draft.extract, and beliefs.extract (Ф7a)', () => {
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'draft.patch',
+        instruction: 'Напиши завязку истории.',
+      }).success,
+    ).toBe(true);
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'draft.extract',
+        instruction: 'Извлеки персонажей из черновика.',
+      }).success,
+    ).toBe(true);
+    expect(
+      copilotDispatcherDecisionSchema.safeParse({
+        action: 'operation',
+        operation: 'beliefs.extract',
+        instruction: 'Извлеки убеждения персонажей из черновика.',
+      }).success,
+    ).toBe(true);
+  });
+
   it('rejects an unknown action', () => {
     const result = copilotDispatcherDecisionSchema.safeParse({
       action: 'ignore',
@@ -420,6 +446,155 @@ describe('copilotDispatcherDecisionSchema', () => {
       action: 'reply',
       text: 'Ответ.',
       extraField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotDraftPatchPayloadSchema (Ф7a)', () => {
+  it('accepts a valid draft patch payload', () => {
+    const result = copilotDraftPatchPayloadSchema.safeParse({
+      revisedMarkdown: '# Тихий город\n\nАнна слышит шаги на лестнице.',
+      summary: 'Добавил открывающую сцену.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects an empty revisedMarkdown', () => {
+    const result = copilotDraftPatchPayloadSchema.safeParse({
+      revisedMarkdown: '',
+      summary: 'Пустой черновик.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects revisedMarkdown longer than 200_000 characters', () => {
+    const result = copilotDraftPatchPayloadSchema.safeParse({
+      revisedMarkdown: 'a'.repeat(200_001),
+      summary: 'Слишком длинный черновик.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a payload missing summary', () => {
+    const result = copilotDraftPatchPayloadSchema.safeParse({
+      revisedMarkdown: 'Текст черновика.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields (strict)', () => {
+    const result = copilotDraftPatchPayloadSchema.safeParse({
+      revisedMarkdown: 'Текст черновика.',
+      summary: 'Правка.',
+      unknownField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotBeliefAuthorPayloadSchema (Ф7a)', () => {
+  it('accepts a minimal valid belief payload', () => {
+    const result = copilotBeliefAuthorPayloadSchema.safeParse({
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-max',
+      belief: 'Анна думает, что Макс скрывает правду о пожаре.',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full belief payload with aboutAttribute and confidence', () => {
+    const result = copilotBeliefAuthorPayloadSchema.safeParse({
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-max',
+      aboutAttribute: 'role',
+      belief: 'Анна думает, что Макс — торговец контрабандой.',
+      confidence: 0.8,
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a payload missing holderEntityId', () => {
+    const result = copilotBeliefAuthorPayloadSchema.safeParse({
+      targetEntityId: 'character-max',
+      belief: 'Убеждение без держателя.',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an empty belief', () => {
+    const result = copilotBeliefAuthorPayloadSchema.safeParse({
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-max',
+      belief: '',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects confidence outside 0..1', () => {
+    const result = copilotBeliefAuthorPayloadSchema.safeParse({
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-max',
+      belief: 'Убеждение.',
+      confidence: 1.5,
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects unknown fields (strict)', () => {
+    const result = copilotBeliefAuthorPayloadSchema.safeParse({
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-max',
+      belief: 'Убеждение.',
+      unknownField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('copilotProposalPayloadSchema (Ф7a: draft.patch, belief.author)', () => {
+  it('routes draft.patch to the draft patch schema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'draft.patch',
+      payload: { revisedMarkdown: 'Текст черновика.', summary: 'Правка.' },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('routes belief.author to the belief author schema', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'belief.author',
+      payload: {
+        holderEntityId: 'character-anna',
+        targetEntityId: 'character-max',
+        belief: 'Убеждение.',
+      },
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a draft.patch kind with a belief.author-shaped payload', () => {
+    const result = copilotProposalPayloadSchema.safeParse({
+      kind: 'draft.patch',
+      payload: {
+        holderEntityId: 'character-anna',
+        targetEntityId: 'character-max',
+        belief: 'Убеждение.',
+      },
     });
 
     expect(result.success).toBe(false);

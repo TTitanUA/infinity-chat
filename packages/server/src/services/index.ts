@@ -427,6 +427,13 @@ export function createBackendServices(
   const storyCodexService = createStoryCodexService(repositories, {
     ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
   });
+  // Вынесен в переменную (Ф7a): copilot-сервис применяет draft.patch ТЕМ ЖЕ projects.updateStoryDraft,
+  // которым сохраняется обычная правка черновика с экрана — сервис создаётся здесь один раз, до copilot.
+  const projectsService = createProjectsService(repositories, {
+    ...(fileVault === undefined ? {} : { fileVault }),
+    ...(semanticIndex === undefined ? {} : { semanticIndex }),
+    ...(ensureSemanticCollections === undefined ? {} : { ensureSemanticCollections }),
+  });
   // Вынесен в переменную (Ф5-B): copilot-сервис применяет scene.propose ТЕМ ЖЕ storyScenes.create,
   // которым создаётся обычный черновик сцены — сервис создаётся здесь один раз, до copilot.
   const storyScenesService = createStoryScenesService(repositories, {
@@ -457,6 +464,7 @@ export function createBackendServices(
       storyCodex: storyCodexService,
       adapterRegistry: providerAdapters,
       storyScenes: storyScenesService,
+      projects: projectsService,
       ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
       journal,
       traceMode: resolveChatMessageTraceMode(),
@@ -483,11 +491,7 @@ export function createBackendServices(
     }),
     models: createModelSelectionService(repositories),
     projectAiChats: createProjectAiChatSettingsService(repositories),
-    projects: createProjectsService(repositories, {
-      ...(fileVault === undefined ? {} : { fileVault }),
-      ...(semanticIndex === undefined ? {} : { semanticIndex }),
-      ...(ensureSemanticCollections === undefined ? {} : { ensureSemanticCollections }),
-    }),
+    projects: projectsService,
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
     setup: createSetupService(paths, repositories, db, providerAdapters, {

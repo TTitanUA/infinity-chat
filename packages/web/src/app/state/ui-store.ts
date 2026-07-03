@@ -15,7 +15,6 @@ export type UiOverlay =
   | 'search'
   | 'storyCodex'
   | 'storyCharacterAssistant'
-  | 'storyDraftAssistant'
   | 'storyLocationAssistant'
   | 'storyParametersAssistant'
   | 'storySceneAssistant';

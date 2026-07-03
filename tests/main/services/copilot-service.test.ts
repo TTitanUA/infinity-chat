@@ -15,6 +15,7 @@ import type { ProviderAdapter, ProviderAdapterRegistry, ProviderChatCompletionRe
 import { createCopilotService } from '@main/services/copilot-service';
 import type { StoryCodexService } from '@main/services/story-codex-service';
 import type { StoryScenesService } from '@main/services/story-scenes-service';
+import type { ProjectsService } from '@main/services/projects-service';
 
 const timestamp = '2026-07-01T10:00:00.000Z';
 
@@ -571,12 +572,66 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
       updatedAt: timestamp,
     }),
   );
+  // Ф7a: аппликатор belief.author вызывает ЭТОТ метод (тот же путь, что канал
+  // storyCodex:authorCharacterBelief) — минимально валидный мок, достаточный для проверки того,
+  // что copilot-service передал правильные payload-поля дальше.
+  const authorCharacterBelief = vi.fn(
+    async (input: {
+      projectId: string;
+      holderEntityId: string;
+      targetEntityId: string;
+      aboutAttribute: string | null;
+      summary: string;
+      confidence?: number;
+    }) => ({
+      id: `belief-${input.holderEntityId}-${input.targetEntityId}`,
+      projectId: input.projectId,
+      holderEntityId: input.holderEntityId,
+      targetEntityId: input.targetEntityId,
+      kind: 'belief' as const,
+      stateKey: input.aboutAttribute === null ? 'authored-belief' : `reveal:${input.aboutAttribute}`,
+      value: { summary: input.summary, confidence: input.confidence ?? 0.6 },
+      source: 'manual' as const,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }),
+  );
 
   return {
     updateEntity,
     createEntity,
     createRelation,
+    authorCharacterBelief,
   } as unknown as StoryCodexService;
+}
+
+// Ф7a: мок projects-сервиса — аппликатор draft.patch зовёт ТОЛЬКО updateStoryDraft.
+function createProjectsServiceMock(overrides: { readonly title?: string } = {}) {
+  const updateStoryDraft = vi.fn(
+    async (input: { projectId: string; draftMarkdown: string }) => ({
+      id: input.projectId,
+      type: 'interactive-story' as const,
+      title: overrides.title ?? 'Тихий город',
+      language: 'ru',
+      nsfw: false,
+      tags: [],
+      status: 'active' as const,
+      providerId: 'provider-1',
+      chatModelId: 'chat-model-1',
+      embeddingModelId: null,
+      rerankerModelId: null,
+      storySetup: {
+        setupPhase: 'drafting' as const,
+        templateId: 'slice-of-life' as const,
+        draftMarkdown: input.draftMarkdown,
+      },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      lastOpenedAt: null,
+    }),
+  );
+
+  return { updateStoryDraft } as unknown as ProjectsService;
 }
 
 function createStoryScenesServiceMock() {
@@ -601,6 +656,7 @@ function createCopilotServiceForTest(input: {
   readonly storyCodex?: StoryCodexService;
   readonly adapter?: ProviderAdapter;
   readonly storyScenes?: StoryScenesService;
+  readonly projects?: ProjectsService;
   // 'development' по умолчанию — большинство sendTurn-тестов проверяет, что трасса реально
   // записывается (upsertTrace вызван, узлы содержат copilotDispatcher); 'production' (recorder
   // выключен) нигде отдельно не тестируется — эта ветка общая для всех message-trace рекордеров
@@ -614,6 +670,7 @@ function createCopilotServiceForTest(input: {
     storyCodex: input.storyCodex ?? createStoryCodexServiceMock([]),
     adapterRegistry: adapterRegistryFor(input.adapter ?? adapter),
     storyScenes: input.storyScenes ?? createStoryScenesServiceMock(),
+    projects: input.projects ?? createProjectsServiceMock(),
     traceMode: input.traceMode ?? 'development',
   });
 }
@@ -1245,6 +1302,105 @@ describe('copilot service', () => {
     });
   });
 
+  describe('applyProposal — draft.patch (Ф7a)', () => {
+    it('saves the revised markdown through projects.updateStoryDraft and returns the project id', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'draft.patch',
+            payload_json: {
+              revisedMarkdown: '# Тихий город\n\nАнна слышит шаги на лестнице.',
+              summary: 'Добавил открывающую сцену.',
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const projects = createProjectsServiceMock();
+      const service = createCopilotServiceForTest({ repositories, projects });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(projects.updateStoryDraft).toHaveBeenCalledWith({
+        projectId: 'story-project-1',
+        draftMarkdown: '# Тихий город\n\nАнна слышит шаги на лестнице.',
+      });
+      expect(result.result.entityId).toBe('story-project-1');
+      expect(result.proposal.status).toBe('accepted');
+    });
+  });
+
+  describe('applyProposal — belief.author (Ф7a)', () => {
+    it('authors the belief through storyCodex.authorCharacterBelief and returns the holder id', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'belief.author',
+            payload_json: {
+              holderEntityId: 'character-anna',
+              targetEntityId: 'character-victor',
+              aboutAttribute: 'role',
+              belief: 'Анна думает, что Виктор — торговец контрабандой.',
+              confidence: 0.8,
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyCodex = createStoryCodexServiceMock([]);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(storyCodex.authorCharacterBelief).toHaveBeenCalledWith({
+        projectId: 'story-project-1',
+        holderEntityId: 'character-anna',
+        targetEntityId: 'character-victor',
+        aboutAttribute: 'role',
+        summary: 'Анна думает, что Виктор — торговец контрабандой.',
+        confidence: 0.8,
+      });
+      expect(result.result.entityId).toBe('character-anna');
+      expect(result.proposal.status).toBe('accepted');
+    });
+
+    it('is idempotent on re-apply (no second authorCharacterBelief call)', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'belief.author',
+            payload_json: {
+              holderEntityId: 'character-anna',
+              targetEntityId: 'character-victor',
+              belief: 'Убеждение.',
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyCodex = createStoryCodexServiceMock([]);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+      const second = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(second.result.entityId).toBe('character-anna');
+      expect(storyCodex.authorCharacterBelief).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('applyProposal — idempotency and status guards', () => {
     it('is a no-op returning the current state when re-applying an accepted proposal', async () => {
       const proposals = new Map<string, CopilotProposalRow>([
@@ -1457,6 +1613,52 @@ describe('copilot service', () => {
           () => {},
         ),
       ).rejects.toThrow('Тред закрыт.');
+    });
+
+    it('multi-proposal operation (Ф7a, draft.extract): all proposals land in the DB and metadata.proposalIds is complete', async () => {
+      const project = projectRow({
+        settings_json: {
+          story: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: 'Макс и Ольга встречаются на площади у фонтана.',
+          },
+        },
+      });
+      const { repositories } = createRepositoriesMock({ project });
+      const { adapter } = adapterReturning(
+        JSON.stringify({
+          action: 'operation',
+          operation: 'draft.extract',
+          instruction: 'Извлеки новых персонажей из черновика.',
+        }),
+        JSON.stringify({
+          entities: [
+            { kindId: 'character', name: 'Макс', attributes: {} },
+            { kindId: 'character', name: 'Ольга', attributes: {} },
+          ],
+        }),
+        // Стадия связей пропускается — директория проекта пуста (createRepositoriesMock без entities
+        // всё равно даёт 1 дефолтную сущность character-anna, поэтому очередь несёт и связи-ответ).
+        JSON.stringify({ relations: [] }),
+      );
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Извлеки персонажей.' },
+        () => {},
+      );
+
+      expect(result.proposalIds).toHaveLength(2);
+      expect(result.assistantMessage.metadata).toMatchObject({ proposalIds: result.proposalIds });
+
+      const stored = await service.listProposals({ projectId: 'story-project-1' });
+      expect(stored).toHaveLength(2);
+      expect(stored.map((proposal) => proposal.id).sort()).toEqual([...result.proposalIds].sort());
+      expect(stored.every((proposal) => proposal.kind === 'entity.create')).toBe(true);
+      for (const proposal of stored) {
+        expect(proposal.provenance).toMatchObject({ source: 'copilot-thread', operation: 'draft.extract' });
+      }
     });
   });
 });

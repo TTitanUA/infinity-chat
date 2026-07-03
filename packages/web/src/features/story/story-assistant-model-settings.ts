@@ -16,6 +16,15 @@ export type StoryAssistantSettingsPatch = Partial<
   Pick<ProjectAiChatSettings, 'chatModelId' | 'providerId' | 'settings' | 'temperature' | 'topP'>
 >;
 
+// Ф7a: перенесена из снесённого черновик-ассистента (тот модуль удалён целиком) — использовалась
+// НЕ только им, а всеми drawer-ассистентами с выбором модели/провайдера (character/scene/
+// parameters/scene-setup drawer'ы + диалог настроек стадий), поэтому живёт в общем модуле.
+export async function loadChatModels(providerId: string): Promise<readonly ProviderModel[]> {
+  const providerSelections = await window.infinity.models.getProviderSelections({ providerId });
+
+  return providerSelections.selectedModels.filter((model) => model.modelType === 'chat');
+}
+
 export function buildStoryAssistantRuntimeSettings(
   settings: ProjectAiChatSettings | null,
 ): RuntimeSettings | undefined {

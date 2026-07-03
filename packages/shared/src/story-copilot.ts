@@ -10,9 +10,16 @@ const isoTimestampSchema = trimmedStringSchema.min(1);
 // Соавтор Ф4 (хранение, без LLM) + Ф5 (диспетчер/операции): треды — существующие sessions с
 // settings_json.kind = 'copilot-thread'; предложения — типизированные payload'ы, применяемые
 // серверными кодекс-сервисами. Ф5 добавляет 'scene.propose' (черновик сцены) и секцию `agent`
-// в патч сущности, плюс схему решения диспетчера (reply | operation).
+// в патч сущности, плюс схему решения диспетчера (reply | operation). Ф7a добавляет 'draft.patch'
+// (правка черновика истории целиком) и 'belief.author' (авторское убеждение персонажа о другом).
 
-export const copilotProposalKindSchema = z.enum(['entity.patch', 'entity.create', 'scene.propose']);
+export const copilotProposalKindSchema = z.enum([
+  'entity.patch',
+  'entity.create',
+  'scene.propose',
+  'draft.patch',
+  'belief.author',
+]);
 
 // Ф5: секция агента персонажа в патче — те же оркестрационные ручки, что и
 // storyCharacterAgentConfigSchema (@shared/story-character-agents.ts), но целиком опциональные:
@@ -76,6 +83,37 @@ export const copilotSceneProposePayloadSchema = z
 
 export type CopilotSceneProposePayload = z.output<typeof copilotSceneProposePayloadSchema>;
 
+// Ф7a: правка черновика истории — ОДНА LLM-стадия с СЫРЫМ текстовым выходом (не JSON — большой
+// markdown в JSON-строке ломается на локальной модели из-за экранирования кавычек/переводов строк),
+// поэтому payload несёт уже готовый полный текст черновика, а не структурированный патч.
+// Кап 200_000 символов совпадает с storyProjectDraftSettingsSchema.draftMarkdown (@shared/story-settings)
+// — payload не должен быть жёстче поля, которое в итоге примет значение при apply.
+export const copilotDraftPatchPayloadSchema = z
+  .object({
+    revisedMarkdown: trimmedStringSchema.min(1).max(200_000),
+    summary: trimmedStringSchema.min(1).max(500),
+  })
+  .strict();
+
+export type CopilotDraftPatchPayload = z.output<typeof copilotDraftPatchPayloadSchema>;
+
+// Ф7a: авторское убеждение персонажа (holder) о другом (target) — тот же смысл, что канал
+// storyCodex:authorCharacterBelief, но как proposal на подтверждение автору (draft.extract из
+// черновика создаёт их пачкой через мульти-proposal). aboutAttribute — необязательная привязка к
+// атрибуту цели (для верификации против правды в панели перспектив); confidence — 0..1, по
+// умолчанию не задан (аппликатор сам подставит дефолт при необходимости).
+export const copilotBeliefAuthorPayloadSchema = z
+  .object({
+    holderEntityId: storyIdSchema,
+    targetEntityId: storyIdSchema,
+    aboutAttribute: trimmedStringSchema.min(1).max(160).optional(),
+    belief: trimmedStringSchema.min(1).max(2000),
+    confidence: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+
+export type CopilotBeliefAuthorPayload = z.output<typeof copilotBeliefAuthorPayloadSchema>;
+
 export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entity.patch'), payload: copilotEntityPatchPayloadSchema }).strict(),
   z
@@ -84,6 +122,8 @@ export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z
     .object({ kind: z.literal('scene.propose'), payload: copilotSceneProposePayloadSchema })
     .strict(),
+  z.object({ kind: z.literal('draft.patch'), payload: copilotDraftPatchPayloadSchema }).strict(),
+  z.object({ kind: z.literal('belief.author'), payload: copilotBeliefAuthorPayloadSchema }).strict(),
 ]);
 
 export type CopilotProposalKind = z.output<typeof copilotProposalKindSchema>;
@@ -94,11 +134,17 @@ export type CopilotProposalPayload = z.output<typeof copilotProposalPayloadSchem
 // Ф5: выход диспетчера соавтора — ровно одно из двух: обычный текстовый ответ, либо запуск типовой
 // операции (исполнитель — отдельная LLM-стадия/стадии в copilot-operations/*). instruction —
 // подробная инструкция исполнителю на русском (см. copilot-dispatcher.ts, системный промпт).
+// Ф7a добавляет 'draft.patch' (правка/написание черновика), 'draft.extract' (сущности из черновика)
+// и 'beliefs.extract' (убеждения персонажей из черновика) — все три читают черновик сами, поэтому
+// не нуждаются в отдельных полях контракта диспетчера (targetEntityId/kindId остаются опциональными).
 export const copilotOperationKindSchema = z.enum([
   'entity.patch',
   'entity.create',
   'audit.fill',
   'scene.propose',
+  'draft.patch',
+  'draft.extract',
+  'beliefs.extract',
 ]);
 
 export type CopilotOperationKind = z.output<typeof copilotOperationKindSchema>;

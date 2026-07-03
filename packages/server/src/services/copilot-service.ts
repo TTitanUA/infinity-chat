@@ -19,11 +19,18 @@ import {
   CopilotDispatcherError,
   runCopilotDispatcher,
 } from '@main/story/copilot-dispatcher';
-import { CopilotOperationError, type CopilotOperationContext } from '@main/story/copilot-operations/types';
+import {
+  CopilotOperationError,
+  type CopilotOperationContext,
+  type CopilotOperationResult,
+} from '@main/story/copilot-operations/types';
 import { runEntityPatchOperation } from '@main/story/copilot-operations/entity-patch';
 import { runEntityCreateOperation } from '@main/story/copilot-operations/entity-create';
 import { runAuditFillOperation } from '@main/story/copilot-operations/audit-fill';
 import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-propose';
+import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
+import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
+import { runBeliefsExtractOperation } from '@main/story/copilot-operations/beliefs-extract';
 import { recordCopilotTraceGraph } from '@main/story/copilot-trace';
 import type { StoryStageTrace } from '@main/story/story-llm-json';
 import { resolveStoryStageCall, type StoryStageCall } from '@main/story/story-stage-model-selection';
@@ -31,6 +38,7 @@ import type { StoryRuntimeJournal } from '@main/story/story-runtime-narrator-jou
 import { persistStoryTraceSafely } from '@main/story/story-runtime-narrator-trace';
 import type { StoryScenesService } from './story-scenes-service';
 import type { StoryCodexService } from './story-codex-service';
+import type { ProjectsService } from './projects-service';
 import { mapMessage } from './mappers';
 import {
   ipcContracts,
@@ -40,6 +48,8 @@ import {
 } from '@shared/ipc';
 import {
   buildCopilotThreadSettings,
+  copilotBeliefAuthorPayloadSchema,
+  copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotProposalPayloadSchema,
@@ -99,13 +109,16 @@ export type CopilotServiceDependencies = {
   readonly storyCodex: StoryCodexService;
   readonly adapterRegistry: ProviderAdapterRegistry;
   readonly storyScenes: StoryScenesService;
+  // Ф7a: аппликатор draft.patch сохраняет markdown ТЕМ ЖЕ сервисным методом, что канал
+  // projects:updateStoryDraft (не сырой репозиторий — метод сам решает setupPhase/settingsVersion).
+  readonly projects: ProjectsService;
   readonly storyCanonSemanticRetriever?: StoryCanonSemanticRetriever;
   readonly journal?: StoryRuntimeJournal;
   readonly traceMode?: ChatMessageTraceMode;
 };
 
 export function createCopilotService(input: CopilotServiceDependencies): CopilotService {
-  const { repositories, storyCodex, adapterRegistry, storyScenes, storyCanonSemanticRetriever, journal, traceMode } =
+  const { repositories, storyCodex, adapterRegistry, storyScenes, projects, storyCanonSemanticRetriever, journal, traceMode } =
     input;
 
   return {
@@ -229,7 +242,7 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
       }
 
       try {
-        const entityId = await applyPendingProposal(repositories, storyCodex, storyScenes, row);
+        const entityId = await applyPendingProposal(repositories, storyCodex, storyScenes, projects, row);
         const applied = await repositories.copilotProposals.updateStatus({
           id: row.id,
           status: 'accepted',
@@ -483,7 +496,26 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
               provenance: { source: 'copilot-thread', operation: decision.operation },
             });
 
-            proposalIds = [proposal.id];
+            // Ф7a: мульти-proposal операции (draft.extract, beliefs.extract) несут дополнительные
+            // предложения помимо главного — каждое создаётся тем же провенансом, ПОСЛЕДОВАТЕЛЬНО
+            // (не Promise.all — порядок id должен совпадать с порядком, в котором операция вернула
+            // сущности/убеждения, это упрощает ручную проверку в трассе хода).
+            const extraProposalIds: string[] = [];
+
+            for (const extra of result.extraProposals ?? []) {
+              const extraProposal = await repositories.copilotProposals.create({
+                projectId: project.id,
+                threadSessionId: thread.id,
+                messageId: assistantStreaming.id,
+                kind: extra.kind,
+                payload: extra.payload,
+                provenance: { source: 'copilot-thread', operation: decision.operation },
+              });
+
+              extraProposalIds.push(extraProposal.id);
+            }
+
+            proposalIds = [proposal.id, ...extraProposalIds];
             assistantText = result.summaryText;
             operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
           } catch (error) {
@@ -571,11 +603,12 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
 
 // Диспетчер решает ЧТО делать (operation kind), эта функция — единственная точка ветвления НА
 // конкретную LLM-операцию-исполнитель. audit.fill переиспользует ту же схему результата
-// (kind: 'entity.patch'), что и entity.patch — см. copilot-operations/audit-fill.ts.
+// (kind: 'entity.patch'), что и entity.patch — см. copilot-operations/audit-fill.ts. Ф7a добавляет
+// draft.patch/draft.extract/beliefs.extract — последние две мульти-proposal (result.extraProposals).
 async function runCopilotOperation(
   operation: CopilotOperationKind,
   ctx: CopilotOperationContext,
-) {
+): Promise<CopilotOperationResult> {
   if (operation === 'entity.patch') {
     return runEntityPatchOperation(ctx);
   }
@@ -588,7 +621,19 @@ async function runCopilotOperation(
     return runAuditFillOperation(ctx);
   }
 
-  return runSceneProposeOperation(ctx);
+  if (operation === 'scene.propose') {
+    return runSceneProposeOperation(ctx);
+  }
+
+  if (operation === 'draft.patch') {
+    return runDraftPatchOperation(ctx);
+  }
+
+  if (operation === 'draft.extract') {
+    return runDraftExtractOperation(ctx);
+  }
+
+  return runBeliefsExtractOperation(ctx);
 }
 
 // История треда для промпта диспетчера/сводки закрытия: последние сообщения треда в
@@ -701,6 +746,7 @@ async function applyPendingProposal(
   repositories: Repositories,
   storyCodex: StoryCodexService,
   storyScenes: StoryScenesService,
+  projects: ProjectsService,
   row: CopilotProposalRow,
 ): Promise<string> {
   const payload = decodeJson<unknown>(row.payload_json);
@@ -715,6 +761,14 @@ async function applyPendingProposal(
 
   if (row.kind === 'scene.propose') {
     return applySceneProposeProposal(repositories, storyScenes, row.project_id, payload);
+  }
+
+  if (row.kind === 'draft.patch') {
+    return applyDraftPatchProposal(projects, row.project_id, payload);
+  }
+
+  if (row.kind === 'belief.author') {
+    return applyBeliefAuthorProposal(storyCodex, row.project_id, payload);
   }
 
   throw new RangeError(`Неизвестный тип предложения: ${row.kind}.`);
@@ -914,6 +968,50 @@ async function applySceneProposeProposal(
   return session.id;
 }
 
+// Ф7a: draft.patch сохраняет revisedMarkdown ТЕМ ЖЕ сервисным методом, что канал
+// projects:updateStoryDraft (см. projects-service.ts updateStoryDraft) — не сырой репозиторий,
+// чтобы не дублировать логику setupPhase/settingsVersion. Возвращает projectId как id применённого
+// объекта (черновик не имеет собственной сущности — применённый объект и есть сам проект).
+async function applyDraftPatchProposal(
+  projects: ProjectsService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string> {
+  const patch = copilotDraftPatchPayloadSchema.parse(rawPayload);
+
+  const updated = await projects.updateStoryDraft({
+    projectId,
+    draftMarkdown: patch.revisedMarkdown,
+  });
+
+  return updated.id;
+}
+
+// Ф7a: belief.author применяется ТЕМ ЖЕ сервисным методом, что канал
+// storyCodex:authorCharacterBelief (не приватная логика story-codex-service.ts напрямую — она
+// инкапсулирует stateKey-дедуп с GM-раскрытием и провенанс сессии авторства, дублировать не нужно).
+// Метод сам валидирует holder/target как active (requireActiveEntities) ДО записи. Возвращает
+// holderEntityId — сущность-носитель убеждения (ни одна новая сущность не создаётся).
+async function applyBeliefAuthorProposal(
+  storyCodex: StoryCodexService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string> {
+  const belief = copilotBeliefAuthorPayloadSchema.parse(rawPayload);
+
+  await storyCodex.authorCharacterBelief({
+    projectId,
+    holderEntityId: belief.holderEntityId,
+    targetEntityId: belief.targetEntityId,
+    aboutAttribute: belief.aboutAttribute ?? null,
+    summary: belief.belief,
+    // confidence не указан у кандидата → канал сам дефолтит к 0.6 (authorCharacterBeliefInputSchema).
+    ...(belief.confidence === undefined ? {} : { confidence: belief.confidence }),
+  });
+
+  return belief.holderEntityId;
+}
+
 function asStringRecord(value: JsonValue): Record<string, string> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return {};
@@ -1036,6 +1134,16 @@ function describeProposalForSummary(proposal: CopilotProposalRow): string {
     const parsed = copilotSceneProposePayloadSchema.safeParse(payload);
 
     return parsed.success ? `сцена «${parsed.data.title}»` : 'черновик сцены';
+  }
+
+  if (proposal.kind === 'draft.patch') {
+    return 'правка черновика';
+  }
+
+  if (proposal.kind === 'belief.author') {
+    const parsed = copilotBeliefAuthorPayloadSchema.safeParse(payload);
+
+    return parsed.success ? `убеждение ${parsed.data.holderEntityId}` : 'убеждение персонажа';
   }
 
   return proposal.kind;

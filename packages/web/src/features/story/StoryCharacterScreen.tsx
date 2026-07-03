@@ -14,7 +14,7 @@ import type { IpcResponse } from '@shared/ipc';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
-import { StoryDraftBeliefExtractionDialog } from './StoryDraftBeliefExtractionDialog';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryCharacterScreen.module.css';
 import type {
   CharacterAgentPatchToolCall,
@@ -103,7 +103,7 @@ export function StoryCharacterScreen({
   const [profileProposal, setProfileProposal] = useState<CharacterProfileProposal | null>(null);
   const [beliefProposal, setBeliefProposal] = useState<CharacterBeliefProposal | null>(null);
   const [beliefError, setBeliefError] = useState('');
-  const [beliefExtractionOpen, setBeliefExtractionOpen] = useState(false);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
   const [perspectiveStates, setPerspectiveStates] = useState<readonly PerspectiveState[]>([]);
   const [project, setProject] = useState<StoryProject | null>(null);
@@ -683,7 +683,13 @@ export function StoryCharacterScreen({
           <IconButton
             disabled={loadStatus !== 'loaded' || entity === null}
             label="Извлечь убеждения из черновика"
-            onClick={() => setBeliefExtractionOpen(true)}
+            onClick={() =>
+              openCopilotPanel({
+                scope: { type: 'entity', id: characterId },
+                threadTitle: `Убеждения: ${title}`,
+                prompt: `Извлеки убеждения персонажа «${title}» из черновика.`,
+              })
+            }
           >
             <Users size={17} aria-hidden="true" />
           </IconButton>
@@ -774,16 +780,6 @@ export function StoryCharacterScreen({
           isDeleting={deleteStatus === 'deleting'}
           onCancel={handleDeleteCancel}
           onConfirm={() => void handleDeleteConfirm()}
-        />
-      ) : null}
-      {beliefExtractionOpen && entity !== null && project !== null ? (
-        <StoryDraftBeliefExtractionDialog
-          holderEntityId={entity.id}
-          holderLabel={title}
-          onClose={() => setBeliefExtractionOpen(false)}
-          onPersisted={() => void reloadPerspectives()}
-          projectId={projectId}
-          projectTitle={project.title}
         />
       ) : null}
     </section>

@@ -1474,7 +1474,9 @@ export const copilotStreamEventSchema = z.discriminatedUnion('type', [
       projectId: entityIdSchema,
       sessionId: entityIdSchema,
       assistantMessage: messageDtoSchema,
-      proposalIds: z.array(entityIdSchema).max(10),
+      // Ф7a: до 30 (не 10) — мульти-proposal операции (draft.extract до 12 сущностей + 1 главный,
+      // beliefs.extract до 15 убеждений + 1 главный) могут превысить прежний кап в 10.
+      proposalIds: z.array(entityIdSchema).max(30),
     })
     .strict(),
   z
@@ -1505,7 +1507,8 @@ export const sendCopilotTurnResultSchema = z
     runId: entityIdSchema,
     userMessage: messageDtoSchema,
     assistantMessage: messageDtoSchema,
-    proposalIds: z.array(entityIdSchema).max(10),
+    // Ф7a: см. кап 30 в copilotStreamEventSchema completed выше — та же причина.
+    proposalIds: z.array(entityIdSchema).max(30),
   })
   .strict();
 

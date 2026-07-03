@@ -1,5 +1,7 @@
 import { mergeMessage, sortMessagesForDisplay, type ChatMessage } from '@features/chat/chat-message-model';
 import {
+  copilotBeliefAuthorPayloadSchema,
+  copilotDraftPatchPayloadSchema,
   copilotEntityCreatePayloadSchema,
   copilotEntityPatchPayloadSchema,
   copilotSceneProposePayloadSchema,
@@ -117,6 +119,8 @@ const proposalKindLabels: Record<CopilotProposalKind, string> = {
   'entity.create': 'Создание сущности',
   'entity.patch': 'Правка сущности',
   'scene.propose': 'Черновик сцены',
+  'draft.patch': 'Правка черновика',
+  'belief.author': 'Убеждение персонажа',
 };
 
 const ENTITY_PATCH_ATTRIBUTE_LIMIT = 6;
@@ -192,22 +196,53 @@ export function describeCopilotProposal(
     return { ...base, title, lines: [...attributeLines, ...relationLines] };
   }
 
-  const parsed = copilotSceneProposePayloadSchema.safeParse(proposal.payload);
+  if (proposal.kind === 'scene.propose') {
+    const parsed = copilotSceneProposePayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const participantLines = data.participantEntityIds.map(
+      (entityId) => entityLabelById.get(entityId) ?? entityId,
+    );
+    const lines = [
+      ...(data.location ? [`Место: ${data.location}`] : []),
+      `Участники: ${participantLines.join(', ')}`,
+    ];
+
+    return { ...base, title: data.title, lines };
+  }
+
+  if (proposal.kind === 'draft.patch') {
+    const parsed = copilotDraftPatchPayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+
+    return { ...base, title: kindLabel, lines: [data.summary] };
+  }
+
+  const parsed = copilotBeliefAuthorPayloadSchema.safeParse(proposal.payload);
 
   if (!parsed.success) {
     return { ...base, title: kindLabel, lines: [] };
   }
 
   const { data } = parsed;
-  const participantLines = data.participantEntityIds.map(
-    (entityId) => entityLabelById.get(entityId) ?? entityId,
-  );
+  const holderLabel = entityLabelById.get(data.holderEntityId) ?? data.holderEntityId;
+  const targetLabel = entityLabelById.get(data.targetEntityId) ?? data.targetEntityId;
   const lines = [
-    ...(data.location ? [`Место: ${data.location}`] : []),
-    `Участники: ${participantLines.join(', ')}`,
+    `${holderLabel} → ${targetLabel}`,
+    data.belief,
+    ...(data.aboutAttribute === undefined ? [] : [`Атрибут: ${data.aboutAttribute}`]),
   ];
 
-  return { ...base, title: data.title, lines };
+  return { ...base, title: `Убеждение: ${holderLabel}`, lines };
 }
 
 /**

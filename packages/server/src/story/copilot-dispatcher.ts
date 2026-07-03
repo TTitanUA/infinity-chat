@@ -40,6 +40,9 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- "entity.create" — создать НОВУЮ сущность. kindId — вид: character (персонаж), location (локация), faction (группа/гильдия), item, quest, rule, species, magic-system.',
   '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
   '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
+  '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
+  '- "draft.extract" — извлечь из черновика новые сущности (персонажей, локации, группы) в кодекс проекта.',
+  '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
   '',
   'Ответ — строго один JSON-объект без markdown:',
   '{"action":"reply","text":"..."}',
@@ -50,6 +53,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- instruction — подробная инструкция исполнителю по-русски: что сделать, с деталями из контекста (имена, id, факты).',
   '- Просят создать/добавить — entity.create. Изменить/дополнить существующее — entity.patch (найди id в директории).',
   '- «Заполни пробелы/пропуски» — audit.fill. Просят сцену — scene.propose.',
+  '- Просят про черновик (написать/править/переписать/извлечь) — draft.patch (написать/поправить текст) или draft.extract/beliefs.extract (извлечь сущности/убеждения из уже написанного текста).',
   '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
 ].join('\n');
 
@@ -156,6 +160,12 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   entity_patch: 'entity.patch',
   scene: 'scene.propose',
   audit: 'audit.fill',
+  draft_patch: 'draft.patch',
+  draft: 'draft.patch',
+  extract: 'draft.extract',
+  draft_extract: 'draft.extract',
+  beliefs: 'beliefs.extract',
+  beliefs_extract: 'beliefs.extract',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,19 +1,9 @@
 import { useEffect, useState, type JSX } from 'react';
-import { ArrowLeft, Bot, Check, FileText, Save, X } from 'lucide-react';
-import { selectActiveOverlay, useUiStore } from '@app/state';
+import { ArrowLeft, Bot, FileText, Save } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { StoryDraftAssistantDrawer } from './StoryDraftAssistantDrawer';
+import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryDraftScreen.module.css';
-import {
-  applyDraftProposal,
-  createDraftChangeProposal,
-  hasPendingDraftHunks,
-  updateAllDraftHunksStatus,
-  updateDraftHunkStatus,
-  type DraftChangeProposal,
-  type DraftDiffHunkStatus,
-} from './story-draft-diff';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'error';
@@ -28,15 +18,11 @@ export function StoryDraftScreen({
   onBackToProject,
   projectId,
 }: StoryDraftScreenProps): JSX.Element {
-  const activeOverlay = useUiStore(selectActiveOverlay);
-  const closeOverlay = useUiStore((state) => state.closeOverlay);
-  const openOverlay = useUiStore((state) => state.openOverlay);
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [draftMarkdown, setDraftMarkdown] = useState('');
-  const [draftProposal, setDraftProposal] = useState<DraftChangeProposal | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const assistantOpen = activeOverlay === 'storyDraftAssistant';
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +50,6 @@ export function StoryDraftScreen({
 
         setProject(loadedProject);
         setDraftMarkdown(storySetup.draftMarkdown);
-        setDraftProposal(null);
 
         if (storySetup.templateId === null) {
           setLoadStatus('template-required');
@@ -86,20 +71,6 @@ export function StoryDraftScreen({
     };
   }, [projectId]);
 
-  useEffect(() => {
-    return () => {
-      if (useUiStore.getState().activeOverlay === 'storyDraftAssistant') {
-        useUiStore.getState().closeOverlay();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if ((loadStatus === 'template-required' || loadStatus === 'error') && assistantOpen) {
-      closeOverlay();
-    }
-  }, [assistantOpen, closeOverlay, loadStatus]);
-
   async function handleSaveDraft(): Promise<void> {
     setSaveStatus('saving');
 
@@ -117,68 +88,11 @@ export function StoryDraftScreen({
     }
   }
 
-  function handleAssistantToggle(): void {
-    if (assistantOpen) {
-      closeOverlay();
-      return;
-    }
-
-    openOverlay('storyDraftAssistant');
-  }
-
-  function handleDraftProposal({
-    revisedMarkdown,
-    summary,
-  }: {
-    readonly revisedMarkdown: string;
-    readonly summary: string;
-  }): void {
-    const nextProposal = createDraftChangeProposal({
-      baseMarkdown: draftMarkdown,
-      revisedMarkdown,
-      summary,
-    });
-
-    if (nextProposal.hunks.length === 0) {
-      return;
-    }
-
-    setDraftProposal(nextProposal);
-  }
-
-  function handleHunkStatus(hunkId: string, status: DraftDiffHunkStatus): void {
-    setDraftProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      const nextProposal = updateDraftHunkStatus(currentProposal, hunkId, status);
-      setDraftMarkdown(applyDraftProposal(nextProposal));
-      setSaveStatus('idle');
-
-      return hasPendingDraftHunks(nextProposal) ? nextProposal : null;
-    });
-  }
-
-  function handleAllHunksStatus(status: DraftDiffHunkStatus): void {
-    setDraftProposal((currentProposal) => {
-      if (currentProposal === null) {
-        return null;
-      }
-
-      const nextProposal = updateAllDraftHunksStatus(currentProposal, status);
-      setDraftMarkdown(applyDraftProposal(nextProposal));
-      setSaveStatus('idle');
-
-      return null;
-    });
+  function handleOpenCopilot(): void {
+    openCopilotPanel({ prompt: 'Помоги с черновиком: ' });
   }
 
   function handleBack(): void {
-    if (assistantOpen) {
-      closeOverlay();
-    }
-
     void onBackToProject();
   }
 
@@ -198,10 +112,9 @@ export function StoryDraftScreen({
             <ArrowLeft size={17} aria-hidden="true" />
           </IconButton>
           <IconButton
-            aria-expanded={assistantOpen}
             disabled={loadStatus === 'template-required' || loadStatus === 'error'}
-            label="AI ассистент"
-            onClick={handleAssistantToggle}
+            label="Соавтор"
+            onClick={handleOpenCopilot}
           >
             <Bot size={17} aria-hidden="true" />
           </IconButton>
@@ -237,15 +150,6 @@ export function StoryDraftScreen({
       </header>
 
       {renderStatus()}
-      {assistantOpen && loadStatus === 'loaded' && project !== null ? (
-        <StoryDraftAssistantDrawer
-          draftMarkdown={draftMarkdown}
-          onClose={closeOverlay}
-          onDraftProposal={handleDraftProposal}
-          project={project}
-          projectId={projectId}
-        />
-      ) : null}
     </section>
   );
 
@@ -264,95 +168,19 @@ export function StoryDraftScreen({
 
     return (
       <main className={styles.editorPanel} aria-label="Markdown черновика">
-        {draftProposal !== null ? (
-          <DraftDiffPreview
-            onAllHunksStatus={handleAllHunksStatus}
-            onHunkStatus={handleHunkStatus}
-            proposal={draftProposal}
-          />
-        ) : (
-          <textarea
-            aria-label="Markdown черновика"
-            className={styles.editor}
-            onChange={(event) => {
-              setDraftMarkdown(event.target.value);
-              if (saveStatus !== 'saving') {
-                setSaveStatus('idle');
-              }
-            }}
-            spellCheck={true}
-            value={draftMarkdown}
-          />
-        )}
+        <textarea
+          aria-label="Markdown черновика"
+          className={styles.editor}
+          onChange={(event) => {
+            setDraftMarkdown(event.target.value);
+            if (saveStatus !== 'saving') {
+              setSaveStatus('idle');
+            }
+          }}
+          spellCheck={true}
+          value={draftMarkdown}
+        />
       </main>
     );
   }
-}
-
-function DraftDiffPreview({
-  onAllHunksStatus,
-  onHunkStatus,
-  proposal,
-}: {
-  readonly onAllHunksStatus: (status: DraftDiffHunkStatus) => void;
-  readonly onHunkStatus: (hunkId: string, status: DraftDiffHunkStatus) => void;
-  readonly proposal: DraftChangeProposal;
-}): JSX.Element {
-  return (
-    <section
-      aria-label="Предложенные правки черновика"
-      className={styles.diffPreview}
-      role="region"
-    >
-      <header className={styles.diffHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.hunks.length} правок ожидают решения</span>
-        </div>
-        <div className={styles.diffActions}>
-          <Button onClick={() => onAllHunksStatus('rejected')} variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить все
-          </Button>
-          <Button onClick={() => onAllHunksStatus('accepted')} variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={styles.diffHunks}>
-        {proposal.hunks.map((hunk) => (
-          <article className={styles.diffHunk} key={hunk.id}>
-            <header className={styles.hunkHeader}>
-              <span>
-                Строки {hunk.oldStart + 1}-{hunk.oldStart + Math.max(hunk.oldLines.length, 1)}
-              </span>
-              <div className={styles.hunkActions}>
-                <Button onClick={() => onHunkStatus(hunk.id, 'rejected')} variant="ghost">
-                  <X size={15} aria-hidden="true" />
-                  Отклонить правку
-                </Button>
-                <Button onClick={() => onHunkStatus(hunk.id, 'accepted')} variant="primary">
-                  <Check size={15} aria-hidden="true" />
-                  Принять правку
-                </Button>
-              </div>
-            </header>
-            <pre className={styles.diffCode}>
-              {hunk.oldLines.map((line, index) => (
-                <span className={styles.diffRemoved} key={`old-${index}`}>
-                  {`- ${line}`}
-                </span>
-              ))}
-              {hunk.newLines.map((line, index) => (
-                <span className={styles.diffAdded} key={`new-${index}`}>
-                  {`+ ${line}`}
-                </span>
-              ))}
-            </pre>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
 }
