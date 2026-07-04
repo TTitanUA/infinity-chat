@@ -1447,6 +1447,8 @@ describe('registerIpcHandlers', () => {
         confirmed: false,
         confirmedAt: null,
         location: 'Кухня',
+        // Привязка сцены к сущности-локации (577dfd55): нормализация дописывает null-дефолт.
+        locationEntityId: null,
         participants: ['hero'],
         actors: [],
         openingSituation: 'Чайник свистит.',
