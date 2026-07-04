@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type JSX, type KeyboardEvent } from 'react';
 import {
   Archive,
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   Plus,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useUiStore } from '@app/state';
@@ -47,8 +48,23 @@ import type {
   ProfileFieldSchema,
   StoryRelation,
 } from './story-character-profile-model';
-import type { PerspectiveState } from './story-character-perspectives-model';
-import { describeStoryPerspectiveVerdict } from './story-character-perspectives-model';
+import type {
+  PerspectiveCreateDraft,
+  PerspectiveState,
+  StoryPerspectiveEntry,
+} from './story-character-perspectives-model';
+import {
+  buildPerspectiveCreateSaveInput,
+  buildPerspectiveEditSaveInput,
+  createPerspectiveDraft,
+  describeStoryPerspectiveCreateKind,
+  describeStoryPerspectiveVerdict,
+  isStorySentimentPerspectiveKind,
+} from './story-character-perspectives-model';
+import {
+  parseRelationPerspectiveBand,
+  relationPerspectiveBandOptions,
+} from './story-relation-screen-model';
 import {
   buildEntityAttributePatch,
   buildEntityLeadPatch,
@@ -109,10 +125,11 @@ type StoryEntityWikiScreenProps = {
  * `StoryGroupScreen`/`StoryLocationScreen`) снесены. Профиль, лид (имя/summary/возраст/пол/важность)
  * и агент персонажа редактируются инлайн на месте; связи кликабельны (ведут на существующий
  * `StoryRelationScreen` через onOpenRelation) и получают кнопку добавления, переиспользующую
- * `RelationDraftDialog` из StoryCodexDrawer; перспективы остаются read-only (управляются через
- * canon-связи и соавтора). TOC слева листает весь кодекс (все виды сущностей) — вики есть только для
- * character/location/faction, выбор прочего вида уходит на классический экран (канон/линии) через
- * onOpenEntity.
+ * `RelationDraftDialog` из StoryCodexDrawer; карточки перспектив (Ф-perspectives-crud) правятся и
+ * удаляются инлайн по id состояния, создаются через диалог «+ Перспектива» (существующие каналы
+ * authorRelationPerspective/authorCharacterBelief). TOC слева листает весь кодекс (все виды
+ * сущностей) — вики есть только для character/location/faction, выбор прочего вида уходит на
+ * классический экран (канон/линии) через onOpenEntity.
  */
 export function StoryEntityWikiScreen({
   entityId,
@@ -138,7 +155,23 @@ export function StoryEntityWikiScreen({
   const [leadSaveError, setLeadSaveError] = useState('');
   const [leadSaving, setLeadSaving] = useState(false);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
+  const [perspectiveCreateDraft, setPerspectiveCreateDraft] =
+    useState<PerspectiveCreateDraft | null>(null);
+  const [perspectiveCreateError, setPerspectiveCreateError] = useState('');
+  const [perspectiveCreateSaving, setPerspectiveCreateSaving] = useState(false);
+  const [perspectiveDeleteConfirmId, setPerspectiveDeleteConfirmId] = useState<string | null>(null);
+  const [perspectiveDeleteError, setPerspectiveDeleteError] = useState('');
+  const [perspectiveDeleting, setPerspectiveDeleting] = useState(false);
+  const [perspectiveEditError, setPerspectiveEditError] = useState('');
+  const [perspectiveEditingStateId, setPerspectiveEditingStateId] = useState<string | null>(null);
+  const [perspectiveEditSaving, setPerspectiveEditSaving] = useState(false);
   const [perspectiveStates, setPerspectiveStates] = useState<readonly PerspectiveState[]>([]);
+  // Поля профиля ЦЕЛИ убеждения (для aboutAttribute select в диалоге «+ Перспектива») — грузятся
+  // лениво при выборе character-цели вида «Убеждение» (см. handlePerspectiveCreateChange), т.к.
+  // цель может быть НЕ текущей сущностью страницы (её профильные поля уже в profileFields выше).
+  const [perspectiveTargetProfileFields, setPerspectiveTargetProfileFields] = useState<
+    readonly ProfileFieldSchema[]
+  >([]);
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [relationDraft, setRelationDraft] = useState<StoryCodexRelationDraft | null>(null);
@@ -276,6 +309,19 @@ export function StoryEntityWikiScreen({
   );
 
   const toc = useMemo(() => buildStoryCodexToc(allEntities, tocQuery), [allEntities, tocQuery]);
+
+  // «Другая сторона» диалога «+ Перспектива» (ТЗ 5): relational kinds (character/faction/location),
+  // исключая текущую сущность страницы — та же ось видов, что и у секции «Связи» этого экрана.
+  const otherRelationalEntities = useMemo(
+    () =>
+      allEntities.filter(
+        (candidate) =>
+          candidate.id !== entityId &&
+          candidate.status === 'active' &&
+          RELATIONAL_KIND_IDS.has(candidate.kindId as StoryWikiEntityKindId),
+      ),
+    [allEntities, entityId],
+  );
 
   function handleBack(): void {
     void onBackToProject();
@@ -506,6 +552,198 @@ export function StoryEntityWikiScreen({
     }
   }
 
+  function applyPerspectiveState(state: PerspectiveState): void {
+    setPerspectiveStates((current) =>
+      current.some((candidate) => candidate.id === state.id)
+        ? current.map((candidate) => (candidate.id === state.id ? state : candidate))
+        : [...current, state],
+    );
+  }
+
+  function handlePerspectiveEditStart(stateId: string): void {
+    setPerspectiveEditError('');
+    setPerspectiveEditingStateId(stateId);
+  }
+
+  function handlePerspectiveEditCancel(): void {
+    setPerspectiveEditingStateId(null);
+    setPerspectiveEditError('');
+  }
+
+  async function handlePerspectiveEditSave(input: {
+    readonly stateId: string;
+    readonly kind: PerspectiveState['kind'];
+    readonly summary: string;
+    readonly confidence: number;
+    readonly band: number | null;
+  }): Promise<void> {
+    if (perspectiveEditSaving) {
+      return;
+    }
+
+    setPerspectiveEditSaving(true);
+    setPerspectiveEditError('');
+
+    try {
+      const saveInput = buildPerspectiveEditSaveInput({ projectId, ...input });
+      const updatedState = await window.infinity.storyCodex.updateEntityPerspective(saveInput);
+
+      applyPerspectiveState(updatedState);
+      setPerspectiveEditingStateId(null);
+    } catch (error) {
+      setPerspectiveEditError(getWikiSaveErrorMessage(error, 'Не удалось сохранить перспективу.'));
+    } finally {
+      setPerspectiveEditSaving(false);
+    }
+  }
+
+  function handlePerspectiveDeleteRequest(stateId: string): void {
+    setPerspectiveDeleteError('');
+    setPerspectiveDeleteConfirmId(stateId);
+  }
+
+  function handlePerspectiveDeleteCancel(): void {
+    if (perspectiveDeleting) {
+      return;
+    }
+
+    setPerspectiveDeleteConfirmId(null);
+    setPerspectiveDeleteError('');
+  }
+
+  async function handlePerspectiveDeleteConfirm(): Promise<void> {
+    if (perspectiveDeleteConfirmId === null || perspectiveDeleting) {
+      return;
+    }
+
+    setPerspectiveDeleting(true);
+    setPerspectiveDeleteError('');
+
+    try {
+      const stateId = perspectiveDeleteConfirmId;
+
+      await window.infinity.storyCodex.deleteEntityPerspective({ projectId, stateId });
+
+      setPerspectiveStates((current) => current.filter((candidate) => candidate.id !== stateId));
+      setPerspectiveDeleteConfirmId(null);
+      setPerspectiveEditingStateId((current) => (current === stateId ? null : current));
+    } catch (error) {
+      setPerspectiveDeleteError(getWikiSaveErrorMessage(error, 'Не удалось удалить перспективу.'));
+    } finally {
+      setPerspectiveDeleting(false);
+    }
+  }
+
+  function handlePerspectiveCreateStart(): void {
+    setPerspectiveCreateError('');
+    setPerspectiveTargetProfileFields([]);
+    setPerspectiveCreateDraft(createPerspectiveDraft(otherRelationalEntities));
+  }
+
+  function handlePerspectiveCreateCancel(): void {
+    if (perspectiveCreateSaving) {
+      return;
+    }
+
+    setPerspectiveCreateDraft(null);
+    setPerspectiveCreateError('');
+  }
+
+  function updatePerspectiveCreateDraft(patch: Partial<PerspectiveCreateDraft>): void {
+    setPerspectiveCreateDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+
+      const next = { ...current, ...patch };
+
+      // aboutAttribute select зависит от ЦЕЛИ убеждения (та сторона, о которой убеждение) — та
+      // сущность, что НЕ текущая, если direction='holder' (target=otherEntity), и текущая, если
+      // direction='target' (target=currentEntity, у которой профильные поля уже в profileFields).
+      // Перезагружаем поля цели только когда меняется вид/направление/другая сторона и цель —
+      // character — иначе aboutAttribute остался бы привязан к полям НЕ той сущности.
+      const targetChanged =
+        patch.kind !== undefined || patch.direction !== undefined || patch.otherEntityId !== undefined;
+
+      if (targetChanged && next.kind === 'belief') {
+        void loadPerspectiveTargetProfileFields(next);
+      }
+
+      if (targetChanged && next.kind !== 'belief') {
+        setPerspectiveTargetProfileFields([]);
+      }
+
+      return next;
+    });
+  }
+
+  async function loadPerspectiveTargetProfileFields(draft: PerspectiveCreateDraft): Promise<void> {
+    const targetEntityId = draft.direction === 'holder' ? draft.otherEntityId : entityId;
+    const targetKindId = allEntities.find((candidate) => candidate.id === targetEntityId)?.kindId;
+
+    if (targetKindId !== 'character') {
+      setPerspectiveTargetProfileFields([]);
+      return;
+    }
+
+    // Та же текущая сущность страницы — её поля уже загружены в profileFields, доп. запрос не нужен.
+    if (targetEntityId === entityId) {
+      setPerspectiveTargetProfileFields(profileFields);
+      return;
+    }
+
+    try {
+      const loadedFields = await window.infinity.storyCodex.listProfileFields({
+        projectId,
+        kindId: 'character',
+      });
+
+      setPerspectiveTargetProfileFields(loadedFields);
+    } catch {
+      // Необязательный список для select — сбой не должен ронять диалог, только сузить его до
+      // «без привязки к атрибуту».
+      setPerspectiveTargetProfileFields([]);
+    }
+  }
+
+  async function handlePerspectiveCreateSubmit(): Promise<void> {
+    if (perspectiveCreateDraft === null || perspectiveCreateSaving) {
+      return;
+    }
+
+    const saveInput = buildPerspectiveCreateSaveInput(projectId, entityId, perspectiveCreateDraft);
+
+    if (saveInput === null) {
+      setPerspectiveCreateError('Заполните описание и выберите другую сторону.');
+      return;
+    }
+
+    setPerspectiveCreateSaving(true);
+    setPerspectiveCreateError('');
+
+    try {
+      if (saveInput.channel === 'authorRelationPerspective') {
+        await window.infinity.storyCodex.authorRelationPerspective(saveInput.input);
+      } else {
+        await window.infinity.storyCodex.authorCharacterBelief(saveInput.input);
+      }
+
+      // Перезагружаем перспективы тем же каналом, которым грузит основной эффект экрана — секция
+      // должна показать новую карточку без ручного F5 (тот же паттерн, что и «+ Связь»).
+      const reloadedPerspectives = await window.infinity.storyCodex.listEntityPerspectives({
+        projectId,
+        entityId,
+      });
+
+      setPerspectiveStates(reloadedPerspectives);
+      setPerspectiveCreateDraft(null);
+    } catch (error) {
+      setPerspectiveCreateError(getWikiSaveErrorMessage(error, 'Не удалось сохранить перспективу.'));
+    } finally {
+      setPerspectiveCreateSaving(false);
+    }
+  }
+
   return (
     <section aria-labelledby="story-entity-wiki-title" className={styles.screen}>
       <header className={styles.header}>
@@ -597,6 +835,56 @@ export function StoryEntityWikiScreen({
           ) : null}
         </>
       ) : null}
+
+      {perspectiveCreateDraft !== null ? (
+        <PerspectiveCreateDialog
+          draft={perspectiveCreateDraft}
+          errorMessage={perspectiveCreateError}
+          isPending={perspectiveCreateSaving}
+          onCancel={handlePerspectiveCreateCancel}
+          onChange={updatePerspectiveCreateDraft}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handlePerspectiveCreateSubmit();
+          }}
+          otherEntities={otherRelationalEntities}
+          targetProfileFields={perspectiveTargetProfileFields}
+        />
+      ) : null}
+
+      {perspectiveDeleteConfirmId !== null ? (
+        <ModalBackdrop>
+          <ModalDialog labelledBy="story-entity-wiki-perspective-delete-title">
+            <ModalHeader
+              closeLabel="Закрыть"
+              onClose={handlePerspectiveDeleteCancel}
+              title="Удалить перспективу?"
+              titleId="story-entity-wiki-perspective-delete-title"
+            />
+            <ModalBody>
+              <p>Карточка перспективы исчезнет без возможности восстановления.</p>
+              {perspectiveDeleteError.length > 0 ? (
+                <p className={styles.saveError} role="alert">
+                  {perspectiveDeleteError}
+                </p>
+              ) : null}
+            </ModalBody>
+            <ModalFooter>
+              <Button disabled={perspectiveDeleting} onClick={handlePerspectiveDeleteCancel} variant="ghost">
+                Отмена
+              </Button>
+              <Button
+                disabled={perspectiveDeleting}
+                onClick={() => void handlePerspectiveDeleteConfirm()}
+                variant="primary"
+              >
+                <Trash2 size={16} aria-hidden="true" />
+                {perspectiveDeleting ? 'Удаляю...' : 'Удалить'}
+              </Button>
+            </ModalFooter>
+          </ModalDialog>
+        </ModalBackdrop>
+      ) : null}
     </section>
   );
 
@@ -643,11 +931,19 @@ export function StoryEntityWikiScreen({
           onLeadEditStart={handleLeadEditStart}
           onLeadSave={handleLeadSave}
           onOpenRelation={onOpenRelation}
+          onPerspectiveCreateStart={handlePerspectiveCreateStart}
+          onPerspectiveDeleteRequest={handlePerspectiveDeleteRequest}
+          onPerspectiveEditCancel={handlePerspectiveEditCancel}
+          onPerspectiveEditSave={handlePerspectiveEditSave}
+          onPerspectiveEditStart={handlePerspectiveEditStart}
           onRelationCreateStart={handleRelationCreateStart}
           onSegmentEditCancel={handleSegmentEditCancel}
           onSegmentEditStart={handleSegmentEditStart}
           onSegmentSave={handleSegmentSave}
           onShowEmptyFieldsChange={setShowEmptyFields}
+          perspectiveEditError={perspectiveEditError}
+          perspectiveEditingStateId={perspectiveEditingStateId}
+          perspectiveEditSaving={perspectiveEditSaving}
           profileFieldsByKey={profileFieldsByKey}
           showEmptyFields={showEmptyFields}
         />
@@ -737,6 +1033,14 @@ export type StoryEntityWikiSegmentSaveInput = {
   readonly visibility: StoryAttributeVisibility;
 };
 
+export type StoryEntityWikiPerspectiveEditSaveInput = {
+  readonly stateId: string;
+  readonly kind: PerspectiveState['kind'];
+  readonly summary: string;
+  readonly confidence: number;
+  readonly band: number | null;
+};
+
 export function StoryEntityWikiDocumentView({
   agent,
   agentSaveError,
@@ -754,11 +1058,19 @@ export function StoryEntityWikiDocumentView({
   onLeadEditStart,
   onLeadSave,
   onOpenRelation,
+  onPerspectiveCreateStart,
+  onPerspectiveDeleteRequest,
+  onPerspectiveEditCancel,
+  onPerspectiveEditSave,
+  onPerspectiveEditStart,
   onRelationCreateStart,
   onSegmentEditCancel,
   onSegmentEditStart,
   onSegmentSave,
   onShowEmptyFieldsChange,
+  perspectiveEditError,
+  perspectiveEditingStateId,
+  perspectiveEditSaving,
   profileFieldsByKey,
   showEmptyFields,
 }: {
@@ -778,11 +1090,19 @@ export function StoryEntityWikiDocumentView({
   readonly onLeadEditStart: () => void;
   readonly onLeadSave: (lead: StoryEntityWikiLeadEditInput) => Promise<void>;
   readonly onOpenRelation: (relationId: string) => void;
+  readonly onPerspectiveCreateStart: () => void;
+  readonly onPerspectiveDeleteRequest: (stateId: string) => void;
+  readonly onPerspectiveEditCancel: () => void;
+  readonly onPerspectiveEditSave: (input: StoryEntityWikiPerspectiveEditSaveInput) => Promise<void>;
+  readonly onPerspectiveEditStart: (stateId: string) => void;
   readonly onRelationCreateStart: () => void;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;
   readonly onSegmentSave: (input: StoryEntityWikiSegmentSaveInput) => Promise<void>;
   readonly onShowEmptyFieldsChange: (value: boolean) => void;
+  readonly perspectiveEditError: string;
+  readonly perspectiveEditingStateId: string | null;
+  readonly perspectiveEditSaving: boolean;
   readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
   readonly showEmptyFields: boolean;
 }): JSX.Element {
@@ -913,16 +1233,46 @@ export function StoryEntityWikiDocumentView({
         </section>
       ) : null}
 
-      {perspectives.asTarget.length > 0 || (isCharacter && perspectives.asHolder.length > 0) ? (
+      {isRelationalKind ? (
         <section className={styles.docSection}>
           <h2 className={styles.docH}>
             <Users aria-hidden="true" size={14} />
             Перспективы
+            <IconButton
+              className={styles.relCreateButton}
+              label="Добавить перспективу"
+              onClick={onPerspectiveCreateStart}
+            >
+              <Plus aria-hidden="true" size={14} />
+            </IconButton>
           </h2>
+          {perspectiveEditError.length > 0 ? (
+            <p className={styles.saveError} role="alert">
+              {perspectiveEditError}
+            </p>
+          ) : null}
           <div className={isCharacter ? styles.perspGrid : undefined}>
-            <StoryWikiPerspectiveColumn groups={perspectives.asTarget} title="Как его видят" />
+            <StoryWikiPerspectiveColumn
+              editingStateId={perspectiveEditingStateId}
+              editSaving={perspectiveEditSaving}
+              groups={perspectives.asTarget}
+              onDeleteRequest={onPerspectiveDeleteRequest}
+              onEditCancel={onPerspectiveEditCancel}
+              onEditSave={onPerspectiveEditSave}
+              onEditStart={onPerspectiveEditStart}
+              title="Как его видят"
+            />
             {isCharacter ? (
-              <StoryWikiPerspectiveColumn groups={perspectives.asHolder} title="Как он видит" />
+              <StoryWikiPerspectiveColumn
+                editingStateId={perspectiveEditingStateId}
+                editSaving={perspectiveEditSaving}
+                groups={perspectives.asHolder}
+                onDeleteRequest={onPerspectiveDeleteRequest}
+                onEditCancel={onPerspectiveEditCancel}
+                onEditSave={onPerspectiveEditSave}
+                onEditStart={onPerspectiveEditStart}
+                title="Как он видит"
+              />
             ) : null}
           </div>
         </section>
@@ -1453,10 +1803,22 @@ function StoryWikiAgentEditor({
 }
 
 function StoryWikiPerspectiveColumn({
+  editingStateId,
+  editSaving,
   groups,
+  onDeleteRequest,
+  onEditCancel,
+  onEditSave,
+  onEditStart,
   title,
 }: {
+  readonly editingStateId: string | null;
+  readonly editSaving: boolean;
   readonly groups: StoryEntityWikiDocument['perspectives']['asTarget'];
+  readonly onDeleteRequest: (stateId: string) => void;
+  readonly onEditCancel: () => void;
+  readonly onEditSave: (input: StoryEntityWikiPerspectiveEditSaveInput) => Promise<void>;
+  readonly onEditStart: (stateId: string) => void;
   readonly title: string;
 }): JSX.Element {
   return (
@@ -1468,21 +1830,350 @@ function StoryWikiPerspectiveColumn({
         groups.map((group) => (
           <div className={styles.perspGroup} key={group.entityId}>
             <span className={styles.perspWho}>{group.label}</span>
-            {group.entries.map((entryItem) => (
-              <p className={styles.perspCard} key={entryItem.stateId}>
-                <span className={styles.perspKind}>{entryItem.kind}</span>
-                {entryItem.verdict === 'unlinked' ? null : (
-                  <span className={styles.perspVerdict} data-verdict={entryItem.verdict}>
-                    {describeStoryPerspectiveVerdict(entryItem.verdict)}
-                  </span>
-                )}
-                <br />
-                <span className={styles.muted}>{entryItem.summary}</span>
-              </p>
-            ))}
+            {group.entries.map((entryItem) =>
+              editingStateId === entryItem.stateId ? (
+                <StoryWikiPerspectiveCardEditor
+                  entry={entryItem}
+                  key={entryItem.stateId}
+                  onCancel={onEditCancel}
+                  onSave={onEditSave}
+                  saving={editSaving}
+                />
+              ) : (
+                <StoryWikiPerspectiveCard
+                  entry={entryItem}
+                  key={entryItem.stateId}
+                  onDeleteRequest={onDeleteRequest}
+                  onEditStart={onEditStart}
+                />
+              ),
+            )}
           </div>
         ))
       )}
     </div>
+  );
+}
+
+/** Карточка перспективы (Ф-perspectives-crud): вся карточка — кнопка (тот же паттерн, что
+ * .segButton у сегментов профиля) — клик открывает инлайн-редактор на её месте. */
+function StoryWikiPerspectiveCard({
+  entry,
+  onDeleteRequest,
+  onEditStart,
+}: {
+  readonly entry: StoryPerspectiveEntry;
+  readonly onDeleteRequest: (stateId: string) => void;
+  readonly onEditStart: (stateId: string) => void;
+}): JSX.Element {
+  return (
+    <div className={styles.perspCard}>
+      <button
+        aria-label="Изменить перспективу…"
+        className={`${styles.perspCardButton} ${styles.segButton}`}
+        onClick={() => onEditStart(entry.stateId)}
+        type="button"
+      >
+        <span className={styles.perspKind}>{entry.kind}</span>
+        {entry.verdict === 'unlinked' ? null : (
+          <span className={styles.perspVerdict} data-verdict={entry.verdict}>
+            {describeStoryPerspectiveVerdict(entry.verdict)}
+          </span>
+        )}
+        <br />
+        <span className={styles.muted}>{entry.summary}</span>
+      </button>
+      <IconButton
+        className={styles.perspDeleteButton}
+        label="Удалить перспективу"
+        onClick={() => onDeleteRequest(entry.stateId)}
+        tone="danger"
+      >
+        <Trash2 aria-hidden="true" size={13} />
+      </IconButton>
+    </div>
+  );
+}
+
+/** Инлайн-редактор карточки перспективы: summary всегда; band-select (sentiment) ИЛИ
+ * confidence-слайдер (belief/phantom/desiredImage) — никогда оба сразу, симметрично серверной
+ * модели (kind решает ось). aboutAttribute не редактируется здесь (вердикт пересчитается сам). */
+function StoryWikiPerspectiveCardEditor({
+  entry,
+  onCancel,
+  onSave,
+  saving,
+}: {
+  readonly entry: StoryPerspectiveEntry;
+  readonly onCancel: () => void;
+  readonly onSave: (input: StoryEntityWikiPerspectiveEditSaveInput) => Promise<void>;
+  readonly saving: boolean;
+}): JSX.Element {
+  const isSentiment = isStorySentimentPerspectiveKind(entry.kind);
+  const [band, setBand] = useState(entry.band ?? null);
+  const [confidence, setConfidence] = useState(entry.confidence);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [summary, setSummary] = useState(entry.summary);
+
+  async function handleSave(): Promise<void> {
+    if (saving) {
+      return;
+    }
+
+    setErrorMessage('');
+
+    try {
+      await onSave({ band, confidence, kind: entry.kind, stateId: entry.stateId, summary });
+    } catch (error) {
+      setErrorMessage(getWikiSaveErrorMessage(error, 'Не удалось сохранить перспективу.'));
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel();
+      return;
+    }
+
+    if (event.key === 'Enter' && event.ctrlKey) {
+      event.preventDefault();
+      void handleSave();
+    }
+  }
+
+  return (
+    <div className={styles.perspCardEditor} onKeyDown={handleKeyDown}>
+      <textarea
+        aria-label="Описание перспективы"
+        autoFocus
+        className={styles.segEditorControl}
+        disabled={saving}
+        onChange={(event) => setSummary(event.currentTarget.value)}
+        rows={3}
+        value={summary}
+      />
+      {isSentiment ? (
+        <select
+          aria-label="Тепло перспективы"
+          className={styles.segEditorControl}
+          disabled={saving}
+          onChange={(event) => setBand(parseRelationPerspectiveBand(event.currentTarget.value))}
+          value={band === null ? '' : String(band)}
+        >
+          <option value="">Тепло не задано</option>
+          {relationPerspectiveBandOptions.map((option) => (
+            <option key={option.value} value={String(option.value)}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <label className={styles.perspConfidenceField}>
+          <span>Уверенность: {confidence.toFixed(1)}</span>
+          <input
+            aria-label="Уверенность перспективы"
+            disabled={saving}
+            max={1}
+            min={0}
+            onChange={(event) => setConfidence(Number(event.currentTarget.value))}
+            step={0.1}
+            type="range"
+            value={confidence}
+          />
+        </label>
+      )}
+      {errorMessage.length > 0 ? (
+        <span className={styles.segEditorError} role="alert">
+          {errorMessage}
+        </span>
+      ) : null}
+      <span className={styles.segEditorActions}>
+        <Button disabled={saving} onClick={() => void handleSave()} variant="primary">
+          Сохранить
+        </Button>
+        <Button disabled={saving} onClick={onCancel} variant="ghost">
+          Отмена
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* «+ Перспектива» — диалог создания                                    */
+/* ------------------------------------------------------------------ */
+
+function PerspectiveCreateDialog({
+  draft,
+  errorMessage,
+  isPending,
+  onCancel,
+  onChange,
+  onSubmit,
+  otherEntities,
+  targetProfileFields,
+}: {
+  readonly draft: PerspectiveCreateDraft;
+  readonly errorMessage: string;
+  readonly isPending: boolean;
+  readonly onCancel: () => void;
+  readonly onChange: (patch: Partial<PerspectiveCreateDraft>) => void;
+  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  readonly otherEntities: readonly CharacterEntity[];
+  readonly targetProfileFields: readonly ProfileFieldSchema[];
+}): JSX.Element {
+  const formId = 'story-entity-wiki-perspective-form';
+  const disabled = isPending || otherEntities.length === 0;
+  const isSentiment = draft.kind === 'sentiment';
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="story-entity-wiki-perspective-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onCancel}
+          title="Новая перспектива"
+          titleId="story-entity-wiki-perspective-title"
+        />
+        <ModalBody>
+          <form className={styles.leadEditor} id={formId} onSubmit={onSubmit}>
+            <label className={styles.leadEditorField}>
+              <span>Вид</span>
+              <select
+                aria-label="Вид"
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({ kind: event.currentTarget.value as PerspectiveCreateDraft['kind'] })
+                }
+                value={draft.kind}
+              >
+                <option value="sentiment">{describeStoryPerspectiveCreateKind('sentiment')}</option>
+                <option value="belief">{describeStoryPerspectiveCreateKind('belief')}</option>
+              </select>
+            </label>
+            <label className={styles.leadEditorField}>
+              <span>Направление</span>
+              <select
+                aria-label="Направление"
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({ direction: event.currentTarget.value as PerspectiveCreateDraft['direction'] })
+                }
+                value={draft.direction}
+              >
+                <option value="holder">Текущая сущность видит…</option>
+                <option value="target">…видят текущую сущность</option>
+              </select>
+            </label>
+            <label className={styles.leadEditorField}>
+              <span>Другая сторона</span>
+              <select
+                aria-label="Другая сторона"
+                disabled={disabled}
+                onChange={(event) => onChange({ otherEntityId: event.currentTarget.value })}
+                value={draft.otherEntityId}
+              >
+                {otherEntities.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.leadEditorField}>
+              <span>Описание</span>
+              <textarea
+                aria-label="Описание"
+                className={styles.leadEditorControl}
+                disabled={disabled}
+                onChange={(event) => onChange({ summary: event.currentTarget.value })}
+                rows={3}
+                value={draft.summary}
+              />
+            </label>
+            {isSentiment ? (
+              <>
+                <label className={styles.leadEditorField}>
+                  <span>Тепло</span>
+                  <select
+                    aria-label="Тепло"
+                    disabled={disabled}
+                    onChange={(event) =>
+                      onChange({ band: parseRelationPerspectiveBand(event.currentTarget.value) })
+                    }
+                    value={draft.band === null ? '' : String(draft.band)}
+                  >
+                    <option value="">Тепло не задано</option>
+                    {relationPerspectiveBandOptions.map((option) => (
+                      <option key={option.value} value={String(option.value)}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className={styles.fieldHintMuted}>
+                  Отношение пары хранится одно: повторное создание обновит существующее.
+                </p>
+              </>
+            ) : (
+              <>
+                <label className={styles.leadEditorField}>
+                  <span>Уверенность: {draft.confidence.toFixed(1)}</span>
+                  <input
+                    aria-label="Уверенность"
+                    disabled={disabled}
+                    max={1}
+                    min={0}
+                    onChange={(event) => onChange({ confidence: Number(event.currentTarget.value) })}
+                    step={0.1}
+                    type="range"
+                    value={draft.confidence}
+                  />
+                </label>
+                {targetProfileFields.length > 0 ? (
+                  <label className={styles.leadEditorField}>
+                    <span>Привязать к атрибуту (для сверки с правдой)</span>
+                    <select
+                      aria-label="Привязать к атрибуту (для сверки с правдой)"
+                      disabled={disabled}
+                      onChange={(event) =>
+                        onChange({
+                          aboutAttribute:
+                            event.currentTarget.value.length === 0 ? null : event.currentTarget.value,
+                        })
+                      }
+                      value={draft.aboutAttribute ?? ''}
+                    >
+                      <option value="">Без привязки</option>
+                      {targetProfileFields.map((field) => (
+                        <option key={field.key} value={field.key}>
+                          {field.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </>
+            )}
+            {errorMessage.length > 0 ? (
+              <p className={styles.saveError} role="alert">
+                {errorMessage}
+              </p>
+            ) : null}
+          </form>
+        </ModalBody>
+        <ModalFooter>
+          <Button
+            disabled={disabled || draft.summary.trim().length === 0}
+            form={formId}
+            type="submit"
+            variant="primary"
+          >
+            Сохранить
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }

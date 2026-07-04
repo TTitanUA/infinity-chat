@@ -109,6 +109,23 @@ export type DeleteStorySubjectiveStateInput = {
   readonly stateKey: string;
 };
 
+export type GetStorySubjectiveStateByIdInput = {
+  readonly projectId: string;
+  readonly stateId: string;
+};
+
+export type UpdateStorySubjectiveStateValueByIdInput = {
+  readonly projectId: string;
+  readonly stateId: string;
+  readonly value: unknown;
+  readonly source: StorySubjectiveSource;
+};
+
+export type DeleteStorySubjectiveStateByIdInput = {
+  readonly projectId: string;
+  readonly stateId: string;
+};
+
 export type DeleteStorySubjectiveProposalsAfterMessageInput = {
   readonly sessionId: string;
   // Якорь — последнее сохраняемое сообщение (обычно ход игрока). Удаляем предложения, привязанные
@@ -119,6 +136,11 @@ export type DeleteStorySubjectiveProposalsAfterMessageInput = {
 export type StorySubjectiveRepository = {
   upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
   deleteState(input: DeleteStorySubjectiveStateInput): Promise<void>;
+  getStateById(input: GetStorySubjectiveStateByIdInput): Promise<StorySubjectiveStateRow | null>;
+  updateStateValueById(
+    input: UpdateStorySubjectiveStateValueByIdInput,
+  ): Promise<StorySubjectiveStateRow>;
+  deleteStateById(input: DeleteStorySubjectiveStateByIdInput): Promise<void>;
   deleteProposalsForMessagesAfter(
     input: DeleteStorySubjectiveProposalsAfterMessageInput,
   ): Promise<number>;
@@ -220,6 +242,52 @@ export function createStorySubjectiveRepository(
         .where('target_entity_id', '=', input.targetEntityId)
         .where('kind', '=', input.kind)
         .where('state_key', '=', input.stateKey)
+        .execute();
+    },
+
+    async getStateById(input) {
+      // By-id lookup (unlike deleteState's identity tuple above): the wiki perspective editor
+      // edits/deletes ANY durable row surfaced by listEntityPerspectiveStates — including phantoms
+      // and extractor-written rows whose state_key is arbitrary — so it must address rows by their
+      // primary key, not reconstruct an authoring identity.
+      const row = await db
+        .selectFrom('story_subjective_states')
+        .select(STATE_COLUMNS)
+        .where('project_id', '=', input.projectId)
+        .where('id', '=', input.stateId)
+        .executeTakeFirst();
+
+      return row === undefined ? null : toStateRow(row);
+    },
+
+    async updateStateValueById(input) {
+      // Whole-value overwrite (mirrors upsertStorySubjectiveState's write shape): the service reads
+      // the current row, merges the patch into value, then hands the FULL StorySubjectiveValue back
+      // here — so value_json plus the denormalized confidence/evidence_json columns stay consistent
+      // with each other, the same invariant the upsert path keeps.
+      const value = storySubjectiveValueSchema.parse(input.value);
+      const row = await db
+        .updateTable('story_subjective_states')
+        .set({
+          value_json: jsonb(value),
+          confidence: value.confidence,
+          evidence_json: jsonb(value.evidence),
+          source: input.source,
+          updated_at: nowIso(),
+        })
+        .where('project_id', '=', input.projectId)
+        .where('id', '=', input.stateId)
+        .returning(STATE_COLUMNS)
+        .executeTakeFirstOrThrow();
+
+      return toStateRow(row);
+    },
+
+    async deleteStateById(input) {
+      await db
+        .deleteFrom('story_subjective_states')
+        .where('project_id', '=', input.projectId)
+        .where('id', '=', input.stateId)
         .execute();
     },
 

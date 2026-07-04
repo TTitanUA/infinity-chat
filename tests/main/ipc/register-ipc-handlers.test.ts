@@ -738,6 +738,14 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:updateEntityPerspective',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:deleteEntityPerspective',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
       expect.any(Function),
     );
@@ -895,6 +903,8 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createRelation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateRelation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:archiveRelation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEntityPerspective');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:deleteEntityPerspective');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:rollbackToMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
@@ -1600,6 +1610,16 @@ describe('registerIpcHandlers', () => {
       targetEntityId: 'character-player',
       relationType: 'neighbor',
     } satisfies IpcRequest<'storyCodex:createRelation'>;
+    const updatePerspectivePayload = {
+      projectId: 'story-project-1',
+      stateId: 'perspective-1',
+      summary: 'Начинает уставать опекать младшего брата.',
+      band: -3,
+    } satisfies IpcRequest<'storyCodex:updateEntityPerspective'>;
+    const deletePerspectivePayload = {
+      projectId: 'story-project-1',
+      stateId: 'perspective-1',
+    } satisfies IpcRequest<'storyCodex:deleteEntityPerspective'>;
 
     const kindsEnvelope = await mock.handlers.get('storyCodex:listEntityKinds')?.({}, undefined);
     const entityEnvelope = await mock.handlers.get('storyCodex:createEntity')?.({}, entityPayload);
@@ -1631,6 +1651,12 @@ describe('registerIpcHandlers', () => {
       {},
       relationPayload,
     );
+    const updatePerspectiveEnvelope = await mock.handlers.get(
+      'storyCodex:updateEntityPerspective',
+    )?.({}, updatePerspectivePayload);
+    const deletePerspectiveEnvelope = await mock.handlers.get(
+      'storyCodex:deleteEntityPerspective',
+    )?.({}, deletePerspectivePayload);
 
     expect(kindsEnvelope).toMatchObject({
       ok: true,
@@ -1676,6 +1702,17 @@ describe('registerIpcHandlers', () => {
       ok: true,
       data: expect.objectContaining({ id: 'relation-1' }),
     });
+    expect(updatePerspectiveEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({
+        id: 'perspective-1',
+        value: expect.objectContaining({ band: -3 }),
+      }),
+    });
+    expect(deletePerspectiveEnvelope).toMatchObject({
+      ok: true,
+      data: { id: 'perspective-1' },
+    });
     expect(services.storyCodex.listEntityKinds).toHaveBeenCalledWith();
     expect(services.storyCodex.createEntity).toHaveBeenCalledWith({
       ...entityPayload,
@@ -1712,6 +1749,12 @@ describe('registerIpcHandlers', () => {
       attributes: {},
       reachJson: { all: true, holders: [] },
     });
+    expect(services.storyCodex.updateEntityPerspective).toHaveBeenCalledWith(
+      updatePerspectivePayload,
+    );
+    expect(services.storyCodex.deleteEntityPerspective).toHaveBeenCalledWith(
+      deletePerspectivePayload,
+    );
   });
 
   it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
@@ -4375,6 +4418,29 @@ function createServicesMock(): ServicesMock {
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
       }),
+      updateEntityPerspective: vi.fn().mockResolvedValue({
+        id: 'perspective-1',
+        projectId: 'story-project-1',
+        sessionId: 'session-1',
+        holderEntityId: 'character-anna',
+        targetEntityId: 'character-player',
+        kind: 'sentiment',
+        stateKey: 'baseline',
+        value: {
+          summary: 'Начинает уставать опекать младшего брата.',
+          evidence: ['Задано автором', 'Изменено автором'],
+          confidence: 0.9,
+          polarity: -1,
+          band: -3,
+          details: {},
+          aboutAttribute: null,
+        },
+        sourceMessageId: null,
+        source: 'manual',
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      deleteEntityPerspective: vi.fn().mockResolvedValue({ id: 'perspective-1' }),
     },
   };
 }

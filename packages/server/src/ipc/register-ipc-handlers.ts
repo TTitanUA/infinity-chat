@@ -436,6 +436,18 @@ export function createHandlers(
           ipcContracts['storyCodex:authorCharacterBelief'].input.parse(payload),
         ),
       ),
+    'storyCodex:updateEntityPerspective': async (payload) =>
+      ok(
+        await services.storyCodex.updateEntityPerspective(
+          ipcContracts['storyCodex:updateEntityPerspective'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:deleteEntityPerspective': async (payload) =>
+      ok(
+        await services.storyCodex.deleteEntityPerspective(
+          ipcContracts['storyCodex:deleteEntityPerspective'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listProfileFields': async (payload) =>
       ok(
         await services.storyCodex.listProfileFields(

@@ -170,6 +170,10 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
         invokeDomain('storyCodex:authorRelationPerspective', input),
       authorCharacterBelief: (input) =>
         invokeDomain('storyCodex:authorCharacterBelief', input),
+      updateEntityPerspective: (input) =>
+        invokeDomain('storyCodex:updateEntityPerspective', input),
+      deleteEntityPerspective: (input) =>
+        invokeDomain('storyCodex:deleteEntityPerspective', input),
       listEvents: (input) => invokeDomain('storyCodex:listEvents', input),
       listProfileFields: (input) => invokeDomain('storyCodex:listProfileFields', input),
       createProfileField: (input) => invokeDomain('storyCodex:createProfileField', input),

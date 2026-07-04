@@ -398,6 +398,260 @@ describe('story codex service', () => {
     }
   });
 
+  describe('updateEntityPerspective / deleteEntityPerspective (Ф-perspectives-crud)', () => {
+    it('edits a sentiment card by id: band updates polarity via the shared rule and appends the manual-edit evidence marker once', async () => {
+      const fixture = await createBackendFixture();
+
+      try {
+        const project = await fixture.backend.repositories.projects.createProject({
+          title: 'Тихий двор',
+          type: 'interactive-story',
+          tags: [],
+        });
+        await fixture.backend.repositories.sessions.createSession({
+          projectId: project.id,
+          title: 'Сцена 1',
+        });
+        const anna = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Алина',
+        });
+        const kolya = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Коля',
+        });
+
+        const seeded = await fixture.backend.services.storyCodex.authorRelationPerspective({
+          projectId: project.id,
+          holderEntityId: anna.id,
+          targetEntityId: kolya.id,
+          summary: 'Опекает младшего брата.',
+          band: 2,
+        });
+
+        const edited = await fixture.backend.services.storyCodex.updateEntityPerspective({
+          projectId: project.id,
+          stateId: seeded!.id,
+          summary: 'Начинает уставать опекать младшего брата.',
+          band: -3,
+        });
+
+        expect(edited).toMatchObject({
+          id: seeded!.id,
+          kind: 'sentiment',
+          source: 'manual',
+          value: expect.objectContaining({
+            summary: 'Начинает уставать опекать младшего брата.',
+            band: -3,
+            // band→polarity — то же правило, что buildStoryAuthoredSentimentValue (band/3, clamped).
+            polarity: -1,
+            evidence: ['Задано автором', 'Изменено автором'],
+          }),
+        });
+
+        // Editing again does NOT duplicate the manual-edit marker.
+        const editedAgain = await fixture.backend.services.storyCodex.updateEntityPerspective({
+          projectId: project.id,
+          stateId: seeded!.id,
+          summary: 'Снова тёплые отношения.',
+          band: 1,
+        });
+
+        expect(editedAgain.value.evidence).toEqual(['Задано автором', 'Изменено автором']);
+        expect(editedAgain.value.band).toBe(1);
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('edits a belief card by id: confidence updates, aboutAttribute stays untouched', async () => {
+      const fixture = await createBackendFixture();
+
+      try {
+        const project = await fixture.backend.repositories.projects.createProject({
+          title: 'Тихий двор',
+          type: 'interactive-story',
+          tags: [],
+        });
+        await fixture.backend.repositories.sessions.createSession({
+          projectId: project.id,
+          title: 'Сцена 1',
+        });
+        const anna = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Алина',
+        });
+        const kolya = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Коля',
+        });
+
+        const seeded = await fixture.backend.services.storyCodex.authorCharacterBelief({
+          projectId: project.id,
+          holderEntityId: anna.id,
+          targetEntityId: kolya.id,
+          aboutAttribute: 'role',
+          summary: 'Он капитан корабля.',
+          confidence: 0.6,
+        });
+
+        const edited = await fixture.backend.services.storyCodex.updateEntityPerspective({
+          projectId: project.id,
+          stateId: seeded!.id,
+          summary: 'Она уверена: он капитан корабля.',
+          confidence: 0.95,
+        });
+
+        expect(edited.value).toMatchObject({
+          summary: 'Она уверена: он капитан корабля.',
+          confidence: 0.95,
+          // aboutAttribute — не в контракте updateEntityPerspective, правка его не трогает.
+          aboutAttribute: 'role',
+          evidence: ['Задано ассистентом карточки персонажа', 'Изменено автором'],
+        });
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('rejects an unknown state id for both update and delete', async () => {
+      const fixture = await createBackendFixture();
+
+      try {
+        const project = await fixture.backend.repositories.projects.createProject({
+          title: 'Тихий двор',
+          type: 'interactive-story',
+          tags: [],
+        });
+
+        await expect(
+          fixture.backend.services.storyCodex.updateEntityPerspective({
+            projectId: project.id,
+            stateId: 'no-such-state',
+            summary: 'что угодно',
+          }),
+        ).rejects.toThrow(/Перспектива не найдена/i);
+        await expect(
+          fixture.backend.services.storyCodex.deleteEntityPerspective({
+            projectId: project.id,
+            stateId: 'no-such-state',
+          }),
+        ).rejects.toThrow(/Перспектива не найдена/i);
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('rejects volatile currentThought/drive states for both update and delete', async () => {
+      const fixture = await createBackendFixture();
+
+      try {
+        const project = await fixture.backend.repositories.projects.createProject({
+          title: 'Тихий двор',
+          type: 'interactive-story',
+          tags: [],
+        });
+        const session = await fixture.backend.repositories.sessions.createSession({
+          projectId: project.id,
+          title: 'Сцена 1',
+        });
+        const anna = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Алина',
+        });
+
+        const volatileState = await fixture.backend.repositories.storySubjective.upsertState({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityId: anna.id,
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'surface',
+          value: {
+            summary: 'Задумалась о завтрашнем дне.',
+            evidence: [],
+            confidence: 0.5,
+            polarity: 0,
+            band: null,
+            details: {},
+            aboutAttribute: null,
+          },
+        });
+
+        await expect(
+          fixture.backend.services.storyCodex.updateEntityPerspective({
+            projectId: project.id,
+            stateId: volatileState.id,
+            summary: 'что угодно',
+          }),
+        ).rejects.toThrow(/Сессионное состояние нельзя править из кодекса/i);
+        await expect(
+          fixture.backend.services.storyCodex.deleteEntityPerspective({
+            projectId: project.id,
+            stateId: volatileState.id,
+          }),
+        ).rejects.toThrow(/Сессионное состояние нельзя править из кодекса/i);
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('deletes a perspective card by id and it no longer appears in listEntityPerspectives', async () => {
+      const fixture = await createBackendFixture();
+
+      try {
+        const project = await fixture.backend.repositories.projects.createProject({
+          title: 'Тихий двор',
+          type: 'interactive-story',
+          tags: [],
+        });
+        await fixture.backend.repositories.sessions.createSession({
+          projectId: project.id,
+          title: 'Сцена 1',
+        });
+        const anna = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Алина',
+        });
+        const kolya = await fixture.backend.services.storyCodex.createEntity({
+          projectId: project.id,
+          kindId: 'character',
+          label: 'Коля',
+        });
+
+        const seeded = await fixture.backend.services.storyCodex.authorRelationPerspective({
+          projectId: project.id,
+          holderEntityId: anna.id,
+          targetEntityId: kolya.id,
+          summary: 'Опекает младшего брата.',
+          band: 2,
+        });
+
+        await expect(
+          fixture.backend.services.storyCodex.deleteEntityPerspective({
+            projectId: project.id,
+            stateId: seeded!.id,
+          }),
+        ).resolves.toEqual({ id: seeded!.id });
+
+        await expect(
+          fixture.backend.services.storyCodex.listEntityPerspectives({
+            projectId: project.id,
+            entityId: kolya.id,
+          }),
+        ).resolves.toEqual([]);
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+  });
+
   it('rejects story entity rows without ref slugs at the database boundary', async () => {
     const fixture = await createBackendFixture();
 

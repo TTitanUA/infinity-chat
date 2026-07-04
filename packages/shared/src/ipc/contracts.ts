@@ -1137,6 +1137,32 @@ export const authorCharacterBeliefInputSchema = z
     path: ['targetEntityId'],
   });
 
+/**
+ * By-id CRUD for the wiki "perspective" card editor (subjective states panel): unlike
+ * authorRelationPerspective/authorCharacterBelief above (which upsert by a reconstructed authoring
+ * identity — holder+target+kind+stateKey), these two address ANY durable row surfaced by
+ * listEntityPerspectives — including phantoms and extractor-written rows whose stateKey is
+ * arbitrary — by its primary key. Empty summary is rejected here (unlike the author* channels'
+ * empty-clears semantics): the dedicated delete channel is the only way to remove a row from this
+ * editor, so an accidental blank save can't silently wipe it.
+ */
+export const updateStoryEntityPerspectiveInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    stateId: entityIdSchema,
+    summary: z.string().trim().min(1).max(2000),
+    confidence: z.number().min(0).max(1).optional(),
+    band: z.number().int().min(-3).max(3).nullable().optional(),
+  })
+  .strict();
+
+export const deleteStoryEntityPerspectiveInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    stateId: entityIdSchema,
+  })
+  .strict();
+
 export const createStoryProfileFieldInputSchema = storyProfileFieldCreateSchema
   .extend({
     projectId: entityIdSchema,
@@ -2813,6 +2839,14 @@ export const ipcContracts = {
   'storyCodex:authorCharacterBelief': {
     input: authorCharacterBeliefInputSchema,
     output: storySubjectiveStateDtoSchema.nullable(),
+  },
+  'storyCodex:updateEntityPerspective': {
+    input: updateStoryEntityPerspectiveInputSchema,
+    output: storySubjectiveStateDtoSchema,
+  },
+  'storyCodex:deleteEntityPerspective': {
+    input: deleteStoryEntityPerspectiveInputSchema,
+    output: z.object({ id: entityIdSchema }).strict(),
   },
   'storyCodex:listProfileFields': {
     input: listStoryProfileFieldsInputSchema,

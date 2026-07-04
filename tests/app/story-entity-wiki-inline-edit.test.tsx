@@ -126,12 +126,22 @@ function setupInfinityMock(overrides: {
   readonly archiveEntity?: (
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  readonly authorCharacterBelief?: (
+    input: IpcRequest<'storyCodex:authorCharacterBelief'>,
+  ) => Promise<IpcResponse<'storyCodex:authorCharacterBelief'>>;
+  readonly authorRelationPerspective?: (
+    input: IpcRequest<'storyCodex:authorRelationPerspective'>,
+  ) => Promise<IpcResponse<'storyCodex:authorRelationPerspective'>>;
   readonly createRelation?: (
     input: IpcRequest<'storyCodex:createRelation'>,
   ) => Promise<IpcResponse<'storyCodex:createRelation'>>;
+  readonly deleteEntityPerspective?: (
+    input: IpcRequest<'storyCodex:deleteEntityPerspective'>,
+  ) => Promise<IpcResponse<'storyCodex:deleteEntityPerspective'>>;
   readonly entity: StoryCodexEntity;
   readonly groups?: IpcResponse<'storyCodex:listProfileFieldGroups'>;
   readonly otherEntities?: readonly StoryCodexEntity[];
+  readonly perspectiveStates?: IpcResponse<'storyCodex:listEntityPerspectives'>;
   readonly profileFields: readonly StoryProfileField[];
   readonly updateAgent?: (
     input: IpcRequest<'storyCharacterAgents:update'>,
@@ -139,25 +149,38 @@ function setupInfinityMock(overrides: {
   readonly updateEntity?: (
     input: IpcRequest<'storyCodex:updateEntity'>,
   ) => Promise<IpcResponse<'storyCodex:updateEntity'>>;
+  readonly updateEntityPerspective?: (
+    input: IpcRequest<'storyCodex:updateEntityPerspective'>,
+  ) => Promise<IpcResponse<'storyCodex:updateEntityPerspective'>>;
 }): {
   readonly archiveEntity: ReturnType<typeof vi.fn>;
+  readonly authorCharacterBelief: ReturnType<typeof vi.fn>;
+  readonly authorRelationPerspective: ReturnType<typeof vi.fn>;
   readonly createRelation: ReturnType<typeof vi.fn>;
+  readonly deleteEntityPerspective: ReturnType<typeof vi.fn>;
+  readonly listEntityPerspectives: ReturnType<typeof vi.fn>;
   readonly listProfileFields: ReturnType<typeof vi.fn>;
   readonly listRelations: ReturnType<typeof vi.fn>;
   readonly storyCharacterAgentsList: ReturnType<typeof vi.fn>;
   readonly updateAgent: ReturnType<typeof vi.fn>;
   readonly updateEntity: ReturnType<typeof vi.fn>;
+  readonly updateEntityPerspective: ReturnType<typeof vi.fn>;
 } {
   const {
     agent = null,
     archiveEntity: archiveEntityOverride,
+    authorCharacterBelief: authorCharacterBeliefOverride,
+    authorRelationPerspective: authorRelationPerspectiveOverride,
     createRelation: createRelationOverride,
+    deleteEntityPerspective: deleteEntityPerspectiveOverride,
     entity,
     groups = [],
     otherEntities = [],
+    perspectiveStates = [],
     profileFields,
     updateAgent: updateAgentOverride,
     updateEntity: updateEntityOverride,
+    updateEntityPerspective: updateEntityPerspectiveOverride,
   } = overrides;
   const storyCharacterAgentsList = vi.fn(async () => (agent === null ? [] : [agent]));
   const listProfileFields = vi.fn(async () => profileFields);
@@ -239,6 +262,114 @@ function setupInfinityMock(overrides: {
       })),
   );
 
+  // Мутируемый бэкинг-массив (тот же паттерн, что relationsBacking выше): update/deleteEntityPerspective
+  // ниже мутируют его, listEntityPerspectives всегда возвращает СВЕЖУЮ spread-копию — тот же
+  // Object.is-готча, что и у listRelations (см. комментарий там), иначе React 19 бэйлаутит ререндер.
+  const perspectivesBacking: IpcResponse<'storyCodex:listEntityPerspectives'> = [
+    ...perspectiveStates,
+  ];
+  const listEntityPerspectives = vi.fn(async () => [...perspectivesBacking]);
+  const updateEntityPerspective = vi.fn(
+    updateEntityPerspectiveOverride ??
+      (async (input: IpcRequest<'storyCodex:updateEntityPerspective'>) => {
+        const index = perspectivesBacking.findIndex((state) => state.id === input.stateId);
+
+        if (index === -1) {
+          throw new Error('Перспектива не найдена.');
+        }
+
+        const current = perspectivesBacking[index]!;
+        const updated: IpcResponse<'storyCodex:listEntityPerspectives'>[number] = {
+          ...current,
+          value: {
+            ...current.value,
+            summary: input.summary,
+            ...(input.confidence === undefined ? {} : { confidence: input.confidence }),
+            ...(input.band === undefined ? {} : { band: input.band }),
+          },
+          updatedAt: '2026-07-04T11:00:00.000Z',
+        };
+
+        perspectivesBacking[index] = updated;
+
+        return updated;
+      }),
+  );
+  const deleteEntityPerspective = vi.fn(
+    deleteEntityPerspectiveOverride ??
+      (async (input: IpcRequest<'storyCodex:deleteEntityPerspective'>) => {
+        const index = perspectivesBacking.findIndex((state) => state.id === input.stateId);
+
+        if (index !== -1) {
+          perspectivesBacking.splice(index, 1);
+        }
+
+        return { id: input.stateId };
+      }),
+  );
+  const authorRelationPerspective = vi.fn(
+    authorRelationPerspectiveOverride ??
+      (async (input: IpcRequest<'storyCodex:authorRelationPerspective'>) => {
+        const created: IpcResponse<'storyCodex:listEntityPerspectives'>[number] = {
+          id: `perspective-${perspectivesBacking.length + 1}`,
+          projectId: input.projectId,
+          sessionId: 'session-1',
+          holderEntityId: input.holderEntityId,
+          targetEntityId: input.targetEntityId,
+          kind: 'sentiment',
+          stateKey: 'baseline',
+          value: {
+            summary: input.summary,
+            evidence: ['Задано автором'],
+            confidence: 0.9,
+            polarity: 0,
+            band: input.band,
+            details: {},
+            aboutAttribute: null,
+          },
+          sourceMessageId: null,
+          source: 'manual',
+          createdAt: '2026-07-04T11:00:00.000Z',
+          updatedAt: '2026-07-04T11:00:00.000Z',
+        };
+
+        perspectivesBacking.push(created);
+
+        return created;
+      }),
+  );
+  const authorCharacterBelief = vi.fn(
+    authorCharacterBeliefOverride ??
+      (async (input: IpcRequest<'storyCodex:authorCharacterBelief'>) => {
+        const created: IpcResponse<'storyCodex:listEntityPerspectives'>[number] = {
+          id: `perspective-${perspectivesBacking.length + 1}`,
+          projectId: input.projectId,
+          sessionId: 'session-1',
+          holderEntityId: input.holderEntityId,
+          targetEntityId: input.targetEntityId,
+          kind: 'belief',
+          stateKey: 'authored-belief',
+          value: {
+            summary: input.summary,
+            evidence: ['Задано ассистентом карточки персонажа'],
+            confidence: input.confidence,
+            polarity: 0,
+            band: null,
+            details: {},
+            aboutAttribute: input.aboutAttribute,
+          },
+          sourceMessageId: null,
+          source: 'manual',
+          createdAt: '2026-07-04T11:00:00.000Z',
+          updatedAt: '2026-07-04T11:00:00.000Z',
+        };
+
+        perspectivesBacking.push(created);
+
+        return created;
+      }),
+  );
+
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
@@ -247,9 +378,12 @@ function setupInfinityMock(overrides: {
       },
       storyCodex: {
         archiveEntity,
+        authorCharacterBelief,
+        authorRelationPerspective,
         createRelation,
+        deleteEntityPerspective,
         listEntities: vi.fn(async () => [entity, ...otherEntities]),
-        listEntityPerspectives: vi.fn(async () => []),
+        listEntityPerspectives,
         listProfileFields,
         // Категории вики — по умолчанию пустой список (сегменты без известной группы падают в
         // общую секцию «Прочее», сборка документа не падает); тест группировки передаёт свой
@@ -257,6 +391,7 @@ function setupInfinityMock(overrides: {
         listProfileFieldGroups: vi.fn(async () => groups),
         listRelations,
         updateEntity,
+        updateEntityPerspective,
       },
       storyCharacterAgents: {
         list: storyCharacterAgentsList,
@@ -267,12 +402,17 @@ function setupInfinityMock(overrides: {
 
   return {
     archiveEntity,
+    authorCharacterBelief,
+    authorRelationPerspective,
     createRelation,
+    deleteEntityPerspective,
+    listEntityPerspectives,
     listProfileFields,
     listRelations,
     storyCharacterAgentsList,
     updateAgent,
     updateEntity,
+    updateEntityPerspective,
   };
 }
 
@@ -942,5 +1082,418 @@ describe('StoryEntityWikiScreen relation management (Ф-relations-wiki 2a/2b)', 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
 
     expect(createRelation).not.toHaveBeenCalled();
+  });
+});
+
+function perspectiveState(
+  overrides: Partial<IpcResponse<'storyCodex:listEntityPerspectives'>[number]> & { readonly id: string },
+): IpcResponse<'storyCodex:listEntityPerspectives'>[number] {
+  return {
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    holderEntityId: 'character-lira',
+    targetEntityId: 'character-tobias',
+    kind: 'belief',
+    stateKey: 'authored-belief',
+    sourceMessageId: null,
+    source: 'manual',
+    createdAt: '2026-07-04T09:00:00.000Z',
+    updatedAt: '2026-07-04T09:00:00.000Z',
+    ...overrides,
+    value: {
+      summary: 'он капитан корабля',
+      evidence: ['Задано ассистентом карточки персонажа'],
+      confidence: 0.8,
+      polarity: 0,
+      band: null,
+      details: {},
+      aboutAttribute: null,
+      ...overrides.value,
+    },
+  };
+}
+
+describe('StoryEntityWikiScreen perspective inline edit/delete (Ф-perspectives-crud)', () => {
+  it('clicking a belief card opens the inline editor, saves confidence via storyCodex.updateEntityPerspective, and shows the new text', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { updateEntityPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      perspectiveStates: [
+        perspectiveState({
+          id: 'perspective-1',
+          holderEntityId: 'character-lira',
+          targetEntityId: 'character-tobias',
+          value: { summary: 'он капитан корабля', confidence: 0.8 },
+        }),
+      ],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    expect(await screen.findByText('он капитан корабля')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить перспективу…' }));
+
+    const textarea = await screen.findByRole('textbox', { name: 'Описание перспективы' });
+    fireEvent.change(textarea, { target: { value: 'он уверенно управляет кораблём' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(updateEntityPerspective).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        stateId: 'perspective-1',
+        summary: 'он уверенно управляет кораблём',
+        confidence: 0.8,
+      });
+    });
+
+    expect(await screen.findByText('он уверенно управляет кораблём')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('textbox', { name: 'Описание перспективы' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('edits a sentiment card via the band select, sending band (not confidence)', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { updateEntityPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      perspectiveStates: [
+        perspectiveState({
+          id: 'perspective-1',
+          holderEntityId: 'character-lira',
+          targetEntityId: 'character-tobias',
+          kind: 'sentiment',
+          stateKey: 'baseline',
+          value: { summary: 'тепло относится', band: 1, confidence: 0.9 },
+        }),
+      ],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Изменить перспективу…' }));
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Тепло перспективы' }), {
+      target: { value: '-2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(updateEntityPerspective).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        stateId: 'perspective-1',
+        summary: 'тепло относится',
+        band: -2,
+      });
+    });
+  });
+
+  it('deletes a perspective card via the confirm dialog', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { deleteEntityPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      perspectiveStates: [
+        perspectiveState({
+          id: 'perspective-1',
+          holderEntityId: 'character-lira',
+          targetEntityId: 'character-tobias',
+        }),
+      ],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    expect(await screen.findByText('он капитан корабля')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить перспективу' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить перспективу?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(deleteEntityPerspective).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        stateId: 'perspective-1',
+      });
+    });
+    expect(screen.queryByText('он капитан корабля')).not.toBeInTheDocument();
+  });
+
+  it('cancels the confirm-delete dialog without calling the channel', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { deleteEntityPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      perspectiveStates: [
+        perspectiveState({
+          id: 'perspective-1',
+          holderEntityId: 'character-lira',
+          targetEntityId: 'character-tobias',
+        }),
+      ],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить перспективу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить перспективу?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Удалить перспективу?' })).not.toBeInTheDocument();
+    expect(deleteEntityPerspective).not.toHaveBeenCalled();
+    expect(screen.getByText('он капитан корабля')).toBeInTheDocument();
+  });
+
+  it('cancels the inline editor on Escape without saving', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { updateEntityPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      perspectiveStates: [
+        perspectiveState({
+          id: 'perspective-1',
+          holderEntityId: 'character-lira',
+          targetEntityId: 'character-tobias',
+        }),
+      ],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Изменить перспективу…' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Описание перспективы' }), {
+      key: 'Escape',
+    });
+
+    expect(
+      screen.queryByRole('textbox', { name: 'Описание перспективы' }),
+    ).not.toBeInTheDocument();
+    expect(updateEntityPerspective).not.toHaveBeenCalled();
+  });
+});
+
+describe('StoryEntityWikiScreen "+ Перспектива" create dialog (Ф-perspectives-crud)', () => {
+  it('creates a belief perspective, sending confidence and aboutAttribute, holder=current by default', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { authorCharacterBelief } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить перспективу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новая перспектива' });
+
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Вид' }), {
+      target: { value: 'belief' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Описание' }), {
+      target: { value: 'он капитан корабля' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(authorCharacterBelief).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        holderEntityId: 'character-tobias',
+        targetEntityId: 'character-lira',
+        summary: 'он капитан корабля',
+        confidence: 0.6,
+        aboutAttribute: null,
+      });
+    });
+    expect(screen.queryByRole('dialog', { name: 'Новая перспектива' })).not.toBeInTheDocument();
+  });
+
+  it('creates a sentiment perspective with the reversed direction (other party sees the current entity)', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { authorRelationPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить перспективу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новая перспектива' });
+
+    // Вид остаётся дефолтным (sentiment) — направление переключаем на «…видят текущую сущность».
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Направление' }), {
+      target: { value: 'target' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Описание' }), {
+      target: { value: 'Лира тепло относится к Тобиасу' },
+    });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Тепло' }), {
+      target: { value: '2' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(authorRelationPerspective).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        // direction='target' → other party (Лира) is the HOLDER, current entity (Тобиас) is the target.
+        holderEntityId: 'character-lira',
+        targetEntityId: 'character-tobias',
+        summary: 'Лира тепло относится к Тобиасу',
+        band: 2,
+      });
+    });
+  });
+
+  it('shows a validation error and keeps the dialog open when summary is blank', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const lira = storyCodexEntity({
+      attributes: { name: 'Лира' },
+      id: 'character-lira',
+      label: 'Лира',
+      refSlug: 'CH_LIRA_1',
+    });
+    const { authorRelationPerspective } = setupInfinityMock({
+      entity,
+      otherEntities: [lira],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить перспективу' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новая перспектива' });
+
+    // summary остаётся пустым — SaveFooter диалога сам блокирует кнопку (disabled), сеть вообще не
+    // должна быть вызвана (тот же паттерн, что и у RelationDraftDialog).
+    expect(within(dialog).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+    expect(authorRelationPerspective).not.toHaveBeenCalled();
   });
 });

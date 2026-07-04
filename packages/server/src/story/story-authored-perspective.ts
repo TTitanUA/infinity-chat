@@ -30,11 +30,20 @@ export function buildStoryAuthoredSentimentValue(input: {
     evidence: ['Задано автором'],
     confidence: 0.9,
     // Band (−3..3) — авторский дискретный диск тепла; polarity (−1..1) выводим из него для рантайма.
-    polarity: band === null ? 0 : clampPolarity(band / 3),
+    polarity: resolveStorySentimentPolarityFromBand(band),
     band,
     details: {},
     aboutAttribute: null,
   };
+}
+
+/**
+ * Band (−3..3, авторский дискретный диск тепла) → polarity (−1..1, то, что читает рантайм).
+ * Единственное место с этим правилом — переиспользуй, а не дублируй (вызывается и здесь при
+ * заведении baseline, и в story-codex-service при правке карточки перспективы на вики).
+ */
+export function resolveStorySentimentPolarityFromBand(band: number | null): number {
+  return band === null ? 0 : clampPolarity(band / 3);
 }
 
 function clampPolarity(value: number): number {

@@ -1,7 +1,8 @@
 import type { Repositories, StoryCodexEventWithLinks } from '@main/db/repositories';
 import { createId, nowIso } from '@main/db/ids';
-import type { StoryEntityRow } from '@main/db/schema';
+import type { StoryEntityRow, StorySubjectiveStateRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { storySubjectiveValueSchema, type StorySubjectiveValue } from '@shared/story-subjective';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import {
   buildStoryRevealBeliefValue,
@@ -10,6 +11,7 @@ import {
 import {
   STORY_AUTHORED_SENTIMENT_STATE_KEY,
   buildStoryAuthoredSentimentValue,
+  resolveStorySentimentPolarityFromBand,
 } from '@main/story/story-authored-perspective';
 import type { StoryProfileFieldGenderScope } from '@shared/story-profile-fields';
 import {
@@ -27,6 +29,18 @@ import {
 // Ф6: стабильный ключ авторского free-text убеждения holder→target (без привязки к атрибуту).
 // Атрибут-привязанное убеждение использует ключ GM-раскрытия (`reveal:<attr>`) и дедупится с ним.
 const STORY_AUTHORED_BELIEF_STATE_KEY = 'authored-belief';
+
+// Маркер ручной правки карточки перспективы на вики (updateEntityPerspective) — добавляется в
+// evidence, если последняя запись ещё не он (не плодит дубли подряд при повторных правках).
+const STORY_PERSPECTIVE_MANUAL_EDIT_EVIDENCE = 'Изменено автором';
+
+// currentThought/drive — session-scoped volatile psyche (resolveStorySubjectiveScope), не
+// перспектива и не проходит по вики; правка/удаление по id их не касается (симметричный отказ и в
+// updateEntityPerspective, и в deleteEntityPerspective).
+const STORY_VOLATILE_SUBJECTIVE_KINDS: ReadonlySet<string> = new Set([
+  'currentThought',
+  'drive',
+]);
 
 export type StoryCodexService = {
   listEntityKinds(): Promise<IpcResponse<'storyCodex:listEntityKinds'>>;
@@ -54,6 +68,12 @@ export type StoryCodexService = {
   authorCharacterBelief(
     input: IpcRequest<'storyCodex:authorCharacterBelief'>,
   ): Promise<IpcResponse<'storyCodex:authorCharacterBelief'>>;
+  updateEntityPerspective(
+    input: IpcRequest<'storyCodex:updateEntityPerspective'>,
+  ): Promise<IpcResponse<'storyCodex:updateEntityPerspective'>>;
+  deleteEntityPerspective(
+    input: IpcRequest<'storyCodex:deleteEntityPerspective'>,
+  ): Promise<IpcResponse<'storyCodex:deleteEntityPerspective'>>;
   listProfileFields(
     input: IpcRequest<'storyCodex:listProfileFields'>,
   ): Promise<IpcResponse<'storyCodex:listProfileFields'>>;
@@ -608,6 +628,55 @@ export function createStoryCodexService(
       return mapStorySubjectiveStateDto(state);
     },
 
+    async updateEntityPerspective(input) {
+      const parsed = ipcContracts['storyCodex:updateEntityPerspective'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const existing = await repositories.storySubjective.getStateById({
+        projectId: parsed.projectId,
+        stateId: parsed.stateId,
+      });
+
+      if (existing === null) {
+        throw new RangeError('Перспектива не найдена.');
+      }
+
+      requireDurableSubjectiveKind(existing.kind);
+
+      const value = buildUpdatedStoryPerspectiveValue(existing, parsed);
+      const state = await repositories.storySubjective.updateStateValueById({
+        projectId: parsed.projectId,
+        stateId: parsed.stateId,
+        value,
+        source: 'manual',
+      });
+
+      return mapStorySubjectiveStateDto(state);
+    },
+
+    async deleteEntityPerspective(input) {
+      const parsed = ipcContracts['storyCodex:deleteEntityPerspective'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const existing = await repositories.storySubjective.getStateById({
+        projectId: parsed.projectId,
+        stateId: parsed.stateId,
+      });
+
+      if (existing === null) {
+        throw new RangeError('Перспектива не найдена.');
+      }
+
+      requireDurableSubjectiveKind(existing.kind);
+
+      await repositories.storySubjective.deleteStateById({
+        projectId: parsed.projectId,
+        stateId: parsed.stateId,
+      });
+
+      return { id: parsed.stateId };
+    },
+
     async listEvents(input) {
       const parsed = ipcContracts['storyCodex:listEvents'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
@@ -966,4 +1035,49 @@ async function requireActiveEntities(
   if (missingId !== undefined) {
     throw new RangeError(`Сущность недоступна: ${missingId}.`);
   }
+}
+
+/**
+ * currentThought/drive — volatile in-scene psyche (session-scoped), не durable-перспектива с вики.
+ * updateEntityPerspective/deleteEntityPerspective работают ТОЛЬКО по durable-состояниям
+ * (sentiment/belief/phantom/desiredImage) — volatile отклоняется симметрично в обоих каналах.
+ */
+function requireDurableSubjectiveKind(kind: StorySubjectiveStateRow['kind']): void {
+  if (STORY_VOLATILE_SUBJECTIVE_KINDS.has(kind)) {
+    throw new RangeError('Сессионное состояние нельзя править из кодекса.');
+  }
+}
+
+/**
+ * Патч карточки перспективы на вики (updateEntityPerspective): summary/confidence/band всегда
+ * НЕОБЯЗАТЕЛЬНЫ во входе (belief/phantom/desiredImage правят confidence, sentiment — band), поэтому
+ * недостающие поля наследуются из старого value. sentiment игнорирует confidence (эта ось —
+ * band/polarity, не числовая уверенность belief); band игнорируется у прочих kind. band→polarity —
+ * ЕДИНОЕ правило из story-authored-perspective (не дублируем магию). aboutAttribute/details/
+ * details не трогаются: правка карточки — только текст/число, привязка к атрибуту не редактируется.
+ */
+function buildUpdatedStoryPerspectiveValue(
+  existing: StorySubjectiveStateRow,
+  parsed: IpcRequest<'storyCodex:updateEntityPerspective'>,
+): StorySubjectiveValue {
+  const existingValue = storySubjectiveValueSchema.parse(existing.value_json);
+  const isSentiment = existing.kind === 'sentiment';
+  const band = isSentiment ? (parsed.band ?? existingValue.band) : existingValue.band;
+
+  return {
+    ...existingValue,
+    summary: parsed.summary.trim(),
+    confidence: isSentiment ? existingValue.confidence : (parsed.confidence ?? existingValue.confidence),
+    band,
+    polarity: isSentiment ? resolveStorySentimentPolarityFromBand(band) : existingValue.polarity,
+    evidence: appendManualEditEvidence(existingValue.evidence),
+  };
+}
+
+function appendManualEditEvidence(evidence: readonly string[]): string[] {
+  if (evidence.at(-1) === STORY_PERSPECTIVE_MANUAL_EDIT_EVIDENCE) {
+    return [...evidence];
+  }
+
+  return [...evidence, STORY_PERSPECTIVE_MANUAL_EDIT_EVIDENCE];
 }

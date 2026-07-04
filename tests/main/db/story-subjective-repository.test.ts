@@ -151,6 +151,70 @@ describe('story subjective repository', () => {
     }
   });
 
+  it('reads, whole-value updates, and deletes a durable state by its primary key (Ф-perspectives-crud)', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player } = await createStoryFixture(repos);
+
+      const inserted = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'baseline',
+        value: subjectiveValue({ summary: 'Anna is wary of the player.', band: -1 }),
+      });
+
+      await expect(
+        repos.storySubjective.getStateById({ projectId: project.id, stateId: inserted.id }),
+      ).resolves.toMatchObject({
+        id: inserted.id,
+        holder_entity_id: anna.id,
+        target_entity_id: player.id,
+        kind: 'sentiment',
+        state_key: 'baseline',
+      });
+
+      // Unknown id (and a real id under the WRONG project) both resolve to null — the by-id lookup
+      // is the only address, so a project-scoped miss must not leak a row from another project.
+      await expect(
+        repos.storySubjective.getStateById({ projectId: project.id, stateId: 'no-such-state' }),
+      ).resolves.toBeNull();
+      const otherProject = await repos.projects.createProject({
+        title: 'Other Story',
+        type: 'interactive-story',
+        tags: [],
+      });
+      await expect(
+        repos.storySubjective.getStateById({ projectId: otherProject.id, stateId: inserted.id }),
+      ).resolves.toBeNull();
+
+      const updated = await repos.storySubjective.updateStateValueById({
+        projectId: project.id,
+        stateId: inserted.id,
+        value: subjectiveValue({ summary: 'Anna warms up to the player.', band: 2, confidence: 0.9 }),
+        source: 'manual',
+      });
+
+      // The whole value_json is replaced AND the denormalized confidence/evidence_json columns stay
+      // consistent with it — the same invariant the upsert write path keeps (ТЗ раздел 1).
+      expect(updated.value_json).toMatchObject({ summary: 'Anna warms up to the player.', band: 2 });
+      expect(updated.confidence).toBe(0.9);
+      expect(updated.evidence_json).toEqual(['The holder volunteered a private detail.']);
+      expect(updated.source).toBe('manual');
+
+      await repos.storySubjective.deleteStateById({ projectId: project.id, stateId: inserted.id });
+
+      await expect(
+        repos.storySubjective.getStateById({ projectId: project.id, stateId: inserted.id }),
+      ).resolves.toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('keeps durable perspective at project scope across sessions, volatile psyche per session', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

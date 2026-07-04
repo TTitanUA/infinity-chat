@@ -27,6 +27,10 @@ export type StoryPerspectiveEntry = {
   readonly confidence: number;
   readonly aboutAttribute: string | null;
   readonly verdict: StoryBeliefTruthVerdict;
+  // Только для kind==='sentiment' (band-контрол инлайн-редактора карточки на вики) — опционален
+  // (не undefined в реальных данных buildStoryCharacterPerspectives, но необязателен здесь, чтобы
+  // существующие фикстуры/тесты, собранные до Ф-perspectives-crud, не ломались на недостающем поле).
+  readonly band?: number | null;
 };
 
 export type StoryPerspectiveGroup = {
@@ -75,6 +79,7 @@ export function buildStoryCharacterPerspectives(input: {
         confidence: state.value.confidence,
         aboutAttribute: state.value.aboutAttribute,
         verdict: verdictFor(state, attributesOf(input.entityId)),
+        band: state.value.band,
       });
       continue;
     }
@@ -96,6 +101,7 @@ export function buildStoryCharacterPerspectives(input: {
         confidence: state.value.confidence,
         aboutAttribute: state.value.aboutAttribute,
         verdict: verdictFor(state, attributesOf(state.targetEntityId)),
+        band: state.value.band,
       });
     }
   }
@@ -168,4 +174,162 @@ export function describeStoryPerspectiveVerdict(verdict: StoryBeliefTruthVerdict
   }
 
   return 'без привязки';
+}
+
+/* ------------------------------------------------------------------ */
+/* «+ Перспектива» — диалог создания (через существующие author* каналы)  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Вид новой перспективы — фантом руками не создаётся (продукт игры), поэтому диалог знает только
+ * два вида, по одному на существующий author* канал (ТЗ раздел 5): 'sentiment' зовёт
+ * authorRelationPerspective (band/warmth), 'belief' зовёт authorCharacterBelief (confidence +
+ * опциональный aboutAttribute).
+ */
+export type PerspectiveCreateKind = 'sentiment' | 'belief';
+
+/**
+ * Направление относительно ТЕКУЩЕЙ сущности страницы вики: 'holder' — «текущая сущность видит
+ * другую» (currentEntity = holder, otherEntity = target); 'target' — «другая сторона видит
+ * текущую» (otherEntity = holder, currentEntity = target).
+ */
+export type PerspectiveDirection = 'holder' | 'target';
+
+export type PerspectiveCreateDraft = {
+  readonly kind: PerspectiveCreateKind;
+  readonly direction: PerspectiveDirection;
+  readonly otherEntityId: string;
+  readonly summary: string;
+  readonly band: number | null;
+  readonly confidence: number;
+  readonly aboutAttribute: string | null;
+};
+
+export const DEFAULT_PERSPECTIVE_BELIEF_CONFIDENCE = 0.6;
+
+/**
+ * Дефолтный черновик диалога «+ Перспектива»: kind=sentiment, direction=holder (текущая сущность
+ * видит другую — самый частый кейс, симметричен «+ Связь» — source тоже текущая сущность),
+ * otherEntityId — первая ДРУГАЯ сущность из переданного списка (та же логика первого валидного
+ * выбора, что и createStoryCodexRelationDraft).
+ */
+export function createPerspectiveDraft(
+  otherEntities: readonly { readonly id: string }[],
+): PerspectiveCreateDraft {
+  return {
+    kind: 'sentiment',
+    direction: 'holder',
+    otherEntityId: otherEntities[0]?.id ?? '',
+    summary: '',
+    band: null,
+    confidence: DEFAULT_PERSPECTIVE_BELIEF_CONFIDENCE,
+    aboutAttribute: null,
+  };
+}
+
+export type PerspectiveCreateSaveInput =
+  | {
+      readonly channel: 'authorRelationPerspective';
+      readonly input: {
+        readonly projectId: string;
+        readonly holderEntityId: string;
+        readonly targetEntityId: string;
+        readonly summary: string;
+        readonly band: number | null;
+      };
+    }
+  | {
+      readonly channel: 'authorCharacterBelief';
+      readonly input: {
+        readonly projectId: string;
+        readonly holderEntityId: string;
+        readonly targetEntityId: string;
+        readonly summary: string;
+        readonly confidence: number;
+        readonly aboutAttribute: string | null;
+      };
+    };
+
+/**
+ * Строит payload вызова одного из двух существующих author* каналов из черновика диалога.
+ * Возвращает null при невалидном черновике (summary пуст, другая сторона не выбрана/совпадает с
+ * текущей) — тот же паттерн, что buildStoryCodexRelationSaveInput.
+ */
+export function buildPerspectiveCreateSaveInput(
+  projectId: string,
+  currentEntityId: string,
+  draft: PerspectiveCreateDraft,
+): PerspectiveCreateSaveInput | null {
+  const summary = draft.summary.trim();
+
+  if (summary.length === 0 || draft.otherEntityId.length === 0) {
+    return null;
+  }
+
+  if (draft.otherEntityId === currentEntityId) {
+    return null;
+  }
+
+  const holderEntityId = draft.direction === 'holder' ? currentEntityId : draft.otherEntityId;
+  const targetEntityId = draft.direction === 'holder' ? draft.otherEntityId : currentEntityId;
+
+  if (draft.kind === 'sentiment') {
+    return {
+      channel: 'authorRelationPerspective',
+      input: { projectId, holderEntityId, targetEntityId, summary, band: draft.band },
+    };
+  }
+
+  return {
+    channel: 'authorCharacterBelief',
+    input: {
+      projectId,
+      holderEntityId,
+      targetEntityId,
+      summary,
+      confidence: draft.confidence,
+      aboutAttribute: draft.aboutAttribute,
+    },
+  };
+}
+
+export function describeStoryPerspectiveCreateKind(kind: PerspectiveCreateKind): string {
+  return kind === 'sentiment' ? 'Отношение (симпатия/warmth)' : 'Убеждение (что один думает о другом)';
+}
+
+/* ------------------------------------------------------------------ */
+/* Инлайн-редактор карточки перспективы (правка/удаление по id)          */
+/* ------------------------------------------------------------------ */
+
+/** kind===sentiment правит band (тепло); belief/phantom/desiredImage правят confidence. */
+export function isStorySentimentPerspectiveKind(kind: PerspectiveState['kind']): boolean {
+  return kind === 'sentiment';
+}
+
+export type PerspectiveEditSaveInput = {
+  readonly projectId: string;
+  readonly stateId: string;
+  readonly summary: string;
+  readonly confidence?: number;
+  readonly band?: number | null;
+};
+
+/**
+ * Payload для storyCodex:updateEntityPerspective из состояния инлайн-редактора карточки: sentiment
+ * несёт band, прочие durable kind несут confidence — никогда оба сразу (симметрично серверному
+ * buildUpdatedStoryPerspectiveValue, который игнорирует чужую для kind ось).
+ */
+export function buildPerspectiveEditSaveInput(input: {
+  readonly projectId: string;
+  readonly stateId: string;
+  readonly kind: PerspectiveState['kind'];
+  readonly summary: string;
+  readonly confidence: number;
+  readonly band: number | null;
+}): PerspectiveEditSaveInput {
+  const { band, confidence, kind, projectId, stateId, summary } = input;
+
+  return isStorySentimentPerspectiveKind(kind)
+    ? { projectId, stateId, summary: summary.trim(), band }
+    : { projectId, stateId, summary: summary.trim(), confidence };
 }

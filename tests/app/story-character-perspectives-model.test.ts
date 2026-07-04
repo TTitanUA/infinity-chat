@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildPerspectiveCreateSaveInput,
+  buildPerspectiveEditSaveInput,
   buildStoryCharacterPerspectives,
+  createPerspectiveDraft,
+  describeStoryPerspectiveCreateKind,
   describeStoryPerspectiveVerdict,
+  isStorySentimentPerspectiveKind,
+  type PerspectiveCreateDraft,
   type PerspectiveState,
 } from '@features/story/story-character-perspectives-model';
 
@@ -131,5 +137,166 @@ describe('describeStoryPerspectiveVerdict', () => {
     expect(describeStoryPerspectiveVerdict('wrong')).toBe('неверно');
     expect(describeStoryPerspectiveVerdict('partial')).toBe('частично');
     expect(describeStoryPerspectiveVerdict('unlinked')).toBe('без привязки');
+  });
+});
+
+describe('createPerspectiveDraft', () => {
+  it('defaults to sentiment/holder direction and picks the first candidate as the other side', () => {
+    const draft = createPerspectiveDraft([{ id: 'lira' }, { id: 'victor' }]);
+
+    expect(draft).toMatchObject({
+      kind: 'sentiment',
+      direction: 'holder',
+      otherEntityId: 'lira',
+      summary: '',
+      band: null,
+      confidence: 0.6,
+      aboutAttribute: null,
+    });
+  });
+
+  it('falls back to an empty otherEntityId when there is no candidate', () => {
+    expect(createPerspectiveDraft([]).otherEntityId).toBe('');
+  });
+});
+
+describe('buildPerspectiveCreateSaveInput', () => {
+  const baseDraft: PerspectiveCreateDraft = {
+    kind: 'sentiment',
+    direction: 'holder',
+    otherEntityId: 'lira',
+    summary: 'тепло относится',
+    band: 2,
+    confidence: 0.6,
+    aboutAttribute: null,
+  };
+
+  it('builds an authorRelationPerspective payload for kind=sentiment, holder=current entity', () => {
+    const result = buildPerspectiveCreateSaveInput('project-1', 'tobias', baseDraft);
+
+    expect(result).toEqual({
+      channel: 'authorRelationPerspective',
+      input: {
+        projectId: 'project-1',
+        holderEntityId: 'tobias',
+        targetEntityId: 'lira',
+        summary: 'тепло относится',
+        band: 2,
+      },
+    });
+  });
+
+  it('reverses holder/target when direction=target (other party sees the current entity)', () => {
+    const result = buildPerspectiveCreateSaveInput('project-1', 'tobias', {
+      ...baseDraft,
+      direction: 'target',
+    });
+
+    expect(result).toEqual({
+      channel: 'authorRelationPerspective',
+      input: {
+        projectId: 'project-1',
+        holderEntityId: 'lira',
+        targetEntityId: 'tobias',
+        summary: 'тепло относится',
+        band: 2,
+      },
+    });
+  });
+
+  it('builds an authorCharacterBelief payload for kind=belief, carrying confidence and aboutAttribute', () => {
+    const result = buildPerspectiveCreateSaveInput('project-1', 'tobias', {
+      ...baseDraft,
+      kind: 'belief',
+      summary: 'он капитан корабля',
+      confidence: 0.75,
+      aboutAttribute: 'role',
+    });
+
+    expect(result).toEqual({
+      channel: 'authorCharacterBelief',
+      input: {
+        projectId: 'project-1',
+        holderEntityId: 'tobias',
+        targetEntityId: 'lira',
+        summary: 'он капитан корабля',
+        confidence: 0.75,
+        aboutAttribute: 'role',
+      },
+    });
+  });
+
+  it('returns null when summary is blank', () => {
+    expect(
+      buildPerspectiveCreateSaveInput('project-1', 'tobias', { ...baseDraft, summary: '   ' }),
+    ).toBeNull();
+  });
+
+  it('returns null when otherEntityId is empty or equals the current entity', () => {
+    expect(
+      buildPerspectiveCreateSaveInput('project-1', 'tobias', { ...baseDraft, otherEntityId: '' }),
+    ).toBeNull();
+    expect(
+      buildPerspectiveCreateSaveInput('project-1', 'tobias', {
+        ...baseDraft,
+        otherEntityId: 'tobias',
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('describeStoryPerspectiveCreateKind', () => {
+  it('describes both dialog kinds in Russian', () => {
+    expect(describeStoryPerspectiveCreateKind('sentiment')).toBe('Отношение (симпатия/warmth)');
+    expect(describeStoryPerspectiveCreateKind('belief')).toBe(
+      'Убеждение (что один думает о другом)',
+    );
+  });
+});
+
+describe('isStorySentimentPerspectiveKind', () => {
+  it('is true only for sentiment', () => {
+    expect(isStorySentimentPerspectiveKind('sentiment')).toBe(true);
+    expect(isStorySentimentPerspectiveKind('belief')).toBe(false);
+    expect(isStorySentimentPerspectiveKind('phantom')).toBe(false);
+    expect(isStorySentimentPerspectiveKind('desiredImage')).toBe(false);
+  });
+});
+
+describe('buildPerspectiveEditSaveInput', () => {
+  it('sends band (not confidence) for kind=sentiment', () => {
+    const result = buildPerspectiveEditSaveInput({
+      projectId: 'project-1',
+      stateId: 'state-1',
+      kind: 'sentiment',
+      summary: '  тепло  ',
+      confidence: 0.9,
+      band: -2,
+    });
+
+    expect(result).toEqual({
+      projectId: 'project-1',
+      stateId: 'state-1',
+      summary: 'тепло',
+      band: -2,
+    });
+  });
+
+  it('sends confidence (not band) for kind=belief', () => {
+    const result = buildPerspectiveEditSaveInput({
+      projectId: 'project-1',
+      stateId: 'state-1',
+      kind: 'belief',
+      summary: 'он капитан корабля',
+      confidence: 0.75,
+      band: -2,
+    });
+
+    expect(result).toEqual({
+      projectId: 'project-1',
+      stateId: 'state-1',
+      summary: 'он капитан корабля',
+      confidence: 0.75,
+    });
   });
 });

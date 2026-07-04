@@ -285,6 +285,12 @@ export type StoryCodexBridge = {
   readonly authorCharacterBelief: (
     input: IpcRequest<'storyCodex:authorCharacterBelief'>,
   ) => Promise<IpcResponse<'storyCodex:authorCharacterBelief'>>;
+  readonly updateEntityPerspective: (
+    input: IpcRequest<'storyCodex:updateEntityPerspective'>,
+  ) => Promise<IpcResponse<'storyCodex:updateEntityPerspective'>>;
+  readonly deleteEntityPerspective: (
+    input: IpcRequest<'storyCodex:deleteEntityPerspective'>,
+  ) => Promise<IpcResponse<'storyCodex:deleteEntityPerspective'>>;
   readonly listEvents: (
     input: IpcRequest<'storyCodex:listEvents'>,
   ) => Promise<IpcResponse<'storyCodex:listEvents'>>;

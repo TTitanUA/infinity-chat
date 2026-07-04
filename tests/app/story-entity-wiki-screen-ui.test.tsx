@@ -14,10 +14,10 @@ import type {
 import type { StoryEntityWikiDocument } from '@features/story/story-entity-wiki-model';
 import { buildStoryCodexToc } from '@features/story/story-entity-wiki-model';
 
-// Пропсы инлайн-редактирования сегмента (Ф3c) и лида/агента (Ф0-снос классики) обязательны у
-// StoryEntityWikiDocumentView — большинство кейсов ниже ничего не редактирует, поэтому используют
-// один и тот же набор заглушек (agent=null: секция агента рендерит «Настроить агента», не мешает
-// остальным ассертам).
+// Пропсы инлайн-редактирования сегмента (Ф3c), лида/агента (Ф0-снос классики) и карточки
+// перспективы (Ф-perspectives-crud) обязательны у StoryEntityWikiDocumentView — большинство
+// кейсов ниже ничего не редактирует, поэтому используют один и тот же набор заглушек (agent=null:
+// секция агента рендерит «Настроить агента», не мешает остальным ассертам).
 function noEditProps(): {
   readonly agent: CharacterAgent | null;
   readonly agentSaveError: string;
@@ -40,6 +40,17 @@ function noEditProps(): {
     readonly summary: string;
   }) => Promise<void>;
   readonly onOpenRelation: (relationId: string) => void;
+  readonly onPerspectiveCreateStart: () => void;
+  readonly onPerspectiveDeleteRequest: (stateId: string) => void;
+  readonly onPerspectiveEditCancel: () => void;
+  readonly onPerspectiveEditSave: (input: {
+    readonly stateId: string;
+    readonly kind: 'sentiment' | 'belief' | 'phantom' | 'desiredImage' | 'currentThought' | 'drive';
+    readonly summary: string;
+    readonly confidence: number;
+    readonly band: number | null;
+  }) => Promise<void>;
+  readonly onPerspectiveEditStart: (stateId: string) => void;
   readonly onRelationCreateStart: () => void;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;
@@ -48,6 +59,9 @@ function noEditProps(): {
     readonly value: string;
     readonly visibility: 'private' | 'public';
   }) => Promise<void>;
+  readonly perspectiveEditError: string;
+  readonly perspectiveEditingStateId: string | null;
+  readonly perspectiveEditSaving: boolean;
   readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
 } {
   return {
@@ -66,10 +80,18 @@ function noEditProps(): {
     onLeadEditStart: vi.fn(),
     onLeadSave: vi.fn(async () => {}),
     onOpenRelation: vi.fn(),
+    onPerspectiveCreateStart: vi.fn(),
+    onPerspectiveDeleteRequest: vi.fn(),
+    onPerspectiveEditCancel: vi.fn(),
+    onPerspectiveEditSave: vi.fn(async () => {}),
+    onPerspectiveEditStart: vi.fn(),
     onRelationCreateStart: vi.fn(),
     onSegmentEditCancel: vi.fn(),
     onSegmentEditStart: vi.fn(),
     onSegmentSave: vi.fn(async () => {}),
+    perspectiveEditError: '',
+    perspectiveEditingStateId: null,
+    perspectiveEditSaving: false,
     profileFieldsByKey: new Map(),
   };
 }
@@ -492,6 +514,202 @@ describe('StoryEntityWikiDocumentView', () => {
 
     expect(screen.getByText('Как его видят')).toBeInTheDocument();
     expect(screen.queryByText('Как он видит')).not.toBeInTheDocument();
+  });
+
+  /* -------------------------------------------------------------- */
+  /* Карточка перспективы: клик/удаление/«+ Перспектива» (Ф-perspectives-crud) */
+  /* -------------------------------------------------------------- */
+
+  it('shows the "Добавить перспективу" button for a relational kind even with zero perspectives', () => {
+    const onPerspectiveCreateStart = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ perspectives: { asHolder: [], asTarget: [] } })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        onPerspectiveCreateStart={onPerspectiveCreateStart}
+      />,
+    );
+
+    expect(screen.getByText('Перспективы')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить перспективу' }));
+    expect(onPerspectiveCreateStart).toHaveBeenCalled();
+  });
+
+  it('hides the perspectives section entirely for a non-relational kind (rule/quest)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ kindId: 'rule', perspectives: { asHolder: [], asTarget: [] } })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.queryByText('Перспективы')).not.toBeInTheDocument();
+  });
+
+  it('clicking a perspective card calls onPerspectiveEditStart with its stateId', () => {
+    const onPerspectiveEditStart = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          perspectives: {
+            asHolder: [],
+            asTarget: [
+              {
+                entityId: 'lira',
+                label: 'Лира',
+                entries: [
+                  {
+                    aboutAttribute: 'role',
+                    confidence: 0.8,
+                    kind: 'belief',
+                    otherEntityId: 'lira',
+                    otherLabel: 'Лира',
+                    stateId: 's-1',
+                    summary: 'он капитан корабля',
+                    verdict: 'correct',
+                  },
+                ],
+              },
+            ],
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        onPerspectiveEditStart={onPerspectiveEditStart}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Изменить перспективу…' }));
+    expect(onPerspectiveEditStart).toHaveBeenCalledWith('s-1');
+  });
+
+  it('clicking the delete icon on a perspective card calls onPerspectiveDeleteRequest with its stateId', () => {
+    const onPerspectiveDeleteRequest = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          perspectives: {
+            asHolder: [],
+            asTarget: [
+              {
+                entityId: 'lira',
+                label: 'Лира',
+                entries: [
+                  {
+                    aboutAttribute: null,
+                    confidence: 0.8,
+                    kind: 'sentiment',
+                    otherEntityId: 'lira',
+                    otherLabel: 'Лира',
+                    stateId: 's-1',
+                    summary: 'тепло относится',
+                    verdict: 'unlinked',
+                    band: 1,
+                  },
+                ],
+              },
+            ],
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        onPerspectiveDeleteRequest={onPerspectiveDeleteRequest}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить перспективу' }));
+    expect(onPerspectiveDeleteRequest).toHaveBeenCalledWith('s-1');
+  });
+
+  it('renders the inline editor in place of the card when perspectiveEditingStateId matches, with a sentiment band select', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          perspectives: {
+            asHolder: [],
+            asTarget: [
+              {
+                entityId: 'lira',
+                label: 'Лира',
+                entries: [
+                  {
+                    aboutAttribute: null,
+                    confidence: 0.9,
+                    kind: 'sentiment',
+                    otherEntityId: 'lira',
+                    otherLabel: 'Лира',
+                    stateId: 's-1',
+                    summary: 'тепло относится',
+                    verdict: 'unlinked',
+                    band: 1,
+                  },
+                ],
+              },
+            ],
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        perspectiveEditingStateId="s-1"
+      />,
+    );
+
+    expect(screen.getByRole('textbox', { name: 'Описание перспективы' })).toHaveValue(
+      'тепло относится',
+    );
+    expect(screen.getByRole('combobox', { name: 'Тепло перспективы' })).toHaveValue('1');
+    expect(
+      screen.queryByRole('slider', { name: 'Уверенность перспективы' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders a confidence slider (not a band select) for a belief in the inline editor', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          perspectives: {
+            asHolder: [],
+            asTarget: [
+              {
+                entityId: 'lira',
+                label: 'Лира',
+                entries: [
+                  {
+                    aboutAttribute: 'role',
+                    confidence: 0.8,
+                    kind: 'belief',
+                    otherEntityId: 'lira',
+                    otherLabel: 'Лира',
+                    stateId: 's-1',
+                    summary: 'он капитан корабля',
+                    verdict: 'correct',
+                  },
+                ],
+              },
+            ],
+          },
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        perspectiveEditingStateId="s-1"
+      />,
+    );
+
+    expect(screen.getByRole('slider', { name: 'Уверенность перспективы' })).toHaveValue('0.8');
+    expect(
+      screen.queryByRole('combobox', { name: 'Тепло перспективы' }),
+    ).not.toBeInTheDocument();
   });
 
   /* -------------------------------------------------------------- */
