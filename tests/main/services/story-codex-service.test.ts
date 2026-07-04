@@ -513,6 +513,8 @@ describe('story codex service', () => {
         kindId: 'character',
         label: 'Снаряжение',
         sortOrder: 1000,
+        // Категории, создаваемые пользователем через этот канал, никогда не системные.
+        isSystem: false,
       });
       expect(created.key).toMatch(/^[a-z][a-z0-9_]*$/u);
 
@@ -553,6 +555,252 @@ describe('story codex service', () => {
       await expect(
         service.listProfileFieldGroups({ projectId: project.id, kindId: 'character' }),
       ).resolves.toHaveLength(2);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('renames a custom profile field category but refuses system categories and label duplicates', async () => {
+    const fixture = await createBackendFixture();
+    const service = createStoryCodexService(fixture.backend.repositories);
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Категории: переименование',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const systemGroup = await fixture.backend.repositories.storyProfileFieldGroups.createGroup({
+        projectId: project.id,
+        kindId: 'character',
+        key: 'appearance',
+        label: 'Облик',
+        sortOrder: 10,
+        isSystem: true,
+      });
+      const customGroup = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Снаряжение',
+      });
+      const otherCustomGroup = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Магия',
+      });
+
+      const renamed = await service.renameProfileFieldGroup({
+        projectId: project.id,
+        groupId: customGroup.id,
+        label: '  Инвентарь  ',
+      });
+
+      expect(renamed).toMatchObject({ id: customGroup.id, key: customGroup.key, label: 'Инвентарь' });
+
+      // Системную категорию переименовать нельзя.
+      await expect(
+        service.renameProfileFieldGroup({
+          projectId: project.id,
+          groupId: systemGroup.id,
+          label: 'Внешность',
+        }),
+      ).rejects.toThrow('Системную категорию нельзя переименовать.');
+
+      // Дубль label (без учёта регистра) среди категорий того же вида — отказ.
+      await expect(
+        service.renameProfileFieldGroup({
+          projectId: project.id,
+          groupId: otherCustomGroup.id,
+          label: 'инвентарь',
+        }),
+      ).rejects.toThrow('Категория с таким названием уже есть.');
+
+      // Несуществующая категория — отдельная ошибка «не найдена».
+      await expect(
+        service.renameProfileFieldGroup({
+          projectId: project.id,
+          groupId: 'group-missing',
+          label: 'Что угодно',
+        }),
+      ).rejects.toThrow('Категория не найдена.');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('deletes a custom profile field category transactionally, clearing settings.group on its fields', async () => {
+    const fixture = await createBackendFixture();
+    const service = createStoryCodexService(fixture.backend.repositories);
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Категории: удаление',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const systemGroup = await fixture.backend.repositories.storyProfileFieldGroups.createGroup({
+        projectId: project.id,
+        kindId: 'character',
+        key: 'notes',
+        label: 'Заметки',
+        sortOrder: 40,
+        isSystem: true,
+      });
+      const customGroup = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Снаряжение',
+      });
+
+      // Два поля вида ссылаются на удаляемую категорию, одно — на другую (не должно тронуться).
+      await fixture.backend.repositories.storyProfileFields.upsertFields({
+        projectId: project.id,
+        fields: [
+          {
+            kindId: 'character',
+            key: 'weapon',
+            label: 'Оружие',
+            description: '',
+            fieldType: 'tag_list',
+            valueFormat: 'compact_tags',
+            includeInContext: true,
+            isEnabled: true,
+            isRequired: false,
+            isSystem: false,
+            promptHint: '',
+            settings: { group: customGroup.key },
+            sortOrder: 100,
+            storagePath: 'attributes.weapon',
+          },
+          {
+            kindId: 'character',
+            key: 'armor',
+            label: 'Броня',
+            description: '',
+            fieldType: 'tag_list',
+            valueFormat: 'compact_tags',
+            includeInContext: true,
+            isEnabled: true,
+            isRequired: false,
+            isSystem: false,
+            promptHint: '',
+            settings: { group: customGroup.key },
+            sortOrder: 110,
+            storagePath: 'attributes.armor',
+          },
+          {
+            kindId: 'character',
+            key: 'motto',
+            label: 'Девиз',
+            description: '',
+            fieldType: 'short_text',
+            valueFormat: 'free_text',
+            includeInContext: true,
+            isEnabled: true,
+            isRequired: false,
+            isSystem: false,
+            promptHint: '',
+            settings: { group: systemGroup.key },
+            sortOrder: 120,
+            storagePath: 'attributes.motto',
+          },
+        ],
+      });
+
+      const result = await service.deleteProfileFieldGroup({
+        projectId: project.id,
+        groupId: customGroup.id,
+      });
+
+      expect(result).toEqual({ id: customGroup.id, movedFieldCount: 2 });
+
+      const fieldsAfterDelete = await fixture.backend.repositories.storyProfileFields.listFields({
+        projectId: project.id,
+        kindId: 'character',
+        includeDisabled: true,
+      });
+      const weapon = fieldsAfterDelete.find((field) => field.key === 'weapon');
+      const armor = fieldsAfterDelete.find((field) => field.key === 'armor');
+      const motto = fieldsAfterDelete.find((field) => field.key === 'motto');
+
+      expect(weapon?.settings_json).toEqual({});
+      expect(armor?.settings_json).toEqual({});
+      // Поле, ссылавшееся на другую (не удаляемую) категорию, не тронуто.
+      expect(motto?.settings_json).toEqual({ group: systemGroup.key });
+
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id, kindId: 'character' }),
+      ).resolves.toEqual([expect.objectContaining({ id: systemGroup.id })]);
+
+      // Системную категорию удалить нельзя.
+      await expect(
+        service.deleteProfileFieldGroup({ projectId: project.id, groupId: systemGroup.id }),
+      ).rejects.toThrow('Системную категорию нельзя удалить.');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('reorders profile field categories (including system ones), rejecting an incomplete id set', async () => {
+    const fixture = await createBackendFixture();
+    const service = createStoryCodexService(fixture.backend.repositories);
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Категории: пересортировка',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const first = await fixture.backend.repositories.storyProfileFieldGroups.createGroup({
+        projectId: project.id,
+        kindId: 'character',
+        key: 'appearance',
+        label: 'Облик',
+        sortOrder: 10,
+        isSystem: true,
+      });
+      const second = await fixture.backend.repositories.storyProfileFieldGroups.createGroup({
+        projectId: project.id,
+        kindId: 'character',
+        key: 'inner',
+        label: 'Внутренний мир',
+        sortOrder: 20,
+        isSystem: true,
+      });
+      const third = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Снаряжение',
+      });
+
+      // Неполный набор id (не хватает third) — отказ, порядок не применяется.
+      await expect(
+        service.reorderProfileFieldGroups({
+          projectId: project.id,
+          kindId: 'character',
+          orderedGroupIds: [second.id, first.id],
+        }),
+      ).rejects.toThrow('Порядок должен включать все категории вида.');
+
+      // Новый порядок — системная категория (second) двигается ПЕРЕД другой системной (first), а
+      // пользовательская (third) — в начало: пересортировка разрешена всем категориям вида.
+      const reordered = await service.reorderProfileFieldGroups({
+        projectId: project.id,
+        kindId: 'character',
+        orderedGroupIds: [third.id, second.id, first.id],
+      });
+
+      expect(reordered.map((group) => group.id)).toEqual([third.id, second.id, first.id]);
+      expect(reordered.map((group) => group.sortOrder)).toEqual([10, 20, 30]);
+
+      // Список групп читается уже в применённом (новом) порядке.
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id, kindId: 'character' }),
+      ).resolves.toEqual([
+        expect.objectContaining({ id: third.id }),
+        expect.objectContaining({ id: second.id }),
+        expect.objectContaining({ id: first.id }),
+      ]);
     } finally {
       await fixture.cleanup();
     }

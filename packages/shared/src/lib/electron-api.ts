@@ -300,6 +300,15 @@ export type StoryCodexBridge = {
   readonly createProfileFieldGroup: (
     input: IpcRequest<'storyCodex:createProfileFieldGroup'>,
   ) => Promise<IpcResponse<'storyCodex:createProfileFieldGroup'>>;
+  readonly renameProfileFieldGroup: (
+    input: IpcRequest<'storyCodex:renameProfileFieldGroup'>,
+  ) => Promise<IpcResponse<'storyCodex:renameProfileFieldGroup'>>;
+  readonly deleteProfileFieldGroup: (
+    input: IpcRequest<'storyCodex:deleteProfileFieldGroup'>,
+  ) => Promise<IpcResponse<'storyCodex:deleteProfileFieldGroup'>>;
+  readonly reorderProfileFieldGroups: (
+    input: IpcRequest<'storyCodex:reorderProfileFieldGroups'>,
+  ) => Promise<IpcResponse<'storyCodex:reorderProfileFieldGroups'>>;
   readonly listRelations: (
     input: IpcRequest<'storyCodex:listRelations'>,
   ) => Promise<IpcResponse<'storyCodex:listRelations'>>;

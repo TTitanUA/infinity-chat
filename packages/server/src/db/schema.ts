@@ -388,6 +388,9 @@ export interface StoryProfileFieldGroupsTable {
   key: string;
   label: string;
   sort_order: ColumnType<number, number | undefined, number>;
+  // Миграция 0039: дефолтные сидовые категории защищены от переименования/удаления (не от
+  // пересортировки — порядок это свойство списка, а не категории).
+  is_system: ColumnType<boolean, boolean | undefined, boolean>;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }

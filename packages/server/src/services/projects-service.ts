@@ -420,12 +420,15 @@ export function createProjectsService(
   };
 }
 
-/** Разворачивает дефолт-сиды категорий (5 видов × их группы) в плоский список для upsertGroups. */
+/** Разворачивает дефолт-сиды категорий (5 видов × их группы) в плоский список для upsertGroups.
+ * isSystem: true у ВСЕХ сидов — это ровно те дефолтные категории, которые миграция 0039 защищает от
+ * переименования/удаления (see is_system backfill по (kind_id, key)). */
 function buildDefaultStoryProfileFieldGroupSeeds(): readonly {
   readonly kindId: 'character' | 'location' | 'faction' | 'rule' | 'quest';
   readonly key: string;
   readonly label: string;
   readonly sortOrder: number;
+  readonly isSystem: true;
 }[] {
   return Object.entries(STORY_DEFAULT_FIELD_GROUP_SEEDS).flatMap(([kindId, seeds]) =>
     seeds.map((seed) => ({
@@ -433,6 +436,7 @@ function buildDefaultStoryProfileFieldGroupSeeds(): readonly {
       key: seed.key,
       label: seed.label,
       sortOrder: seed.sortOrder,
+      isSystem: true as const,
     })),
   );
 }

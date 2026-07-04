@@ -68,7 +68,10 @@ import {
 } from '../story-profile-fields';
 import {
   createStoryProfileFieldGroupInputSchema,
+  deleteStoryProfileFieldGroupInputSchema,
   listStoryProfileFieldGroupsInputSchema,
+  renameStoryProfileFieldGroupInputSchema,
+  reorderStoryProfileFieldGroupsInputSchema,
   storyProfileFieldGroupDtoSchema,
 } from '../story-profile-field-groups';
 import {
@@ -2830,6 +2833,18 @@ export const ipcContracts = {
   'storyCodex:createProfileFieldGroup': {
     input: createStoryProfileFieldGroupInputSchema,
     output: storyProfileFieldGroupDtoSchema,
+  },
+  'storyCodex:renameProfileFieldGroup': {
+    input: renameStoryProfileFieldGroupInputSchema,
+    output: storyProfileFieldGroupDtoSchema,
+  },
+  'storyCodex:deleteProfileFieldGroup': {
+    input: deleteStoryProfileFieldGroupInputSchema,
+    output: z.object({ id: entityIdSchema, movedFieldCount: z.number().int().min(0) }).strict(),
+  },
+  'storyCodex:reorderProfileFieldGroups': {
+    input: reorderStoryProfileFieldGroupsInputSchema,
+    output: z.array(storyProfileFieldGroupDtoSchema),
   },
   'storyLibrary:listTemplates': {
     input: listStoryAttributeLibraryInputSchema,

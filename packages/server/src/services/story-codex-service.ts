@@ -69,6 +69,15 @@ export type StoryCodexService = {
   createProfileFieldGroup(
     input: IpcRequest<'storyCodex:createProfileFieldGroup'>,
   ): Promise<IpcResponse<'storyCodex:createProfileFieldGroup'>>;
+  renameProfileFieldGroup(
+    input: IpcRequest<'storyCodex:renameProfileFieldGroup'>,
+  ): Promise<IpcResponse<'storyCodex:renameProfileFieldGroup'>>;
+  deleteProfileFieldGroup(
+    input: IpcRequest<'storyCodex:deleteProfileFieldGroup'>,
+  ): Promise<IpcResponse<'storyCodex:deleteProfileFieldGroup'>>;
+  reorderProfileFieldGroups(
+    input: IpcRequest<'storyCodex:reorderProfileFieldGroups'>,
+  ): Promise<IpcResponse<'storyCodex:reorderProfileFieldGroups'>>;
   listEvents(
     input: IpcRequest<'storyCodex:listEvents'>,
   ): Promise<IpcResponse<'storyCodex:listEvents'>>;
@@ -326,9 +335,113 @@ export function createStoryCodexService(
         key: createStoryProfileFieldGroupKey(),
         label: normalizedLabel,
         sortOrder,
+        // Категории, создаваемые пользователем через этот канал, никогда не системные — системный
+        // флаг проставляется только сидам (buildDefaultStoryProfileFieldGroupSeeds).
+        isSystem: false,
       });
 
       return mapStoryCodexProfileFieldGroup(createdGroup);
+    },
+
+    async renameProfileFieldGroup(input) {
+      const parsed = ipcContracts['storyCodex:renameProfileFieldGroup'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const group = await repositories.storyProfileFieldGroups.getGroup({
+        projectId: parsed.projectId,
+        groupId: parsed.groupId,
+      });
+
+      if (group === null) {
+        throw new RangeError('Категория не найдена.');
+      }
+
+      if (group.is_system) {
+        throw new RangeError('Системную категорию нельзя переименовать.');
+      }
+
+      const normalizedLabel = parsed.label.trim();
+      const siblingGroups = await repositories.storyProfileFieldGroups.listGroups({
+        projectId: parsed.projectId,
+        kindId: group.kind_id,
+      });
+      // Дубль label среди категорий того же вида (без учёта регистра/локали, исключая саму
+      // переименовываемую группу) — тот же приём сравнения, что и createProfileFieldGroup.
+      const duplicateByLabel = siblingGroups.find(
+        (sibling) =>
+          sibling.id !== group.id &&
+          sibling.label.toLocaleLowerCase('ru-RU') === normalizedLabel.toLocaleLowerCase('ru-RU'),
+      );
+
+      if (duplicateByLabel !== undefined) {
+        throw new RangeError('Категория с таким названием уже есть.');
+      }
+
+      const updatedGroup = await repositories.storyProfileFieldGroups.updateGroupLabel({
+        projectId: parsed.projectId,
+        groupId: parsed.groupId,
+        label: normalizedLabel,
+      });
+
+      return mapStoryCodexProfileFieldGroup(updatedGroup);
+    },
+
+    async deleteProfileFieldGroup(input) {
+      const parsed = ipcContracts['storyCodex:deleteProfileFieldGroup'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const group = await repositories.storyProfileFieldGroups.getGroup({
+        projectId: parsed.projectId,
+        groupId: parsed.groupId,
+      });
+
+      if (group === null) {
+        throw new RangeError('Категория не найдена.');
+      }
+
+      if (group.is_system) {
+        throw new RangeError('Системную категорию нельзя удалить.');
+      }
+
+      // Транзакционно: очистка settings.group у полей вида + удаление самой категории (см.
+      // StoryProfileFieldGroupsRepository.deleteGroup). Поля категории штатно уезжают в вики-секцию
+      // «Прочее» — тот же фолбэк, что уже существует для отсутствующей/неизвестной группы.
+      const { movedFieldCount } = await repositories.storyProfileFieldGroups.deleteGroup({
+        projectId: parsed.projectId,
+        groupId: parsed.groupId,
+      });
+
+      return { id: parsed.groupId, movedFieldCount };
+    },
+
+    async reorderProfileFieldGroups(input) {
+      const parsed = ipcContracts['storyCodex:reorderProfileFieldGroups'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const existingGroups = await repositories.storyProfileFieldGroups.listGroups({
+        projectId: parsed.projectId,
+        kindId: parsed.kindId,
+      });
+      const existingIds = new Set(existingGroups.map((group) => group.id));
+      const orderedIds = new Set(parsed.orderedGroupIds);
+      const sameMembership =
+        existingIds.size === orderedIds.size &&
+        [...existingIds].every((id) => orderedIds.has(id));
+
+      if (!sameMembership) {
+        throw new RangeError('Порядок должен включать все категории вида.');
+      }
+
+      // Пересортировка разрешена ВСЕМ категориям вида, включая системные: порядок — свойство СПИСКА
+      // категорий, а не самой категории (в отличие от rename/delete). Решение зафиксировано во
+      // второй итерации категорий полей профиля.
+      const reorderedGroups = await repositories.storyProfileFieldGroups.setGroupOrder({
+        projectId: parsed.projectId,
+        kindId: parsed.kindId,
+        orderedGroupIds: parsed.orderedGroupIds,
+      });
+
+      return reorderedGroups.map(mapStoryCodexProfileFieldGroup);
     },
 
     async archiveEntity(input) {

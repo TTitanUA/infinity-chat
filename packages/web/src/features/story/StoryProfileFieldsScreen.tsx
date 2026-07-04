@@ -1,22 +1,56 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
-import { ArrowLeft, Database, Lock, Pencil, Plus, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState, type JSX, type KeyboardEvent } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Database,
+  Lock,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
-import { Button, IconButton, StatusChip } from '@shared/ui';
+import {
+  Button,
+  IconButton,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
 import styles from './StoryProfileFieldsScreen.module.css';
 import {
+  buildDeleteGroupConfirmText,
+  countFieldsInGroup,
   describeFieldType,
   describeProfileFieldGenderScope,
   describeProfileFieldValueFormat,
   getProfileFieldsErrorMessage,
   getProfileFieldsKindLabel,
   normalizeProfileFieldsKindId,
+  sortProfileFieldGroups,
   sortProfileFields,
   type StoryProfileField,
+  type StoryProfileFieldGroup,
 } from './story-profile-fields-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+// Виды с собственной вики-страницей (см. FIELD_GROUP_KIND_IDS в StoryProfileFieldCreateScreen.tsx) —
+// только для них справочник категорий вообще имеет смысл (остальные виды пока без вики-страницы).
+const FIELD_GROUP_KIND_IDS: ReadonlySet<string> = new Set([
+  'character',
+  'location',
+  'faction',
+  'rule',
+  'quest',
+]);
 
 type StoryProfileFieldsScreenProps = {
   readonly kindId: string;
@@ -35,12 +69,21 @@ export function StoryProfileFieldsScreen({
 }: StoryProfileFieldsScreenProps): JSX.Element {
   const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
   const [fields, setFields] = useState<readonly StoryProfileField[]>([]);
+  const [groups, setGroups] = useState<readonly StoryProfileFieldGroup[]>([]);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [deleteConfirmGroup, setDeleteConfirmGroup] = useState<StoryProfileFieldGroup | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [newGroupLabel, setNewGroupLabel] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const kindLabel = getProfileFieldsKindLabel(normalizedKindId);
   const enabledCount = fields.filter((field) => field.isEnabled).length;
+  const showFieldGroups = normalizedKindId !== null && FIELD_GROUP_KIND_IDS.has(normalizedKindId);
+  const sortedGroups = useMemo(() => sortProfileFieldGroups(groups), [groups]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,17 +123,26 @@ export function StoryProfileFieldsScreen({
           return;
         }
 
-        const loadedFields = await window.infinity.storyCodex.listProfileFields({
-          projectId,
-          kindId: normalizedKindId,
-          includeDisabled: true,
-        });
+        const [loadedFields, loadedGroups] = await Promise.all([
+          window.infinity.storyCodex.listProfileFields({
+            projectId,
+            kindId: normalizedKindId,
+            includeDisabled: true,
+          }),
+          FIELD_GROUP_KIND_IDS.has(normalizedKindId)
+            ? window.infinity.storyCodex.listProfileFieldGroups({
+                projectId,
+                kindId: normalizedKindId,
+              })
+            : Promise.resolve([]),
+        ]);
 
         if (cancelled) {
           return;
         }
 
         setFields(sortProfileFields(loadedFields));
+        setGroups(loadedGroups);
         setLoadStatus('loaded');
       } catch {
         if (!cancelled) {
@@ -140,6 +192,169 @@ export function StoryProfileFieldsScreen({
       );
       setSaveStatus('saved');
     } catch (error) {
+      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
+      setSaveStatus('error');
+    }
+  }
+
+  async function handleMoveGroup(groupId: string, direction: -1 | 1): Promise<void> {
+    if (normalizedKindId === null || saveStatus === 'saving') {
+      return;
+    }
+
+    const currentIndex = sortedGroups.findIndex((group) => group.id === groupId);
+    const swapIndex = currentIndex + direction;
+
+    if (currentIndex === -1 || swapIndex < 0 || swapIndex >= sortedGroups.length) {
+      return;
+    }
+
+    const reorderedIds = sortedGroups.map((group) => group.id);
+    const [moved] = reorderedIds.splice(currentIndex, 1);
+
+    reorderedIds.splice(swapIndex, 0, moved!);
+
+    setSaveStatus('saving');
+    setSaveErrorMessage('');
+
+    try {
+      const reorderedGroups = await window.infinity.storyCodex.reorderProfileFieldGroups({
+        projectId,
+        kindId: normalizedKindId,
+        orderedGroupIds: reorderedIds,
+      });
+
+      setGroups(reorderedGroups);
+      setSaveStatus('saved');
+    } catch (error) {
+      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
+      setSaveStatus('error');
+    }
+  }
+
+  function handleRenameOpen(group: StoryProfileFieldGroup): void {
+    setRenamingGroupId(group.id);
+    setRenameDraft(group.label);
+    setSaveErrorMessage('');
+  }
+
+  function handleRenameCancel(): void {
+    setRenamingGroupId(null);
+    setRenameDraft('');
+  }
+
+  async function handleRenameConfirm(groupId: string): Promise<void> {
+    if (saveStatus === 'saving') {
+      return;
+    }
+
+    setSaveStatus('saving');
+    setSaveErrorMessage('');
+
+    try {
+      const renamedGroup = await window.infinity.storyCodex.renameProfileFieldGroup({
+        projectId,
+        groupId,
+        label: renameDraft,
+      });
+
+      setGroups((current) =>
+        current.map((group) => (group.id === renamedGroup.id ? renamedGroup : group)),
+      );
+      setRenamingGroupId(null);
+      setRenameDraft('');
+      setSaveStatus('saved');
+    } catch (error) {
+      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
+      setSaveStatus('error');
+    }
+  }
+
+  function handleRenameKeyDown(event: KeyboardEvent<HTMLInputElement>, groupId: string): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      handleRenameCancel();
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void handleRenameConfirm(groupId);
+    }
+  }
+
+  function handleDeleteRequest(group: StoryProfileFieldGroup): void {
+    setSaveErrorMessage('');
+    setDeleteConfirmGroup(group);
+  }
+
+  function handleDeleteCancel(): void {
+    if (deleting) {
+      return;
+    }
+
+    setDeleteConfirmGroup(null);
+  }
+
+  async function handleDeleteConfirm(): Promise<void> {
+    if (deleteConfirmGroup === null || deleting || normalizedKindId === null) {
+      return;
+    }
+
+    setDeleting(true);
+    setSaveErrorMessage('');
+
+    try {
+      await window.infinity.storyCodex.deleteProfileFieldGroup({
+        projectId,
+        groupId: deleteConfirmGroup.id,
+      });
+
+      // Поля категории уехали в «Прочее» на сервере (settings.group вычищен транзакционно) — сам
+      // список полей нужно перезагрузить, а не патчить локально: их settings изменились на сервере.
+      const [refreshedFields, refreshedGroups] = await Promise.all([
+        window.infinity.storyCodex.listProfileFields({
+          projectId,
+          kindId: normalizedKindId,
+          includeDisabled: true,
+        }),
+        window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId: normalizedKindId }),
+      ]);
+
+      setFields(sortProfileFields(refreshedFields));
+      setGroups(refreshedGroups);
+      setDeleteConfirmGroup(null);
+      setDeleting(false);
+    } catch (error) {
+      setDeleting(false);
+      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
+      setSaveStatus('error');
+    }
+  }
+
+  async function handleCreateGroup(): Promise<void> {
+    if (normalizedKindId === null || newGroupLabel.trim().length === 0 || creatingGroup) {
+      return;
+    }
+
+    setCreatingGroup(true);
+    setSaveErrorMessage('');
+
+    try {
+      const createdGroup = await window.infinity.storyCodex.createProfileFieldGroup({
+        projectId,
+        kindId: normalizedKindId,
+        label: newGroupLabel,
+      });
+
+      setGroups((current) =>
+        current.some((group) => group.id === createdGroup.id) ? current : [...current, createdGroup],
+      );
+      setNewGroupLabel('');
+      setCreatingGroup(false);
+      setSaveStatus('saved');
+    } catch (error) {
+      setCreatingGroup(false);
       setSaveErrorMessage(getProfileFieldsErrorMessage(error));
       setSaveStatus('error');
     }
@@ -197,6 +412,36 @@ export function StoryProfileFieldsScreen({
       ) : null}
 
       {renderContent()}
+
+      {deleteConfirmGroup !== null ? (
+        <ModalBackdrop>
+          <ModalDialog labelledBy="story-profile-field-group-delete-title">
+            <ModalHeader
+              closeLabel="Закрыть"
+              onClose={handleDeleteCancel}
+              title="Удалить категорию?"
+              titleId="story-profile-field-group-delete-title"
+            />
+            <ModalBody>
+              <p>
+                {buildDeleteGroupConfirmText({
+                  label: deleteConfirmGroup.label,
+                  fieldCount: countFieldsInGroup(fields, deleteConfirmGroup.key),
+                })}
+              </p>
+            </ModalBody>
+            <ModalFooter>
+              <Button disabled={deleting} onClick={handleDeleteCancel} variant="ghost">
+                Отмена
+              </Button>
+              <Button disabled={deleting} onClick={() => void handleDeleteConfirm()} variant="primary">
+                <X size={16} aria-hidden="true" />
+                {deleting ? 'Удаляю...' : 'Удалить'}
+              </Button>
+            </ModalFooter>
+          </ModalDialog>
+        </ModalBackdrop>
+      ) : null}
     </section>
   );
 
@@ -233,28 +478,190 @@ export function StoryProfileFieldsScreen({
           </section>
         </div>
 
-        <aside aria-label="Сводка полей профиля" className={styles.summaryPanel}>
-          <span className={styles.kicker}>
-            <Database size={15} aria-hidden="true" />
-            Schema
-          </span>
-          <h2>{kindLabel}</h2>
-          <dl className={styles.summaryList}>
-            <SummaryRow label="Всего полей" value={String(fields.length)} />
-            <SummaryRow label="Включено" value={String(enabledCount)} />
-            <SummaryRow
-              label="Системные"
-              value={String(fields.filter((field) => field.isSystem).length)}
-            />
-          </dl>
-          <p>
-            Системные поля живут в базовой модели сущности или обязательных атрибутах. Шаблонные
-            поля можно выключать, чтобы не тратить место и контекст на лишнее.
-          </p>
-        </aside>
+        <div className={styles.sidePanels}>
+          <aside aria-label="Сводка полей профиля" className={styles.summaryPanel}>
+            <span className={styles.kicker}>
+              <Database size={15} aria-hidden="true" />
+              Schema
+            </span>
+            <h2>{kindLabel}</h2>
+            <dl className={styles.summaryList}>
+              <SummaryRow label="Всего полей" value={String(fields.length)} />
+              <SummaryRow label="Включено" value={String(enabledCount)} />
+              <SummaryRow
+                label="Системные"
+                value={String(fields.filter((field) => field.isSystem).length)}
+              />
+            </dl>
+            <p>
+              Системные поля живут в базовой модели сущности или обязательных атрибутах. Шаблонные
+              поля можно выключать, чтобы не тратить место и контекст на лишнее.
+            </p>
+          </aside>
+
+          {showFieldGroups ? (
+            <aside aria-label="Категории вики" className={styles.summaryPanel}>
+              <span className={styles.kicker}>
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                Категории вики
+              </span>
+              <ul className={styles.groupList}>
+                {sortedGroups.map((group, index) => (
+                  <ProfileFieldGroupRow
+                    disabled={saveStatus === 'saving'}
+                    group={group}
+                    isFirst={index === 0}
+                    isLast={index === sortedGroups.length - 1}
+                    isRenaming={renamingGroupId === group.id}
+                    key={group.id}
+                    onDelete={() => handleDeleteRequest(group)}
+                    onMoveDown={() => void handleMoveGroup(group.id, 1)}
+                    onMoveUp={() => void handleMoveGroup(group.id, -1)}
+                    onRenameCancel={handleRenameCancel}
+                    onRenameChange={setRenameDraft}
+                    onRenameConfirm={() => void handleRenameConfirm(group.id)}
+                    onRenameKeyDown={(event) => handleRenameKeyDown(event, group.id)}
+                    onRenameOpen={() => handleRenameOpen(group)}
+                    renameValue={renameDraft}
+                  />
+                ))}
+              </ul>
+              {sortedGroups.length === 0 ? (
+                <p>Категорий пока нет — поля этого вида падают в «Прочее».</p>
+              ) : null}
+              <div className={styles.groupCreateRow}>
+                <TextInput
+                  aria-label="Название новой категории"
+                  disabled={creatingGroup}
+                  onChange={(event) => setNewGroupLabel(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void handleCreateGroup();
+                    }
+                  }}
+                  placeholder="Название категории"
+                  value={newGroupLabel}
+                />
+                <Button
+                  disabled={creatingGroup || newGroupLabel.trim().length === 0}
+                  onClick={() => void handleCreateGroup()}
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  Категория
+                </Button>
+              </div>
+            </aside>
+          ) : null}
+        </div>
       </main>
     );
   }
+}
+
+function ProfileFieldGroupRow({
+  disabled,
+  group,
+  isFirst,
+  isLast,
+  isRenaming,
+  onDelete,
+  onMoveDown,
+  onMoveUp,
+  onRenameCancel,
+  onRenameChange,
+  onRenameConfirm,
+  onRenameKeyDown,
+  onRenameOpen,
+  renameValue,
+}: {
+  readonly disabled: boolean;
+  readonly group: StoryProfileFieldGroup;
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+  readonly isRenaming: boolean;
+  readonly onDelete: () => void;
+  readonly onMoveDown: () => void;
+  readonly onMoveUp: () => void;
+  readonly onRenameCancel: () => void;
+  readonly onRenameChange: (value: string) => void;
+  readonly onRenameConfirm: () => void;
+  readonly onRenameKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  readonly onRenameOpen: () => void;
+  readonly renameValue: string;
+}): JSX.Element {
+  return (
+    <li className={styles.groupRow}>
+      <span className={styles.groupOrderButtons}>
+        <IconButton
+          disabled={disabled || isFirst}
+          label={`Поднять категорию «${group.label}»`}
+          onClick={onMoveUp}
+        >
+          <ChevronUp size={14} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          disabled={disabled || isLast}
+          label={`Опустить категорию «${group.label}»`}
+          onClick={onMoveDown}
+        >
+          <ChevronDown size={14} aria-hidden="true" />
+        </IconButton>
+      </span>
+
+      {isRenaming ? (
+        <TextInput
+          aria-label={`Новое название категории «${group.label}»`}
+          // Автофокус обязателен: узел инлайн-инпута заменяет узел текста label в том же месте DOM,
+          // без autoFocus фокус упал бы на body и Enter/Escape не сработали бы (тот же паттерн, что
+          // StoryWikiSegmentEditor/StoryWikiLeadEditor на вики-экране).
+          autoFocus
+          className={styles.groupRenameInput}
+          disabled={disabled}
+          onChange={(event) => onRenameChange(event.currentTarget.value)}
+          onKeyDown={onRenameKeyDown}
+          value={renameValue}
+        />
+      ) : (
+        <span className={styles.groupLabel}>{group.label}</span>
+      )}
+
+      <span className={styles.groupRowActions}>
+        {group.isSystem ? (
+          <span className={styles.groupSystemBadge} title="Системная категория">
+            <Lock size={13} aria-hidden="true" />
+          </span>
+        ) : isRenaming ? (
+          <>
+            <IconButton disabled={disabled} label="Сохранить название" onClick={onRenameConfirm}>
+              <Pencil size={14} aria-hidden="true" />
+            </IconButton>
+            <IconButton disabled={disabled} label="Отменить переименование" onClick={onRenameCancel}>
+              <X size={14} aria-hidden="true" />
+            </IconButton>
+          </>
+        ) : (
+          <>
+            <IconButton
+              disabled={disabled}
+              label={`Переименовать категорию «${group.label}»`}
+              onClick={onRenameOpen}
+            >
+              <Pencil size={14} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              disabled={disabled}
+              label={`Удалить категорию «${group.label}»`}
+              onClick={onDelete}
+              tone="danger"
+            >
+              <X size={14} aria-hidden="true" />
+            </IconButton>
+          </>
+        )}
+      </span>
+    </li>
+  );
 }
 
 function ProfileFieldCard({

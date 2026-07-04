@@ -38,6 +38,12 @@ const copilotProfileFieldSettingsDraftSchema = z
     separator: z.string().trim().max(12).optional(),
     step: z.number().optional(),
     unit: z.string().trim().max(80).optional(),
+    // Категория вики (key существующей story_profile_field_groups, НЕ label) — модель выбирает из
+    // списка в промпте (buildProfileFieldCreateSystemPrompt). Галлюцинированный key, не входящий в
+    // справочник вида на момент генерации, вычищается ПОСЛЕ completeCopilotStageJson, ДО финального
+    // payload-parse (см. runProfileFieldCreateOperation) — само поле останется без категории (вики
+    // покажет его в «Прочее»), а не уронит всю операцию.
+    group: z.string().trim().max(120).optional(),
   })
   .strict();
 
@@ -78,9 +84,20 @@ export async function runProfileFieldCreateOperation(
     includeDisabled: true,
   });
   const occupiedKeys = new Set(existingFields.map((field) => field.key));
+  // Справочник категорий вида (вторая итерация категорий полей профиля) — модель выбирает
+  // существующий key вместо изобретения своей категории; список групп идёт и в промпт, и в
+  // валидацию галлюцинированного ключа ниже.
+  const groups = await ctx.repositories.storyProfileFieldGroups.listGroups({
+    projectId: ctx.project.id,
+    kindId,
+  });
+  const knownGroupKeys = new Set(groups.map((group) => group.key));
 
   const messages = [
-    { role: 'system' as const, content: buildProfileFieldCreateSystemPrompt(kindId, occupiedKeys) },
+    {
+      role: 'system' as const,
+      content: buildProfileFieldCreateSystemPrompt(kindId, occupiedKeys, groups),
+    },
     { role: 'user' as const, content: `[Инструкция]\n${ctx.instruction}` },
   ];
 
@@ -97,9 +114,18 @@ export async function runProfileFieldCreateOperation(
     retryHint: COPILOT_PROFILE_FIELD_CREATE_RETRY_HINT,
   });
 
+  // Галлюцинированный ключ категории (не входит в справочник вида НА МОМЕНТ генерации) не должен
+  // ехать в данные — поле просто останется без категории (вики покажет его в «Прочее»), а не
+  // уронит всю операцию ошибкой валидации.
+  const draftGroup = draft.settings?.group;
+  const sanitizedDraft =
+    draftGroup !== undefined && !knownGroupKeys.has(draftGroup)
+      ? { ...draft, settings: omitGroupSetting(draft.settings) }
+      : draft;
+
   const payload = copilotProfileFieldCreatePayloadSchema.parse({
     kindId,
-    ...draft,
+    ...sanitizedDraft,
   });
 
   return {
@@ -112,6 +138,7 @@ export async function runProfileFieldCreateOperation(
 function buildProfileFieldCreateSystemPrompt(
   kindId: StoryEntityKindId,
   occupiedKeys: ReadonlySet<string>,
+  groups: readonly ProfileFieldCreatePromptGroup[],
 ): string {
   return [
     'Ты исполнитель операции «предложить новое поле профиля» интерактивной истории.',
@@ -127,8 +154,22 @@ function buildProfileFieldCreateSystemPrompt(
     'defaultVisibility — стартовая видимость поля у сущности: public (виден другим персонажам) или private (скрыт, пока не раскроется по сюжету; используй для тайн, секретов, скрытых мотивов). По умолчанию public.',
     'key — ЛАТИНИЦА, snake_case, начинается с буквы, без кириллицы. НЕ используй ключ из списка уже занятых ниже.',
     `Уже занятые ключи для ${kindId}: ${occupiedKeys.size > 0 ? [...occupiedKeys].join(', ') : '(нет)'}.`,
+    // Категории вики (вторая итерация): промпт упоминает список категорий, только если он непуст —
+    // пустой справочник вида (только что созданный проект без category-сидов на этом виде) не должен
+    // засорять промпт пустой инструкцией.
+    ...(groups.length > 0
+      ? [
+          `Категории вики для ${kindId}: ${groups.map((group) => `${group.key} — ${group.label}`).join('; ')}.`,
+          'В settings.group укажи key подходящей категории из списка (не label!). Если не подходит ни одна — не указывай group вовсе.',
+        ]
+      : []),
   ].join('\n');
 }
+
+type ProfileFieldCreatePromptGroup = {
+  readonly key: string;
+  readonly label: string;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -147,7 +188,16 @@ function sanitizeCopilotProfileFieldCreateDraft(raw: unknown): unknown {
   const valueFormat = sanitizeEnumValue(raw.valueFormat, storyProfileFieldValueFormatSchema.options);
   const genderScope = sanitizeEnumValue(raw.genderScope, storyProfileFieldGenderScopeSchema.options);
   const defaultVisibility = sanitizeEnumValue(raw.defaultVisibility, ['public', 'private']);
-  const settings = isRecord(raw.settings) ? raw.settings : undefined;
+  const settingsRecord = isRecord(raw.settings) ? raw.settings : undefined;
+  // Локальная модель предсказуемо кладёт категорию на верхний уровень черновика вместо
+  // settings.group (подтверждено live-трассой) — перекладываем, а не теряем: ключ всё равно
+  // валидируется против справочника вида после стадии.
+  const topLevelGroup =
+    typeof raw.group === 'string' && raw.group.trim().length > 0 ? raw.group.trim() : undefined;
+  const settings =
+    topLevelGroup !== undefined && settingsRecord?.group === undefined
+      ? { ...(settingsRecord ?? {}), group: topLevelGroup }
+      : settingsRecord;
 
   return {
     ...(typeof raw.key === 'string' ? { key: raw.key } : {}),
@@ -172,4 +222,20 @@ function sanitizeEnumValue(value: unknown, allowedValues: readonly string[]): st
   const normalized = value.trim();
 
   return allowedValues.includes(normalized) ? normalized : undefined;
+}
+
+/** Убирает settings.group из черновика (галлюцинированный ключ категории) — остаток settings
+ * (options/separator/min/max/step/unit) сохраняется как есть. */
+function omitGroupSetting(
+  settings: CopilotProfileFieldCreateDraft['settings'],
+): CopilotProfileFieldCreateDraft['settings'] {
+  if (settings === undefined) {
+    return settings;
+  }
+
+  const rest = { ...settings };
+
+  delete rest.group;
+
+  return rest;
 }

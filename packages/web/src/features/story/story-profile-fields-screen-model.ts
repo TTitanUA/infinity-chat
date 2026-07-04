@@ -101,6 +101,34 @@ export function buildFieldGroupOptions(
   ];
 }
 
+/** Сортировка категорий вида для блока управления на экране полей: по sortOrder, затем по key —
+ * тот же порядок сравнения, что и на сервере (compareProfileFieldGroups), нужен для стабильного ↑/↓. */
+export function sortProfileFieldGroups(
+  groups: readonly StoryProfileFieldGroup[],
+): readonly StoryProfileFieldGroup[] {
+  return [...groups].sort(
+    (left, right) => left.sortOrder - right.sortOrder || left.key.localeCompare(right.key),
+  );
+}
+
+/** Сколько уже загруженных полей вида ссылаются на эту категорию по settings.group === group.key —
+ * используется в тексте подтверждения удаления («Поля (N) перейдут в „Прочее“»). */
+export function countFieldsInGroup(
+  fields: readonly StoryProfileField[],
+  groupKey: string,
+): number {
+  return fields.filter((field) => getStoryProfileFieldGroupKey(field.settings) === groupKey).length;
+}
+
+/** Текст подтверждения удаления категории — вынесен в чистую функцию, чтобы не собирать строку
+ * прямо в JSX и чтобы это было тестируемо без рендера компонента. */
+export function buildDeleteGroupConfirmText(input: {
+  readonly label: string;
+  readonly fieldCount: number;
+}): string {
+  return `Удалить категорию «${input.label}»? Поля (${input.fieldCount}) перейдут в «Прочее».`;
+}
+
 const kindLabels: Record<StoryEntityKindId, string> = {
   character: 'Персонажи',
   faction: 'Группы',

@@ -696,6 +696,18 @@ describe('registerIpcHandlers', () => {
       'storyCodex:createProfileFieldGroup',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:renameProfileFieldGroup',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:deleteProfileFieldGroup',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:reorderProfileFieldGroups',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyCodex:listEvents', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyCodex:createEvent',
@@ -872,6 +884,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateProfileField');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listProfileFieldGroups');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createProfileFieldGroup');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:renameProfileFieldGroup');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:deleteProfileFieldGroup');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:reorderProfileFieldGroups');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEvents');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createEvent');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEvent');
@@ -1560,6 +1575,20 @@ describe('registerIpcHandlers', () => {
       kindId: 'character',
       label: 'Снаряжение',
     } satisfies IpcRequest<'storyCodex:createProfileFieldGroup'>;
+    const renameProfileFieldGroupPayload = {
+      projectId: 'story-project-1',
+      groupId: 'group-gear',
+      label: 'Инвентарь',
+    } satisfies IpcRequest<'storyCodex:renameProfileFieldGroup'>;
+    const deleteProfileFieldGroupPayload = {
+      projectId: 'story-project-1',
+      groupId: 'group-gear',
+    } satisfies IpcRequest<'storyCodex:deleteProfileFieldGroup'>;
+    const reorderProfileFieldGroupsPayload = {
+      projectId: 'story-project-1',
+      kindId: 'character',
+      orderedGroupIds: ['group-gear', 'group-appearance'],
+    } satisfies IpcRequest<'storyCodex:reorderProfileFieldGroups'>;
     const eventPayload = {
       projectId: 'story-project-1',
       summary: 'Анна поставила чай на стол.',
@@ -1588,6 +1617,15 @@ describe('registerIpcHandlers', () => {
     const createProfileFieldGroupEnvelope = await mock.handlers.get(
       'storyCodex:createProfileFieldGroup',
     )?.({}, createProfileFieldGroupPayload);
+    const renameProfileFieldGroupEnvelope = await mock.handlers.get(
+      'storyCodex:renameProfileFieldGroup',
+    )?.({}, renameProfileFieldGroupPayload);
+    const deleteProfileFieldGroupEnvelope = await mock.handlers.get(
+      'storyCodex:deleteProfileFieldGroup',
+    )?.({}, deleteProfileFieldGroupPayload);
+    const reorderProfileFieldGroupsEnvelope = await mock.handlers.get(
+      'storyCodex:reorderProfileFieldGroups',
+    )?.({}, reorderProfileFieldGroupsPayload);
     const eventEnvelope = await mock.handlers.get('storyCodex:createEvent')?.({}, eventPayload);
     const relationEnvelope = await mock.handlers.get('storyCodex:createRelation')?.(
       {},
@@ -1618,6 +1656,18 @@ describe('registerIpcHandlers', () => {
       ok: true,
       data: expect.objectContaining({ id: 'group-gear', label: 'Снаряжение' }),
     });
+    expect(renameProfileFieldGroupEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'group-gear', label: 'Инвентарь' }),
+    });
+    expect(deleteProfileFieldGroupEnvelope).toMatchObject({
+      ok: true,
+      data: { id: 'group-gear', movedFieldCount: 2 },
+    });
+    expect(reorderProfileFieldGroupsEnvelope).toMatchObject({
+      ok: true,
+      data: [expect.objectContaining({ id: 'group-gear' }), expect.objectContaining({ id: 'group-appearance' })],
+    });
     expect(eventEnvelope).toMatchObject({
       ok: true,
       data: expect.objectContaining({ id: 'event-1' }),
@@ -1642,6 +1692,15 @@ describe('registerIpcHandlers', () => {
     );
     expect(services.storyCodex.createProfileFieldGroup).toHaveBeenCalledWith(
       createProfileFieldGroupPayload,
+    );
+    expect(services.storyCodex.renameProfileFieldGroup).toHaveBeenCalledWith(
+      renameProfileFieldGroupPayload,
+    );
+    expect(services.storyCodex.deleteProfileFieldGroup).toHaveBeenCalledWith(
+      deleteProfileFieldGroupPayload,
+    );
+    expect(services.storyCodex.reorderProfileFieldGroups).toHaveBeenCalledWith(
+      reorderProfileFieldGroupsPayload,
     );
     expect(services.storyCodex.createEvent).toHaveBeenCalledWith({
       ...eventPayload,
@@ -4205,6 +4264,7 @@ function createServicesMock(): ServicesMock {
           key: 'appearance',
           label: 'Облик',
           sortOrder: 10,
+          isSystem: true,
           createdAt: '2026-05-18T10:00:00.000Z',
           updatedAt: '2026-05-18T10:00:00.000Z',
         },
@@ -4216,9 +4276,46 @@ function createServicesMock(): ServicesMock {
         key: 'g_gear',
         label: 'Снаряжение',
         sortOrder: 1000,
+        isSystem: false,
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
       }),
+      renameProfileFieldGroup: vi.fn().mockResolvedValue({
+        id: 'group-gear',
+        projectId: 'story-project-1',
+        kindId: 'character',
+        key: 'g_gear',
+        label: 'Инвентарь',
+        sortOrder: 1000,
+        isSystem: false,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      deleteProfileFieldGroup: vi.fn().mockResolvedValue({ id: 'group-gear', movedFieldCount: 2 }),
+      reorderProfileFieldGroups: vi.fn().mockResolvedValue([
+        {
+          id: 'group-gear',
+          projectId: 'story-project-1',
+          kindId: 'character',
+          key: 'g_gear',
+          label: 'Снаряжение',
+          sortOrder: 10,
+          isSystem: false,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        {
+          id: 'group-appearance',
+          projectId: 'story-project-1',
+          kindId: 'character',
+          key: 'appearance',
+          label: 'Облик',
+          sortOrder: 20,
+          isSystem: true,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      ]),
       listEvents: vi.fn().mockResolvedValue([]),
       listRelations: vi.fn().mockResolvedValue([]),
       updateEntity: vi.fn().mockResolvedValue({

@@ -95,6 +95,7 @@ export function mapStoryCodexProfileFieldGroup(
     key: row.key,
     label: row.label,
     sortOrder: row.sort_order,
+    isSystem: row.is_system,
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };

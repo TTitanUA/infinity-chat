@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildDeleteGroupConfirmText,
   buildFieldGroupOptions,
   buildProfileFieldSettings,
+  countFieldsInGroup,
   createEmptyProfileFieldForm,
   createProfileFieldFormFromField,
   createProfileFieldFormWithFieldType,
@@ -19,12 +21,14 @@ import {
   normalizeProfileFieldsKindId,
   PROFILE_FIELD_GROUP_NEW_VALUE,
   PROFILE_FIELD_GROUP_NONE_VALUE,
+  sortProfileFieldGroups,
   sortProfileFields,
   validateNewProfileFieldForm,
   valueFormatOptions,
 } from '@features/story/story-profile-fields-screen-model';
 
 type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
+type StoryProfileFieldGroup = IpcResponse<'storyCodex:listProfileFieldGroups'>[number];
 
 const timestamp = '2026-06-08T14:00:00.000Z';
 
@@ -205,6 +209,65 @@ describe('story profile fields screen model', () => {
     });
   });
 
+  describe('sortProfileFieldGroups', () => {
+    it('sorts by sortOrder, then by key for ties', () => {
+      const groups = [
+        profileFieldGroup({ id: 'g-notes', key: 'notes', sortOrder: 40 }),
+        profileFieldGroup({ id: 'g-appearance', key: 'appearance', sortOrder: 10 }),
+        profileFieldGroup({ id: 'g-z-tie', key: 'z_tie', sortOrder: 20 }),
+        profileFieldGroup({ id: 'g-a-tie', key: 'a_tie', sortOrder: 20 }),
+      ];
+
+      expect(sortProfileFieldGroups(groups).map((group) => group.id)).toEqual([
+        'g-appearance',
+        'g-a-tie',
+        'g-z-tie',
+        'g-notes',
+      ]);
+    });
+
+    it('does not mutate the input array', () => {
+      const groups = [
+        profileFieldGroup({ id: 'g-notes', sortOrder: 40 }),
+        profileFieldGroup({ id: 'g-appearance', sortOrder: 10 }),
+      ];
+      const original = [...groups];
+
+      sortProfileFieldGroups(groups);
+
+      expect(groups).toEqual(original);
+    });
+  });
+
+  describe('countFieldsInGroup', () => {
+    it('counts only fields whose settings.group matches the given key', () => {
+      const fields = [
+        profileField({ id: 'field-1', settings: { group: 'gear' } }),
+        profileField({ id: 'field-2', settings: { group: 'gear' } }),
+        profileField({ id: 'field-3', settings: { group: 'notes' } }),
+        profileField({ id: 'field-4', settings: {} }),
+      ];
+
+      expect(countFieldsInGroup(fields, 'gear')).toBe(2);
+      expect(countFieldsInGroup(fields, 'notes')).toBe(1);
+      expect(countFieldsInGroup(fields, 'unknown')).toBe(0);
+    });
+  });
+
+  describe('buildDeleteGroupConfirmText', () => {
+    it('mentions the category label and the field count', () => {
+      expect(buildDeleteGroupConfirmText({ label: 'Снаряжение', fieldCount: 3 })).toBe(
+        'Удалить категорию «Снаряжение»? Поля (3) перейдут в «Прочее».',
+      );
+    });
+
+    it('still renders a sentence when the field count is zero', () => {
+      expect(buildDeleteGroupConfirmText({ label: 'Магия', fieldCount: 0 })).toBe(
+        'Удалить категорию «Магия»? Поля (0) перейдут в «Прочее».',
+      );
+    });
+  });
+
   it('builds typed profile field settings and validates required type-specific values', () => {
     const selectForm = {
       ...createProfileFieldFormWithFieldType(createEmptyProfileFieldForm(), 'select'),
@@ -339,6 +402,23 @@ function profileField(overrides: Partial<StoryProfileField> = {}): StoryProfileF
     promptHint: '',
     sortOrder: 10,
     settings: {},
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...overrides,
+  };
+}
+
+function profileFieldGroup(
+  overrides: Partial<StoryProfileFieldGroup> = {},
+): StoryProfileFieldGroup {
+  return {
+    id: 'group-1',
+    projectId: 'project-1',
+    kindId: 'character',
+    key: 'notes',
+    label: 'Заметки',
+    sortOrder: 40,
+    isSystem: false,
     createdAt: timestamp,
     updatedAt: timestamp,
     ...overrides,

@@ -30,6 +30,9 @@ export const storyProfileFieldGroupDtoSchema = z
       .regex(/^[a-z][a-z0-9_]*$/u),
     label: z.string().trim().min(1).max(160),
     sortOrder: z.number().int().min(0).max(100000),
+    // Миграция 0039: дефолтные сидовые категории — переименование/удаление запрещены (пересортировка
+    // разрешена всем, включая системные — порядок это свойство списка, а не категории).
+    isSystem: z.boolean(),
     createdAt: z.string().trim().min(1),
     updatedAt: z.string().trim().min(1),
   })
@@ -50,12 +53,48 @@ export const listStoryProfileFieldGroupsInputSchema = z
   })
   .strict();
 
+/** Переименование категории (rename) — только label; запрещено для системных категорий (сервис). */
+export const renameStoryProfileFieldGroupInputSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(160),
+    groupId: z.string().trim().min(1).max(160),
+    label: z.string().trim().min(1).max(80),
+  })
+  .strict();
+
+/** Удаление категории — поля с этой категорией транзакционно переезжают в «Прочее» (сервис). */
+export const deleteStoryProfileFieldGroupInputSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(160),
+    groupId: z.string().trim().min(1).max(160),
+  })
+  .strict();
+
+/** Пересортировка категорий вида — разрешена всем категориям (в т.ч. системным). Множество
+ * orderedGroupIds должно совпадать с множеством id категорий вида (проверяет сервис). */
+export const reorderStoryProfileFieldGroupsInputSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(160),
+    kindId: storyEntityKindIdSchema,
+    orderedGroupIds: z.array(z.string().trim().min(1).max(160)).min(1).max(100),
+  })
+  .strict();
+
 export type StoryProfileFieldGroupDto = z.output<typeof storyProfileFieldGroupDtoSchema>;
 export type CreateStoryProfileFieldGroupInput = z.output<
   typeof createStoryProfileFieldGroupInputSchema
 >;
 export type ListStoryProfileFieldGroupsInput = z.output<
   typeof listStoryProfileFieldGroupsInputSchema
+>;
+export type RenameStoryProfileFieldGroupInput = z.output<
+  typeof renameStoryProfileFieldGroupInputSchema
+>;
+export type DeleteStoryProfileFieldGroupInput = z.output<
+  typeof deleteStoryProfileFieldGroupInputSchema
+>;
+export type ReorderStoryProfileFieldGroupsInput = z.output<
+  typeof reorderStoryProfileFieldGroupsInputSchema
 >;
 
 /** Дефолт-сид одной категории: те же key/label/sortOrder, что вставляет миграция 0038. */

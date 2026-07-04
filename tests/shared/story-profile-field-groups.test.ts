@@ -6,8 +6,11 @@ import {
   DEFAULT_LOCATION_FIELD_GROUP_BY_KEY,
   DEFAULT_QUEST_FIELD_GROUP_BY_KEY,
   DEFAULT_RULE_FIELD_GROUP_BY_KEY,
+  deleteStoryProfileFieldGroupInputSchema,
   getStoryProfileFieldGroupKey,
   listStoryProfileFieldGroupsInputSchema,
+  renameStoryProfileFieldGroupInputSchema,
+  reorderStoryProfileFieldGroupsInputSchema,
   storyProfileFieldGroupDtoSchema,
   STORY_DEFAULT_FIELD_GROUP_SEEDS,
 } from '@shared/story-profile-field-groups';
@@ -157,6 +160,7 @@ describe('storyProfileFieldGroupDtoSchema', () => {
       key: 'gear',
       label: 'Снаряжение',
       sortOrder: 1000,
+      isSystem: false,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -171,6 +175,22 @@ describe('storyProfileFieldGroupDtoSchema', () => {
         projectId: 'project-1',
         kindId: 'character',
         key: 'Gear-1',
+        label: 'Снаряжение',
+        sortOrder: 1000,
+        isSystem: false,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects a DTO missing the isSystem flag', () => {
+    expect(
+      storyProfileFieldGroupDtoSchema.safeParse({
+        id: 'group-1',
+        projectId: 'project-1',
+        kindId: 'character',
+        key: 'gear',
         label: 'Снаряжение',
         sortOrder: 1000,
         createdAt: timestamp,
@@ -210,5 +230,77 @@ describe('listStoryProfileFieldGroupsInputSchema', () => {
     expect(
       listStoryProfileFieldGroupsInputSchema.parse({ projectId: 'project-1', kindId: 'location' }),
     ).toEqual({ projectId: 'project-1', kindId: 'location' });
+  });
+});
+
+describe('renameStoryProfileFieldGroupInputSchema', () => {
+  it('trims the label and requires projectId/groupId', () => {
+    expect(
+      renameStoryProfileFieldGroupInputSchema.parse({
+        projectId: 'project-1',
+        groupId: 'group-1',
+        label: '  Инвентарь  ',
+      }),
+    ).toEqual({ projectId: 'project-1', groupId: 'group-1', label: 'Инвентарь' });
+  });
+
+  it('rejects an empty label', () => {
+    expect(
+      renameStoryProfileFieldGroupInputSchema.safeParse({
+        projectId: 'project-1',
+        groupId: 'group-1',
+        label: '   ',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects unknown extra fields (strict)', () => {
+    expect(
+      renameStoryProfileFieldGroupInputSchema.safeParse({
+        projectId: 'project-1',
+        groupId: 'group-1',
+        label: 'Инвентарь',
+        isSystem: true,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('deleteStoryProfileFieldGroupInputSchema', () => {
+  it('requires projectId/groupId', () => {
+    expect(
+      deleteStoryProfileFieldGroupInputSchema.parse({
+        projectId: 'project-1',
+        groupId: 'group-1',
+      }),
+    ).toEqual({ projectId: 'project-1', groupId: 'group-1' });
+  });
+
+  it('rejects a missing groupId', () => {
+    expect(
+      deleteStoryProfileFieldGroupInputSchema.safeParse({ projectId: 'project-1' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('reorderStoryProfileFieldGroupsInputSchema', () => {
+  it('accepts an ordered list of group ids for a kind', () => {
+    expect(
+      reorderStoryProfileFieldGroupsInputSchema.parse({
+        projectId: 'project-1',
+        kindId: 'character',
+        orderedGroupIds: ['group-2', 'group-1'],
+      }),
+    ).toEqual({ projectId: 'project-1', kindId: 'character', orderedGroupIds: ['group-2', 'group-1'] });
+  });
+
+  it('rejects an empty orderedGroupIds array', () => {
+    expect(
+      reorderStoryProfileFieldGroupsInputSchema.safeParse({
+        projectId: 'project-1',
+        kindId: 'character',
+        orderedGroupIds: [],
+      }).success,
+    ).toBe(false);
   });
 });

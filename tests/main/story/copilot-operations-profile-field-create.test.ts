@@ -37,11 +37,18 @@ function snapshot(): CopilotProjectSnapshot {
   };
 }
 
-function createRepositories(input: { readonly existingKeys?: readonly string[] } = {}): Repositories {
+function createRepositories(
+  input: {
+    readonly existingKeys?: readonly string[];
+    readonly groups?: readonly { readonly key: string; readonly label: string }[];
+  } = {},
+): Repositories {
   const existingFields = (input.existingKeys ?? []).map((key) => ({ key }));
+  const groups = input.groups ?? [];
 
   return {
     storyProfileFields: { listFields: vi.fn(async () => existingFields) },
+    storyProfileFieldGroups: { listGroups: vi.fn(async () => groups) },
   } as unknown as Repositories;
 }
 
@@ -174,5 +181,135 @@ describe('runProfileFieldCreateOperation', () => {
     await expect(runProfileFieldCreateOperation(createContext({ adapter }))).rejects.toBeInstanceOf(
       CopilotOperationError,
     );
+  });
+
+  // Вторая итерация категорий полей профиля: справочник вида идёт в промпт (только если непуст) и
+  // в валидацию settings.group черновика.
+  it('mentions the category catalog in the prompt when it is non-empty', async () => {
+    const adapter = adapterReturning(JSON.stringify({ key: 'combat_style', label: 'Боевой стиль' }));
+    const repositories = createRepositories({
+      groups: [
+        { key: 'appearance', label: 'Облик' },
+        { key: 'inner', label: 'Внутренний мир' },
+      ],
+    });
+
+    await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    const [callInput] = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      { messages: readonly { content: string }[] },
+    ];
+    expect(callInput.messages[0]?.content).toContain('appearance — Облик');
+    expect(callInput.messages[0]?.content).toContain('inner — Внутренний мир');
+    expect(callInput.messages[0]?.content).toContain('settings.group');
+  });
+
+  it('omits the category catalog block from the prompt when the catalog is empty', async () => {
+    const adapter = adapterReturning(JSON.stringify({ key: 'combat_style', label: 'Боевой стиль' }));
+    const repositories = createRepositories({ groups: [] });
+
+    await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    const [callInput] = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      { messages: readonly { content: string }[] },
+    ];
+    expect(callInput.messages[0]?.content).not.toContain('Категории вики');
+    expect(callInput.messages[0]?.content).not.toContain('settings.group');
+  });
+
+  it('drops a hallucinated category key not present in the catalog', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        key: 'combat_style',
+        label: 'Боевой стиль',
+        settings: { group: 'not_a_real_category' },
+      }),
+    );
+    const repositories = createRepositories({
+      groups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const result = await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    expect(result.payload).toMatchObject({ key: 'combat_style' });
+    expect((result.payload.settings as Record<string, unknown>).group).toBeUndefined();
+  });
+
+  it('keeps a valid category key that is present in the catalog', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        key: 'combat_style',
+        label: 'Боевой стиль',
+        settings: { group: 'appearance' },
+      }),
+    );
+    const repositories = createRepositories({
+      groups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const result = await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    expect((result.payload.settings as Record<string, unknown>).group).toBe('appearance');
+  });
+
+  it('keeps the rest of settings when dropping a hallucinated category key', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        key: 'combat_style',
+        label: 'Боевой стиль',
+        fieldType: 'select',
+        valueFormat: 'enum_one',
+        settings: { options: ['Фехтование', 'Магия'], group: 'not_a_real_category' },
+      }),
+    );
+    const repositories = createRepositories({
+      groups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const result = await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    expect(result.payload.settings).toEqual({ options: ['Фехтование', 'Магия'] });
+  });
+
+  // Локальная модель кладёт категорию на верхний уровень черновика вместо settings.group
+  // (подтверждено live-трассой) — санитайзер перекладывает, а не теряет.
+  it('lifts a top-level group into settings.group (local-model misplacement)', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        key: 'equipment_list',
+        label: 'Снаряжение',
+        settings: { separator: ', ' },
+        group: 'appearance',
+      }),
+    );
+    const repositories = createRepositories({
+      groups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const result = await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    // separator '.trim()'-ится draft-схемой — здесь важно только то, что group переложен.
+    expect(result.payload.settings).toEqual({ separator: ',', group: 'appearance' });
+  });
+
+  it('does not let a top-level group overwrite an explicit settings.group', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        key: 'combat_style',
+        label: 'Боевой стиль',
+        settings: { group: 'appearance' },
+        group: 'inner',
+      }),
+    );
+    const repositories = createRepositories({
+      groups: [
+        { key: 'appearance', label: 'Облик' },
+        { key: 'inner', label: 'Внутренний мир' },
+      ],
+    });
+
+    const result = await runProfileFieldCreateOperation(createContext({ adapter, repositories }));
+
+    expect((result.payload.settings as Record<string, unknown>).group).toBe('appearance');
   });
 });

@@ -164,10 +164,16 @@ export type {
   UpsertStoryProfileFieldsInput,
 } from './story-profile-fields';
 export type {
+  ClearStoryProfileFieldGroupReferencesInput,
   CreateStoryProfileFieldGroupInput,
+  DeleteStoryProfileFieldGroupInput,
+  DeleteStoryProfileFieldGroupResult,
+  GetStoryProfileFieldGroupInput,
   ListStoryProfileFieldGroupsInput,
+  SetStoryProfileFieldGroupOrderInput,
   StoryProfileFieldGroupInput,
   StoryProfileFieldGroupsRepository,
+  UpdateStoryProfileFieldGroupLabelInput,
   UpsertStoryProfileFieldGroupsInput,
 } from './story-profile-field-groups';
 export type {

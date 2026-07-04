@@ -37,6 +37,7 @@ import storyAttributeDefaultPrivateSql from '../../../../migrations/postgres/003
 import memoryReachSql from '../../../../migrations/postgres/0036_memory_reach.sql?raw';
 import copilotProposalsSql from '../../../../migrations/postgres/0037_copilot_proposals.sql?raw';
 import storyProfileFieldGroupsSql from '../../../../migrations/postgres/0038_story_profile_field_groups.sql?raw';
+import storyProfileFieldGroupsSystemSql from '../../../../migrations/postgres/0039_story_profile_field_groups_system.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -228,5 +229,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0038_story_profile_field_groups',
     name: 'story profile field groups: per-project category catalog replacing client-side dictionaries',
     sql: storyProfileFieldGroupsSql,
+  },
+  {
+    id: '0039_story_profile_field_groups_system',
+    name: 'story profile field groups: is_system flag protects default seeds from rename/delete',
+    sql: storyProfileFieldGroupsSystemSql,
   },
 ];

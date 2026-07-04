@@ -799,17 +799,21 @@ describe('backend services', () => {
       });
 
       expect(allGroups).toHaveLength(18);
+      // Все дефолтные сидовые категории — системные (миграция 0039): защищены от переименования и
+      // удаления (пересортировка при этом разрешена всем, включая их).
+      expect(allGroups.every((group) => group.isSystem)).toBe(true);
       expect(
         allGroups.filter((group) => group.kindId === 'character').map((group) => ({
           key: group.key,
           label: group.label,
           sortOrder: group.sortOrder,
+          isSystem: group.isSystem,
         })),
       ).toEqual([
-        { key: 'appearance', label: 'Облик', sortOrder: 10 },
-        { key: 'inner', label: 'Внутренний мир', sortOrder: 20 },
-        { key: 'social', label: 'Связи и социальное', sortOrder: 30 },
-        { key: 'notes', label: 'Заметки', sortOrder: 40 },
+        { key: 'appearance', label: 'Облик', sortOrder: 10, isSystem: true },
+        { key: 'inner', label: 'Внутренний мир', sortOrder: 20, isSystem: true },
+        { key: 'social', label: 'Связи и социальное', sortOrder: 30, isSystem: true },
+        { key: 'notes', label: 'Заметки', sortOrder: 40, isSystem: true },
       ]);
       expect(
         allGroups.filter((group) => group.kindId === 'location').map((group) => group.label),

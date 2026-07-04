@@ -466,6 +466,24 @@ export function createHandlers(
           ipcContracts['storyCodex:createProfileFieldGroup'].input.parse(payload),
         ),
       ),
+    'storyCodex:renameProfileFieldGroup': async (payload) =>
+      ok(
+        await services.storyCodex.renameProfileFieldGroup(
+          ipcContracts['storyCodex:renameProfileFieldGroup'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:deleteProfileFieldGroup': async (payload) =>
+      ok(
+        await services.storyCodex.deleteProfileFieldGroup(
+          ipcContracts['storyCodex:deleteProfileFieldGroup'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:reorderProfileFieldGroups': async (payload) =>
+      ok(
+        await services.storyCodex.reorderProfileFieldGroups(
+          ipcContracts['storyCodex:reorderProfileFieldGroups'].input.parse(payload),
+        ),
+      ),
     'storyLibrary:listTemplates': async (payload) =>
       ok(
         await services.storyAttributeLibrary.listTemplates(
