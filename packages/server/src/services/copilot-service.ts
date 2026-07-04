@@ -10,11 +10,17 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import {
   buildCopilotProjectSnapshot,
   formatCopilotProjectSnapshot,
+  type CopilotProjectSnapshot,
 } from '@main/story/copilot-project-snapshot';
-import { createCopilotRecall } from '@main/story/copilot-recall';
+import { createCopilotRecall, type CopilotRecall, type CopilotRecallResult } from '@main/story/copilot-recall';
+import {
+  buildCopilotLibrarySnapshot,
+  formatCopilotLibrarySnapshotBlock,
+} from '@main/story/copilot-library-snapshot';
 import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
 import {
   buildCopilotDispatcherMessages,
+  COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT,
   COPILOT_THREAD_HISTORY_LIMIT,
   COPILOT_THREAD_MESSAGE_CHAR_LIMIT,
   CopilotDispatcherError,
@@ -54,6 +60,7 @@ import {
 } from '@shared/ipc';
 import {
   buildCopilotThreadSettings,
+  COPILOT_LIBRARY_SYSTEM_ROLE,
   copilotAttributeTemplatePayloadSchema,
   copilotBeliefAuthorPayloadSchema,
   copilotDraftPatchPayloadSchema,
@@ -65,6 +72,7 @@ import {
   copilotProposalProvenanceSchema,
   copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
+  isCopilotLibraryProjectSettings,
   isCopilotThreadSession,
   type CopilotDispatcherDecision,
   type CopilotEntityPatchAgentPayload,
@@ -103,6 +111,7 @@ export type CopilotStreamEvent = SharedCopilotStreamEvent;
 export type CopilotEventEmitter = (event: CopilotStreamEvent) => void;
 
 export type CopilotService = {
+  ensureLibraryScope(): Promise<IpcResponse<'copilot:ensureLibraryScope'>>;
   createThread(input: IpcRequest<'copilot:createThread'>): Promise<IpcResponse<'copilot:createThread'>>;
   listThreads(input: IpcRequest<'copilot:listThreads'>): Promise<IpcResponse<'copilot:listThreads'>>;
   closeThread(input: IpcRequest<'copilot:closeThread'>): Promise<IpcResponse<'copilot:closeThread'>>;
@@ -154,6 +163,10 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
   } = input;
 
   return {
+    async ensureLibraryScope() {
+      return { projectId: await ensureCopilotLibraryScopeProjectId(repositories) };
+    },
+
     async createThread(rawInput) {
       const parsed = ipcContracts['copilot:createThread'].input.parse(rawInput);
       await requireStoryProject(repositories, parsed.projectId);
@@ -337,6 +350,11 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
         throw new RangeError('Тред закрыт.');
       }
 
+      // Снос пикера проектов на /library* (см. @shared/story-copilot.ts COPILOT_LIBRARY_SYSTEM_ROLE):
+      // тред живёт в скрытом служебном контейнере — вместо проектного снапшота/recall/диспетчера
+      // используется библиотечный набор (ниже), доступна только attribute-template.create.
+      const isLibraryScope = isCopilotLibraryProjectSettings(project.settings_json);
+
       // Ф8: доверенный режим читается один раз на весь ход — тот же паттерн чтения
       // settings_json.story, что readCurrentStoryParameters (см. ниже в файле).
       const copilotTrustMode = readCopilotTrustMode(project.settings_json);
@@ -410,14 +428,25 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
           label: 'Собираю контекст проекта',
         });
 
-        const snapshot = await buildCopilotProjectSnapshot({ repositories, project });
-        const recall = createCopilotRecall({
-          repositories,
-          project,
-          session: thread,
-          ...(storyCanonSemanticRetriever === undefined ? {} : { semanticRetriever: storyCanonSemanticRetriever }),
-        });
-        const recallResult = await recall(parsed.content);
+        // Library-режим: НЕ строим проектный снапшот/recall (директория сущностей, чек-лист,
+        // канон — всё это принадлежит проекту, у скрытого контейнера ничего этого нет и быть не
+        // может), только пустая типовая заглушка снапшота для ctx операции ниже (см. её комментарий) —
+        // attribute-template.create физически её не читает, остальные операции здесь недостижимы
+        // (защита в раннере ниже деградирует любую другую операцию в reply ДО их запуска).
+        const snapshot = isLibraryScope
+          ? EMPTY_COPILOT_PROJECT_SNAPSHOT
+          : await buildCopilotProjectSnapshot({ repositories, project });
+        const recall = isLibraryScope
+          ? createNoopCopilotRecall()
+          : createCopilotRecall({
+              repositories,
+              project,
+              session: thread,
+              ...(storyCanonSemanticRetriever === undefined
+                ? {}
+                : { semanticRetriever: storyCanonSemanticRetriever }),
+            });
+        const recallResult = isLibraryScope ? undefined : await recall(parsed.content);
 
         const threadHistory = await buildCopilotThreadHistory(repositories, thread.id, userMessage.id);
 
@@ -448,16 +477,33 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
         let dispatcherError: string | undefined;
 
         try {
+          const dispatcherSnapshotBlock = isLibraryScope
+            ? formatCopilotLibrarySnapshotBlock(await buildCopilotLibrarySnapshot(repositories))
+            : formatCopilotProjectSnapshot(snapshot);
+
           decision = await runCopilotDispatcher({
             call: dispatcherCall,
             messages: buildCopilotDispatcherMessages({
-              snapshotBlock: formatCopilotProjectSnapshot(snapshot),
-              recall: recallResult,
+              ...(isLibraryScope ? { systemPrompt: COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT } : {}),
+              snapshotBlock: dispatcherSnapshotBlock,
+              ...(recallResult === undefined ? {} : { recall: recallResult }),
               threadHistory,
               userMessage: parsed.content,
             }),
             captureTrace: (trace) => dispatcherTraces.push(trace),
           });
+
+          // Защита в раннере (снос пикера — library-режим): диспетчер библиотеки может всё равно
+          // галлюцинировать сюжетную операцию (обучающая инерция — copilotOperationKindSchema
+          // допускает все 11 значений независимо от того, какой промпт получил диспетчер). Единственная
+          // разрешённая в library-режиме операция — attribute-template.create; любая другая ЗДЕСЬ,
+          // ДО запуска исполнителя, деградирует в вежливый reply (не ошибка хода).
+          if (isLibraryScope && decision.action === 'operation' && decision.operation !== 'attribute-template.create') {
+            decision = {
+              action: 'reply',
+              text: 'В библиотеке доступно только создание шаблонов атрибутов — сюжетные операции недоступны здесь. Откройте соавтора внутри нужного проекта истории.',
+            };
+          }
         } catch (error) {
           if (!(error instanceof CopilotDispatcherError)) {
             throw error;
@@ -466,8 +512,10 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
           dispatcherError = error.message;
           decision = {
             action: 'reply',
-            text:
-              'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с проектом — например: «создай персонажа-антагониста» или «заполни пропуски в карточках».',
+            // Fallback-подсказка тоже скоупится: в библиотеке примеры про проект только путают.
+            text: isLibraryScope
+              ? 'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с библиотекой — например: «создай шаблон атрибута для боевого стиля».'
+              : 'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с проектом — например: «создай персонажа-антагониста» или «заполни пропуски в карточках».',
           };
         }
 
@@ -617,11 +665,17 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
 
         recordCopilotTraceGraph(traceRecorder, {
           userMessage: parsed.content,
-          recall: {
-            query: parsed.content,
-            canonFound: recallResult.canonContext !== null,
-            memoryCount: recallResult.memories.length,
-          },
+          // Library-режим не зовёт recall вовсе (canon/memory принадлежат проекту, у контейнера их
+          // нет) — поле опционально в recordCopilotTraceGraph, отсутствие честнее фиктивных нулей.
+          ...(recallResult === undefined
+            ? {}
+            : {
+                recall: {
+                  query: parsed.content,
+                  canonFound: recallResult.canonContext !== null,
+                  memoryCount: recallResult.memories.length,
+                },
+              }),
           dispatcherTraces,
           decision,
           ...(dispatcherError === undefined ? {} : { dispatcherError }),
@@ -669,6 +723,71 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
       }
     },
   };
+}
+
+// Library-режим sendTurn: ctx операции (CopilotOperationContext) требует project/snapshot/recall
+// как обязательные поля типа (общий контракт для ВСЕХ 10 операций), но attribute-template.create —
+// единственная операция, достижимая в library-режиме (защита в раннере выше деградирует остальные
+// в reply ДО запуска исполнителя) — она физически не читает ни snapshot, ни recall (см.
+// copilot-operations/attribute-template-create.ts: только ctx.repositories/instruction/call).
+// Поэтому здесь достаточно валидной, но пустой заглушки — не второго боевого пути построения
+// снапшота.
+const EMPTY_COPILOT_PROJECT_SNAPSHOT: CopilotProjectSnapshot = {
+  storySettingsBlock: '',
+  entityDirectory: [],
+  entityDirectoryTruncated: false,
+  sceneDirectory: [],
+  checklist: [],
+  threadDigest: [],
+};
+
+function createNoopCopilotRecall(): CopilotRecall {
+  const empty: CopilotRecallResult = { canonContext: null, memories: [] };
+
+  return async () => empty;
+}
+
+// Скрытый служебный проект-контейнер соавтора библиотеки (снос пикера проектов на /library*, см.
+// @shared/story-copilot.ts COPILOT_LIBRARY_SYSTEM_ROLE): find-first по существующим проектам
+// (includeArchived — контейнер логически никогда не архивируется, но ищем максимально широко, чтобы
+// не завести дубль, если кто-то когда-нибудь его архивирует), иначе создаём один раз через
+// РЕПОЗИТОРНЫЙ createProject напрямую (НЕ через projects-сервисный createStory — тот сеет поля
+// профиля/группы/дефолтные настройки истории, которые контейнеру не нужны никогда: он не открывается
+// как обычный Story-проект, у него нет кодекса/сцен/черновика). providerId/chatModelId намеренно НЕ
+// задаются — resolveRuntimeChatModel сам падает на app-wide дефолт модели чата (тот же путь, что и
+// project-less ассистент библиотеки атрибутов), когда у проекта провайдер/модель не выбраны.
+// Идемпотентность: повторный вызов (например, повторное открытие панели) находит уже созданную
+// строку по маркеру — гонка на самое первое открытие теоретически возможна (два параллельных вызова
+// оба не находят контейнер и оба создают), но безвредна для одного локального пользователя и не
+// стоит транзакционной сложности ради этого случая.
+async function ensureCopilotLibraryScopeProjectId(repositories: Repositories): Promise<string> {
+  const existing = await findCopilotLibraryScopeProject(repositories);
+
+  if (existing !== null) {
+    return existing.id;
+  }
+
+  const created = await repositories.projects.createProject({
+    title: 'Библиотека (служебный тред соавтора)',
+    type: 'interactive-story',
+    language: 'ru',
+    nsfw: false,
+    tags: [],
+    settings: { systemRole: COPILOT_LIBRARY_SYSTEM_ROLE },
+  });
+
+  return created.id;
+}
+
+async function findCopilotLibraryScopeProject(
+  repositories: Repositories,
+): Promise<{ readonly id: string } | null> {
+  const rows = await repositories.projects.listProjects({ includeArchived: true });
+
+  return (
+    rows.find((row) => isCopilotLibraryProjectSettings(decodeJson<unknown>(row.settings_json))) ??
+    null
+  );
 }
 
 // Диспетчер решает ЧТО делать (operation kind), эта функция — единственная точка ветвления НА

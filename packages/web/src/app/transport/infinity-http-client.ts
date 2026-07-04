@@ -139,6 +139,7 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       getChecklist: (input) => invokeDomain('storyReadiness:getChecklist', input),
     },
     copilot: {
+      ensureLibraryScope: () => invokeDomain('copilot:ensureLibraryScope'),
       createThread: (input) => invokeDomain('copilot:createThread', input),
       listThreads: (input) => invokeDomain('copilot:listThreads', input),
       closeThread: (input) => invokeDomain('copilot:closeThread', input),

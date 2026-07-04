@@ -610,6 +610,10 @@ export function createHandlers(
           ipcContracts['storyCodex:listRelationHistory'].input.parse(payload),
         ),
       ),
+    'copilot:ensureLibraryScope': async (payload) => {
+      ipcContracts['copilot:ensureLibraryScope'].input.parse(payload);
+      return ok(await services.copilot.ensureLibraryScope());
+    },
     'copilot:createThread': async (payload) =>
       ok(
         await services.copilot.createThread(

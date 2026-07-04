@@ -223,6 +223,7 @@ export type StoryReadinessBridge = {
 };
 
 export type CopilotBridge = {
+  readonly ensureLibraryScope: () => Promise<IpcResponse<'copilot:ensureLibraryScope'>>;
   readonly createThread: (
     input: IpcRequest<'copilot:createThread'>,
   ) => Promise<IpcResponse<'copilot:createThread'>>;

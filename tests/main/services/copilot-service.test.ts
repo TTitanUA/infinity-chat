@@ -252,11 +252,18 @@ function createRepositoriesMock(
       readonly initiative: 'low' | 'med' | 'high';
       readonly voice: 'terse' | 'natural' | 'verbose';
     }[];
+    // ensureLibraryScope (снос пикера проектов на /library*): проекты, которые find-first увидит
+    // ПОМИМО того, что сам может создать — по умолчанию пусто (значит первый ensureLibraryScope
+    // всегда создаёт контейнер).
+    readonly allProjects?: readonly ProjectRow[];
+    readonly libraryTemplates?: readonly { readonly key: string; readonly label: string; readonly kind_id: string; readonly field_type: string; readonly is_nsfw: boolean; readonly settings_json: unknown }[];
+    readonly libraryGroups?: readonly { readonly key: string; readonly label: string; readonly kind_id: string; readonly is_system: boolean }[];
   } = {},
 ) {
   const sessions = input.sessions ?? new Map<string, SessionRow>([['thread-1', threadSessionRow()]]);
   const proposals = input.proposals ?? new Map<string, CopilotProposalRow>();
   const entities = [...(input.entities ?? [storyEntityRow()])];
+  const allProjects = [...(input.allProjects ?? [])];
   const messagesMock = createMessagesRepositoryMock();
   const upsertAgentConfig = vi.fn(async (upsertInput: { projectId: string; entityId: string; config: unknown }) => ({
     id: 'agent-1',
@@ -274,8 +281,32 @@ function createRepositoriesMock(
     updated_at: timestamp,
   }));
 
+  // ensureLibraryScope: listProjects — find-first по маркеру (allProjects + всё, что createProject
+  // добавит ниже); createProject — реальная запись в тот же массив (идемпотентность повторного
+  // ensureLibraryScope теста проверяется по факту, что createProject вызывается лишь один раз).
+  const createProject = vi.fn(
+    async (createInput: { title: string; type: string; settings?: unknown }) => {
+      const created = projectRow({
+        id: `project-${allProjects.length + 1}`,
+        title: createInput.title,
+        type: createInput.type as ProjectRow['type'],
+        settings_json: (createInput.settings ?? {}) as ProjectRow['settings_json'],
+      });
+      allProjects.push(created);
+
+      return created;
+    },
+  );
   const projectsRepo = {
     getProject: vi.fn(async () => (input.project === undefined ? projectRow() : input.project)),
+    listProjects: vi.fn(async () => [...allProjects]),
+    createProject,
+  };
+  const storyAttributeLibraryRepo = {
+    listTemplates: vi.fn(async () => [...(input.libraryTemplates ?? [])]),
+  };
+  const storyAttributeLibraryGroupsRepo = {
+    listGroups: vi.fn(async () => [...(input.libraryGroups ?? [])]),
   };
   const sessionsRepo = {
     getSession: vi.fn(async (id: string) => sessions.get(id) ?? null),
@@ -451,10 +482,13 @@ function createRepositoriesMock(
     providersRepo,
     projectAiChatSettingsRepo,
     storyCharacterAgentsRepo,
+    storyAttributeLibraryRepo,
+    storyAttributeLibraryGroupsRepo,
     upsertAgentConfig,
     sessions,
     proposals,
     entities,
+    allProjects,
     messages: messagesMock.messages,
     repositories: {
       projects: projectsRepo,
@@ -465,6 +499,8 @@ function createRepositoriesMock(
       providers: providersRepo,
       projectAiChatSettings: projectAiChatSettingsRepo,
       storyCharacterAgents: storyCharacterAgentsRepo,
+      storyAttributeLibrary: storyAttributeLibraryRepo,
+      storyAttributeLibraryGroups: storyAttributeLibraryGroupsRepo,
       memory: memoryRepo,
       storyProfileFields: storyProfileFieldsRepo,
       messageTraces: messageTracesRepo,
@@ -2116,6 +2152,54 @@ describe('copilot service', () => {
     });
   });
 
+  describe('ensureLibraryScope', () => {
+    it('creates the hidden system project container once, on the first call', async () => {
+      const { repositories, projectsRepo } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+
+      const result = await service.ensureLibraryScope();
+
+      expect(projectsRepo.createProject).toHaveBeenCalledTimes(1);
+      expect(projectsRepo.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'interactive-story',
+          settings: { systemRole: 'copilot-library' },
+        }),
+      );
+      expect(result).toEqual({ projectId: expect.any(String) });
+    });
+
+    it('is idempotent: a second call finds the already-created container instead of creating a duplicate', async () => {
+      const { repositories, projectsRepo } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+
+      const first = await service.ensureLibraryScope();
+      const second = await service.ensureLibraryScope();
+
+      expect(second).toEqual(first);
+      expect(projectsRepo.createProject).toHaveBeenCalledTimes(1);
+      // Второй вызов нашёл контейнер через listProjects (find-first по маркеру), а не создал новый.
+      expect(projectsRepo.listProjects).toHaveBeenCalledTimes(2);
+    });
+
+    it('finds a pre-existing container by its systemRole marker instead of creating a new one', async () => {
+      const existingContainer = projectRow({
+        id: 'existing-library-container',
+        title: 'Библиотека (служебный тред соавтора)',
+        settings_json: { systemRole: 'copilot-library' },
+      });
+      const { repositories, projectsRepo } = createRepositoriesMock({
+        allProjects: [existingContainer],
+      });
+      const service = createCopilotServiceForTest({ repositories });
+
+      const result = await service.ensureLibraryScope();
+
+      expect(result).toEqual({ projectId: 'existing-library-container' });
+      expect(projectsRepo.createProject).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sendTurn', () => {
     it('reply path: dispatcher returns {action:"reply"} — user+assistant complete, correct emit sequence, no proposals', async () => {
       const { repositories } = createRepositoriesMock();
@@ -2429,6 +2513,125 @@ describe('copilot service', () => {
         expect(stored).toHaveLength(2);
         expect(stored.every((proposal) => proposal.status === 'accepted')).toBe(true);
         expect(stored.every((proposal) => proposal.appliedAt !== null)).toBe(true);
+      });
+    });
+
+    describe('library scope (снос пикера проектов на /library*)', () => {
+      function libraryContainerProject(overrides: Partial<ProjectRow> = {}): ProjectRow {
+        return projectRow({
+          id: 'library-project-1',
+          title: 'Библиотека (служебный тред соавтора)',
+          settings_json: { systemRole: 'copilot-library' },
+          ...overrides,
+        });
+      }
+
+      // Тред должен принадлежать library-project-1 (requireCopilotThread сверяет project_id) — по
+      // умолчанию createRepositoriesMock даёт тред story-project-1, поэтому каждый тест этого блока
+      // передаёт свою sessions Map.
+      function libraryThreadSessions(): Map<string, SessionRow> {
+        return new Map([['thread-1', threadSessionRow({ project_id: 'library-project-1' })]]);
+      }
+
+      it('calls the dispatcher with the library system prompt and the library snapshot block, not the project one', async () => {
+        const project = libraryContainerProject();
+        const { repositories } = createRepositoriesMock({
+          project,
+          sessions: libraryThreadSessions(),
+          libraryTemplates: [
+            {
+              key: 'combat_style',
+              label: 'Боевой стиль',
+              kind_id: 'character',
+              field_type: 'tag_list',
+              is_nsfw: false,
+              settings_json: {},
+            },
+          ],
+          libraryGroups: [
+            { key: 'appearance', label: 'Облик', kind_id: 'character', is_system: true },
+          ],
+        });
+        const { adapter, completeChat } = adapterReturning(
+          JSON.stringify({ action: 'reply', text: 'Какой шаблон предложить?' }),
+        );
+        const service = createCopilotServiceForTest({ repositories, adapter });
+
+        await service.sendTurn(
+          { projectId: 'library-project-1', threadSessionId: 'thread-1', content: 'Что тут можно?' },
+          () => {},
+        );
+
+        expect(completeChat).toHaveBeenCalledTimes(1);
+        const [call] = completeChat.mock.calls;
+        const messages = (call as [{ messages: readonly { role: string; content: string }[] }])[0].messages;
+        const systemMessage = messages.find((message) => message.role === 'system');
+        const userMessage = messages.find((message) => message.role === 'user');
+
+        expect(systemMessage?.content).toContain('ГЛОБАЛЬНОЙ библиотеки атрибутов');
+        expect(systemMessage?.content).not.toContain('интерактивной истории');
+        expect(userMessage?.content).toContain('Глобальная библиотека атрибутов');
+        expect(userMessage?.content).toContain('combat_style');
+        expect(userMessage?.content).toContain('Облик');
+        // Проектного снапшота (директория сущностей/чек-лист/сцены) в library-режиме нет вовсе.
+        expect(userMessage?.content).not.toContain('[Сущности проекта]');
+      });
+
+      it('degrades a non-attribute-template.create operation from the dispatcher into a polite reply (no operation runs)', async () => {
+        const project = libraryContainerProject();
+        const { repositories } = createRepositoriesMock({ project, sessions: libraryThreadSessions() });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'entity.create',
+            kindId: 'character',
+            instruction: 'Создай персонажа.',
+          }),
+        );
+        const service = createCopilotServiceForTest({ repositories, adapter });
+
+        const result = await service.sendTurn(
+          { projectId: 'library-project-1', threadSessionId: 'thread-1', content: 'Создай персонажа.' },
+          () => {},
+        );
+
+        expect(result.proposalIds).toEqual([]);
+        expect(result.assistantMessage.content).toContain(
+          'В библиотеке доступно только создание шаблонов атрибутов',
+        );
+
+        const stored = await repositories.copilotProposals.listByProject({
+          projectId: 'library-project-1',
+        });
+        expect(stored).toHaveLength(0);
+      });
+
+      it('allows attribute-template.create through and produces a proposal, same as a project-scoped thread would', async () => {
+        const project = libraryContainerProject();
+        const { repositories } = createRepositoriesMock({ project, sessions: libraryThreadSessions() });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'attribute-template.create',
+            instruction: 'Предложи шаблон «Боевой стиль».',
+          }),
+          JSON.stringify({ key: 'combat_style', label: 'Боевой стиль' }),
+        );
+        const service = createCopilotServiceForTest({ repositories, adapter });
+
+        const result = await service.sendTurn(
+          {
+            projectId: 'library-project-1',
+            threadSessionId: 'thread-1',
+            content: 'Предложи шаблон «Боевой стиль».',
+          },
+          () => {},
+        );
+
+        expect(result.proposalIds).toHaveLength(1);
+
+        const [proposal] = await service.listProposals({ projectId: 'library-project-1' });
+        expect(proposal).toMatchObject({ kind: 'attribute-template.create' });
       });
     });
   });

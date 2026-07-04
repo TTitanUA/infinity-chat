@@ -403,3 +403,24 @@ export const copilotThreadDtoSchema = z
   .strict();
 
 export type CopilotThreadDto = z.output<typeof copilotThreadDtoSchema>;
+
+// Маркер скрытого служебного проекта-контейнера соавтора библиотеки (снос пикера проектов на
+// /library*, жёсткий фидбек пользователя — «Какие нах проекты, это БИБЛИОТЕКА!!!»). Треды соавтора
+// физически живут в сессиях проекта (sessions.project_id NOT NULL), поэтому под капотом заводится
+// ОДИН project с settings_json.systemRole === этому маркеру — пользователь его никогда не видит
+// (projects:list фильтрует такие проекты на сервере, см. projects-service.ts). Живёт в shared, а не
+// только на сервере, потому что и сервер (copilot-service.ts ensureLibraryScope/sendTurn), и тесты
+// (register-ipc-handlers.test.ts, copilot-service.test.ts) должны сравниваться с ОДНИМ значением.
+export const COPILOT_LIBRARY_SYSTEM_ROLE = 'copilot-library';
+
+const copilotLibraryProjectSettingsSchema = z
+  .object({ systemRole: z.literal(COPILOT_LIBRARY_SYSTEM_ROLE) })
+  .catchall(jsonValueSchema);
+
+/** true, если project.settings_json несёт маркер служебного контейнера библиотеки соавтора — та же
+ * форма проверки (safeParse без throw), что и isCopilotThreadSession выше. Используется и на сервере
+ * (projects-service.ts фильтрует список, copilot-service.ts резолвит/детектит library-режим), и в
+ * тестах — единая точка правды о форме маркера, а не россыпь `settings.systemRole === '...'` инлайн. */
+export function isCopilotLibraryProjectSettings(settings: unknown): boolean {
+  return copilotLibraryProjectSettingsSchema.safeParse(settings).success;
+}

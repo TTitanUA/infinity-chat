@@ -65,18 +65,44 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
 ].join('\n');
 
+// Библиотечный режим соавтора (снос пикера проектов на /library*, см. copilot-service.ts
+// isLibraryScope): скрытый служебный проект-контейнер не несёт ни кодекса, ни сцен, ни черновика —
+// поэтому набор доступных операций сведён к ЕДИНСТВЕННОЙ, применимой к глобальной, не привязанной к
+// проекту библиотеке атрибутов. Сюжетные операции явно объявлены недоступными, чтобы модель не
+// пыталась выбрать entity.patch/scene.propose/etc. по инерции обучающих примеров.
+export const COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT = [
+  'Ты — диспетчер соавтора ГЛОБАЛЬНОЙ библиотеки атрибутов (не проект, а общий, переиспользуемый в',
+  'любом проекте справочник шаблонов полей профиля). По сообщению автора выбери РОВНО одно:',
+  '1) action "reply" — ответить текстом: совет, уточняющий вопрос, объяснение, что доступно;',
+  '2) action "operation" — запустить операцию "attribute-template.create", когда автор просит',
+  '   предложить/добавить/создать новый шаблон атрибута в библиотеку.',
+  '',
+  'Ответ — строго один JSON-объект без markdown:',
+  '{"action":"reply","text":"..."}',
+  '{"action":"operation","operation":"attribute-template.create","instruction":"..."}',
+  '',
+  'Правила:',
+  '- instruction — подробная инструкция исполнителю по-русски: какой атрибут предложить, для какого',
+  '  вида сущности, с какими деталями (тип поля, категория, 18+ или нет).',
+  '- Сюжетные операции (сущности, сцены, черновик, параметры истории, поля профиля проекта) здесь',
+  '  НЕДОСТУПНЫ — если автор просит о них, ответь "reply" и предложи открыть соавтора внутри',
+  '  конкретного проекта истории (панель соавтора там же, что и обычно, — на экранах проекта).',
+  '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
+].join('\n');
+
 export function buildCopilotDispatcherMessages(input: {
+  readonly systemPrompt?: string;
   readonly snapshotBlock: string;
-  readonly recall: CopilotRecallResult;
+  readonly recall?: CopilotRecallResult;
   readonly threadHistory: readonly { role: 'user' | 'assistant'; content: string }[];
   readonly userMessage: string;
 }): ProviderChatMessage[] {
   const userSections = [
     input.snapshotBlock,
     '',
-    '[Найденный контекст]',
-    ...formatCopilotRecallSection(input.recall),
-    '',
+    ...(input.recall === undefined
+      ? []
+      : ['[Найденный контекст]', ...formatCopilotRecallSection(input.recall), '']),
     '[История треда]',
     ...formatCopilotThreadHistorySection(input.threadHistory),
     '',
@@ -85,7 +111,7 @@ export function buildCopilotDispatcherMessages(input: {
   ];
 
   return [
-    { role: 'system', content: COPILOT_DISPATCHER_SYSTEM_PROMPT },
+    { role: 'system', content: input.systemPrompt ?? COPILOT_DISPATCHER_SYSTEM_PROMPT },
     { role: 'user', content: userSections.join('\n') },
   ];
 }

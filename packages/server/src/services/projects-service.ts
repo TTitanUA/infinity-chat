@@ -30,6 +30,7 @@ import {
   type StoryProjectDraftSettings,
 } from '@shared/story-settings';
 import { STORY_DEFAULT_FIELD_GROUP_SEEDS } from '@shared/story-profile-field-groups';
+import { isCopilotLibraryProjectSettings } from '@shared/story-copilot';
 import { mapProject, mapSession } from './mappers';
 import { getDefaultSelection } from './model-selection-service';
 
@@ -81,8 +82,15 @@ export function createProjectsService(
   return {
     async list(input) {
       const parsed = ipcContracts['projects:list'].input.parse(input);
+      const rows = await repositories.projects.listProjects(parsed);
 
-      return (await repositories.projects.listProjects(parsed)).map(mapProject);
+      // Скрытый служебный проект-контейнер соавтора библиотеки (см. copilot-service.ts
+      // ensureLibraryScope, @shared/story-copilot.ts) НЕ должен светиться нигде в UI — пользователь
+      // никогда не выбирает и не видит его как проект. Фильтр — на сырых строках (settings_json),
+      // ДО mapProject: DTO не несёт settings.systemRole наружу.
+      return rows
+        .filter((row) => !isCopilotLibraryProjectSettings(decodeJson<unknown>(row.settings_json)))
+        .map(mapProject);
     },
 
     async get(input) {

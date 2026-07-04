@@ -530,8 +530,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
       <div className={styles.body}>
         {messages.length === 0 && turnState.phase === 'idle' ? (
           <p className={styles.emptyState}>
-            Задайте вопрос или поручите операцию — соавтор увидит срез проекта и предложит правки
-            кодекса на подтверждение.
+            Задайте вопрос или поручите операцию — соавтор предложит правки на подтверждение.
           </p>
         ) : null}
 
@@ -689,7 +688,7 @@ async function resolveCopilotChatModelLabel(
     const settings = await window.infinity.projectAiChats.getSettings({ projectId, chatKey });
 
     if (settings.providerId === null || settings.chatModelId === null) {
-      return 'модель проекта';
+      return 'модель по умолчанию';
     }
 
     const selections = await window.infinity.models.getProviderSelections({
@@ -697,8 +696,8 @@ async function resolveCopilotChatModelLabel(
     });
     const model = selections.selectedModels.find((candidate) => candidate.id === settings.chatModelId);
 
-    return model?.displayName || model?.name || 'модель проекта';
+    return model?.displayName || model?.name || 'модель по умолчанию';
   } catch {
-    return 'модель проекта';
+    return 'модель по умолчанию';
   }
 }

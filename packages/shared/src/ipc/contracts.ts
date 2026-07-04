@@ -1038,6 +1038,16 @@ export const closeCopilotThreadInputSchema = z
   })
   .strict();
 
+// Снос пикера проектов соавтора на /library* (жёсткий фидбек пользователя): вместо выбора проекта
+// панель лениво резолвит СКРЫТЫЙ служебный проект-контейнер (settings_json.systemRole ===
+// COPILOT_LIBRARY_SYSTEM_ROLE, см. @shared/story-copilot.ts) через этот канал — без payload, как и
+// другие идемпотентные get-or-create каналы уровня приложения.
+export const ensureCopilotLibraryScopeResultSchema = z
+  .object({
+    projectId: entityIdSchema,
+  })
+  .strict();
+
 export const createCopilotProposalInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -2963,6 +2973,10 @@ export const ipcContracts = {
   'storyCodex:listRelationHistory': {
     input: listStoryRelationHistoryInputSchema,
     output: z.array(storyRelationHistoryEntryDtoSchema),
+  },
+  'copilot:ensureLibraryScope': {
+    input: emptyPayloadSchema,
+    output: ensureCopilotLibraryScopeResultSchema,
   },
   'copilot:createThread': {
     input: createCopilotThreadInputSchema,

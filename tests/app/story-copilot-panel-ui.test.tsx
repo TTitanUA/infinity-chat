@@ -456,11 +456,13 @@ describe('CopilotPanel', () => {
     expect(await screen.findByText('Сводка треда.')).toBeInTheDocument();
   });
 
-  it('футер показывает «модель проекта», когда у обоих chat-key нет выбранной модели', async () => {
+  it('футер показывает «модель по умолчанию», когда у обоих chat-key нет выбранной модели', async () => {
     installInfinityMock({ threads: [thread()] });
 
     render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
 
-    expect(await screen.findByText('Диспетчер: модель проекта · Исполнитель: модель проекта')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Диспетчер: модель по умолчанию · Исполнитель: модель по умолчанию'),
+    ).toBeInTheDocument();
   });
 });

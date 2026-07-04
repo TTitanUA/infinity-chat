@@ -266,4 +266,41 @@ describe('projects service', () => {
       }),
     );
   });
+
+  describe('list', () => {
+    it('hides the hidden copilot-library system project container from the list', async () => {
+      const visibleProject = {
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags_json: '[]',
+        status: 'active',
+        provider_id: null,
+        chat_model_id: null,
+        embedding_model_id: null,
+        settings_json: '{}',
+        created_at: '2026-07-02T10:00:00.000Z',
+        updated_at: '2026-07-02T10:00:00.000Z',
+        last_opened_at: null,
+      };
+      const libraryContainerProject = {
+        ...visibleProject,
+        id: 'copilot-library-project-1',
+        title: 'Библиотека (служебный тред соавтора)',
+        settings_json: JSON.stringify({ systemRole: 'copilot-library' }),
+      };
+      const listProjects = vi.fn(async () => [visibleProject, libraryContainerProject]);
+      const repositories = {
+        projects: { listProjects },
+      } as unknown as Repositories;
+      const service = createProjectsService(repositories);
+
+      const result = await service.list();
+
+      expect(result.map((project) => project.id)).toEqual(['story-project-1']);
+      expect(listProjects).toHaveBeenCalledTimes(1);
+    });
+  });
 });

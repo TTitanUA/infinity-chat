@@ -1839,6 +1839,18 @@ describe('registerIpcHandlers', () => {
     );
   });
 
+  it('routes copilot:ensureLibraryScope (no payload) through the typed service', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const envelope = await mock.handlers.get('copilot:ensureLibraryScope')?.({}, undefined);
+
+    expect(envelope).toMatchObject({ ok: true, data: { projectId: 'copilot-library-project-1' } });
+    expect(services.copilot.ensureLibraryScope).toHaveBeenCalledTimes(1);
+    expect(services.copilot.ensureLibraryScope).toHaveBeenCalledWith();
+  });
+
   it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
     const mock = createIpcMainMock();
     const services = createServicesMock();
@@ -3043,6 +3055,12 @@ function createServicesMock(): ServicesMock {
       get: vi.fn(),
       set: vi.fn(),
     },
+    // Снос пикера проектов на /library*: ensureLibraryScope — единственный copilot-метод, который
+    // этот файл маршрутизирует/тестирует (остальные CopilotService-методы не мокаются нигде в этом
+    // файле вообще — не проверялись здесь и до этого изменения, см. copilot-service.test.ts).
+    copilot: {
+      ensureLibraryScope: vi.fn().mockResolvedValue({ projectId: 'copilot-library-project-1' }),
+    } as unknown as BackendServices['copilot'],
     chatRuntime: {
       getContextState: vi.fn().mockResolvedValue({
         model: {
