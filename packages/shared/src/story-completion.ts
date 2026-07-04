@@ -256,12 +256,6 @@ export const storyCompletionRelationChangeRelationSchema = z.enum([
   'conflict',
 ]);
 
-export const storyCompletionVisibilitySchema = z.enum([
-  'private',
-  'assistant-visible',
-  'user-visible',
-]);
-
 // Модель знания связи в плане завершения (Ф2): кто её знает. all=true → мирознаемое; иначе holders.
 const storyCompletionReachSchema = z
   .object({
