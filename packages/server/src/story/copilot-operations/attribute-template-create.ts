@@ -38,6 +38,9 @@ const copilotAttributeTemplateSettingsDraftSchema = z
     separator: z.string().trim().max(12).optional(),
     step: z.number().optional(),
     unit: z.string().trim().max(80).optional(),
+    // Категория вики (key глобального справочника story_attribute_library_groups, НЕ label) —
+    // модель выбирает из списка в промпте; галлюцинированный/чужой ключ вычищается после стадии.
+    group: z.string().trim().max(120).optional(),
   })
   .strict();
 
@@ -74,12 +77,21 @@ export type CopilotAttributeTemplateCreateDraft = z.output<
 export async function runAttributeTemplateCreateOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
-  const existingTemplates = await ctx.repositories.storyAttributeLibrary.listTemplates({
-    includeNsfw: true,
-  });
+  const [existingTemplates, libraryGroups] = await Promise.all([
+    ctx.repositories.storyAttributeLibrary.listTemplates({
+      includeNsfw: true,
+    }),
+    // Глобальный справочник категорий (0041) — сейчас он character-only (как и вся библиотека),
+    // поэтому и промпт-подсказка, и вычистка ниже сверяются с character-ключами.
+    ctx.repositories.storyAttributeLibraryGroups.listGroups({ kindId: 'character' }),
+  ]);
+  const knownGroupKeys = new Set(libraryGroups.map((group) => group.key));
 
   const messages = [
-    { role: 'system' as const, content: buildAttributeTemplateCreateSystemPrompt(existingTemplates) },
+    {
+      role: 'system' as const,
+      content: buildAttributeTemplateCreateSystemPrompt(existingTemplates, libraryGroups),
+    },
     { role: 'user' as const, content: `[Инструкция]\n${ctx.instruction}` },
   ];
 
@@ -96,17 +108,30 @@ export async function runAttributeTemplateCreateOperation(
     retryHint: COPILOT_ATTRIBUTE_TEMPLATE_CREATE_RETRY_HINT,
   });
 
-  const payload = copilotAttributeTemplatePayloadSchema.parse({ template: draft });
+  // Галлюцинированный ключ категории (или категория у не-character шаблона — справочник пока
+  // character-only) не должен ехать в данные — шаблон просто останется без категории.
+  const draftGroup = draft.settings?.group;
+  const groupIsValid =
+    draftGroup !== undefined &&
+    (draft.kindId ?? 'character') === 'character' &&
+    knownGroupKeys.has(draftGroup);
+  const sanitizedDraft =
+    draftGroup !== undefined && !groupIsValid
+      ? { ...draft, settings: omitGroupSetting(draft.settings) }
+      : draft;
+
+  const payload = copilotAttributeTemplatePayloadSchema.parse({ template: sanitizedDraft });
 
   return {
     kind: 'attribute-template.create',
     payload,
-    summaryText: `Предлагаю новый шаблон атрибута «${draft.label}» (${draft.key})`,
+    summaryText: `Предлагаю новый шаблон атрибута «${sanitizedDraft.label}» (${sanitizedDraft.key})`,
   };
 }
 
 function buildAttributeTemplateCreateSystemPrompt(
   existingTemplates: readonly { readonly key: string; readonly label: string; readonly field_type: string; readonly value_format: string; readonly is_nsfw: boolean }[],
+  libraryGroups: readonly { readonly key: string; readonly label: string }[],
 ): string {
   return [
     'Ты исполнитель операции «предложить новый шаблон атрибута» глобальной библиотеки для интерактивных историй.',
@@ -118,6 +143,12 @@ function buildAttributeTemplateCreateSystemPrompt(
     'valueFormat для short_text: free_text; для tag_list: compact_tags или sd_visual_tags; для number: number или range; для select: enum_one или enum_many.',
     'genderScope: all для всех персонажей, male только для мужских, female только для женских.',
     'settings для select содержит options; для tag_list содержит separator; для number содержит min, max, step, unit.',
+    ...(libraryGroups.length > 0
+      ? [
+          `Категории вики для character-шаблонов: ${libraryGroups.map((group) => `${group.key} — ${group.label}`).join('; ')}.`,
+          'В settings.group укажи key подходящей категории из списка (не label!). Если шаблон не для character или не подходит ни одна — не указывай group вовсе.',
+        ]
+      : []),
     'defaultVisibility — стартовая видимость атрибута у сущности: public (виден другим) или private (скрыт, пока не раскроется по сюжету; используй для тайн, секретов, скрытых мотивов). По умолчанию public.',
     'isNsfw — пометь true, если шаблон уместен только в проектах для взрослых (18+); иначе false.',
     'Ключ всегда latin_snake_case, начинается с буквы, без кириллицы. НЕ используй ключ из списка уже существующих ниже.',
@@ -159,7 +190,16 @@ function sanitizeCopilotAttributeTemplateCreateDraft(raw: unknown): unknown {
   const valueFormat = sanitizeEnumValue(raw.valueFormat, storyProfileFieldValueFormatSchema.options);
   const genderScope = sanitizeEnumValue(raw.genderScope, storyProfileFieldGenderScopeSchema.options);
   const defaultVisibility = sanitizeEnumValue(raw.defaultVisibility, ['public', 'private']);
-  const settings = isRecord(raw.settings) ? raw.settings : undefined;
+  const settingsRecord = isRecord(raw.settings) ? raw.settings : undefined;
+  // Локальная модель предсказуемо кладёт категорию на верхний уровень черновика вместо
+  // settings.group (та же болезнь, что у profile-field-create, подтверждена live-трассой) —
+  // перекладываем, а не теряем: ключ всё равно валидируется против справочника после стадии.
+  const topLevelGroup =
+    typeof raw.group === 'string' && raw.group.trim().length > 0 ? raw.group.trim() : undefined;
+  const settings =
+    topLevelGroup !== undefined && settingsRecord?.group === undefined
+      ? { ...(settingsRecord ?? {}), group: topLevelGroup }
+      : settingsRecord;
 
   return {
     ...(kindId === undefined ? {} : { kindId }),
@@ -186,4 +226,20 @@ function sanitizeEnumValue(value: unknown, allowedValues: readonly string[]): st
   const normalized = value.trim();
 
   return allowedValues.includes(normalized) ? normalized : undefined;
+}
+
+/** Убирает settings.group из черновика (галлюцинированный ключ категории / не-character шаблон) —
+ * остаток settings (options/separator/min/max/step/unit) сохраняется как есть. */
+function omitGroupSetting(
+  settings: CopilotAttributeTemplateCreateDraft['settings'],
+): CopilotAttributeTemplateCreateDraft['settings'] {
+  if (settings === undefined) {
+    return settings;
+  }
+
+  const rest = { ...settings };
+
+  delete rest.group;
+
+  return rest;
 }

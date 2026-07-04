@@ -38,10 +38,14 @@ function snapshot(): CopilotProjectSnapshot {
 }
 
 function createRepositories(
-  input: { readonly existingTemplates?: readonly { readonly key: string; readonly label: string; readonly field_type: string; readonly value_format: string; readonly is_nsfw: boolean }[] } = {},
+  input: {
+    readonly existingTemplates?: readonly { readonly key: string; readonly label: string; readonly field_type: string; readonly value_format: string; readonly is_nsfw: boolean }[];
+    readonly libraryGroups?: readonly { readonly key: string; readonly label: string }[];
+  } = {},
 ): Repositories {
   return {
     storyAttributeLibrary: { listTemplates: vi.fn(async () => input.existingTemplates ?? []) },
+    storyAttributeLibraryGroups: { listGroups: vi.fn(async () => input.libraryGroups ?? []) },
   } as unknown as Repositories;
 }
 
@@ -114,6 +118,98 @@ describe('runAttributeTemplateCreateOperation', () => {
       { messages: readonly { content: string }[] },
     ];
     expect(callInput.messages[0]?.content).toContain('combat_style');
+  });
+
+  it('mentions the library category catalog in the prompt when it is non-empty', async () => {
+    const adapter = adapterReturning(JSON.stringify({ key: 'gear', label: 'Снаряжение' }));
+    const repositories = createRepositories({
+      libraryGroups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    await runAttributeTemplateCreateOperation(createContext({ adapter, repositories }));
+
+    const [callInput] = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      { messages: readonly { content: string }[] },
+    ];
+    expect(callInput.messages[0]?.content).toContain('appearance — Облик');
+    expect(callInput.messages[0]?.content).toContain('settings.group');
+  });
+
+  it('omits the category block from the prompt when the catalog is empty', async () => {
+    const adapter = adapterReturning(JSON.stringify({ key: 'gear', label: 'Снаряжение' }));
+
+    await runAttributeTemplateCreateOperation(createContext({ adapter }));
+
+    const [callInput] = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      { messages: readonly { content: string }[] },
+    ];
+    expect(callInput.messages[0]?.content).not.toContain('settings.group');
+  });
+
+  it('keeps a valid category key and drops a hallucinated one', async () => {
+    const repositories = createRepositories({
+      libraryGroups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const okAdapter = adapterReturning(
+      JSON.stringify({ key: 'gear', label: 'Снаряжение', settings: { group: 'appearance' } }),
+    );
+    const okResult = await runAttributeTemplateCreateOperation(
+      createContext({ adapter: okAdapter, repositories }),
+    );
+    expect((okResult.payload as { template: { settings: Record<string, unknown> } }).template.settings.group).toBe('appearance');
+
+    const badAdapter = adapterReturning(
+      JSON.stringify({
+        key: 'gear2',
+        label: 'Снаряжение 2',
+        settings: { separator: '; ', group: 'not_a_real_category' },
+      }),
+    );
+    const badResult = await runAttributeTemplateCreateOperation(
+      createContext({ adapter: badAdapter, repositories: createRepositories({
+        libraryGroups: [{ key: 'appearance', label: 'Облик' }],
+      }) }),
+    );
+    // separator '.trim()'-ится draft-схемой — здесь важно только то, что group вычищен.
+    expect((badResult.payload as { template: { settings: Record<string, unknown> } }).template.settings).toEqual({ separator: ';' });
+  });
+
+  // Та же болезнь локалки, что у profile-field-create (live-трасса): категория на верхнем уровне
+  // черновика вместо settings.group — санитайзер перекладывает.
+  it('lifts a top-level group into settings.group (local-model misplacement)', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ key: 'gear', label: 'Снаряжение', group: 'appearance' }),
+    );
+    const repositories = createRepositories({
+      libraryGroups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const result = await runAttributeTemplateCreateOperation(
+      createContext({ adapter, repositories }),
+    );
+
+    expect((result.payload as { template: { settings: Record<string, unknown> } }).template.settings.group).toBe('appearance');
+  });
+
+  it('drops the category for a non-character template (catalog is character-only)', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        kindId: 'location',
+        key: 'ambience',
+        label: 'Атмосфера',
+        settings: { group: 'appearance' },
+      }),
+    );
+    const repositories = createRepositories({
+      libraryGroups: [{ key: 'appearance', label: 'Облик' }],
+    });
+
+    const result = await runAttributeTemplateCreateOperation(
+      createContext({ adapter, repositories }),
+    );
+
+    expect((result.payload as { template: { settings: Record<string, unknown> } }).template.settings.group).toBeUndefined();
   });
 
   it('drops an invalid enum fieldType but keeps the rest of the draft', async () => {

@@ -324,6 +324,30 @@
   gap: 6px;
 }
 
+.pickerList {
+  display: grid;
+  gap: 8px;
+}
+
+.pickerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+  background: color-mix(in srgb, var(--color-app-bg) 74%, transparent);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickerRow:hover {
+  border-color: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-accent-muted) 30%, var(--color-app-bg));
+}
+
 .composer {
   padding: 10px 16px 16px;
 }
