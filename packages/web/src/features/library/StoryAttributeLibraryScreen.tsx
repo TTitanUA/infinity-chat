@@ -12,6 +12,8 @@ import {
   sortLibraryTemplates,
   type StoryAttributeLibraryTemplate,
 } from './story-attribute-library-screen-model';
+import type { StoryAttributeLibraryGroup } from './story-attribute-library-groups-screen-model';
+import { LibraryNav } from './LibraryNav';
 import styles from './StoryAttributeLibraryScreen.module.css';
 
 type LoadStatus = 'loading' | 'loaded' | 'error';
@@ -20,14 +22,17 @@ export type StoryAttributeLibraryScreenProps = {
   readonly onBack?: (() => void) | undefined;
   readonly onCreate: () => void;
   readonly onEdit: (templateId: string) => void;
+  readonly onOpenGroups: () => void;
 };
 
 export function StoryAttributeLibraryScreen({
   onBack,
   onCreate,
   onEdit,
+  onOpenGroups,
 }: StoryAttributeLibraryScreenProps): JSX.Element {
   const [templates, setTemplates] = useState<readonly StoryAttributeLibraryTemplate[]>([]);
+  const [groups, setGroups] = useState<readonly StoryAttributeLibraryGroup[]>([]);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState('');
@@ -41,13 +46,17 @@ export function StoryAttributeLibraryScreen({
       setLoadStatus('loading');
 
       try {
-        const loaded = await window.infinity.storyLibrary.listTemplates({
-          kindId: LIBRARY_TEMPLATE_KIND,
-          includeNsfw: true,
-        });
+        const [loadedTemplates, loadedGroups] = await Promise.all([
+          window.infinity.storyLibrary.listTemplates({
+            kindId: LIBRARY_TEMPLATE_KIND,
+            includeNsfw: true,
+          }),
+          window.infinity.storyLibrary.listGroups({ kindId: LIBRARY_TEMPLATE_KIND }),
+        ]);
 
         if (!cancelled) {
-          setTemplates(loaded);
+          setTemplates(loadedTemplates);
+          setGroups(loadedGroups);
           setLoadStatus('loaded');
         }
       } catch {
@@ -99,6 +108,8 @@ export function StoryAttributeLibraryScreen({
           </Button>
         </header>
 
+        <LibraryNav active="attributes" onSelectAttributes={() => {}} onSelectGroups={onOpenGroups} />
+
         <p className={styles.intro}>
           Готовые шаблоны атрибутов персонажей. Их можно добавить в любой проект на экране полей
           профиля. Шаблоны с меткой 18+ скрыты в обычных проектах и доступны только во взрослых.
@@ -147,9 +158,9 @@ export function StoryAttributeLibraryScreen({
               <p className={styles.cardMeta}>
                 <code>{template.key}</code> · {describeFieldType(template.fieldType)} ·{' '}
                 {describeProfileFieldValueFormat(template.valueFormat)}
-                {describeLibraryFieldGroup(template) === null
+                {describeLibraryFieldGroup(template, groups) === null
                   ? null
-                  : ` · ${describeLibraryFieldGroup(template)}`}
+                  : ` · ${describeLibraryFieldGroup(template, groups)}`}
               </p>
               {template.description.length > 0 ? (
                 <p className={styles.cardDescription}>{template.description}</p>

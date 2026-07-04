@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  applyLibraryTemplateGroupResolution,
   buildDeleteGroupConfirmText,
   buildFieldGroupOptions,
   buildProfileFieldSettings,
@@ -21,6 +22,8 @@ import {
   normalizeProfileFieldsKindId,
   PROFILE_FIELD_GROUP_NEW_VALUE,
   PROFILE_FIELD_GROUP_NONE_VALUE,
+  resolveLibraryTemplateGroupOnPick,
+  resolvePendingLibraryGroupTransferLabel,
   sortProfileFieldGroups,
   sortProfileFields,
   validateNewProfileFieldForm,
@@ -379,6 +382,157 @@ describe('story profile fields screen model', () => {
     expect(describeDefaultVisibility('private')).toBe('Приватная');
     expect(getProfileFieldsErrorMessage(new Error('Нет доступа.'))).toBe('Нет доступа.');
     expect(getProfileFieldsErrorMessage('plain failure')).toBe('Не удалось обновить поле профиля.');
+  });
+
+  // Перенос категории при добавлении шаблона в проект (ТЗ п.7): шаблон несёт ГЛОБАЛЬНЫЙ groupKey,
+  // которого обычно нет в проектном справочнике — resolveLibraryTemplateGroupOnPick решает, что с
+  // ним делать ДО того, как пользователь увидит форму.
+  describe('resolveLibraryTemplateGroupOnPick', () => {
+    const projectGroups = [
+      { key: 'appearance', label: 'Облик' },
+      { key: 'g_project_custom', label: 'Инвентарь' },
+    ];
+    const globalGroups = [
+      { key: 'appearance', label: 'Облик' },
+      { key: 'g_lib_custom', label: 'Инвентарь' },
+      { key: 'g_lib_unmatched', label: 'Магия' },
+    ];
+
+    it('leaves the key as-is when it is already valid for the project (including "none")', () => {
+      expect(
+        resolveLibraryTemplateGroupOnPick({
+          templateGroupKey: 'appearance',
+          projectGroups,
+          globalGroups,
+        }),
+      ).toEqual({ kind: 'asIs', groupKey: 'appearance' });
+      expect(
+        resolveLibraryTemplateGroupOnPick({
+          templateGroupKey: PROFILE_FIELD_GROUP_NONE_VALUE,
+          projectGroups,
+          globalGroups,
+        }),
+      ).toEqual({ kind: 'asIs', groupKey: PROFILE_FIELD_GROUP_NONE_VALUE });
+    });
+
+    it('matches an unknown global key to an existing project group by label (case/locale-insensitive)', () => {
+      expect(
+        resolveLibraryTemplateGroupOnPick({
+          templateGroupKey: 'g_lib_custom',
+          projectGroups,
+          globalGroups,
+        }),
+      ).toEqual({ kind: 'matchedProjectGroup', groupKey: 'g_project_custom' });
+    });
+
+    it('flags a pending transfer when the global label has no project match', () => {
+      expect(
+        resolveLibraryTemplateGroupOnPick({
+          templateGroupKey: 'g_lib_unmatched',
+          projectGroups,
+          globalGroups,
+        }),
+      ).toEqual({ kind: 'pendingTransfer', groupKey: 'g_lib_unmatched', label: 'Магия' });
+    });
+
+    it('degrades to as-is when the global catalog is unavailable (null) or the key is unknown to it', () => {
+      expect(
+        resolveLibraryTemplateGroupOnPick({
+          templateGroupKey: 'g_legacy_key',
+          projectGroups,
+          globalGroups: null,
+        }),
+      ).toEqual({ kind: 'asIs', groupKey: 'g_legacy_key' });
+      expect(
+        resolveLibraryTemplateGroupOnPick({
+          templateGroupKey: 'g_legacy_key',
+          projectGroups,
+          globalGroups,
+        }),
+      ).toEqual({ kind: 'asIs', groupKey: 'g_legacy_key' });
+    });
+  });
+
+  describe('applyLibraryTemplateGroupResolution', () => {
+    it('substitutes the matched project key and clears any stale newGroupLabel', () => {
+      const form = { ...createEmptyProfileFieldForm(), group: 'g_lib_custom', newGroupLabel: 'stale' };
+
+      expect(
+        applyLibraryTemplateGroupResolution(form, {
+          kind: 'matchedProjectGroup',
+          groupKey: 'g_project_custom',
+        }),
+      ).toMatchObject({ group: 'g_project_custom', newGroupLabel: '' });
+    });
+
+    it('keeps the global key and stashes the label for a pending transfer', () => {
+      const form = { ...createEmptyProfileFieldForm(), group: PROFILE_FIELD_GROUP_NONE_VALUE };
+
+      expect(
+        applyLibraryTemplateGroupResolution(form, {
+          kind: 'pendingTransfer',
+          groupKey: 'g_lib_unmatched',
+          label: 'Магия',
+        }),
+      ).toMatchObject({ group: 'g_lib_unmatched', newGroupLabel: 'Магия' });
+    });
+
+    it('leaves the form untouched for asIs', () => {
+      const form = { ...createEmptyProfileFieldForm(), group: 'g_legacy_key' };
+
+      expect(applyLibraryTemplateGroupResolution(form, { kind: 'asIs', groupKey: 'g_legacy_key' })).toBe(
+        form,
+      );
+    });
+  });
+
+  describe('resolvePendingLibraryGroupTransferLabel', () => {
+    const projectGroups = [{ key: 'appearance', label: 'Облик' }];
+
+    it('returns the stashed label for an unresolved non-project key with a known label', () => {
+      const form = {
+        ...createEmptyProfileFieldForm(),
+        group: 'g_lib_unmatched',
+        newGroupLabel: 'Магия',
+      };
+
+      expect(resolvePendingLibraryGroupTransferLabel(form, projectGroups)).toBe('Магия');
+    });
+
+    it('returns null once the key is already a known project group', () => {
+      const form = {
+        ...createEmptyProfileFieldForm(),
+        group: 'appearance',
+        newGroupLabel: 'Магия',
+      };
+
+      expect(resolvePendingLibraryGroupTransferLabel(form, projectGroups)).toBeNull();
+    });
+
+    it('returns null for "none", for the explicit "__new__" sentinel, and for an empty label', () => {
+      expect(
+        resolvePendingLibraryGroupTransferLabel(
+          { ...createEmptyProfileFieldForm(), group: PROFILE_FIELD_GROUP_NONE_VALUE },
+          projectGroups,
+        ),
+      ).toBeNull();
+      expect(
+        resolvePendingLibraryGroupTransferLabel(
+          {
+            ...createEmptyProfileFieldForm(),
+            group: PROFILE_FIELD_GROUP_NEW_VALUE,
+            newGroupLabel: 'Новая',
+          },
+          projectGroups,
+        ),
+      ).toBeNull();
+      expect(
+        resolvePendingLibraryGroupTransferLabel(
+          { ...createEmptyProfileFieldForm(), group: 'g_lib_unmatched', newGroupLabel: '  ' },
+          projectGroups,
+        ),
+      ).toBeNull();
+    });
   });
 });
 

@@ -1,7 +1,9 @@
+import { createId, nowIso } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories';
 import type {
   JsonValue as DatabaseJsonValue,
+  StoryAttributeLibraryGroupRow,
   StoryAttributeLibraryRow,
   StoryEntityKindRow,
   StoryEntityProfileFieldRow,
@@ -125,8 +127,41 @@ export function mapStoryAttributeLibraryTemplate(
   };
 }
 
+export function mapStoryAttributeLibraryGroup(
+  row: StoryAttributeLibraryGroupRow,
+): IpcResponse<'storyLibrary:listGroups'>[number] {
+  return {
+    id: row.id,
+    kindId: storyEntityKindIdSchema.parse(row.kind_id),
+    key: row.key,
+    label: row.label,
+    sortOrder: row.sort_order,
+    isSystem: row.is_system,
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
 export function toStoryCodexDatabaseJsonValue(value: JsonValue): DatabaseJsonValue {
   return JSON.parse(JSON.stringify(value)) as DatabaseJsonValue;
+}
+
+/**
+ * Ключ новой пользовательской категории (проектной или глобальной библиотечной — общий хелпер для
+ * story-codex-service.createProfileFieldGroup и story-attribute-library-service.createGroup):
+ * `g_` + normalized createId() (UUID). createId() у нас всегда даёт lowercase hex + дефисы, но
+ * нормализация написана defensively (не завязана на текущую реализацию createId) — под серверный
+ * regex ключа группы (`^[a-z][a-z0-9_]*$`): lowercase, любой символ вне [a-z0-9_] заменяется на '_',
+ * пустой остаток (гипотетический вырожденный случай) — фолбэк на timestamp, чтобы key никогда не
+ * был пустой строкой.
+ */
+export function createStoryProfileFieldGroupKey(): string {
+  const normalized = createId()
+    .toLocaleLowerCase('en-US')
+    .replaceAll(/[^a-z0-9_]/gu, '_');
+  const body = normalized.length > 0 ? normalized : String(Date.parse(nowIso()));
+
+  return `g_${body}`;
 }
 
 export function mapStoryCodexEvent(

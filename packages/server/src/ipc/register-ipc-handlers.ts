@@ -526,6 +526,36 @@ export function createHandlers(
           ipcContracts['storyLibrary:assist'].input.parse(payload),
         ),
       ),
+    'storyLibrary:listGroups': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.listGroups(
+          ipcContracts['storyLibrary:listGroups'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:createGroup': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.createGroup(
+          ipcContracts['storyLibrary:createGroup'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:renameGroup': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.renameGroup(
+          ipcContracts['storyLibrary:renameGroup'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:deleteGroup': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.deleteGroup(
+          ipcContracts['storyLibrary:deleteGroup'].input.parse(payload),
+        ),
+      ),
+    'storyLibrary:reorderGroups': async (payload) =>
+      ok(
+        await services.storyAttributeLibrary.reorderGroups(
+          ipcContracts['storyLibrary:reorderGroups'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listEvents': async (payload) =>
       ok(
         await services.storyCodex.listEvents(

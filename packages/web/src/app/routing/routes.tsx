@@ -27,6 +27,7 @@ import {
 } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
+import { StoryAttributeLibraryGroupsScreen } from '@features/library/StoryAttributeLibraryGroupsScreen';
 import { StoryAttributeLibraryScreen } from '@features/library/StoryAttributeLibraryScreen';
 import { StoryAttributeLibraryTemplateScreen } from '@features/library/StoryAttributeLibraryTemplateScreen';
 import { StoryMemoryScreen } from '@features/memory/StoryMemoryScreen';
@@ -208,6 +209,12 @@ const libraryRoute = createRoute({
   component: LibraryRouteScreen,
 });
 
+const libraryGroupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library/groups',
+  component: LibraryGroupsRouteScreen,
+});
+
 const libraryTemplateCreateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/library/create',
@@ -293,9 +300,28 @@ function LibraryRouteScreen(): JSX.Element {
     void navigate({ to: libraryTemplateEditPath(templateId) });
   }
 
+  function handleOpenGroups(): void {
+    void navigate({ to: routePaths.libraryGroups });
+  }
+
   return (
-    <StoryAttributeLibraryScreen onBack={handleBack} onCreate={handleCreate} onEdit={handleEdit} />
+    <StoryAttributeLibraryScreen
+      onBack={handleBack}
+      onCreate={handleCreate}
+      onEdit={handleEdit}
+      onOpenGroups={handleOpenGroups}
+    />
   );
+}
+
+function LibraryGroupsRouteScreen(): JSX.Element {
+  const navigate = useNavigate();
+
+  function handleOpenAttributes(): void {
+    void navigate({ to: routePaths.library });
+  }
+
+  return <StoryAttributeLibraryGroupsScreen onOpenAttributes={handleOpenAttributes} />;
 }
 
 function LibraryTemplateCreateRouteScreen(): JSX.Element {
@@ -808,6 +834,7 @@ export const routeTree = rootRoute.addChildren([
   projectSessionCompletionReviewRoute,
   settingsRoute,
   libraryRoute,
+  libraryGroupsRoute,
   libraryTemplateCreateRoute,
   libraryTemplateEditRoute,
 ]);

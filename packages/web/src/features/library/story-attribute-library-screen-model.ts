@@ -1,8 +1,5 @@
 import type { IpcResponse } from '@shared/ipc';
-import {
-  getStoryProfileFieldGroupKey,
-  STORY_DEFAULT_FIELD_GROUP_SEEDS,
-} from '@shared/story-profile-field-groups';
+import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 import {
   buildFieldGroupOptions,
   buildProfileFieldSettings,
@@ -11,6 +8,7 @@ import {
   PROFILE_FIELD_GROUP_NEW_VALUE,
   validateNewProfileFieldForm,
   type NewProfileFieldForm,
+  type ProfileFieldGroupOptionSource,
   type StoryProfileField,
 } from '@features/story/story-profile-fields-screen-model';
 
@@ -28,40 +26,44 @@ export type LibraryTemplateForm = NewProfileFieldForm & {
 export const LIBRARY_TEMPLATE_KIND = 'character';
 
 /**
- * Опции категории для library-редактора: библиотека глобальная (не привязана к проекту), поэтому
- * не может читать справочник категорий конкретного проекта — использует ДЕФОЛТ-СИДЫ character
- * (то, с чем стартует любой новый Story-проект). Кастомные категории пользователя остаются
- * проектными и здесь не видны — тот же компромисс, с которым уже живёт `libraryTemplateToProfileFieldForm`
- * (шаблон переносит group как строку, доверяя, что она что-то значит в целевом проекте).
+ * Опции категории для library-редактора: из ГЛОБАЛЬНОГО справочника категорий библиотеки
+ * (storyLibrary:listGroups, таблица story_attribute_library_groups, миграция 0041) — вызывающая
+ * сторона грузит справочник и передаёт сюда (экран не тянет канал самостоятельно, чтобы оставаться
+ * чистой функцией). Кастомные категории пользователя, созданные на экране «Категории», видны
+ * наравне с системными — в отличие от прежней версии на дефолт-сидах, справочник теперь данные.
  */
-export function getLibraryFieldGroupOptions(): readonly {
+export function getLibraryFieldGroupOptions(
+  groups: readonly ProfileFieldGroupOptionSource[],
+): readonly {
   readonly label: string;
   readonly value: string;
 }[] {
-  // «+ Новая категория…» здесь недоступна: категории создаются В ПРОЕКТЕ (createProfileFieldGroup
-  // требует projectId), а библиотека глобальная — шаблону можно назначить только дефолтную.
-  return buildFieldGroupOptions(STORY_DEFAULT_FIELD_GROUP_SEEDS[LIBRARY_TEMPLATE_KIND]).filter(
+  // «+ Новая категория…» здесь недоступна: категории создаются на своём экране («Категории»), а не
+  // инлайн из формы шаблона — тот же компромисс, что и раньше, просто источник опций теперь данные.
+  return buildFieldGroupOptions(groups).filter(
     (option) => option.value !== PROFILE_FIELD_GROUP_NEW_VALUE,
   );
 }
 
 /**
- * Лейбл категории шаблона для меты в списке библиотеки: settings.group → название дефолт-сида
- * character. Неизвестный ключ (легаси/рукописный) показываем как есть — честнее, чем прятать;
- * отсутствие категории → null (мета не выводится).
+ * Лейбл категории шаблона для меты в списке библиотеки: settings.group → название категории из
+ * ЗАГРУЖЕННОГО глобального справочника. Неизвестный ключ (легаси/рукописный, отсутствующий в
+ * справочнике) показываем как есть — честнее, чем прятать; отсутствие категории → null (мета не
+ * выводится).
  */
-export function describeLibraryFieldGroup(template: StoryAttributeLibraryTemplate): string | null {
+export function describeLibraryFieldGroup(
+  template: StoryAttributeLibraryTemplate,
+  groups: readonly ProfileFieldGroupOptionSource[],
+): string | null {
   const groupKey = getStoryProfileFieldGroupKey(template.settings);
 
   if (groupKey === null) {
     return null;
   }
 
-  const seed = STORY_DEFAULT_FIELD_GROUP_SEEDS[LIBRARY_TEMPLATE_KIND].find(
-    (candidate) => candidate.key === groupKey,
-  );
+  const knownGroup = groups.find((candidate) => candidate.key === groupKey);
 
-  return seed?.label ?? groupKey;
+  return knownGroup?.label ?? groupKey;
 }
 
 export function createEmptyLibraryTemplateForm(): LibraryTemplateForm {

@@ -351,6 +351,21 @@ export type StoryAttributeLibraryBridge = {
   readonly assist: (
     input: IpcRequest<'storyLibrary:assist'>,
   ) => Promise<IpcResponse<'storyLibrary:assist'>>;
+  readonly listGroups: (
+    input: IpcRequest<'storyLibrary:listGroups'>,
+  ) => Promise<IpcResponse<'storyLibrary:listGroups'>>;
+  readonly createGroup: (
+    input: IpcRequest<'storyLibrary:createGroup'>,
+  ) => Promise<IpcResponse<'storyLibrary:createGroup'>>;
+  readonly renameGroup: (
+    input: IpcRequest<'storyLibrary:renameGroup'>,
+  ) => Promise<IpcResponse<'storyLibrary:renameGroup'>>;
+  readonly deleteGroup: (
+    input: IpcRequest<'storyLibrary:deleteGroup'>,
+  ) => Promise<IpcResponse<'storyLibrary:deleteGroup'>>;
+  readonly reorderGroups: (
+    input: IpcRequest<'storyLibrary:reorderGroups'>,
+  ) => Promise<IpcResponse<'storyLibrary:reorderGroups'>>;
 };
 
 export type MessagesBridge = {

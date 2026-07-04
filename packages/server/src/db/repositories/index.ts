@@ -11,6 +11,7 @@ import { createProjectAiChatSettingsRepository } from './project-ai-chat-setting
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
 import { createStoryAttributeLibraryRepository } from './story-attribute-library';
+import { createStoryAttributeLibraryGroupsRepository } from './story-attribute-library-groups';
 import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryCodexRepository } from './story-codex';
 import { createStoryCompletionRepository } from './story-completion';
@@ -39,6 +40,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
     storyAttributeLibrary: createStoryAttributeLibraryRepository(db),
+    storyAttributeLibraryGroups: createStoryAttributeLibraryGroupsRepository(db),
     storyCharacterAgents: createStoryCharacterAgentsRepository(db),
     storyCodex: createStoryCodexRepository(db),
     storyCompletion: createStoryCompletionRepository(db),
@@ -69,6 +71,17 @@ export type {
   StoryAttributeLibraryRepository,
   StoryAttributeLibraryUpdateInput,
 } from './story-attribute-library';
+export type {
+  ClearStoryAttributeLibraryGroupReferencesInput,
+  CreateStoryAttributeLibraryGroupInput,
+  DeleteStoryAttributeLibraryGroupInput,
+  DeleteStoryAttributeLibraryGroupResult,
+  GetStoryAttributeLibraryGroupInput,
+  ListStoryAttributeLibraryGroupsInput,
+  SetStoryAttributeLibraryGroupOrderInput,
+  StoryAttributeLibraryGroupsRepository,
+  UpdateStoryAttributeLibraryGroupLabelInput,
+} from './story-attribute-library-groups';
 export type {
   FilesRepository,
   RegisterFileInput,

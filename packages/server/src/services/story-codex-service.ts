@@ -1,5 +1,4 @@
 import type { Repositories, StoryCodexEventWithLinks } from '@main/db/repositories';
-import { createId, nowIso } from '@main/db/ids';
 import type { StoryEntityRow, StorySubjectiveStateRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { storySubjectiveValueSchema, type StorySubjectiveValue } from '@shared/story-subjective';
@@ -15,6 +14,7 @@ import {
 } from '@main/story/story-authored-perspective';
 import type { StoryProfileFieldGenderScope } from '@shared/story-profile-fields';
 import {
+  createStoryProfileFieldGroupKey,
   mapStoryCodexEntity,
   mapStoryCodexEntityKind,
   mapStoryCodexEvent,
@@ -869,22 +869,6 @@ async function requireStoryProject(repositories: Repositories, projectId: string
   if (project.type !== 'interactive-story') {
     throw new RangeError('Проект не является интерактивной историей.');
   }
-}
-
-/**
- * Ключ новой пользовательской категории: `g_` + normalized createId() (UUID). createId() у нас
- * всегда даёт lowercase hex + дефисы, но нормализация написана defensively (не завязана на текущую
- * реализацию createId) — под серверный regex ключа группы (`^[a-z][a-z0-9_]*$`): lowercase, любой
- * символ вне [a-z0-9_] заменяется на '_', пустой остаток (гипотетический вырожденный случай) —
- * фолбэк на timestamp, чтобы key никогда не был пустой строкой.
- */
-function createStoryProfileFieldGroupKey(): string {
-  const normalized = createId()
-    .toLocaleLowerCase('en-US')
-    .replaceAll(/[^a-z0-9_]/gu, '_');
-  const body = normalized.length > 0 ? normalized : String(Date.parse(nowIso()));
-
-  return `g_${body}`;
 }
 
 function requireCharacterProfileFieldGenderScope(

@@ -482,6 +482,7 @@ type ServicesMock = Omit<
     listCharacterAgents: ListStoryCharacterAgentsMock;
     updateCharacterAgent: UpdateStoryCharacterAgentMock;
   };
+  storyAttributeLibrary: BackendServices['storyAttributeLibrary'];
   storyCodex: BackendServices['storyCodex'];
   storyRuntime: {
     approveSubjectiveProposal: ApproveStorySubjectiveProposalMock;
@@ -1754,6 +1755,87 @@ describe('registerIpcHandlers', () => {
     );
     expect(services.storyCodex.deleteEntityPerspective).toHaveBeenCalledWith(
       deletePerspectivePayload,
+    );
+  });
+
+  // Слепая зона (ТЗ библиотечных категорий): storyLibrary:* каналы вообще не были покрыты этим
+  // файлом раньше (createServicesMock не мокал storyAttributeLibrary) — этот тест закрывает
+  // маршрутизацию 5 НОВЫХ каналов storyLibrary:*Groups (симметрично storyCodex:*ProfileFieldGroup*
+  // выше). Существующие 5 storyLibrary:*Template*/assist каналов сознательно не в скоупе этого ТЗ.
+  it('routes story attribute library group requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const listGroupsPayload = {
+      kindId: 'character',
+    } satisfies IpcRequest<'storyLibrary:listGroups'>;
+    const createGroupPayload = {
+      kindId: 'character',
+      label: 'Снаряжение',
+    } satisfies IpcRequest<'storyLibrary:createGroup'>;
+    const renameGroupPayload = {
+      groupId: 'library-group-gear',
+      label: 'Инвентарь',
+    } satisfies IpcRequest<'storyLibrary:renameGroup'>;
+    const deleteGroupPayload = {
+      groupId: 'library-group-gear',
+    } satisfies IpcRequest<'storyLibrary:deleteGroup'>;
+    const reorderGroupsPayload = {
+      kindId: 'character',
+      orderedGroupIds: ['library-group-gear', 'library-group-appearance'],
+    } satisfies IpcRequest<'storyLibrary:reorderGroups'>;
+
+    const listGroupsEnvelope = await mock.handlers.get('storyLibrary:listGroups')?.(
+      {},
+      listGroupsPayload,
+    );
+    const createGroupEnvelope = await mock.handlers.get('storyLibrary:createGroup')?.(
+      {},
+      createGroupPayload,
+    );
+    const renameGroupEnvelope = await mock.handlers.get('storyLibrary:renameGroup')?.(
+      {},
+      renameGroupPayload,
+    );
+    const deleteGroupEnvelope = await mock.handlers.get('storyLibrary:deleteGroup')?.(
+      {},
+      deleteGroupPayload,
+    );
+    const reorderGroupsEnvelope = await mock.handlers.get('storyLibrary:reorderGroups')?.(
+      {},
+      reorderGroupsPayload,
+    );
+
+    expect(listGroupsEnvelope).toMatchObject({
+      ok: true,
+      data: [expect.objectContaining({ key: 'appearance', isSystem: true })],
+    });
+    expect(createGroupEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ key: 'g_gear', label: 'Снаряжение', isSystem: false }),
+    });
+    expect(renameGroupEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'library-group-gear', label: 'Инвентарь' }),
+    });
+    expect(deleteGroupEnvelope).toMatchObject({
+      ok: true,
+      data: { id: 'library-group-gear', movedTemplateCount: 3 },
+    });
+    expect(reorderGroupsEnvelope).toMatchObject({
+      ok: true,
+      data: [
+        expect.objectContaining({ id: 'library-group-gear', sortOrder: 10 }),
+        expect.objectContaining({ id: 'library-group-appearance', sortOrder: 20 }),
+      ],
+    });
+    expect(services.storyAttributeLibrary.listGroups).toHaveBeenCalledWith(listGroupsPayload);
+    expect(services.storyAttributeLibrary.createGroup).toHaveBeenCalledWith(createGroupPayload);
+    expect(services.storyAttributeLibrary.renameGroup).toHaveBeenCalledWith(renameGroupPayload);
+    expect(services.storyAttributeLibrary.deleteGroup).toHaveBeenCalledWith(deleteGroupPayload);
+    expect(services.storyAttributeLibrary.reorderGroups).toHaveBeenCalledWith(
+      reorderGroupsPayload,
     );
   });
 
@@ -4195,6 +4277,104 @@ function createServicesMock(): ServicesMock {
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
       }),
+    },
+    storyAttributeLibrary: {
+      listTemplates: vi.fn().mockResolvedValue([]),
+      createTemplate: vi.fn().mockResolvedValue({
+        id: 'template-fighting-style',
+        kindId: 'character',
+        key: 'fighting_style',
+        label: 'Боевой стиль',
+        description: '',
+        fieldType: 'tag_list',
+        valueFormat: 'compact_tags',
+        genderScope: 'all',
+        defaultVisibility: 'private',
+        includeInContext: true,
+        isRequired: false,
+        isNsfw: false,
+        promptHint: '',
+        settings: {},
+        sortOrder: 100,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      updateTemplate: vi.fn().mockResolvedValue({
+        id: 'template-fighting-style',
+        kindId: 'character',
+        key: 'fighting_style',
+        label: 'Боевой стиль',
+        description: '',
+        fieldType: 'tag_list',
+        valueFormat: 'compact_tags',
+        genderScope: 'all',
+        defaultVisibility: 'private',
+        includeInContext: true,
+        isRequired: false,
+        isNsfw: false,
+        promptHint: '',
+        settings: {},
+        sortOrder: 100,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      deleteTemplate: vi.fn().mockResolvedValue({ id: 'template-fighting-style' }),
+      assist: vi.fn().mockResolvedValue({ content: 'ответ ассистента' }),
+      listGroups: vi.fn().mockResolvedValue([
+        {
+          id: 'library-group-appearance',
+          kindId: 'character',
+          key: 'appearance',
+          label: 'Облик',
+          sortOrder: 10,
+          isSystem: true,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      ]),
+      createGroup: vi.fn().mockResolvedValue({
+        id: 'library-group-gear',
+        kindId: 'character',
+        key: 'g_gear',
+        label: 'Снаряжение',
+        sortOrder: 1000,
+        isSystem: false,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      renameGroup: vi.fn().mockResolvedValue({
+        id: 'library-group-gear',
+        kindId: 'character',
+        key: 'g_gear',
+        label: 'Инвентарь',
+        sortOrder: 1000,
+        isSystem: false,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      deleteGroup: vi.fn().mockResolvedValue({ id: 'library-group-gear', movedTemplateCount: 3 }),
+      reorderGroups: vi.fn().mockResolvedValue([
+        {
+          id: 'library-group-gear',
+          kindId: 'character',
+          key: 'g_gear',
+          label: 'Снаряжение',
+          sortOrder: 10,
+          isSystem: false,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        {
+          id: 'library-group-appearance',
+          kindId: 'character',
+          key: 'appearance',
+          label: 'Облик',
+          sortOrder: 20,
+          isSystem: true,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      ]),
     },
     storyCodex: {
       archiveEntity: vi.fn().mockResolvedValue({

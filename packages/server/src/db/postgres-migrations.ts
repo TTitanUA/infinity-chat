@@ -39,6 +39,7 @@ import copilotProposalsSql from '../../../../migrations/postgres/0037_copilot_pr
 import storyProfileFieldGroupsSql from '../../../../migrations/postgres/0038_story_profile_field_groups.sql?raw';
 import storyProfileFieldGroupsSystemSql from '../../../../migrations/postgres/0039_story_profile_field_groups_system.sql?raw';
 import storyRelationsServiceTypeCleanupSql from '../../../../migrations/postgres/0040_story_relations_service_type_cleanup.sql?raw';
+import storyAttributeLibraryGroupsSql from '../../../../migrations/postgres/0041_story_attribute_library_groups.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -240,5 +241,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0040_story_relations_service_type_cleanup',
     name: 'story relations: archive active relations whose relation_type is a service delta word (extractor bug cleanup)',
     sql: storyRelationsServiceTypeCleanupSql,
+  },
+  {
+    id: '0041_story_attribute_library_groups',
+    name: 'story attribute library groups: global category catalog for the attribute library (character seeds)',
+    sql: storyAttributeLibraryGroupsSql,
   },
 ];

@@ -81,8 +81,13 @@ describe('story attribute library screen model', () => {
     ).toBeNull();
   });
 
-  it('offers the character default categories without the "+ new category" entry', () => {
-    const options = getLibraryFieldGroupOptions();
+  it('offers the loaded global groups without the "+ new category" entry', () => {
+    const options = getLibraryFieldGroupOptions([
+      { key: 'appearance', label: 'Облик' },
+      { key: 'inner', label: 'Внутренний мир' },
+      { key: 'social', label: 'Связи и социальное' },
+      { key: 'notes', label: 'Заметки' },
+    ]);
 
     expect(options.map((option) => option.label)).toEqual([
       'Без категории (Прочее)',
@@ -91,19 +96,39 @@ describe('story attribute library screen model', () => {
       'Связи и социальное',
       'Заметки',
     ]);
-    // Библиотека глобальная: создать категорию можно только в проекте, поэтому «+ Новая
+    // Категории создаются на своём экране («Категории»), а не инлайн из формы шаблона — «+ Новая
     // категория…» из проектного селекта здесь отсутствует.
     expect(options.some((option) => option.label.startsWith('+'))).toBe(false);
   });
 
-  it('describes the template category by its default-seed label', () => {
+  it('offers a custom (non-seed) global group alongside the system ones', () => {
+    const options = getLibraryFieldGroupOptions([
+      { key: 'appearance', label: 'Облик' },
+      { key: 'g_custom_gear', label: 'Снаряжение' },
+    ]);
+
+    expect(options.map((option) => option.label)).toEqual([
+      'Без категории (Прочее)',
+      'Облик',
+      'Снаряжение',
+    ]);
+  });
+
+  it('describes the template category by the loaded global group label', () => {
+    const groups = [
+      { key: 'appearance', label: 'Облик' },
+      { key: 'inner', label: 'Внутренний мир' },
+    ];
+
     expect(
-      describeLibraryFieldGroup(template({ settings: { separator: '; ', group: 'inner' } })),
+      describeLibraryFieldGroup(template({ settings: { separator: '; ', group: 'inner' } }), groups),
     ).toBe('Внутренний мир');
-    expect(describeLibraryFieldGroup(template({ settings: { separator: '; ' } }))).toBeNull();
-    // Неизвестный (легаси/рукописный) ключ показываем как есть, а не прячем.
     expect(
-      describeLibraryFieldGroup(template({ settings: { group: 'g_custom_123' } })),
+      describeLibraryFieldGroup(template({ settings: { separator: '; ' } }), groups),
+    ).toBeNull();
+    // Неизвестный (легаси/рукописный, отсутствующий в справочнике) ключ показываем как есть.
+    expect(
+      describeLibraryFieldGroup(template({ settings: { group: 'g_custom_123' } }), groups),
     ).toBe('g_custom_123');
   });
 

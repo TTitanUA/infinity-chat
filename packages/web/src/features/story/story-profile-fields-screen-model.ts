@@ -5,9 +5,9 @@ import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups
 export type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 export type StoryProfileFieldGroup = IpcResponse<'storyCodex:listProfileFieldGroups'>[number];
 
-/** Категория как её видит форма редактора поля — узкий срез DTO справочника ИЛИ дефолт-сида
- * (library-редактор не имеет `projectId`, поэтому строит опции из STORY_DEFAULT_FIELD_GROUP_SEEDS,
- * не из данных проекта). */
+/** Категория как её видит форма редактора поля — узкий срез DTO справочника: проектного
+ * (StoryProfileFieldGroup) ИЛИ глобального библиотечного (StoryAttributeLibraryGroup из
+ * story-attribute-library-groups-screen-model.ts) — оба совместимы по форме {key, label}. */
 export type ProfileFieldGroupOptionSource = {
   readonly key: string;
   readonly label: string;
@@ -318,6 +318,110 @@ export function validateNewProfileFieldForm(form: NewProfileFieldForm): string |
   }
 
   return null;
+}
+
+/**
+ * Результат резолва категории шаблона библиотеки при выборе шаблона на StoryProfileFieldCreateScreen
+ * («Добавить из библиотеки»): шаблон несёт глобальный groupKey, которого обычно нет в проектном
+ * справочнике — нужно решить, что подставить в форму ДО того, как пользователь увидит селект.
+ *
+ * - 'matchedProjectGroup': глобальный label совпал (без учёта регистра/локали) с существующей
+ *   проектной категорией — подставляем её РЕАЛЬНЫЙ проектный key, перенос не нужен.
+ * - 'pendingTransfer': глобальный key неизвестен проекту, но его label известен (справочник
+ *   загрузился) — форма получает глобальный key как временное значение + запоминает label в
+ *   newGroupLabel, чтобы submitLibraryTemplateGroupTransfer мог создать категорию при сабмите.
+ * - 'asIs': глобальный справочник недоступен ИЛИ ключ в нём не найден — прежнее поведение (глобальный
+ *   key едет в форму как есть, поле упадёт в «Прочее», если key не совпадёт ни с чем в проекте).
+ */
+export type LibraryTemplateGroupResolution =
+  | { readonly kind: 'matchedProjectGroup'; readonly groupKey: string }
+  | { readonly kind: 'pendingTransfer'; readonly groupKey: string; readonly label: string }
+  | { readonly kind: 'asIs'; readonly groupKey: string };
+
+/**
+ * Чистый резолвер (см. LibraryTemplateGroupResolution) — вызывается один раз при выборе шаблона
+ * (handlePickLibraryTemplate), не при каждом рендере: сверяет groupKey шаблона с уже загруженным
+ * проектным справочником и (если нужно) с глобальным справочником библиотеки.
+ */
+export function resolveLibraryTemplateGroupOnPick(input: {
+  readonly templateGroupKey: string;
+  readonly projectGroups: readonly ProfileFieldGroupOptionSource[];
+  /** null = глобальный справочник не удалось загрузить (сетевая ошибка и т.п.) — деградируем на
+   * прежнее поведение, не блокируя выбор шаблона. */
+  readonly globalGroups: readonly ProfileFieldGroupOptionSource[] | null;
+}): LibraryTemplateGroupResolution {
+  const { templateGroupKey, projectGroups, globalGroups } = input;
+
+  if (
+    templateGroupKey === PROFILE_FIELD_GROUP_NONE_VALUE ||
+    projectGroups.some((group) => group.key === templateGroupKey)
+  ) {
+    // Уже валидный для проекта key (в т.ч. «без категории») — резолвить нечего.
+    return { kind: 'asIs', groupKey: templateGroupKey };
+  }
+
+  const globalLabel = globalGroups?.find((group) => group.key === templateGroupKey)?.label;
+
+  if (globalLabel === undefined) {
+    // Глобальный справочник недоступен ИЛИ шаблон ссылается на ключ, которого там уже нет —
+    // прежнее поведение (легаси/рукописный key едет как есть).
+    return { kind: 'asIs', groupKey: templateGroupKey };
+  }
+
+  const matchedProjectGroup = projectGroups.find(
+    (group) => group.label.toLocaleLowerCase('ru-RU') === globalLabel.toLocaleLowerCase('ru-RU'),
+  );
+
+  if (matchedProjectGroup !== undefined) {
+    return { kind: 'matchedProjectGroup', groupKey: matchedProjectGroup.key };
+  }
+
+  return { kind: 'pendingTransfer', groupKey: templateGroupKey, label: globalLabel };
+}
+
+/**
+ * Применяет LibraryTemplateGroupResolution к форме поля (после выбора шаблона из библиотеки):
+ * 'matchedProjectGroup' подставляет проектный key напрямую; 'pendingTransfer' подставляет
+ * глобальный key ВРЕМЕННО + запоминает label в newGroupLabel (submitLibraryTemplateGroupTransfer
+ * прочитает его при сабмите); 'asIs' не трогает форму (group уже проставлен
+ * libraryTemplateToProfileFieldForm).
+ */
+export function applyLibraryTemplateGroupResolution(
+  form: NewProfileFieldForm,
+  resolution: LibraryTemplateGroupResolution,
+): NewProfileFieldForm {
+  if (resolution.kind === 'matchedProjectGroup') {
+    return { ...form, group: resolution.groupKey, newGroupLabel: '' };
+  }
+
+  if (resolution.kind === 'pendingTransfer') {
+    return { ...form, group: resolution.groupKey, newGroupLabel: resolution.label };
+  }
+
+  return form;
+}
+
+/**
+ * Сабмит-хелпер (см. applyLibraryTemplateGroupResolution): распознаёт «непроектный key с известным
+ * label», который нужно перенести в проект ПЕРЕД сохранением поля — расширяет тот же путь, что и
+ * '__new__' ветка (создание категории по label, идемпотентное на сервере). Возвращает label для
+ * createProfileFieldGroup, если перенос нужен, иначе null (обычный '__new__'/существующий key —
+ * вызывающая сторона обрабатывает эти случаи сама).
+ */
+export function resolvePendingLibraryGroupTransferLabel(
+  form: NewProfileFieldForm,
+  projectGroups: readonly ProfileFieldGroupOptionSource[],
+): string | null {
+  if (
+    form.group === PROFILE_FIELD_GROUP_NONE_VALUE ||
+    form.group === PROFILE_FIELD_GROUP_NEW_VALUE ||
+    form.newGroupLabel.trim().length === 0 ||
+    projectGroups.some((group) => group.key === form.group)
+  ) {
+    return null;
+  }
+
+  return form.newGroupLabel.trim();
 }
 
 export function buildProfileFieldSettings(

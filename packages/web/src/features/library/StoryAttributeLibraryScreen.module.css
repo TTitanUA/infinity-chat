@@ -50,6 +50,35 @@
   font-weight: 600;
 }
 
+/* Навигация «Атрибуты | Категории» (LibraryNav) — два сегмента ведут на разные роуты (/library,
+   /library/groups); активный сегмент подсвечивается по текущему роуту (aria-selected), тот же
+   визуальный паттерн, что и role=tablist в SettingsSurface (.tabs/.tab), но inline-flex вместо
+   grid-на-4-колонки — здесь всего два раздела. */
+.nav {
+  display: inline-flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.navLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 8px 4px;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.navLink[aria-selected='true'] {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text);
+}
+
 .intro {
   margin: 0;
   color: var(--color-text-muted);

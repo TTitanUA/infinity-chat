@@ -3,6 +3,7 @@ export const routePaths = {
   healthStartup: '/health/startup',
   home: '/',
   library: '/library',
+  libraryGroups: '/library/groups',
   libraryTemplateCreate: '/library/create',
   newProject: '/projects/new',
   projects: '/projects',

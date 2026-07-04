@@ -5,6 +5,7 @@ import { Button, IconButton, StatusChip } from '@shared/ui';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryProfileFieldsScreen.module.css';
 import {
+  applyLibraryTemplateGroupResolution,
   buildFieldGroupOptions,
   buildProfileFieldSettings,
   createEmptyProfileFieldForm,
@@ -20,6 +21,8 @@ import {
   normalizeProfileFieldsKindId,
   PROFILE_FIELD_GROUP_NEW_VALUE,
   PROFILE_FIELD_GROUP_NONE_VALUE,
+  resolveLibraryTemplateGroupOnPick,
+  resolvePendingLibraryGroupTransferLabel,
   sortProfileFields,
   validateNewProfileFieldForm,
   type NewProfileFieldForm,
@@ -31,6 +34,7 @@ import {
   libraryTemplateToProfileFieldForm,
   type StoryAttributeLibraryTemplate,
 } from '@features/library/story-attribute-library-screen-model';
+import type { StoryAttributeLibraryGroup } from '@features/library/story-attribute-library-groups-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StoryProfileFieldUpdateInput = IpcRequest<'storyCodex:updateProfileField'>;
@@ -69,6 +73,12 @@ export function StoryProfileFieldCreateScreen({
   const [libraryTemplates, setLibraryTemplates] = useState<
     readonly StoryAttributeLibraryTemplate[]
   >([]);
+  // Глобальный справочник категорий библиотеки (для переноса категории при выборе шаблона —
+  // resolveLibraryTemplateGroupOnPick): null = ещё не загружен либо недоступен (деградация на
+  // прежнее поведение, см. ТЗ п.7 «если недоступен — прежнее поведение»).
+  const [libraryGroups, setLibraryGroups] = useState<readonly StoryAttributeLibraryGroup[] | null>(
+    null,
+  );
   const [isNewFieldKeyTouched, setIsNewFieldKeyTouched] = useState(false);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [newFieldForm, setNewFieldForm] = useState<NewProfileFieldForm>(() =>
@@ -196,6 +206,23 @@ export function StoryProfileFieldCreateScreen({
               setLibraryTemplates([]);
             }
           }
+
+          // Раздельная обработка ошибки (см. ТЗ п.7): недоступность глобального справочника
+          // категорий НЕ должна ронять список шаблонов выше — просто отключает перенос категории
+          // (libraryGroups остаётся null, resolveLibraryTemplateGroupOnPick деградирует на asIs).
+          try {
+            const loadedLibraryGroups = await window.infinity.storyLibrary.listGroups({
+              kindId: normalizedKindId,
+            });
+
+            if (!cancelled) {
+              setLibraryGroups(loadedLibraryGroups);
+            }
+          } catch {
+            if (!cancelled) {
+              setLibraryGroups(null);
+            }
+          }
         }
 
         if (fieldId === undefined) {
@@ -267,7 +294,17 @@ export function StoryProfileFieldCreateScreen({
       return;
     }
 
-    setNewFieldForm(libraryTemplateToProfileFieldForm(template));
+    const baseForm = libraryTemplateToProfileFieldForm(template);
+    // Перенос категории (ТЗ п.7): шаблон несёт ГЛОБАЛЬНЫЙ groupKey — резолвим его один раз здесь
+    // (не при каждом рендере), пока groups (проектный справочник) и libraryGroups (глобальный,
+    // может быть ещё не загружен/недоступен — null) уже в стейте экрана.
+    const resolution = resolveLibraryTemplateGroupOnPick({
+      templateGroupKey: baseForm.group,
+      projectGroups: groups,
+      globalGroups: libraryGroups,
+    });
+
+    setNewFieldForm(applyLibraryTemplateGroupResolution(baseForm, resolution));
     setIsNewFieldKeyTouched(true);
     setSaveErrorMessage('');
     setSaveStatus('idle');
@@ -296,13 +333,18 @@ export function StoryProfileFieldCreateScreen({
       // которую увидит остаток функции (buildProfileFieldSettings/createEditableSchemaPatch ниже
       // ожидают уже РАЗРЕШЁННЫЙ groupKey). Ошибка создания категории показывается тем же
       // error-путём формы, поле НЕ сохраняется.
+      //
+      // Перенос категории из библиотеки (ТЗ п.7): та же идея, но label известен заранее (из
+      // глобального справочника, см. resolveLibraryTemplateGroupOnPick) — расширяем ветку тем же
+      // идемпотентным createProfileFieldGroup вместо отдельного пути.
       let resolvedForm = newFieldForm;
+      const pendingTransferLabel = resolvePendingLibraryGroupTransferLabel(newFieldForm, groups);
 
-      if (newFieldForm.group === PROFILE_FIELD_GROUP_NEW_VALUE) {
+      if (newFieldForm.group === PROFILE_FIELD_GROUP_NEW_VALUE || pendingTransferLabel !== null) {
         const createdGroup = await window.infinity.storyCodex.createProfileFieldGroup({
           projectId,
           kindId: normalizedKindId,
-          label: newFieldForm.newGroupLabel,
+          label: pendingTransferLabel ?? newFieldForm.newGroupLabel,
         });
 
         resolvedForm = { ...newFieldForm, group: createdGroup.key };

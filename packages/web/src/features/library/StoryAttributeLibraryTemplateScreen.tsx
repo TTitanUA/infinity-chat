@@ -24,6 +24,7 @@ import {
   type LibraryTemplateForm,
   type StoryAttributeLibraryTemplate,
 } from './story-attribute-library-screen-model';
+import type { StoryAttributeLibraryGroup } from './story-attribute-library-groups-screen-model';
 
 type LoadStatus = 'loading' | 'loaded' | 'not-found' | 'error';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -41,6 +42,7 @@ export function StoryAttributeLibraryTemplateScreen({
 }: StoryAttributeLibraryTemplateScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const [templates, setTemplates] = useState<readonly StoryAttributeLibraryTemplate[]>([]);
+  const [groups, setGroups] = useState<readonly StoryAttributeLibraryGroup[]>([]);
   const [form, setForm] = useState<LibraryTemplateForm>(() => createEmptyLibraryTemplateForm());
   const [isKeyTouched, setIsKeyTouched] = useState(false);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -48,8 +50,8 @@ export function StoryAttributeLibraryTemplateScreen({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const isEditMode = templateId !== undefined;
   const valueFormatOptions = getValueFormatOptionsForFieldType(form.fieldType);
-  const baseGroupOptions = getLibraryFieldGroupOptions();
-  // Легаси/рукописный ключ категории у существующего шаблона (не из дефолт-сидов): показываем его
+  const baseGroupOptions = getLibraryFieldGroupOptions(groups);
+  // Легаси/рукописный ключ категории у существующего шаблона (не из справочника): показываем его
   // отдельным пунктом, чтобы сохранение без смены категории не затирало значение молча — тот же
   // паттерн, что в проектном редакторе поля.
   const groupOptions = baseGroupOptions.some((option) => option.value === form.group)
@@ -68,16 +70,20 @@ export function StoryAttributeLibraryTemplateScreen({
       setSaveStatus('idle');
 
       try {
-        const loaded = await window.infinity.storyLibrary.listTemplates({
-          kindId: LIBRARY_TEMPLATE_KIND,
-          includeNsfw: true,
-        });
+        const [loaded, loadedGroups] = await Promise.all([
+          window.infinity.storyLibrary.listTemplates({
+            kindId: LIBRARY_TEMPLATE_KIND,
+            includeNsfw: true,
+          }),
+          window.infinity.storyLibrary.listGroups({ kindId: LIBRARY_TEMPLATE_KIND }),
+        ]);
 
         if (cancelled) {
           return;
         }
 
         setTemplates(loaded);
+        setGroups(loadedGroups);
 
         if (templateId === undefined) {
           setForm(createEmptyLibraryTemplateForm());

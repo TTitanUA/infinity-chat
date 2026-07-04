@@ -199,6 +199,11 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       updateTemplate: (input) => invokeDomain('storyLibrary:updateTemplate', input),
       deleteTemplate: (input) => invokeDomain('storyLibrary:deleteTemplate', input),
       assist: (input) => invokeDomain('storyLibrary:assist', input),
+      listGroups: (input) => invokeDomain('storyLibrary:listGroups', input),
+      createGroup: (input) => invokeDomain('storyLibrary:createGroup', input),
+      renameGroup: (input) => invokeDomain('storyLibrary:renameGroup', input),
+      deleteGroup: (input) => invokeDomain('storyLibrary:deleteGroup', input),
+      reorderGroups: (input) => invokeDomain('storyLibrary:reorderGroups', input),
     },
     messages: {
       listRecent: (input) => invokeDomain('messages:listRecent', input),

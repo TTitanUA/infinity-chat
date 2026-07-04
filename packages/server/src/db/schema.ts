@@ -50,6 +50,7 @@ export interface InfinityDatabase {
   story_entity_profile_fields: StoryEntityProfileFieldsTable;
   story_profile_field_groups: StoryProfileFieldGroupsTable;
   story_attribute_library: StoryAttributeLibraryTable;
+  story_attribute_library_groups: StoryAttributeLibraryGroupsTable;
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
@@ -423,6 +424,20 @@ export interface StoryAttributeLibraryTable {
   updated_at: TimestampColumn;
 }
 
+// Миграция 0041: глобальный (без project_id) справочник категорий атрибутов библиотеки — аналог
+// StoryProfileFieldGroupsTable, но проектной привязки нет (библиотека глобальная). is_system
+// защищает 4 дефолтные character-категории от переименования/удаления (симметрично проектной модели).
+export interface StoryAttributeLibraryGroupsTable {
+  id: string;
+  kind_id: StoryEntitiesTable['kind_id'];
+  key: string;
+  label: string;
+  sort_order: ColumnType<number, number | undefined, number>;
+  is_system: ColumnType<boolean, boolean | undefined, boolean>;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
 export interface StoryEventsTable {
   id: string;
   project_id: string;
@@ -686,6 +701,8 @@ export type NewStoryProfileFieldGroupRow = Insertable<StoryProfileFieldGroupsTab
 export type StoryAttributeLibraryRow = Selectable<StoryAttributeLibraryTable>;
 export type NewStoryAttributeLibraryRow = Insertable<StoryAttributeLibraryTable>;
 export type StoryAttributeLibraryUpdate = Updateable<StoryAttributeLibraryTable>;
+export type StoryAttributeLibraryGroupRow = Selectable<StoryAttributeLibraryGroupsTable>;
+export type NewStoryAttributeLibraryGroupRow = Insertable<StoryAttributeLibraryGroupsTable>;
 export type StoryEventRow = Selectable<StoryEventsTable>;
 export type NewStoryEventRow = Insertable<StoryEventsTable>;
 export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;

@@ -91,6 +91,14 @@ import {
   storyAttributeLibraryTemplateDtoSchema,
 } from '../story-attribute-library';
 import {
+  createStoryAttributeLibraryGroupInputSchema,
+  deleteStoryAttributeLibraryGroupInputSchema,
+  listStoryAttributeLibraryGroupsInputSchema,
+  renameStoryAttributeLibraryGroupInputSchema,
+  reorderStoryAttributeLibraryGroupsInputSchema,
+  storyAttributeLibraryGroupDtoSchema,
+} from '../story-attribute-library-groups';
+import {
   regenerateStorySceneCheckpointInputSchema,
   storySceneCheckpointDtoSchema,
   storySceneCheckpointItemScopeInputSchema,
@@ -2899,6 +2907,26 @@ export const ipcContracts = {
   'storyLibrary:assist': {
     input: storyAttributeLibraryAssistInputSchema,
     output: storyAttributeLibraryAssistResultSchema,
+  },
+  'storyLibrary:listGroups': {
+    input: listStoryAttributeLibraryGroupsInputSchema,
+    output: z.array(storyAttributeLibraryGroupDtoSchema),
+  },
+  'storyLibrary:createGroup': {
+    input: createStoryAttributeLibraryGroupInputSchema,
+    output: storyAttributeLibraryGroupDtoSchema,
+  },
+  'storyLibrary:renameGroup': {
+    input: renameStoryAttributeLibraryGroupInputSchema,
+    output: storyAttributeLibraryGroupDtoSchema,
+  },
+  'storyLibrary:deleteGroup': {
+    input: deleteStoryAttributeLibraryGroupInputSchema,
+    output: z.object({ id: entityIdSchema, movedTemplateCount: z.number().int().min(0) }).strict(),
+  },
+  'storyLibrary:reorderGroups': {
+    input: reorderStoryAttributeLibraryGroupsInputSchema,
+    output: z.array(storyAttributeLibraryGroupDtoSchema),
   },
   'storyCodex:listEvents': {
     input: listStoryCodexEventsInputSchema,
