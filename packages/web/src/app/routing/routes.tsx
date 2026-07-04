@@ -17,6 +17,7 @@ import {
   projectStoryCharacterWikiPath,
   projectStoryGroupWikiPath,
   projectStoryLocationWikiPath,
+  projectStoryMapPath,
   projectStoryProfileFieldCreatePath,
   projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
@@ -157,6 +158,9 @@ const projectStoryRelationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/relations/$relationId',
   component: ProjectStoryRelationRouteScreen,
+  validateSearch: (search: Record<string, unknown>) => ({
+    back: parseStoryRelationBackSearch(search.back),
+  }),
 });
 
 const projectStoryStorylineWikiRoute = createRoute({
@@ -347,13 +351,16 @@ function ProjectStoryMapRouteScreen(): JSX.Element {
   const { projectId } = projectStoryMapRoute.useParams();
   const navigate = useNavigate();
   const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  // Карта тоже несёт свой путь возврата (ТЗ 2c: «вики и карта передают свой путь») — «Назад…» на
+  // экране связи, открытой с карты, ведёт обратно на карту, а не на пульт.
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryMapPath(projectId),
+  );
 
   function handleBackToProject(): void {
     void navigate({ to: projectPath(projectId) });
-  }
-
-  function handleOpenRelation(relationId: string): void {
-    void navigate({ to: projectStoryRelationPath(projectId, relationId) });
   }
 
   return (
@@ -477,10 +484,38 @@ function createCodexEntityNavigator(
   };
 }
 
+// Валидация search-параметра `back` роута связи (ТЗ 2c): принимаем ТОЛЬКО внутренний путь,
+// начинающийся с `/projects/` — иначе (отсутствует/чужой домен/произвольная строка) игнорируем и
+// откатываемся на дефолт (пульт проекта). Открытый список префиксов, а не allowlist конкретных
+// путей — вики/карта могут добавлять новые пути возврата, не трогая роут связи.
+export function parseStoryRelationBackSearch(value: unknown): string | null {
+  return typeof value === 'string' && value.startsWith('/projects/') ? value : null;
+}
+
+// Общая фабрика onOpenRelation для всех вики-роутов (ТЗ 2a) и карты: несёт свой путь возврата в
+// `back`, чтобы кнопка «Назад…» экрана связи вела туда, откуда открыли связь, а не всегда на пульт.
+function createOpenRelationNavigator(
+  navigate: ReturnType<typeof useNavigate>,
+  projectId: string,
+  backPath: string,
+): (relationId: string) => void {
+  return (relationId) => {
+    void navigate({
+      to: projectStoryRelationPath(projectId, relationId),
+      search: { back: backPath },
+    });
+  };
+}
+
 function ProjectStoryCharacterWikiRouteScreen(): JSX.Element {
   const { characterId, projectId } = projectStoryCharacterWikiRoute.useParams();
   const navigate = useNavigate();
   const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryCharacterWikiPath(projectId, characterId),
+  );
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -497,6 +532,7 @@ function ProjectStoryCharacterWikiRouteScreen(): JSX.Element {
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
       projectId={projectId}
     />
   );
@@ -517,6 +553,11 @@ function ProjectStoryGroupWikiRouteScreen(): JSX.Element {
   const { groupId, projectId } = projectStoryGroupWikiRoute.useParams();
   const navigate = useNavigate();
   const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryGroupWikiPath(projectId, groupId),
+  );
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -533,6 +574,7 @@ function ProjectStoryGroupWikiRouteScreen(): JSX.Element {
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
       projectId={projectId}
     />
   );
@@ -542,6 +584,11 @@ function ProjectStoryLocationWikiRouteScreen(): JSX.Element {
   const { locationId, projectId } = projectStoryLocationWikiRoute.useParams();
   const navigate = useNavigate();
   const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryLocationWikiPath(projectId, locationId),
+  );
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -558,6 +605,7 @@ function ProjectStoryLocationWikiRouteScreen(): JSX.Element {
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
       projectId={projectId}
     />
   );
@@ -565,10 +613,13 @@ function ProjectStoryLocationWikiRouteScreen(): JSX.Element {
 
 function ProjectStoryRelationRouteScreen(): JSX.Element {
   const { projectId, relationId } = projectStoryRelationRoute.useParams();
+  const { back } = projectStoryRelationRoute.useSearch();
   const navigate = useNavigate();
 
+  // ТЗ 2c: `back` уже провалидирован роутом (parseStoryRelationBackSearch — только внутренний путь,
+  // начинающийся с /projects/, иначе null) — здесь просто откатываемся на пульт проекта, если его нет.
   async function handleBackToProject(): Promise<void> {
-    await navigate({ to: projectPath(projectId) });
+    await navigate({ to: back ?? projectPath(projectId) });
   }
 
   return (
@@ -584,6 +635,13 @@ function ProjectStoryStorylineWikiRouteScreen(): JSX.Element {
   const { projectId, storylineId } = projectStoryStorylineWikiRoute.useParams();
   const navigate = useNavigate();
   const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  // quest не рендерит секцию связей (RELATIONAL_KIND_IDS в StoryEntityWikiScreen), но проп прокинут
+  // единообразно со всеми вики-роутами (ТЗ 2a) — навигация просто никогда не будет вызвана отсюда.
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryStorylineWikiPath(projectId, storylineId),
+  );
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -600,6 +658,7 @@ function ProjectStoryStorylineWikiRouteScreen(): JSX.Element {
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
       projectId={projectId}
     />
   );
@@ -609,6 +668,13 @@ function ProjectStoryCanonWikiRouteScreen(): JSX.Element {
   const { canonId, projectId } = projectStoryCanonWikiRoute.useParams();
   const navigate = useNavigate();
   const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  // rule не рендерит секцию связей (см. комментарий у ProjectStoryStorylineWikiRouteScreen) — тот
+  // же единообразный проп-проброс.
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryCanonWikiPath(projectId, canonId),
+  );
 
   async function handleBackToProject(): Promise<void> {
     await navigate({ to: projectPath(projectId) });
@@ -625,6 +691,7 @@ function ProjectStoryCanonWikiRouteScreen(): JSX.Element {
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
       projectId={projectId}
     />
   );

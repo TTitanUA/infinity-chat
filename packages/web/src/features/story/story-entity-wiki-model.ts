@@ -330,7 +330,12 @@ function buildRelationRows(input: {
   return relations
     .filter(
       (relation) =>
-        relation.sourceEntityId === characterId || relation.targetEntityId === characterId,
+        // Вики — витрина ЖИВОГО кодекса: архивная связь здесь выглядела бы как несработавшая
+        // архивация (тот же гард, что buildStoryCodexToc несёт для сущностей). Экран сегодня зовёт
+        // listRelations без includeArchived (сервер и так их не отдаёт), но модель не должна
+        // полагаться на это молча — фильтр здесь страхует от будущего вызова с includeArchived.
+        relation.status === 'active' &&
+        (relation.sourceEntityId === characterId || relation.targetEntityId === characterId),
     )
     .map((relation) => {
       const isOutgoing = relation.sourceEntityId === characterId;

@@ -67,6 +67,16 @@ const relationExtractionItemSchema = z
   })
   .passthrough();
 
+// Баг локальной модели (см. диагноз в шапке файла): вместо содержательного типа отношения модель
+// иногда пишет в relationType служебное слово вида дельты (то же, что должно быть только в поле
+// relation). Санитайзер ловит это по значению, а не доверяет промпт-запрету одному — модель мала и
+// склонна к путанице полей.
+const RELATION_DELTA_WORDS = new Set(['new', 'refinement', 'evolution', 'duplicate', 'conflict']);
+
+function isRelationDeltaWord(value: string): boolean {
+  return RELATION_DELTA_WORDS.has(value.trim().toLocaleLowerCase('en'));
+}
+
 export function createStorySceneRelationExtractor(input: {
   readonly repositories: Repositories;
   readonly adapterRegistry: ProviderAdapterRegistry;
@@ -161,6 +171,7 @@ export function buildStorySceneRelationExtractionPrompt(input: {
   return [
     'Извлеки из завершённой сцены новые и изменившиеся объективные связи между сущностями.',
     'source = holder (от чьего лица связь), target — о ком. И то и другое — имена или refSlug строго из справочника. relationType — короткий тип связи.',
+    'relationType — содержательный тип отношения (союзник, друг, наставник, враг…). НИКОГДА не пиши в relationType служебные слова new/refinement/evolution/duplicate/conflict — им место только в поле relation.',
     'note — короткая ОБЪЕКТИВНАЯ сводка связи: кто кому кто, суть и как она влияет на поведение. Это единственный текст связи, который попадёт в контекст сцены к персонажам, поэтому делай его самодостаточным и нейтральным (без чувств одной стороны).',
     'Если связь уже существует и сцена её уточняет/усиливает — relation "refinement" или "evolution".',
     'Если связь уже полностью отражена — relation "duplicate". Если противоречит или ты не уверен — relation "conflict".',
@@ -245,6 +256,7 @@ export function buildStorySceneRelationRegeneratePrompt(
     'Перегенерируй одну объективную связь на основе сцены и текущего черновика.',
     `Стороны связи зафиксированы: source = ${result.sourceLabel}, target = ${result.targetLabel}. Не меняй их.`,
     'relationType — короткий тип связи.',
+    'relationType — содержательный тип отношения (союзник, друг, наставник, враг…). НИКОГДА не пиши в relationType служебные слова new/refinement/evolution/duplicate/conflict — им место только в поле relation.',
     'note — короткая объективная сводка связи (кто кому кто, суть и как влияет на поведение): единственный текст связи, который уходит персонажам в контекст. Нейтрально и самодостаточно.',
     'relation выбирай из: new, refinement, evolution, duplicate, conflict.',
     'Формат строго JSON:',
@@ -287,13 +299,22 @@ export function parseStorySceneRelationRegeneration(
     data.relation,
     candidate.existingRelation !== null,
   );
+  // Баг локальной модели (см. RELATION_DELTA_WORDS): регенерация уже несёт валидный исходный тип у
+  // candidate.result.relationType — если модель повторила ошибку и написала служебное слово дельты
+  // в relationType, ИГНОРИРУЕМ это значение (тот же фолбэк на исходный тип, что и для пустой строки),
+  // а не отбрасываем весь кандидат — в отличие от первичной экстракции, тут есть на что откатиться.
+  const regeneratedRelationType = (data.relationType ?? '').trim();
+  const nextRelationType =
+    regeneratedRelationType.length === 0 || isRelationDeltaWord(regeneratedRelationType)
+      ? candidate.result.relationType
+      : regeneratedRelationType;
   const validated = storyCompletionRelationChangeSchema.parse({
     ...candidate,
     relation,
     action,
     result: {
       ...candidate.result,
-      relationType: (data.relationType ?? '').trim() || candidate.result.relationType,
+      relationType: nextRelationType,
       note: data.note ?? candidate.result.note,
     },
   });
@@ -325,6 +346,14 @@ function buildRelationChangeCandidate(
 
   // Both endpoints must resolve to known entities — otherwise the relation is unanchored.
   if (source === null || target === null || source.id === target.id) {
+    return null;
+  }
+
+  // Баг локальной модели (см. RELATION_DELTA_WORDS): relationType — служебное слово вида дельты, а
+  // не содержательный тип отношения. Связь без содержательного типа бессмысленна в кодексе — note не
+  // спасает (текст объективный, но лейбл всё равно "Фенвик — evolution — Тобиас"). Отбрасываем
+  // кандидата целиком, а не пытаемся угадать тип — мусор в кодексе хуже пропущенной дельты.
+  if (isRelationDeltaWord(data.relationType)) {
     return null;
   }
 

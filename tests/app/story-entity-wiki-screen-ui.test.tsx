@@ -39,6 +39,8 @@ function noEditProps(): {
     readonly name: string;
     readonly summary: string;
   }) => Promise<void>;
+  readonly onOpenRelation: (relationId: string) => void;
+  readonly onRelationCreateStart: () => void;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;
   readonly onSegmentSave: (input: {
@@ -63,6 +65,8 @@ function noEditProps(): {
     onLeadEditCancel: vi.fn(),
     onLeadEditStart: vi.fn(),
     onLeadSave: vi.fn(async () => {}),
+    onOpenRelation: vi.fn(),
+    onRelationCreateStart: vi.fn(),
     onSegmentEditCancel: vi.fn(),
     onSegmentEditStart: vi.fn(),
     onSegmentSave: vi.fn(async () => {}),
@@ -280,6 +284,94 @@ describe('StoryEntityWikiDocumentView', () => {
     expect(screen.getByText('Связи · 2')).toBeInTheDocument();
     expect(screen.getByText('→ дружит')).toBeInTheDocument();
     expect(screen.getByText('← робеет рядом')).toBeInTheDocument();
+  });
+
+  /* -------------------------------------------------------------- */
+  /* Управление связями с вики (Ф-relations-wiki 2a/2b)               */
+  /* -------------------------------------------------------------- */
+
+  it('clicking a relation row calls onOpenRelation with its id (Ф-relations-wiki 2a: relation rows are clickable buttons)', () => {
+    const onOpenRelation = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({
+          relations: [
+            {
+              direction: 'outgoing',
+              id: 'rel-1',
+              otherEntityId: 'lira',
+              otherLabel: 'Лира',
+              relationType: 'дружит',
+            },
+            {
+              direction: 'incoming',
+              id: 'rel-2',
+              otherEntityId: 'fenwick',
+              otherLabel: 'Фенвик',
+              relationType: 'соперничает',
+            },
+          ],
+        })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        onOpenRelation={onOpenRelation}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть связь с «Фенвик»' }));
+    expect(onOpenRelation).toHaveBeenCalledWith('rel-2');
+    expect(onOpenRelation).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть связь с «Лира»' }));
+    expect(onOpenRelation).toHaveBeenCalledWith('rel-1');
+  });
+
+  it('clicking "Добавить связь" calls onRelationCreateStart', () => {
+    const onRelationCreateStart = vi.fn();
+
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ relations: [] })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        onRelationCreateStart={onRelationCreateStart}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить связь' }));
+    expect(onRelationCreateStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the relations section with an empty-state message and the "+" button even with zero relations (character/location/faction can add the first relation)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ kindId: 'character', relations: [] })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.getByText('Связи · 0')).toBeInTheDocument();
+    expect(screen.getByText('Связей пока нет.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Добавить связь' })).toBeInTheDocument();
+  });
+
+  it('hides the relations section entirely for rule/quest (themed codex entities, not actors)', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({ kindId: 'rule', relations: [] })}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.queryByText(/Связи/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Добавить связь' })).not.toBeInTheDocument();
   });
 
   it('shows the "Агент выключен" placeholder for a character when no agent is configured (Ф0-снос классики: секция теперь видна всегда)', () => {

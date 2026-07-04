@@ -354,7 +354,9 @@ export function StoryRelationScreen({
           <p>{project?.title ?? title}</p>
         </div>
         <div className={styles.actions}>
-          <IconButton label="Назад к пульту" onClick={handleBack}>
+          {/* Возврат идёт по search-параметру `back` (вики/карта), не всегда на пульт — лейбл
+              нейтральный. */}
+          <IconButton label="Назад" onClick={handleBack}>
             <ArrowLeft size={17} aria-hidden="true" />
           </IconButton>
           <IconButton

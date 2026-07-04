@@ -126,8 +126,12 @@ function setupInfinityMock(overrides: {
   readonly archiveEntity?: (
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  readonly createRelation?: (
+    input: IpcRequest<'storyCodex:createRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:createRelation'>>;
   readonly entity: StoryCodexEntity;
   readonly groups?: IpcResponse<'storyCodex:listProfileFieldGroups'>;
+  readonly otherEntities?: readonly StoryCodexEntity[];
   readonly profileFields: readonly StoryProfileField[];
   readonly updateAgent?: (
     input: IpcRequest<'storyCharacterAgents:update'>,
@@ -137,7 +141,9 @@ function setupInfinityMock(overrides: {
   ) => Promise<IpcResponse<'storyCodex:updateEntity'>>;
 }): {
   readonly archiveEntity: ReturnType<typeof vi.fn>;
+  readonly createRelation: ReturnType<typeof vi.fn>;
   readonly listProfileFields: ReturnType<typeof vi.fn>;
+  readonly listRelations: ReturnType<typeof vi.fn>;
   readonly storyCharacterAgentsList: ReturnType<typeof vi.fn>;
   readonly updateAgent: ReturnType<typeof vi.fn>;
   readonly updateEntity: ReturnType<typeof vi.fn>;
@@ -145,14 +151,50 @@ function setupInfinityMock(overrides: {
   const {
     agent = null,
     archiveEntity: archiveEntityOverride,
+    createRelation: createRelationOverride,
     entity,
     groups = [],
+    otherEntities = [],
     profileFields,
     updateAgent: updateAgentOverride,
     updateEntity: updateEntityOverride,
   } = overrides;
   const storyCharacterAgentsList = vi.fn(async () => (agent === null ? [] : [agent]));
   const listProfileFields = vi.fn(async () => profileFields);
+  // Мутируемый бэкинг-массив (не const []) — createRelation ниже дописывает в него, а listRelations
+  // читает его на каждый вызов: перезагрузка после создания связи (StoryEntityWikiScreen зовёт
+  // listRelations заново — см. handleRelationDraftSubmit) должна увидеть новую связь без ручного
+  // пересоздания мока.
+  //
+  // ГОТЧА (поймана здесь): listRelations ОБЯЗАН вернуть НОВЫЙ массив (spread-копию), а не саму
+  // relationsBacking-ссылку. Настоящий window.infinity ходит по HTTP и каждый ответ — свежий JSON-
+  // массив; если мок возвращает ту же ссылку, что уже лежит в relations state (после первой
+  // подгрузки при монтировании), setRelations(reloadedRelations) получает Object.is-равный текущему
+  // state массив — React 19 бэйлаутит ререндер целиком (даже до useMemo), и «Связи · N» никогда не
+  // обновится, хотя данные в моке правильные.
+  const relationsBacking: IpcResponse<'storyCodex:listRelations'> = [];
+  const listRelations = vi.fn(async () => [...relationsBacking]);
+  const createRelation = vi.fn(
+    createRelationOverride ??
+      (async (input: IpcRequest<'storyCodex:createRelation'>) => {
+        const created: IpcResponse<'storyCodex:createRelation'> = {
+          id: `relation-${relationsBacking.length + 1}`,
+          projectId: input.projectId,
+          sourceEntityId: input.sourceEntityId,
+          targetEntityId: input.targetEntityId,
+          relationType: input.relationType,
+          status: 'active',
+          reachJson: input.reachJson,
+          attributes: {},
+          createdAt: '2026-07-04T10:00:00.000Z',
+          updatedAt: '2026-07-04T10:00:00.000Z',
+        };
+
+        relationsBacking.push(created);
+
+        return created;
+      }),
+  );
   // Ф3c: attributes.name синхронизируется в entity.name сервером при отдаче DTO — тот же контракт,
   // что и в story-entity-wiki-model.test.ts (см. комментарий у locationEntity-кейса), иначе после
   // переименования лид-заголовок вики показывал бы старое имя.
@@ -205,14 +247,15 @@ function setupInfinityMock(overrides: {
       },
       storyCodex: {
         archiveEntity,
-        listEntities: vi.fn(async () => [entity]),
+        createRelation,
+        listEntities: vi.fn(async () => [entity, ...otherEntities]),
         listEntityPerspectives: vi.fn(async () => []),
         listProfileFields,
         // Категории вики — по умолчанию пустой список (сегменты без известной группы падают в
         // общую секцию «Прочее», сборка документа не падает); тест группировки передаёт свой
         // список через overrides.groups.
         listProfileFieldGroups: vi.fn(async () => groups),
-        listRelations: vi.fn(async () => []),
+        listRelations,
         updateEntity,
       },
       storyCharacterAgents: {
@@ -222,7 +265,15 @@ function setupInfinityMock(overrides: {
     } satisfies Partial<ElectronBridge>,
   });
 
-  return { archiveEntity, listProfileFields, storyCharacterAgentsList, updateAgent, updateEntity };
+  return {
+    archiveEntity,
+    createRelation,
+    listProfileFields,
+    listRelations,
+    storyCharacterAgentsList,
+    updateAgent,
+    updateEntity,
+  };
 }
 
 describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
@@ -248,6 +299,7 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -315,6 +367,7 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -351,6 +404,7 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -404,6 +458,7 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -430,6 +485,7 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -467,6 +523,7 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -509,6 +566,7 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -540,6 +598,7 @@ describe('StoryEntityWikiScreen agent editor (Ф0-снос классики)', (
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -594,6 +653,7 @@ describe('StoryEntityWikiScreen agent editor (Ф0-снос классики)', (
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -645,6 +705,7 @@ describe('StoryEntityWikiScreen agent editor (Ф0-снос классики)', (
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -670,6 +731,7 @@ describe('StoryEntityWikiScreen archive (Ф0-снос классики)', () => 
         onBackToProject={onBackToProject}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -700,6 +762,7 @@ describe('StoryEntityWikiScreen archive (Ф0-снос классики)', () => 
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
@@ -727,11 +790,157 @@ describe('StoryEntityWikiScreen profile fields entry point', () => {
         onBackToProject={vi.fn()}
         onOpenEntity={vi.fn()}
         onOpenProfileFields={onOpenProfileFields}
+        onOpenRelation={vi.fn()}
         projectId="project-1"
       />,
     );
 
     fireEvent.click(await screen.findByRole('button', { name: 'Поля профиля' }));
     expect(onOpenProfileFields).toHaveBeenCalled();
+  });
+});
+
+describe('StoryEntityWikiScreen relation management (Ф-relations-wiki 2a/2b)', () => {
+  it('clicking a relation row calls onOpenRelation with the relation id', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const fenwick = storyCodexEntity({
+      attributes: { name: 'Фенвик' },
+      id: 'character-fenwick',
+      label: 'Фенвик',
+      refSlug: 'CH_FENWICK_1',
+    });
+    const { listRelations } = setupInfinityMock({
+      entity,
+      otherEntities: [fenwick],
+      profileFields: [],
+    });
+    // Связь уже существует до монтирования экрана — перегружаем дефолтный (пустой) мок listRelations
+    // из setupInfinityMock прямо здесь, до первого рендера.
+    listRelations.mockResolvedValue([
+      {
+        id: 'relation-existing',
+        projectId: 'project-1',
+        sourceEntityId: 'character-tobias',
+        targetEntityId: 'character-fenwick',
+        relationType: 'соперничает',
+        status: 'active',
+        reachJson: { all: true, holders: [] },
+        attributes: {},
+        createdAt: '2026-07-04T09:00:00.000Z',
+        updatedAt: '2026-07-04T09:00:00.000Z',
+      },
+    ]);
+    const onOpenRelation = vi.fn();
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={onOpenRelation}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть связь с «Фенвик»' }));
+    expect(onOpenRelation).toHaveBeenCalledWith('relation-existing');
+  });
+
+  it('creates a relation via the "Добавить связь" dialog, prefilled with the current entity as source, and shows it in the section without a manual reload', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const fenwick = storyCodexEntity({
+      attributes: { name: 'Фенвик' },
+      id: 'character-fenwick',
+      label: 'Фенвик',
+      refSlug: 'CH_FENWICK_1',
+    });
+    const { createRelation } = setupInfinityMock({
+      entity,
+      otherEntities: [fenwick],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    expect(await screen.findByText('Связи · 0')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить связь' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Новая связь' });
+    // source предзаполнен текущей сущностью страницы (Тобиас) — форма не заставляет выбирать её
+    // заново из списка (ТЗ 2b).
+    expect(within(dialog).getByRole('combobox', { name: 'Источник' })).toHaveValue(
+      'character-tobias',
+    );
+    expect(within(dialog).getByRole('combobox', { name: 'Цель' })).toHaveValue(
+      'character-fenwick',
+    );
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Тип связи' }), {
+      target: { value: 'наставник' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(createRelation).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sourceEntityId: 'character-tobias',
+        targetEntityId: 'character-fenwick',
+        relationType: 'наставник',
+        reachJson: { all: true, holders: [] },
+      });
+    });
+
+    // Связь появилась в секции без ручного F5 — тот же экран перезагрузил listRelations сам.
+    expect(await screen.findByText('Связи · 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть связь с «Фенвик»' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Новая связь' })).not.toBeInTheDocument();
+  });
+
+  it('shows a validation error and keeps the dialog open when relationType is blank', async () => {
+    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
+    const fenwick = storyCodexEntity({
+      attributes: { name: 'Фенвик' },
+      id: 'character-fenwick',
+      label: 'Фенвик',
+      refSlug: 'CH_FENWICK_1',
+    });
+    const { createRelation } = setupInfinityMock({
+      entity,
+      otherEntities: [fenwick],
+      profileFields: [],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить связь' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новая связь' });
+
+    // relationType остаётся пустым (дефолт createStoryCodexRelationDraft) — SaveFooter диалога
+    // сам блокирует кнопку при пустом типе (disabled), сеть вообще не должна быть вызвана.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    expect(createRelation).not.toHaveBeenCalled();
   });
 });

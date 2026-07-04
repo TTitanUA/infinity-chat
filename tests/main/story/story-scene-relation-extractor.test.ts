@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryRelationRow } from '@main/db/schema';
 import {
+  buildStorySceneRelationExtractionPrompt,
+  buildStorySceneRelationRegeneratePrompt,
   parseStorySceneRelationExtraction,
   parseStorySceneRelationRegeneration,
 } from '@main/story/story-scene-relation-extractor';
-import type { StorySceneCodexDirectoryEntry } from '@main/story/story-scene-codex-extraction';
+import type {
+  StorySceneCodexDirectoryEntry,
+  StorySceneCodexExtractorInput,
+} from '@main/story/story-scene-codex-extraction';
 import type { StoryCompletionRelationChange } from '@shared/story-completion';
+import type { StorySceneSessionSettings } from '@shared/story-settings';
 
 const directory: StorySceneCodexDirectoryEntry[] = [
   { id: 'anna', refSlug: 'CH_ANNA', label: 'Anna', name: 'Анна', detail: '' },
@@ -81,6 +87,35 @@ describe('parseStorySceneRelationExtraction', () => {
 
     expect(parseStorySceneRelationExtraction(raw, directory, [])).toEqual([]);
   });
+
+  it('drops a candidate whose relationType is a service delta word (local-model bug: writes the delta kind into relationType instead of the content type)', () => {
+    // Живой баг: модель пишет вид дельты (new/refinement/evolution/duplicate/conflict) и в
+    // relationType, и в relation — при этом note остаётся содержательным. Связь без содержательного
+    // типа бессмысленна в кодексе — note не спасает, кандидат отбрасывается целиком.
+    const raw = JSON.stringify({
+      relations: [
+        {
+          source: 'Анна',
+          target: 'Бен',
+          relationType: 'evolution',
+          note: 'Анна теперь доверяет Бену после боя.',
+          relation: 'evolution',
+        },
+      ],
+    });
+
+    expect(parseStorySceneRelationExtraction(raw, directory, [])).toEqual([]);
+  });
+
+  it('drops a candidate whose relationType is a service delta word regardless of casing', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'New', note: 'x', relation: 'new' },
+      ],
+    });
+
+    expect(parseStorySceneRelationExtraction(raw, directory, [])).toEqual([]);
+  });
 });
 
 describe('parseStorySceneRelationRegeneration', () => {
@@ -115,6 +150,54 @@ describe('parseStorySceneRelationRegeneration', () => {
     expect(regenerated.result.relationType).toBe('союзник');
     expect(regenerated.result.reachJson).toEqual({ all: true, holders: [] });
     expect(regenerated.action).toBe('create');
+  });
+
+  it('ignores a service delta word in the regenerated relationType and keeps the candidate type, but still applies the new note (regression: local-model bug)', () => {
+    // В отличие от первичной экстракции, у регенерации уже есть валидный исходный тип
+    // (candidate.result.relationType) — служебное слово в новом relationType не повод отбрасывать
+    // весь кандидат, достаточно проигнорировать испорченное поле и откатиться на исходный тип.
+    const raw = JSON.stringify({
+      change: {
+        relationType: 'refinement',
+        note: 'Обновлённая нейтральная сводка связи.',
+        relation: 'refinement',
+      },
+    });
+
+    const regenerated = parseStorySceneRelationRegeneration(raw, relationCandidate());
+
+    expect(regenerated.result.relationType).toBe('союзник');
+    expect(regenerated.result.note).toBe('Обновлённая нейтральная сводка связи.');
+  });
+});
+
+describe('buildStorySceneRelationExtractionPrompt', () => {
+  it('forbids the model from writing a service delta word into relationType', () => {
+    const prompt = buildStorySceneRelationExtractionPrompt({
+      request: extractorInput(),
+      directory,
+    });
+
+    expect(prompt).toContain(
+      'relationType — содержательный тип отношения (союзник, друг, наставник, враг…). ' +
+        'НИКОГДА не пиши в relationType служебные слова new/refinement/evolution/duplicate/conflict ' +
+        '— им место только в поле relation.',
+    );
+  });
+});
+
+describe('buildStorySceneRelationRegeneratePrompt', () => {
+  it('forbids the model from writing a service delta word into relationType too', () => {
+    const prompt = buildStorySceneRelationRegeneratePrompt({
+      ...extractorInput(),
+      candidate: relationCandidate(),
+    });
+
+    expect(prompt).toContain(
+      'relationType — содержательный тип отношения (союзник, друг, наставник, враг…). ' +
+        'НИКОГДА не пиши в relationType служебные слова new/refinement/evolution/duplicate/conflict ' +
+        '— им место только в поле relation.',
+    );
   });
 });
 
@@ -151,4 +234,26 @@ function relationRow(overrides: Partial<StoryRelationRow>): StoryRelationRow {
     updated_at: '2026-06-18T10:00:00.000Z',
     ...overrides,
   } as StoryRelationRow;
+}
+
+function extractorInput(
+  overrides: Partial<StorySceneCodexExtractorInput> = {},
+): StorySceneCodexExtractorInput {
+  return {
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    sessionTitle: 'Сцена у брода',
+    storySettings: storySettings(),
+    checkpointSummaries: [{ id: 'checkpoint-1', content: 'Анна и Бен сражались бок о бок.' }],
+    sceneSummary: 'Итог сцены.',
+    ...overrides,
+  };
+}
+
+function storySettings(): StorySceneSessionSettings {
+  return {
+    sessionKind: 'scene',
+    phase: 'completed',
+    preparationRequired: false,
+  };
 }

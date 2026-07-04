@@ -120,6 +120,65 @@ describe('story codex drawer model', () => {
     });
   });
 
+  it('createStoryCodexRelationDraft prefills source from defaultSourceEntityId (Ф-relations-wiki 2b: "+ Связь" on the wiki)', () => {
+    const anna = entity();
+    const player = entity({ id: 'character-player', label: 'Игрок', refSlug: 'CH_PLAYER_1' });
+    const rita = entity({ id: 'character-rita', label: 'Рита', refSlug: 'CH_RITA_1' });
+
+    // Дефолт — не первая по списку сущность, а вторая (player) — доказывает, что source реально
+    // берётся из параметра, а не из characters[0] по старой логике.
+    expect(createStoryCodexRelationDraft([anna, player, rita], 'character-player')).toEqual({
+      id: null,
+      relationType: '',
+      secret: false,
+      sourceEntityId: 'character-player',
+      // target — первая сущность из списка, ОТЛИЧНАЯ от source (anna, не rita) — форма не должна
+      // открыться с source === target.
+      targetEntityId: 'character-anna',
+    });
+  });
+
+  it('createStoryCodexRelationDraft falls back to the first entity when defaultSourceEntityId is absent from the list', () => {
+    const anna = entity();
+    const player = entity({ id: 'character-player', label: 'Игрок', refSlug: 'CH_PLAYER_1' });
+
+    // ID сущности вики отсутствует в списке (гонка/чужой проект) — тот же фолбэк, что и без
+    // дефолта вовсе: "первые два по списку", а не падение/пустая связь.
+    expect(createStoryCodexRelationDraft([anna, player], 'unknown-entity-id')).toEqual({
+      id: null,
+      relationType: '',
+      secret: false,
+      sourceEntityId: 'character-anna',
+      targetEntityId: 'character-player',
+    });
+  });
+
+  it('createStoryCodexRelationDraft keeps the prior "first two by list order" behavior when defaultSourceEntityId is omitted', () => {
+    const anna = entity();
+    const player = entity({ id: 'character-player', label: 'Игрок', refSlug: 'CH_PLAYER_1' });
+
+    // Вызов драйвера кодекса (StoryCodexDrawer) без предзаполнения — прежнее поведение не сломано.
+    expect(createStoryCodexRelationDraft([anna, player])).toEqual({
+      id: null,
+      relationType: '',
+      secret: false,
+      sourceEntityId: 'character-anna',
+      targetEntityId: 'character-player',
+    });
+  });
+
+  it('createStoryCodexRelationDraft handles a single-entity list without crashing (source === target, same as before)', () => {
+    const anna = entity();
+
+    expect(createStoryCodexRelationDraft([anna], 'character-anna')).toEqual({
+      id: null,
+      relationType: '',
+      secret: false,
+      sourceEntityId: 'character-anna',
+      targetEntityId: 'character-anna',
+    });
+  });
+
   it('builds entity and agent save inputs from drafts', () => {
     expect(
       buildStoryCodexEntitySaveInput('story-project-1', {

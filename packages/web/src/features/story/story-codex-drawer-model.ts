@@ -113,13 +113,24 @@ export function createStoryCodexEventDraft(event: StoryCodexEvent): StoryCodexEv
 
 export function createStoryCodexRelationDraft(
   characters: readonly StoryCodexCharacterEntity[],
+  defaultSourceEntityId?: string,
 ): StoryCodexRelationDraft {
+  // Вики «+ Связь» (Ф-relations-wiki) вызывает с defaultSourceEntityId = текущая сущность страницы,
+  // чтобы не заставлять автора выбирать её заново из списка. Драйвер кодекса (без предзаполнения)
+  // сохраняет прежнее поведение "первые два по списку".
+  const source =
+    defaultSourceEntityId !== undefined &&
+    characters.some((entity) => entity.id === defaultSourceEntityId)
+      ? defaultSourceEntityId
+      : (characters[0]?.id ?? '');
+  const target = characters.find((entity) => entity.id !== source)?.id ?? source;
+
   return {
     id: null,
     relationType: '',
     secret: false,
-    sourceEntityId: characters[0]?.id ?? '',
-    targetEntityId: characters[1]?.id ?? characters[0]?.id ?? '',
+    sourceEntityId: source,
+    targetEntityId: target,
   };
 }
 

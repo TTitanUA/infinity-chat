@@ -344,24 +344,53 @@
 .relList {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
+/* Строка связи — теперь <button> (не <span> в <li>), кликабельна и ведёт на StoryRelationScreen
+   (тот же паттерн, что и .segButton у сегментов профиля): сброшенные border/background, но тот же
+   flex-раскладка baseline-строки, что и раньше, плюс hover/focus-visible кликабельности. */
 .relRow {
   align-items: baseline;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
   display: flex;
   flex-wrap: wrap;
+  font: inherit;
   font-size: 13.5px;
   gap: 8px;
   line-height: 1.5;
+  padding: 3px 6px;
+  text-align: left;
+  width: 100%;
+}
+
+.relRow:hover {
+  background: var(--color-surface-muted);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+}
+
+.relRow:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
 }
 
 .relName {
   color: var(--color-accent-strong);
   font-weight: 600;
+}
+
+/* Кнопка «+ Связь» в заголовке секции — тот же паттерн прижатия вправо во flex-заголовке, что и
+   .agentEditButton у секции агента. */
+.relCreateButton {
+  margin-left: auto;
 }
 
 .perspGrid {

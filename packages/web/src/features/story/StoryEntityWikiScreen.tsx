@@ -29,6 +29,12 @@ import {
   TextInput,
 } from '@shared/ui';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
+import { RelationDraftDialog } from './story-codex-drawer-dialogs';
+import {
+  buildStoryCodexRelationSaveInput,
+  createStoryCodexRelationDraft,
+  type StoryCodexRelationDraft,
+} from './story-codex-drawer-model';
 import {
   characterGenderOptions,
   createAgentConfig,
@@ -92,17 +98,21 @@ type StoryEntityWikiScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
   readonly onOpenEntity: (entityId: string, kindId: string) => Promise<void> | void;
   readonly onOpenProfileFields: () => Promise<void> | void;
+  readonly onOpenRelation: (relationId: string) => void;
   readonly projectId: string;
 };
 
 /**
  * Wiki page for a codex entity (Ф3a character; Ф3c profile-сегменты; Ф0-снос классики — лид/агент/
- * архивация тоже инлайн): единственная поверхность редактирования character/location/faction —
- * классические формы (`StoryCharacterScreen`/`StoryGroupScreen`/`StoryLocationScreen`) снесены.
- * Профиль, лид (имя/summary/возраст/пол/важность) и агент персонажа редактируются инлайн на месте;
- * связи/перспективы остаются read-only (управляются через canon-связи и соавтора). TOC слева листает
- * весь кодекс (все виды сущностей) — вики есть только для character/location/faction, выбор прочего
- * вида уходит на классический экран (канон/линии) через onOpenEntity.
+ * архивация тоже инлайн; управление связями — клик по строке + «+ Связь»): единственная поверхность
+ * редактирования character/location/faction — классические формы (`StoryCharacterScreen`/
+ * `StoryGroupScreen`/`StoryLocationScreen`) снесены. Профиль, лид (имя/summary/возраст/пол/важность)
+ * и агент персонажа редактируются инлайн на месте; связи кликабельны (ведут на существующий
+ * `StoryRelationScreen` через onOpenRelation) и получают кнопку добавления, переиспользующую
+ * `RelationDraftDialog` из StoryCodexDrawer; перспективы остаются read-only (управляются через
+ * canon-связи и соавтора). TOC слева листает весь кодекс (все виды сущностей) — вики есть только для
+ * character/location/faction, выбор прочего вида уходит на классический экран (канон/линии) через
+ * onOpenEntity.
  */
 export function StoryEntityWikiScreen({
   entityId,
@@ -110,6 +120,7 @@ export function StoryEntityWikiScreen({
   onBackToProject,
   onOpenEntity,
   onOpenProfileFields,
+  onOpenRelation,
   projectId,
 }: StoryEntityWikiScreenProps): JSX.Element {
   const [agent, setAgent] = useState<CharacterAgent | null>(null);
@@ -130,6 +141,9 @@ export function StoryEntityWikiScreen({
   const [perspectiveStates, setPerspectiveStates] = useState<readonly PerspectiveState[]>([]);
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
   const [project, setProject] = useState<StoryProject | null>(null);
+  const [relationDraft, setRelationDraft] = useState<StoryCodexRelationDraft | null>(null);
+  const [relationSaveError, setRelationSaveError] = useState('');
+  const [relationSaving, setRelationSaving] = useState(false);
   const [relations, setRelations] = useState<readonly StoryRelation[]>([]);
   const [showEmptyFields, setShowEmptyFields] = useState(false);
   const [tocQuery, setTocQuery] = useState('');
@@ -434,6 +448,64 @@ export function StoryEntityWikiScreen({
     }
   }
 
+  function handleRelationCreateStart(): void {
+    // source = текущая сущность страницы (ТЗ 2b) — createStoryCodexRelationDraft подбирает первую
+    // ДРУГУЮ сущность из allEntities под target, чтобы форма не открылась с source===target.
+    setRelationSaveError('');
+    setRelationDraft(createStoryCodexRelationDraft(allEntities, entityId));
+  }
+
+  function handleRelationDraftCancel(): void {
+    if (relationSaving) {
+      return;
+    }
+
+    setRelationDraft(null);
+    setRelationSaveError('');
+  }
+
+  function updateRelationDraft(patch: Partial<StoryCodexRelationDraft>): void {
+    setRelationDraft((current) => (current === null ? current : { ...current, ...patch }));
+  }
+
+  async function handleRelationDraftSubmit(): Promise<void> {
+    if (relationDraft === null || relationSaving) {
+      return;
+    }
+
+    const saveInput = buildStoryCodexRelationSaveInput(projectId, relationDraft);
+
+    if (saveInput === null) {
+      setRelationSaveError('Заполните тип связи и выберите две разные сущности.');
+      return;
+    }
+
+    setRelationSaving(true);
+    setRelationSaveError('');
+
+    try {
+      // Диалог из вики создаёт только новые связи (redaction: editDraft приходит только из
+      // StoryCodexDrawer) — saveInput.action всегда 'create' здесь, но проверяем явно, а не
+      // полагаемся на закрытый список вызовов.
+      if (saveInput.action === 'create') {
+        await window.infinity.storyCodex.createRelation(saveInput.input);
+      } else {
+        await window.infinity.storyCodex.updateRelation(saveInput.input);
+      }
+
+      // Перезагружаем связи тем же каналом, которым грузит основной эффект экрана — секция «Связи»
+      // должна показать новую связь без ручного F5 (ТЗ 2b).
+      const reloadedRelations = await window.infinity.storyCodex.listRelations({ projectId });
+
+      setRelations(reloadedRelations);
+      setRelationDraft(null);
+    } catch (error) {
+      setRelationSaveError(getWikiSaveErrorMessage(error, 'Не удалось сохранить связь.'));
+    } finally {
+      setRelationSaving(false);
+    }
+  }
+
   return (
     <section aria-labelledby="story-entity-wiki-title" className={styles.screen}>
       <header className={styles.header}>
@@ -501,6 +573,30 @@ export function StoryEntityWikiScreen({
           </ModalDialog>
         </ModalBackdrop>
       ) : null}
+
+      {relationDraft !== null ? (
+        <>
+          <RelationDraftDialog
+            characters={allEntities}
+            draft={relationDraft}
+            isPending={relationSaving}
+            onCancel={handleRelationDraftCancel}
+            onChange={updateRelationDraft}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleRelationDraftSubmit();
+            }}
+          />
+          {relationSaveError.length > 0 ? (
+            // RelationDraftDialog (переиспользуемая форма из StoryCodexDrawer) не несёт своего
+            // error-слота — там ошибка уходит в общий toolbar-баннер драйвера, которого у вики нет.
+            // Показываем поверх модала тем же тревожным стилем, что и остальные ошибки экрана.
+            <p className={styles.saveError} role="alert">
+              {relationSaveError}
+            </p>
+          ) : null}
+        </>
+      ) : null}
     </section>
   );
 
@@ -546,6 +642,8 @@ export function StoryEntityWikiScreen({
           onLeadEditCancel={handleLeadEditCancel}
           onLeadEditStart={handleLeadEditStart}
           onLeadSave={handleLeadSave}
+          onOpenRelation={onOpenRelation}
+          onRelationCreateStart={handleRelationCreateStart}
           onSegmentEditCancel={handleSegmentEditCancel}
           onSegmentEditStart={handleSegmentEditStart}
           onSegmentSave={handleSegmentSave}
@@ -655,6 +753,8 @@ export function StoryEntityWikiDocumentView({
   onLeadEditCancel,
   onLeadEditStart,
   onLeadSave,
+  onOpenRelation,
+  onRelationCreateStart,
   onSegmentEditCancel,
   onSegmentEditStart,
   onSegmentSave,
@@ -677,6 +777,8 @@ export function StoryEntityWikiDocumentView({
   readonly onLeadEditCancel: () => void;
   readonly onLeadEditStart: () => void;
   readonly onLeadSave: (lead: StoryEntityWikiLeadEditInput) => Promise<void>;
+  readonly onOpenRelation: (relationId: string) => void;
+  readonly onRelationCreateStart: () => void;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;
   readonly onSegmentSave: (input: StoryEntityWikiSegmentSaveInput) => Promise<void>;
@@ -687,6 +789,9 @@ export function StoryEntityWikiDocumentView({
   const { agent: documentAgent, kindId, lead, perspectives, relations, sections, stats } = document;
   const hiddenCount = stats.total - stats.filled;
   const isCharacter = kindId === 'character';
+  // Те же три вида, что RELATIONAL_KIND_IDS несёт на уровне экрана (rule/quest — тематические
+  // сущности кодекса, не акторы; для них секции связей нет вовсе, документ.relations там всегда []).
+  const isRelationalKind = kindId === 'character' || kindId === 'location' || kindId === 'faction';
 
   return (
     <article className={styles.doc}>
@@ -771,22 +876,40 @@ export function StoryEntityWikiDocumentView({
         );
       })}
 
-      {relations.length > 0 ? (
+      {isRelationalKind ? (
         <section className={styles.docSection}>
           <h2 className={styles.docH}>
             <Link2 aria-hidden="true" size={14} />
             Связи · {relations.length}
+            <IconButton
+              className={styles.relCreateButton}
+              label="Добавить связь"
+              onClick={onRelationCreateStart}
+            >
+              <Plus aria-hidden="true" size={14} />
+            </IconButton>
           </h2>
-          <ul className={styles.relList}>
-            {relations.map((row) => (
-              <li className={styles.relRow} key={row.id}>
-                <span className={styles.relName}>{row.otherLabel}</span>
-                <span>
-                  {row.direction === 'outgoing' ? '→' : '←'} {row.relationType}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {relations.length === 0 ? (
+            <p className={styles.muted}>Связей пока нет.</p>
+          ) : (
+            <ul className={styles.relList}>
+              {relations.map((row) => (
+                <li key={row.id}>
+                  <button
+                    aria-label={`Открыть связь с «${row.otherLabel}»`}
+                    className={styles.relRow}
+                    onClick={() => onOpenRelation(row.id)}
+                    type="button"
+                  >
+                    <span className={styles.relName}>{row.otherLabel}</span>
+                    <span>
+                      {row.direction === 'outgoing' ? '→' : '←'} {row.relationType}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       ) : null}
 

@@ -38,6 +38,7 @@ import memoryReachSql from '../../../../migrations/postgres/0036_memory_reach.sq
 import copilotProposalsSql from '../../../../migrations/postgres/0037_copilot_proposals.sql?raw';
 import storyProfileFieldGroupsSql from '../../../../migrations/postgres/0038_story_profile_field_groups.sql?raw';
 import storyProfileFieldGroupsSystemSql from '../../../../migrations/postgres/0039_story_profile_field_groups_system.sql?raw';
+import storyRelationsServiceTypeCleanupSql from '../../../../migrations/postgres/0040_story_relations_service_type_cleanup.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -234,5 +235,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0039_story_profile_field_groups_system',
     name: 'story profile field groups: is_system flag protects default seeds from rename/delete',
     sql: storyProfileFieldGroupsSystemSql,
+  },
+  {
+    id: '0040_story_relations_service_type_cleanup',
+    name: 'story relations: archive active relations whose relation_type is a service delta word (extractor bug cleanup)',
+    sql: storyRelationsServiceTypeCleanupSql,
   },
 ];

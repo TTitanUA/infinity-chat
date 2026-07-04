@@ -392,6 +392,40 @@ describe('buildStoryEntityWikiDocument (character)', () => {
     ]);
   });
 
+  it('drops archived relations from the wiki (Ф-relations-wiki 2d: witness of the extractor-bug cleanup, migration 0040)', () => {
+    // Экран сегодня зовёт listRelations без includeArchived (сервер и так не отдаёт архивные), но
+    // модель не должна молча полагаться на это — фильтр здесь страхует от будущего вызова с
+    // includeArchived, и это тот же путь, которым мусорные "new/evolution/refinement" связи
+    // (см. migration 0040) исчезают с вики после архивации без правки клиента.
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: characterEntity({ id: 'character-tobias', label: 'Тобиас' }),
+        entities: [
+          characterEntity({ id: 'character-tobias', label: 'Тобиас' }),
+          characterEntity({ id: 'character-fenwick', label: 'Фенвик' }),
+        ],
+        relations: [
+          relation({
+            id: 'rel-live',
+            sourceEntityId: 'character-tobias',
+            targetEntityId: 'character-fenwick',
+            relationType: 'дружит',
+            status: 'active',
+          }),
+          relation({
+            id: 'rel-archived-junk',
+            sourceEntityId: 'character-fenwick',
+            targetEntityId: 'character-tobias',
+            relationType: 'refinement',
+            status: 'archived',
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.relations.map((row) => row.id)).toEqual(['rel-live']);
+  });
+
   it('builds perspectives via the shared perspectives model (delegated, not reimplemented)', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
@@ -1492,6 +1526,9 @@ function relation(overrides: Partial<StoryRelation> = {}): StoryRelation {
     sourceEntityId: 'character-1',
     targetEntityId: 'character-2',
     relationType: 'Друг',
+    // Фикстура по умолчанию — живая связь: buildRelationRows фильтрует по status==='active' (Ф-
+    // relations-wiki 2d), тесты, которым нужна archived-связь, переопределяют статус явно.
+    status: 'active',
     attributes: {},
     createdAt: timestamp,
     updatedAt: timestamp,

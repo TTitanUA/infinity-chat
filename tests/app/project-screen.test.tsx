@@ -2716,6 +2716,9 @@ describe('ProjectScreen', () => {
         '/projects/project-1/story/relations/relation-siblings',
       );
     });
+    // Карта несёт свой путь возврата в search (ТЗ 2c) — «Назад…» на экране связи должен вести
+    // сюда же, а не всегда на пульт.
+    expect(router.state.location.search).toEqual({ back: '/projects/project-1/story/map' });
     expect(await screen.findByRole('heading', { name: 'Редактор связи' })).toBeInTheDocument();
     expect(screen.getAllByRole('option', { name: 'Максим (CH_MAKSIM_1)' })).toHaveLength(2);
     expect(screen.getAllByRole('option', { name: 'Максим (CH_MAKSIM_1)' })[0]).toHaveValue(
@@ -2758,7 +2761,9 @@ describe('ProjectScreen', () => {
         projectId: 'project-1',
       });
     });
-    expect(router.state.location.pathname).toBe('/projects/project-1');
+    // Связь была открыта с карты — «Назад…» после архивации возвращает на карту (ТЗ 2c: карта
+    // несёт свой путь возврата через search-параметр back), а не всегда на пульт проекта.
+    expect(router.state.location.pathname).toBe('/projects/project-1/story/map');
   });
 
 
