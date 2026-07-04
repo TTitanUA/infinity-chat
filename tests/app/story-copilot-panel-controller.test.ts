@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useCopilotPanelController } from '@features/story/copilot/copilot-panel-controller';
+import {
+  selectCopilotAppliedSeq,
+  useCopilotPanelController,
+} from '@features/story/copilot/copilot-panel-controller';
 
 describe('copilot panel controller', () => {
   beforeEach(() => {
-    useCopilotPanelController.setState({ isOpen: false, prefill: null });
+    useCopilotPanelController.setState({ isOpen: false, prefill: null, appliedSeqByKind: {} });
   });
 
   it('open() без аргументов открывает панель без префилла', () => {
@@ -44,5 +47,20 @@ describe('copilot panel controller', () => {
     useCopilotPanelController.getState().close();
 
     expect(useCopilotPanelController.getState().isOpen).toBe(false);
+  });
+
+  // Фикс «нажал Принять и ничего»: экран за панелью узнаёт о применённом предложении через
+  // монотонный счётчик по виду — и перезагружает свои данные.
+  it('notifyProposalApplied() инкрементит счётчик своего вида, не трогая чужие', () => {
+    const { notifyProposalApplied } = useCopilotPanelController.getState();
+
+    notifyProposalApplied('attribute-template.create');
+    notifyProposalApplied('attribute-template.create');
+    notifyProposalApplied('entity.patch');
+
+    const state = useCopilotPanelController.getState();
+    expect(selectCopilotAppliedSeq('attribute-template.create')(state)).toBe(2);
+    expect(selectCopilotAppliedSeq('entity.patch')(state)).toBe(1);
+    expect(selectCopilotAppliedSeq('scene.patch')(state)).toBe(0);
   });
 });

@@ -433,6 +433,9 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     try {
       const { proposal } = await window.infinity.copilot.applyProposal({ projectId, proposalId });
       updateProposal(proposalId, () => proposal);
+      // Экран за панелью (библиотека, вики) не связан с ней деревом — без оповещения он показывает
+      // старьё до F5, и «Принять» выглядит как «ничего не произошло».
+      useCopilotPanelController.getState().notifyProposalApplied(proposal.kind);
     } catch {
       updateProposal(proposalId, (item) => ({
         ...item,

@@ -26,20 +26,37 @@ export type CopilotPanelPrefill = {
 type CopilotPanelControllerState = {
   readonly isOpen: boolean;
   readonly prefill: CopilotPanelPrefill | null;
+  /**
+   * Оповещение «предложение соавтора применено»: панель и экраны не связаны деревом, поэтому
+   * после успешного apply экран за панелью (библиотека, вики) не знал об изменении данных и
+   * показывал старьё до F5 — пользователь жал «Принять» и видел «ничего». Монотонный счётчик
+   * ПО ВИДУ предложения: подписчик кладёт свой seq в deps загрузочного эффекта — каждый apply
+   * своего вида перезагружает данные, чужие виды не дёргают.
+   */
+  readonly appliedSeqByKind: Readonly<Record<string, number>>;
   readonly open: (prefill?: CopilotPanelPrefill) => void;
   readonly close: () => void;
   readonly consumePrefill: () => void;
+  readonly notifyProposalApplied: (kind: string) => void;
 };
 
 export const useCopilotPanelController = create<CopilotPanelControllerState>()((set) => ({
   isOpen: false,
   prefill: null,
+  appliedSeqByKind: {},
   open: (prefill) => set({ isOpen: true, prefill: prefill ?? null }),
   close: () => set({ isOpen: false }),
   // Панель забирает префилл ровно один раз (создаёт тред/кладёт текст в композер) и сбрасывает
   // его — иначе повторное открытие/закрытие панели без явной команды кнопки заново подставило бы
   // старый prompt в composer.
   consumePrefill: () => set({ prefill: null }),
+  notifyProposalApplied: (kind) =>
+    set((state) => ({
+      appliedSeqByKind: {
+        ...state.appliedSeqByKind,
+        [kind]: (state.appliedSeqByKind[kind] ?? 0) + 1,
+      },
+    })),
 }));
 
 export function selectCopilotPanelOpen(state: CopilotPanelControllerState): boolean {
@@ -50,4 +67,14 @@ export function selectCopilotPanelPrefill(
   state: CopilotPanelControllerState,
 ): CopilotPanelPrefill | null {
   return state.prefill;
+}
+
+/**
+ * seq применённых предложений ЭТОГО вида (0 — ещё не применялось): подписчик кладёт значение в
+ * deps своего загрузочного эффекта и перезагружает данные после каждого apply своего вида.
+ */
+export function selectCopilotAppliedSeq(
+  kind: string,
+): (state: CopilotPanelControllerState) => number {
+  return (state) => state.appliedSeqByKind[kind] ?? 0;
 }

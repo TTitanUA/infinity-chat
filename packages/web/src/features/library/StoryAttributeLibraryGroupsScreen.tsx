@@ -10,6 +10,10 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
+import {
+  selectCopilotAppliedSeq,
+  useCopilotPanelController,
+} from '@features/story/copilot/copilot-panel-controller';
 import { LIBRARY_TEMPLATE_KIND } from './story-attribute-library-screen-model';
 import {
   buildDeleteLibraryGroupConfirmText,
@@ -56,6 +60,11 @@ export function StoryAttributeLibraryGroupsScreen({
   const [newGroupLabel, setNewGroupLabel] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
   const sortedGroups = useMemo(() => sortLibraryGroups(groups), [groups]);
+  // «Принять» в панели соавтора создаёт шаблон — счётчики шаблонов в confirm-текстах удаления
+  // категорий должны считаться по свежему списку, без F5.
+  const appliedTemplateSeq = useCopilotPanelController(
+    selectCopilotAppliedSeq('attribute-template.create'),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -93,7 +102,7 @@ export function StoryAttributeLibraryGroupsScreen({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [appliedTemplateSeq]);
 
   async function handleMoveGroup(groupId: string, direction: -1 | 1): Promise<void> {
     if (saveStatus === 'saving') {

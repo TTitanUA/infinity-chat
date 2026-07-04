@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState, type JSX } from 'react';
 import { ArrowLeft, Library, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '@shared/ui';
 import {
+  selectCopilotAppliedSeq,
+  useCopilotPanelController,
+} from '@features/story/copilot/copilot-panel-controller';
+import {
   describeFieldType,
   describeProfileFieldValueFormat,
 } from '@features/story/story-profile-fields-screen-model';
@@ -38,6 +42,11 @@ export function StoryAttributeLibraryScreen({
   const [deleteError, setDeleteError] = useState('');
 
   const sortedTemplates = useMemo(() => sortLibraryTemplates(templates), [templates]);
+  // Применение предложения соавтора («Принять» в панели) должно сразу отражаться в списке — иначе
+  // созданный шаблон невидим до F5 и apply выглядит как «ничего не произошло».
+  const appliedTemplateSeq = useCopilotPanelController(
+    selectCopilotAppliedSeq('attribute-template.create'),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -71,7 +80,7 @@ export function StoryAttributeLibraryScreen({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [appliedTemplateSeq]);
 
   async function handleDelete(id: string): Promise<void> {
     setDeleteError('');

@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Bot, Database, Library, Save } from 'lucide-react';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { useCopilotPanelController } from '@features/story/copilot/copilot-panel-controller';
+import {
+  selectCopilotAppliedSeq,
+  useCopilotPanelController,
+} from '@features/story/copilot/copilot-panel-controller';
 import styles from '@features/story/StoryProfileFieldsScreen.module.css';
 import {
   createProfileFieldFormWithFieldType,
@@ -41,6 +44,11 @@ export function StoryAttributeLibraryTemplateScreen({
   onSaved,
 }: StoryAttributeLibraryTemplateScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
+  // «Принять» в панели соавтора создаёт шаблон — сводка/занятые ключи справа должны обновиться
+  // сразу, без F5 (тот же контракт, что у списка библиотеки).
+  const appliedTemplateSeq = useCopilotPanelController(
+    selectCopilotAppliedSeq('attribute-template.create'),
+  );
   const [templates, setTemplates] = useState<readonly StoryAttributeLibraryTemplate[]>([]);
   const [groups, setGroups] = useState<readonly StoryAttributeLibraryGroup[]>([]);
   const [form, setForm] = useState<LibraryTemplateForm>(() => createEmptyLibraryTemplateForm());
@@ -115,6 +123,31 @@ export function StoryAttributeLibraryTemplateScreen({
       cancelled = true;
     };
   }, [templateId]);
+
+  // Отдельный эффект (НЕ общий загрузочный): после «Принять» в панели обновляем только список
+  // шаблонов (сводка/занятые ключи) — форму не трогаем, пользователь может её заполнять.
+  useEffect(() => {
+    if (appliedTemplateSeq === 0) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    window.infinity.storyLibrary
+      .listTemplates({ kindId: LIBRARY_TEMPLATE_KIND, includeNsfw: true })
+      .then((loaded) => {
+        if (!cancelled) {
+          setTemplates(loaded);
+        }
+      })
+      .catch(() => {
+        // Сводка — вторичная информация: молча оставляем прежнюю, форму не блокируем.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [appliedTemplateSeq]);
 
   function handleBack(): void {
     void onBack();
