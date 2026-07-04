@@ -5,6 +5,7 @@ import { Button, IconButton, StatusChip } from '@shared/ui';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryProfileFieldsScreen.module.css';
 import {
+  buildFieldGroupOptions,
   buildProfileFieldSettings,
   createEmptyProfileFieldForm,
   createProfileFieldFormFromField,
@@ -13,18 +14,19 @@ import {
   defaultVisibilityOptions,
   fieldTypeOptions,
   genderScopeOptions,
-  getFieldGroupOptions,
   getProfileFieldsErrorMessage,
   getProfileFieldsKindLabel,
   getValueFormatOptionsForFieldType,
   normalizeProfileFieldsKindId,
+  PROFILE_FIELD_GROUP_NEW_VALUE,
+  PROFILE_FIELD_GROUP_NONE_VALUE,
   sortProfileFields,
   validateNewProfileFieldForm,
   type NewProfileFieldForm,
   type NewProfileFieldSettingsForm,
   type StoryProfileField,
+  type StoryProfileFieldGroup,
 } from './story-profile-fields-screen-model';
-import type { StoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 import {
   libraryTemplateToProfileFieldForm,
   type StoryAttributeLibraryTemplate,
@@ -63,6 +65,7 @@ export function StoryProfileFieldCreateScreen({
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
   const [fields, setFields] = useState<readonly StoryProfileField[]>([]);
+  const [groups, setGroups] = useState<readonly StoryProfileFieldGroup[]>([]);
   const [libraryTemplates, setLibraryTemplates] = useState<
     readonly StoryAttributeLibraryTemplate[]
   >([]);
@@ -82,11 +85,34 @@ export function StoryProfileFieldCreateScreen({
   const isEditMode = fieldId !== undefined;
   const canEditSchema = editedField?.isSystem !== true;
   const valueFormatOptions = getValueFormatOptionsForFieldType(newFieldForm.fieldType);
-  // Группа в вики (Ф3b character; Ф3c location/faction) — остальные виды пока без вики-страницы,
+  // Категория в вики (Ф3b character; Ф3c location/faction) — остальные виды пока без вики-страницы,
   // селект для них не показываем (см. FIELD_GROUP_KIND_IDS ниже).
   const showFieldGroupSelect =
     normalizedKindId !== null && FIELD_GROUP_KIND_IDS.has(normalizedKindId);
-  const fieldGroupOptions = showFieldGroupSelect ? getFieldGroupOptions(normalizedKindId) : [];
+  const fieldGroupOptions = useMemo(() => {
+    if (!showFieldGroupSelect) {
+      return [];
+    }
+
+    const options = buildFieldGroupOptions(groups);
+    const currentGroupKey = newFieldForm.group;
+    const isKnownValue =
+      currentGroupKey === PROFILE_FIELD_GROUP_NONE_VALUE ||
+      currentGroupKey === PROFILE_FIELD_GROUP_NEW_VALUE ||
+      groups.some((group) => group.key === currentGroupKey);
+
+    // Легаси/чужой key (не входит в загруженный справочник): показываем его отдельным пунктом,
+    // чтобы сохранение поля БЕЗ изменения категории не молча переключало на «Без категории» —
+    // список options иначе не содержал бы текущее значение селекта вовсе.
+    return isKnownValue
+      ? options
+      : [
+          { label: `(неизвестная категория: ${currentGroupKey})`, value: currentGroupKey },
+          ...options,
+        ];
+  }, [groups, newFieldForm.group, showFieldGroupSelect]);
+  const showNewGroupLabelInput =
+    showFieldGroupSelect && newFieldForm.group === PROFILE_FIELD_GROUP_NEW_VALUE;
 
   useEffect(() => {
     let cancelled = false;
@@ -139,6 +165,21 @@ export function StoryProfileFieldCreateScreen({
         const sortedFields = sortProfileFields(loadedFields);
 
         setFields(sortedFields);
+
+        // Категории нужны только видам с вики-страницей (FIELD_GROUP_KIND_IDS) — не грузим канал
+        // впустую для остальных видов.
+        if (FIELD_GROUP_KIND_IDS.has(normalizedKindId)) {
+          const loadedGroups = await window.infinity.storyCodex.listProfileFieldGroups({
+            projectId,
+            kindId: normalizedKindId,
+          });
+
+          if (cancelled) {
+            return;
+          }
+
+          setGroups(loadedGroups);
+        }
 
         if (fieldId === undefined) {
           try {
@@ -251,6 +292,28 @@ export function StoryProfileFieldCreateScreen({
     setSaveErrorMessage('');
 
     try {
+      // '__new__' → создаём категорию ДО create/update поля и подставляем реальный key в форму,
+      // которую увидит остаток функции (buildProfileFieldSettings/createEditableSchemaPatch ниже
+      // ожидают уже РАЗРЕШЁННЫЙ groupKey). Ошибка создания категории показывается тем же
+      // error-путём формы, поле НЕ сохраняется.
+      let resolvedForm = newFieldForm;
+
+      if (newFieldForm.group === PROFILE_FIELD_GROUP_NEW_VALUE) {
+        const createdGroup = await window.infinity.storyCodex.createProfileFieldGroup({
+          projectId,
+          kindId: normalizedKindId,
+          label: newFieldForm.newGroupLabel,
+        });
+
+        resolvedForm = { ...newFieldForm, group: createdGroup.key };
+        setGroups((current) =>
+          current.some((group) => group.id === createdGroup.id)
+            ? current
+            : [...current, createdGroup],
+        );
+        setNewFieldForm(resolvedForm);
+      }
+
       if (fieldId !== undefined) {
         if (editedField === null) {
           setSaveErrorMessage('Поле профиля не найдено.');
@@ -259,15 +322,15 @@ export function StoryProfileFieldCreateScreen({
         }
 
         const updatedField = await window.infinity.storyCodex.updateProfileField({
-          defaultVisibility: newFieldForm.defaultVisibility,
-          description: newFieldForm.description.trim(),
+          defaultVisibility: resolvedForm.defaultVisibility,
+          description: resolvedForm.description.trim(),
           fieldId,
-          includeInContext: newFieldForm.includeInContext,
-          isRequired: newFieldForm.isRequired,
-          label: newFieldForm.label.trim(),
+          includeInContext: resolvedForm.includeInContext,
+          isRequired: resolvedForm.isRequired,
+          label: resolvedForm.label.trim(),
           projectId,
-          promptHint: newFieldForm.promptHint.trim(),
-          ...(canEditSchema ? createEditableSchemaPatch(editedField, newFieldForm) : {}),
+          promptHint: resolvedForm.promptHint.trim(),
+          ...(canEditSchema ? createEditableSchemaPatch(editedField, resolvedForm) : {}),
         });
 
         setSaveStatus('saved');
@@ -276,20 +339,20 @@ export function StoryProfileFieldCreateScreen({
       }
 
       const createdField = await window.infinity.storyCodex.createProfileField({
-        defaultVisibility: newFieldForm.defaultVisibility,
-        description: newFieldForm.description.trim(),
-        fieldType: newFieldForm.fieldType,
-        includeInContext: newFieldForm.includeInContext,
+        defaultVisibility: resolvedForm.defaultVisibility,
+        description: resolvedForm.description.trim(),
+        fieldType: resolvedForm.fieldType,
+        includeInContext: resolvedForm.includeInContext,
         isEnabled: true,
-        isRequired: newFieldForm.isRequired,
-        ...(normalizedKindId === 'character' ? { genderScope: newFieldForm.genderScope } : {}),
-        key: newFieldForm.key.trim(),
+        isRequired: resolvedForm.isRequired,
+        ...(normalizedKindId === 'character' ? { genderScope: resolvedForm.genderScope } : {}),
+        key: resolvedForm.key.trim(),
         kindId: normalizedKindId,
-        label: newFieldForm.label.trim(),
+        label: resolvedForm.label.trim(),
         projectId,
-        promptHint: newFieldForm.promptHint.trim(),
-        settings: buildProfileFieldSettings(newFieldForm),
-        valueFormat: newFieldForm.valueFormat,
+        promptHint: resolvedForm.promptHint.trim(),
+        settings: buildProfileFieldSettings(resolvedForm),
+        valueFormat: resolvedForm.valueFormat,
       });
 
       setSaveStatus('saved');
@@ -523,10 +586,10 @@ export function StoryProfileFieldCreateScreen({
             ) : null}
             {showFieldGroupSelect ? (
               <label className={styles.formField}>
-                <span>Группа в вики</span>
+                <span>Категория</span>
                 <select
                   onChange={(event) => {
-                    const value = event.currentTarget.value as StoryProfileFieldGroupKey | '';
+                    const { value } = event.currentTarget;
 
                     setNewFieldForm((current) => ({
                       ...current,
@@ -536,15 +599,29 @@ export function StoryProfileFieldCreateScreen({
                   value={newFieldForm.group}
                 >
                   {fieldGroupOptions.map((option) => (
-                    <option key={option.value || 'auto'} value={option.value}>
+                    <option key={option.value || 'none'} value={option.value}>
                       {option.label}
                     </option>
                   ))}
                 </select>
                 <small className={styles.fieldHint}>
-                  В какую секцию вики-страницы сущности попадёт это поле. «Авто» распределяет по
-                  ключу поля, иначе — в последнюю секцию.
+                  В какую секцию вики-страницы сущности попадёт это поле. «Без категории» — секция
+                  «Прочее» в конце документа.
                 </small>
+              </label>
+            ) : null}
+            {showNewGroupLabelInput ? (
+              <label className={styles.formField}>
+                <span>Название категории</span>
+                <input
+                  onChange={(event) => {
+                    const { value } = event.currentTarget;
+
+                    setNewFieldForm((current) => ({ ...current, newGroupLabel: value }));
+                  }}
+                  placeholder="Например: Снаряжение"
+                  value={newFieldForm.newGroupLabel}
+                />
               </label>
             ) : null}
             <label className={styles.formField}>

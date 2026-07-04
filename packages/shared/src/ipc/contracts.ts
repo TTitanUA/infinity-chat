@@ -67,6 +67,11 @@ import {
   storyProfileFieldPatchSchema,
 } from '../story-profile-fields';
 import {
+  createStoryProfileFieldGroupInputSchema,
+  listStoryProfileFieldGroupsInputSchema,
+  storyProfileFieldGroupDtoSchema,
+} from '../story-profile-field-groups';
+import {
   getStoryReadinessChecklistInputSchema,
   getStoryReadinessChecklistOutputSchema,
 } from '../story-readiness';
@@ -2817,6 +2822,14 @@ export const ipcContracts = {
   'storyCodex:updateProfileField': {
     input: updateStoryProfileFieldInputSchema,
     output: storyProfileFieldDtoSchema,
+  },
+  'storyCodex:listProfileFieldGroups': {
+    input: listStoryProfileFieldGroupsInputSchema,
+    output: z.array(storyProfileFieldGroupDtoSchema),
+  },
+  'storyCodex:createProfileFieldGroup': {
+    input: createStoryProfileFieldGroupInputSchema,
+    output: storyProfileFieldGroupDtoSchema,
   },
   'storyLibrary:listTemplates': {
     input: listStoryAttributeLibraryInputSchema,

@@ -84,6 +84,22 @@ function storyProfileField(overrides: Partial<StoryProfileField> = {}): StoryPro
   } as StoryProfileField;
 }
 
+function storyProfileFieldGroup(
+  overrides: Partial<IpcResponse<'storyCodex:listProfileFieldGroups'>[number]> = {},
+): IpcResponse<'storyCodex:listProfileFieldGroups'>[number] {
+  return {
+    createdAt: '2026-07-02T10:00:00.000Z',
+    id: `group-${overrides.key ?? 'x'}`,
+    key: 'notes',
+    kindId: 'character',
+    label: 'Заметки',
+    projectId: 'project-1',
+    sortOrder: 40,
+    updatedAt: '2026-07-02T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
 function storyCharacterAgent(overrides: Partial<StoryCharacterAgent> = {}): StoryCharacterAgent {
   return {
     boundaries: [],
@@ -110,6 +126,7 @@ function setupInfinityMock(overrides: {
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
   readonly entity: StoryCodexEntity;
+  readonly groups?: IpcResponse<'storyCodex:listProfileFieldGroups'>;
   readonly profileFields: readonly StoryProfileField[];
   readonly updateAgent?: (
     input: IpcRequest<'storyCharacterAgents:update'>,
@@ -128,6 +145,7 @@ function setupInfinityMock(overrides: {
     agent = null,
     archiveEntity: archiveEntityOverride,
     entity,
+    groups = [],
     profileFields,
     updateAgent: updateAgentOverride,
     updateEntity: updateEntityOverride,
@@ -189,6 +207,10 @@ function setupInfinityMock(overrides: {
         listEntities: vi.fn(async () => [entity]),
         listEntityPerspectives: vi.fn(async () => []),
         listProfileFields,
+        // Категории вики — по умолчанию пустой список (сегменты без известной группы падают в
+        // общую секцию «Прочее», сборка документа не падает); тест группировки передаёт свой
+        // список через overrides.groups.
+        listProfileFieldGroups: vi.fn(async () => groups),
         listRelations: vi.fn(async () => []),
         updateEntity,
       },
@@ -254,7 +276,7 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
     expect(screen.queryByRole('textbox', { name: 'Цели' })).not.toBeInTheDocument();
   });
 
-  it('renders sections grouped by the location dictionary and does not call storyCharacterAgents.list', async () => {
+  it('renders sections grouped by the location category catalog and does not call storyCharacterAgents.list', async () => {
     const entity = storyCodexEntity({
       attributes: { name: 'Тихий Брод', visual: 'старый дом', type: 'дом' },
       id: 'location-house',
@@ -263,18 +285,24 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
     });
     const { storyCharacterAgentsList } = setupInfinityMock({
       entity,
+      groups: [
+        storyProfileFieldGroup({ key: 'appearance', label: 'Образ', sortOrder: 10 }),
+        storyProfileFieldGroup({ key: 'structure', label: 'Устройство', sortOrder: 20 }),
+      ],
       profileFields: [
         storyProfileField({
           key: 'visual',
           kindId: 'location',
           label: 'Визуал',
           storagePath: 'attributes.visual',
+          settings: { group: 'appearance' },
         }),
         storyProfileField({
           key: 'type',
           kindId: 'location',
           label: 'Тип',
           storagePath: 'attributes.type',
+          settings: { group: 'structure' },
         }),
       ],
     });

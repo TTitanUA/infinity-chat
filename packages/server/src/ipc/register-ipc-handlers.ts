@@ -454,6 +454,18 @@ export function createHandlers(
           ipcContracts['storyCodex:updateProfileField'].input.parse(payload),
         ),
       ),
+    'storyCodex:listProfileFieldGroups': async (payload) =>
+      ok(
+        await services.storyCodex.listProfileFieldGroups(
+          ipcContracts['storyCodex:listProfileFieldGroups'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:createProfileFieldGroup': async (payload) =>
+      ok(
+        await services.storyCodex.createProfileFieldGroup(
+          ipcContracts['storyCodex:createProfileFieldGroup'].input.parse(payload),
+        ),
+      ),
     'storyLibrary:listTemplates': async (payload) =>
       ok(
         await services.storyAttributeLibrary.listTemplates(

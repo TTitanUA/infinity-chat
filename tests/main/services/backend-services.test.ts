@@ -791,6 +791,38 @@ describe('backend services', () => {
           }),
         ]),
       );
+
+      // Категории вики сидируются ВСЕГДА при createStory (не зависит от шаблона) — 18 групп по
+      // 5 видам с точными лейблами/порядком, ровно как в миграции 0038.
+      const allGroups = await fixture.backend.services.storyCodex.listProfileFieldGroups({
+        projectId: result.project.id,
+      });
+
+      expect(allGroups).toHaveLength(18);
+      expect(
+        allGroups.filter((group) => group.kindId === 'character').map((group) => ({
+          key: group.key,
+          label: group.label,
+          sortOrder: group.sortOrder,
+        })),
+      ).toEqual([
+        { key: 'appearance', label: 'Облик', sortOrder: 10 },
+        { key: 'inner', label: 'Внутренний мир', sortOrder: 20 },
+        { key: 'social', label: 'Связи и социальное', sortOrder: 30 },
+        { key: 'notes', label: 'Заметки', sortOrder: 40 },
+      ]);
+      expect(
+        allGroups.filter((group) => group.kindId === 'location').map((group) => group.label),
+      ).toEqual(['Образ', 'Устройство', 'Жизнь и связи', 'Правила и заметки']);
+      expect(
+        allGroups.filter((group) => group.kindId === 'faction').map((group) => group.label),
+      ).toEqual(['Суть', 'Люди и связи', 'Динамика', 'Заметки']);
+      expect(
+        allGroups.filter((group) => group.kindId === 'rule').map((group) => group.label),
+      ).toEqual(['Суть', 'Границы и следствия', 'Заметки']);
+      expect(
+        allGroups.filter((group) => group.kindId === 'quest').map((group) => group.label),
+      ).toEqual(['Суть', 'Развитие', 'Связи и заметки']);
     } finally {
       await fixture.cleanup();
     }

@@ -1,11 +1,22 @@
 import type { IpcResponse } from '@shared/ipc';
 import { storyEntityKindIdSchema, type StoryEntityKindId } from '@shared/story-codex';
-import {
-  getStoryProfileFieldGroups,
-  type StoryProfileFieldGroupKey,
-} from '@shared/story-profile-field-groups';
+import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 
 export type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
+export type StoryProfileFieldGroup = IpcResponse<'storyCodex:listProfileFieldGroups'>[number];
+
+/** Категория как её видит форма редактора поля — узкий срез DTO справочника ИЛИ дефолт-сида
+ * (library-редактор не имеет `projectId`, поэтому строит опции из STORY_DEFAULT_FIELD_GROUP_SEEDS,
+ * не из данных проекта). */
+export type ProfileFieldGroupOptionSource = {
+  readonly key: string;
+  readonly label: string;
+};
+
+/** Специальные значения селекта категории: '' = без категории (поле упадёт в вики-секцию «Прочее»),
+ * '__new__' = показать инпут «Название категории» и создать её при сабмите формы. */
+export const PROFILE_FIELD_GROUP_NONE_VALUE = '';
+export const PROFILE_FIELD_GROUP_NEW_VALUE = '__new__';
 
 export type NewProfileFieldSettingsForm = {
   readonly numberMax: string;
@@ -21,14 +32,18 @@ export type NewProfileFieldForm = {
   readonly description: string;
   readonly fieldType: StoryProfileField['fieldType'];
   readonly genderScope: StoryProfileField['genderScope'];
-  // Группа вики-документа (Ф3b character; Ф3c location/faction); '' = не задано явно — вики
-  // применит собственный фолбэк по ключу (resolveStoryProfileFieldGroup). Не часть settings-подформы
-  // ниже: это ортогонально fieldType, а settings-подформа завязана на тип поля.
-  readonly group: StoryProfileFieldGroupKey | '';
+  // Категория вики-документа (данные, таблица story_profile_field_groups): key существующей
+  // категории, PROFILE_FIELD_GROUP_NONE_VALUE ('') = без категории (падает в «Прочее»),
+  // PROFILE_FIELD_GROUP_NEW_VALUE ('__new__') = создаётся новая категория из newGroupLabel при
+  // сабмите. Не часть settings-подформы ниже: это ортогонально fieldType, а settings-подформа
+  // завязана на тип поля.
+  readonly group: string;
   readonly includeInContext: boolean;
   readonly isRequired: boolean;
   readonly key: string;
   readonly label: string;
+  // Название новой категории — используется только когда group === PROFILE_FIELD_GROUP_NEW_VALUE.
+  readonly newGroupLabel: string;
   readonly promptHint: string;
   readonly settings: NewProfileFieldSettingsForm;
   readonly valueFormat: StoryProfileField['valueFormat'];
@@ -72,17 +87,17 @@ export const defaultVisibilityOptions = [
 }[];
 
 /**
- * Опции селекта «Группа» на экране поля профиля (kindId ∈ {character, location, faction}, Ф3b
- * character + Ф3c location/faction): пустой вариант = не задано явно, вики резолвит группу по
- * своему фолбэку для этого вида (resolveStoryProfileFieldGroup). Словарь групп зависит от вида —
- * "Тип" у локации попадёт в другую секцию вики, чем "Тип" у группы (faction).
+ * Опции селекта «Категория» на экране поля профиля: из ДАННЫХ (справочник категорий проекта для
+ * этого kindId, либо дефолт-сиды для library-редактора — вызывающая сторона решает, что передать).
+ * Всегда несёт «Без категории» и «+ Новая категория…» — независимо от того, есть ли уже категории.
  */
-export function getFieldGroupOptions(
-  kindId: string,
-): readonly { readonly label: string; readonly value: StoryProfileFieldGroupKey | '' }[] {
+export function buildFieldGroupOptions(
+  groups: readonly ProfileFieldGroupOptionSource[],
+): readonly { readonly label: string; readonly value: string }[] {
   return [
-    { label: 'Авто (по умолчанию)', value: '' },
-    ...getStoryProfileFieldGroups(kindId).map((group) => ({ label: group.label, value: group.key })),
+    { label: 'Без категории (Прочее)', value: PROFILE_FIELD_GROUP_NONE_VALUE },
+    ...groups.map((group) => ({ label: group.label, value: group.key })),
+    { label: '+ Новая категория…', value: PROFILE_FIELD_GROUP_NEW_VALUE },
   ];
 }
 
@@ -116,11 +131,12 @@ export function createEmptyProfileFieldForm(): NewProfileFieldForm {
     description: '',
     fieldType: 'tag_list',
     genderScope: 'all',
-    group: '',
+    group: PROFILE_FIELD_GROUP_NONE_VALUE,
     includeInContext: true,
     isRequired: false,
     key: '',
     label: '',
+    newGroupLabel: '',
     promptHint: '',
     settings: createEmptyProfileFieldSettingsForm(),
     valueFormat: 'compact_tags',
@@ -189,33 +205,19 @@ export function createProfileFieldFormFromField(field: StoryProfileField): NewPr
     description: field.description,
     fieldType: field.fieldType,
     genderScope: field.genderScope,
-    group: getExplicitFieldGroup(settings, field.kindId),
+    // Явный settings.group как есть, БЕЗ валидации по словарю (словари сброшены — ключ группы
+    // теперь произвольная строка из данных). Экран сам решает, показывать ли доп. опцию «(неизвестная
+    // категория: <key>)», если этот key отсутствует в загруженном списке категорий проекта.
+    group: getStoryProfileFieldGroupKey(settings) ?? PROFILE_FIELD_GROUP_NONE_VALUE,
     includeInContext: field.includeInContext,
     isRequired: field.isRequired,
     key: field.key,
     label: field.label,
+    newGroupLabel: '',
     promptHint: field.promptHint,
     settings: formSettings,
     valueFormat: field.valueFormat,
   };
-}
-
-/**
- * Явный `settings.group`, если это валидный ключ словаря группы ИМЕННО этого вида — БЕЗ фолбэка по
- * ключу поля. Форма должна отличать «явно задано» от «не задано» (пусто), иначе редактирование
- * системного/сидового поля без явной группы молча перезаписало бы фолбэк первым же сохранением.
- * Ключ группы чужого вида (например 'inner' у location) тоже считается «не задано».
- */
-function getExplicitFieldGroup(
-  settings: Record<string, unknown>,
-  kindId: string,
-): StoryProfileFieldGroupKey | '' {
-  const candidate = settings.group;
-  const validGroupKeys = new Set(getStoryProfileFieldGroups(kindId).map((group) => group.key));
-
-  return typeof candidate === 'string' && validGroupKeys.has(candidate as StoryProfileFieldGroupKey)
-    ? (candidate as StoryProfileFieldGroupKey)
-    : '';
 }
 
 export function getDefaultValueFormatForFieldType(
@@ -258,6 +260,10 @@ export function validateNewProfileFieldForm(form: NewProfileFieldForm): string |
     return 'Ключ поля должен быть в формате latin_snake_case.';
   }
 
+  if (form.group === PROFILE_FIELD_GROUP_NEW_VALUE && form.newGroupLabel.trim().length === 0) {
+    return 'Укажите название новой категории.';
+  }
+
   if (
     form.fieldType === 'select' &&
     parseSelectOptions(form.settings.selectOptionsText).length === 0
@@ -289,8 +295,15 @@ export function validateNewProfileFieldForm(form: NewProfileFieldForm): string |
 export function buildProfileFieldSettings(
   form: NewProfileFieldForm,
 ): Record<string, number | string | readonly string[]> {
-  // group (Ф3b) — ортогонален fieldType, поэтому вливается независимо от типоспецифичной части ниже.
-  const groupSettings = form.group === '' ? {} : { group: form.group };
+  // group — ортогонален fieldType, поэтому вливается независимо от типоспецифичной части ниже.
+  // Ожидает уже РАЗРЕШЁННЫЙ groupKey: экран обязан подставить реальный key созданной категории
+  // вместо PROFILE_FIELD_GROUP_NEW_VALUE до вызова этой функции (см. StoryProfileFieldCreateScreen).
+  // Оба служебных значения ('' и '__new__', если он всё же долетел неразрешённым) не пишутся —
+  // поле без группы валидно (падает в вики-секцию «Прочее»).
+  const groupSettings =
+    form.group === PROFILE_FIELD_GROUP_NONE_VALUE || form.group === PROFILE_FIELD_GROUP_NEW_VALUE
+      ? {}
+      : { group: form.group };
 
   if (form.fieldType === 'select') {
     return { options: parseSelectOptions(form.settings.selectOptionsText), ...groupSettings };

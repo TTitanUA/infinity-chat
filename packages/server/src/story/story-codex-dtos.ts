@@ -7,6 +7,7 @@ import type {
   StoryEntityProfileFieldRow,
   StoryEntityRow,
   StoryEventEntityRow,
+  StoryProfileFieldGroupRow,
   StoryRelationHistoryRow,
   StoryRelationRow,
   StorySubjectiveStateRow,
@@ -79,6 +80,21 @@ export function mapStoryCodexProfileField(
     sortOrder: row.sort_order,
     promptHint: row.prompt_hint,
     settings: decodeJson<JsonValue>(row.settings_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+export function mapStoryCodexProfileFieldGroup(
+  row: StoryProfileFieldGroupRow,
+): IpcResponse<'storyCodex:listProfileFieldGroups'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    kindId: storyEntityKindIdSchema.parse(row.kind_id),
+    key: row.key,
+    label: row.label,
+    sortOrder: row.sort_order,
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };

@@ -17,6 +17,7 @@ import { createStoryCompletionRepository } from './story-completion';
 import { createStoryEntityRevisionsRepository } from './story-entity-revisions';
 import { createStoryRelationHistoryRepository } from './story-relation-history';
 import { createStoryProfileFieldsRepository } from './story-profile-fields';
+import { createStoryProfileFieldGroupsRepository } from './story-profile-field-groups';
 import { createStorySceneResetRepository } from './story-scene-reset';
 import { createStorySubjectiveRepository } from './story-subjective';
 import { createStoryStateRepository } from './story-state';
@@ -44,6 +45,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     storyEntityRevisions: createStoryEntityRevisionsRepository(db),
     storyRelationHistory: createStoryRelationHistoryRepository(db),
     storyProfileFields: createStoryProfileFieldsRepository(db),
+    storyProfileFieldGroups: createStoryProfileFieldGroupsRepository(db),
     storySceneReset: createStorySceneResetRepository(db),
     storySubjective: createStorySubjectiveRepository(db),
     storyState: createStoryStateRepository(db),
@@ -161,6 +163,13 @@ export type {
   UpdateStoryProfileFieldInput,
   UpsertStoryProfileFieldsInput,
 } from './story-profile-fields';
+export type {
+  CreateStoryProfileFieldGroupInput,
+  ListStoryProfileFieldGroupsInput,
+  StoryProfileFieldGroupInput,
+  StoryProfileFieldGroupsRepository,
+  UpsertStoryProfileFieldGroupsInput,
+} from './story-profile-field-groups';
 export type {
   CreateStorySubjectiveProposalInput,
   CreateStorySubjectiveProposalsForAssistantMessageInput,

@@ -75,12 +75,11 @@ describe('buildStoryEntityWikiDocument (character)', () => {
     expect(doc.stats).toEqual({ filled: 0, total: 0 });
   });
 
-  it('groups fields by explicit settings.group over the default key mapping', () => {
+  it('groups fields by explicit settings.group (category is data, arbitrary key)', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { goals: 'найти смелость' } }),
         profileFields: [
-          // `goals` defaults to 'inner' — explicit settings.group overrides that to 'social'.
           profileFieldSchema({
             key: 'goals',
             label: 'Цели',
@@ -96,11 +95,13 @@ describe('buildStoryEntityWikiDocument (character)', () => {
     expect(doc.sections[0]?.groupKey).toBe('social');
   });
 
-  it('falls back to the default key mapping when settings.group is absent (legacy projects)', () => {
+  it('buckets a field with no settings.group into the virtual "Прочее" section (no key-based fallback anymore)', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { appearance: 'высокий, очки' } }),
         profileFields: [
+          // Ключ поля совпадает с именем категории 'appearance', но без явного settings.group
+          // фолбэка по ключу больше нет (резолвер снесён) — поле падает в «Прочее».
           profileFieldSchema({
             key: 'appearance',
             label: 'Внешность',
@@ -113,27 +114,30 @@ describe('buildStoryEntityWikiDocument (character)', () => {
     );
 
     expect(doc.sections).toEqual([
-      expect.objectContaining({ groupKey: 'appearance', label: 'Облик' }),
+      expect.objectContaining({ groupKey: '__ungrouped', label: 'Прочее' }),
     ]);
   });
 
-  it('buckets an unrecognized custom field key into notes', () => {
+  it('buckets a field with an unknown/foreign settings.group into "Прочее" too', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: characterEntity({ attributes: { combat_style: 'фехтование' } }),
         profileFields: [
+          // group='bogus' не входит в справочник (character-groups() ниже не содержит такого key).
           profileFieldSchema({
             key: 'combat_style',
             label: 'Боевой стиль',
             storagePath: 'attributes.combat_style',
-            settings: {},
+            settings: { group: 'bogus' },
             sortOrder: 200,
           }),
         ],
       }),
     );
 
-    expect(doc.sections).toEqual([expect.objectContaining({ groupKey: 'notes', label: 'Заметки' })]);
+    expect(doc.sections).toEqual([
+      expect.objectContaining({ groupKey: '__ungrouped', label: 'Прочее' }),
+    ]);
   });
 
   it('orders sections by group order and segments by field sortOrder within a group', () => {
@@ -446,7 +450,7 @@ describe('buildStoryEntityWikiDocument (character)', () => {
 });
 
 describe('buildStoryEntityWikiDocument (location)', () => {
-  it('groups seed-like fields without settings.group by the location key fallback', () => {
+  it('groups fields by explicit settings.group into the location wiki sections', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: locationEntity({
@@ -462,13 +466,14 @@ describe('buildStoryEntityWikiDocument (location)', () => {
             secrets: 'подпол под кухней',
           },
         }),
+        groups: locationFieldGroups(),
         profileFields: [
           profileFieldSchema({
             kindId: 'location',
             key: 'visual',
             label: 'Визуал',
             storagePath: 'attributes.visual',
-            settings: {},
+            settings: { group: 'appearance' },
             sortOrder: 110,
           }),
           profileFieldSchema({
@@ -476,7 +481,7 @@ describe('buildStoryEntityWikiDocument (location)', () => {
             key: 'type',
             label: 'Тип',
             storagePath: 'attributes.type',
-            settings: {},
+            settings: { group: 'structure' },
             sortOrder: 100,
           }),
           profileFieldSchema({
@@ -484,7 +489,7 @@ describe('buildStoryEntityWikiDocument (location)', () => {
             key: 'inhabitants',
             label: 'Обитатели',
             storagePath: 'attributes.inhabitants',
-            settings: {},
+            settings: { group: 'life' },
             sortOrder: 170,
           }),
           profileFieldSchema({
@@ -492,7 +497,7 @@ describe('buildStoryEntityWikiDocument (location)', () => {
             key: 'secrets',
             label: 'Секреты',
             storagePath: 'attributes.secrets',
-            settings: {},
+            settings: { group: 'notes' },
             sortOrder: 180,
           }),
         ],
@@ -513,7 +518,7 @@ describe('buildStoryEntityWikiDocument (location)', () => {
 });
 
 describe('buildStoryEntityWikiDocument (faction)', () => {
-  it('groups seed-like fields without settings.group by the faction key fallback', () => {
+  it('groups fields by explicit settings.group into the faction wiki sections', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: factionEntity({
@@ -528,13 +533,14 @@ describe('buildStoryEntityWikiDocument (faction)', () => {
             conflicts: 'старая ссора',
           },
         }),
+        groups: factionFieldGroups(),
         profileFields: [
           profileFieldSchema({
             kindId: 'faction',
             key: 'type',
             label: 'Тип',
             storagePath: 'attributes.type',
-            settings: {},
+            settings: { group: 'essence' },
             sortOrder: 100,
           }),
           profileFieldSchema({
@@ -542,7 +548,7 @@ describe('buildStoryEntityWikiDocument (faction)', () => {
             key: 'members_summary',
             label: 'Участники',
             storagePath: 'attributes.members_summary',
-            settings: {},
+            settings: { group: 'people' },
             sortOrder: 110,
           }),
           profileFieldSchema({
@@ -550,7 +556,7 @@ describe('buildStoryEntityWikiDocument (faction)', () => {
             key: 'conflicts',
             label: 'Конфликты',
             storagePath: 'attributes.conflicts',
-            settings: {},
+            settings: { group: 'dynamics' },
             sortOrder: 150,
           }),
         ],
@@ -583,13 +589,14 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
             evidence: 'слова старейшины',
           },
         }),
+        groups: ruleFieldGroups(),
         profileFields: [
           profileFieldSchema({
             kindId: 'rule',
             key: 'fact',
             label: 'Факт',
             storagePath: 'attributes.fact',
-            settings: {},
+            settings: { group: 'core' },
             sortOrder: 100,
           }),
           profileFieldSchema({
@@ -598,7 +605,7 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
             label: 'Статус',
             fieldType: 'select',
             storagePath: 'attributes.status',
-            settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'] },
+            settings: { options: ['принято', 'секрет', 'гипотеза', 'отклонено'], group: 'core' },
             sortOrder: 110,
           }),
           profileFieldSchema({
@@ -607,7 +614,7 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
             label: 'Область',
             fieldType: 'tag_list',
             storagePath: 'attributes.scope',
-            settings: {},
+            settings: { group: 'bounds' },
             sortOrder: 120,
           }),
           profileFieldSchema({
@@ -616,7 +623,7 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
             label: 'Основание',
             fieldType: 'tag_list',
             storagePath: 'attributes.evidence',
-            settings: {},
+            settings: { group: 'bounds' },
             sortOrder: 140,
           }),
         ],
@@ -640,10 +647,11 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
     expect(doc.agent).toBeNull();
   });
 
-  it('falls back to core/bounds/notes ordering for a status select field without settings.group', () => {
+  it('buckets a field with no settings.group into "Прочее" for rule too (no more core/bounds/notes key fallback)', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: ruleEntity({ attributes: { extras: 'нюанс' } }),
+        groups: ruleFieldGroups(),
         profileFields: [
           profileFieldSchema({
             kindId: 'rule',
@@ -657,12 +665,37 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
       }),
     );
 
-    expect(doc.sections).toEqual([expect.objectContaining({ groupKey: 'notes', label: 'Заметки' })]);
+    expect(doc.sections).toEqual([
+      expect.objectContaining({ groupKey: '__ungrouped', label: 'Прочее' }),
+    ]);
+  });
+
+  it('uses a project custom category (not part of the default seeds) when it is present in groups', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: ruleEntity({ attributes: { extras: 'нюанс' } }),
+        groups: [...ruleFieldGroups(), { key: 'origin', label: 'Происхождение', sortOrder: 25 }],
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'rule',
+            key: 'extras',
+            label: 'Заметки',
+            storagePath: 'attributes.extras',
+            settings: { group: 'origin' },
+            sortOrder: 170,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.sections).toEqual([
+      expect.objectContaining({ groupKey: 'origin', label: 'Происхождение' }),
+    ]);
   });
 });
 
 describe('buildStoryEntityWikiDocument (quest)', () => {
-  it('groups seed-like fields core/development/notes and reads current-key values normally', () => {
+  it('groups fields core/development by explicit settings.group and reads current-key values normally', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: questEntity({
@@ -676,13 +709,14 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             state: 'активна',
           },
         }),
+        groups: questFieldGroups(),
         profileFields: [
           profileFieldSchema({
             kindId: 'quest',
             key: 'dramatic_question',
             label: 'Драматический вопрос',
             storagePath: 'attributes.dramatic_question',
-            settings: {},
+            settings: { group: 'core' },
             sortOrder: 100,
           }),
           profileFieldSchema({
@@ -691,7 +725,7 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             label: 'Движок',
             fieldType: 'tag_list',
             storagePath: 'attributes.engine',
-            settings: {},
+            settings: { group: 'core' },
             sortOrder: 110,
           }),
           profileFieldSchema({
@@ -700,7 +734,7 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             label: 'Биты',
             fieldType: 'tag_list',
             storagePath: 'attributes.beats',
-            settings: {},
+            settings: { group: 'development' },
             sortOrder: 140,
           }),
           profileFieldSchema({
@@ -709,7 +743,10 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             label: 'Состояние',
             fieldType: 'select',
             storagePath: 'attributes.state',
-            settings: { options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'] },
+            settings: {
+              options: ['черновик', 'активна', 'пауза', 'закрыта', 'спорная'],
+              group: 'core',
+            },
             sortOrder: 170,
           }),
         ],
@@ -744,13 +781,14 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             progression: ['ключ найден', 'брат отказывается говорить'],
           },
         }),
+        groups: questFieldGroups(),
         profileFields: [
           profileFieldSchema({
             kindId: 'quest',
             key: 'dramatic_question',
             label: 'Драматический вопрос',
             storagePath: 'attributes.dramatic_question',
-            settings: {},
+            settings: { group: 'core' },
             sortOrder: 100,
           }),
           profileFieldSchema({
@@ -759,7 +797,7 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             label: 'Движок',
             fieldType: 'tag_list',
             storagePath: 'attributes.engine',
-            settings: {},
+            settings: { group: 'core' },
             sortOrder: 110,
           }),
           profileFieldSchema({
@@ -768,7 +806,7 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
             label: 'Биты',
             fieldType: 'tag_list',
             storagePath: 'attributes.beats',
-            settings: {},
+            settings: { group: 'development' },
             sortOrder: 140,
           }),
         ],
@@ -1297,11 +1335,57 @@ function baseInput(
     agent: null,
     entities: [entity],
     entity,
+    groups: characterFieldGroups(),
     perspectiveStates: [],
     profileFields: [],
     relations: [],
     ...overrides,
   };
+}
+
+// Категории per-kind, эквивалент снесённых STORY_*_FIELD_GROUPS словарей — теперь это то, что
+// вызывающая сторона (экран) грузит через storyCodex:listProfileFieldGroups и передаёт в модель.
+function characterFieldGroups() {
+  return [
+    { key: 'appearance', label: 'Облик', sortOrder: 10 },
+    { key: 'inner', label: 'Внутренний мир', sortOrder: 20 },
+    { key: 'social', label: 'Связи и социальное', sortOrder: 30 },
+    { key: 'notes', label: 'Заметки', sortOrder: 40 },
+  ];
+}
+
+function locationFieldGroups() {
+  return [
+    { key: 'appearance', label: 'Образ', sortOrder: 10 },
+    { key: 'structure', label: 'Устройство', sortOrder: 20 },
+    { key: 'life', label: 'Жизнь и связи', sortOrder: 30 },
+    { key: 'notes', label: 'Правила и заметки', sortOrder: 40 },
+  ];
+}
+
+function factionFieldGroups() {
+  return [
+    { key: 'essence', label: 'Суть', sortOrder: 10 },
+    { key: 'people', label: 'Люди и связи', sortOrder: 20 },
+    { key: 'dynamics', label: 'Динамика', sortOrder: 30 },
+    { key: 'notes', label: 'Заметки', sortOrder: 40 },
+  ];
+}
+
+function ruleFieldGroups() {
+  return [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'bounds', label: 'Границы и следствия', sortOrder: 20 },
+    { key: 'notes', label: 'Заметки', sortOrder: 30 },
+  ];
+}
+
+function questFieldGroups() {
+  return [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'development', label: 'Развитие', sortOrder: 20 },
+    { key: 'notes', label: 'Связи и заметки', sortOrder: 30 },
+  ];
 }
 
 function characterEntity(overrides: Partial<CharacterEntity>): CharacterEntity {

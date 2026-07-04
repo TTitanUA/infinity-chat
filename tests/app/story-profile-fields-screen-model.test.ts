@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildFieldGroupOptions,
   buildProfileFieldSettings,
   createEmptyProfileFieldForm,
   createProfileFieldFormFromField,
@@ -16,6 +17,8 @@ import {
   getProfileFieldsKindLabel,
   isProfileFieldKey,
   normalizeProfileFieldsKindId,
+  PROFILE_FIELD_GROUP_NEW_VALUE,
+  PROFILE_FIELD_GROUP_NONE_VALUE,
   sortProfileFields,
   validateNewProfileFieldForm,
   valueFormatOptions,
@@ -46,6 +49,7 @@ describe('story profile fields screen model', () => {
       isRequired: false,
       key: '',
       label: '',
+      newGroupLabel: '',
       promptHint: '',
       settings: {
         numberMax: '',
@@ -113,6 +117,7 @@ describe('story profile fields screen model', () => {
       isRequired: true,
       key: 'attractiveness_level',
       label: 'Уровень привлекательности',
+      newGroupLabel: '',
       promptHint: 'Введите число от 1 до 10.',
       settings: {
         numberMax: '10',
@@ -136,28 +141,30 @@ describe('story profile fields screen model', () => {
     ).toBe('Фехтование\nМагия');
   });
 
-  it('reads an explicit settings.group (Ф3b) without applying the wiki default-key fallback', () => {
+  it('reads settings.group as-is (data now, no per-kind dictionary validation)', () => {
     expect(
       createProfileFieldFormFromField(
         profileField({ key: 'goals', settings: { separator: '; ', group: 'social' } }),
       ).group,
     ).toBe('social');
-    // No explicit group -> '' (not the wiki's own key-based fallback, which lives in the shared
-    // resolver, not in this form-editing model).
+    // No explicit group -> '' (falls into the wiki's virtual "Прочее" section, not a dictionary
+    // key-based fallback — that resolver no longer exists).
     expect(
       createProfileFieldFormFromField(profileField({ key: 'goals', settings: {} })).group,
     ).toBe('');
-    // An invalid group value in settings is treated the same as absent.
+    // A group key that is not part of ANY old dictionary is still read as-is — categories are
+    // arbitrary project data now, not a validated union. The create screen is responsible for
+    // flagging a key absent from the loaded project catalog (separate concern from this model).
     expect(
       createProfileFieldFormFromField(profileField({ settings: { group: 'bogus' } })).group,
-    ).toBe('');
+    ).toBe('bogus');
   });
 
   it('merges a chosen group into buildProfileFieldSettings regardless of fieldType', () => {
-    const tagForm = { ...createEmptyProfileFieldForm(), group: 'inner' as const };
+    const tagForm = { ...createEmptyProfileFieldForm(), group: 'inner' };
     const selectForm = {
       ...createProfileFieldFormWithFieldType(createEmptyProfileFieldForm(), 'select'),
-      group: 'social' as const,
+      group: 'social',
       settings: { ...createEmptyProfileFieldForm().settings, selectOptionsText: 'A' },
     };
 
@@ -165,6 +172,37 @@ describe('story profile fields screen model', () => {
     expect(buildProfileFieldSettings(selectForm)).toEqual({ options: ['A'], group: 'social' });
     // No group chosen ('') -> settings carry no group key at all.
     expect(buildProfileFieldSettings(createEmptyProfileFieldForm())).not.toHaveProperty('group');
+    // '__new__' left unresolved (defensive: the screen must resolve it before calling this
+    // function) is treated the same as no group — never written as a literal group key.
+    expect(
+      buildProfileFieldSettings({
+        ...createEmptyProfileFieldForm(),
+        group: PROFILE_FIELD_GROUP_NEW_VALUE,
+      }),
+    ).not.toHaveProperty('group');
+  });
+
+  describe('buildFieldGroupOptions', () => {
+    it('always includes "none" and "new category" alongside the supplied catalog', () => {
+      const options = buildFieldGroupOptions([
+        { key: 'gear', label: 'Снаряжение' },
+        { key: 'notes', label: 'Заметки' },
+      ]);
+
+      expect(options).toEqual([
+        { label: 'Без категории (Прочее)', value: PROFILE_FIELD_GROUP_NONE_VALUE },
+        { label: 'Снаряжение', value: 'gear' },
+        { label: 'Заметки', value: 'notes' },
+        { label: '+ Новая категория…', value: PROFILE_FIELD_GROUP_NEW_VALUE },
+      ]);
+    });
+
+    it('still returns "none"/"new" for an empty catalog', () => {
+      expect(buildFieldGroupOptions([])).toEqual([
+        { label: 'Без категории (Прочее)', value: PROFILE_FIELD_GROUP_NONE_VALUE },
+        { label: '+ Новая категория…', value: PROFILE_FIELD_GROUP_NEW_VALUE },
+      ]);
+    });
   });
 
   it('builds typed profile field settings and validates required type-specific values', () => {
@@ -221,6 +259,23 @@ describe('story profile fields screen model', () => {
         settings: { ...numberForm.settings, numberMin: '10', numberMax: '1' },
       }),
     ).toBe('Минимум не может быть больше максимума.');
+  });
+
+  it('requires a non-empty newGroupLabel when group is "+ Новая категория…"', () => {
+    const baseForm = {
+      ...createEmptyProfileFieldForm(),
+      key: 'combat_style',
+      label: 'Боевой стиль',
+      group: PROFILE_FIELD_GROUP_NEW_VALUE,
+    };
+
+    expect(validateNewProfileFieldForm({ ...baseForm, newGroupLabel: '' })).toBe(
+      'Укажите название новой категории.',
+    );
+    expect(validateNewProfileFieldForm({ ...baseForm, newGroupLabel: '   ' })).toBe(
+      'Укажите название новой категории.',
+    );
+    expect(validateNewProfileFieldForm({ ...baseForm, newGroupLabel: 'Снаряжение' })).toBeNull();
   });
 
   it('suggests latin snake case keys and validates profile field keys', () => {

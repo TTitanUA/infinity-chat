@@ -17,6 +17,7 @@ import { useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
+import type { StoryProfileFieldGroupDto } from '@shared/story-profile-field-groups';
 import {
   Button,
   IconButton,
@@ -120,6 +121,7 @@ export function StoryEntityWikiScreen({
   const [archiving, setArchiving] = useState(false);
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
   const [entity, setEntity] = useState<CharacterEntity | null>(null);
+  const [groups, setGroups] = useState<readonly StoryProfileFieldGroupDto[]>([]);
   const [isAgentEditing, setIsAgentEditing] = useState(false);
   const [isLeadEditing, setIsLeadEditing] = useState(false);
   const [leadSaveError, setLeadSaveError] = useState('');
@@ -169,7 +171,7 @@ export function StoryEntityWikiScreen({
         }
 
         const isRelationalKind = RELATIONAL_KIND_IDS.has(kindId);
-        const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields] =
+        const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields, loadedGroups] =
           await Promise.all([
             window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
             // rule/quest исключены из связей по дизайну (RELATIONAL_KIND_IDS) — их вики не грузит
@@ -181,6 +183,8 @@ export function StoryEntityWikiScreen({
               ? window.infinity.storyCharacterAgents.list({ projectId })
               : Promise.resolve([]),
             window.infinity.storyCodex.listProfileFields({ projectId, kindId }),
+            // Ошибка канала групп — тот же общий error-путь экрана (единый Promise.all/catch ниже).
+            window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId }),
           ]);
 
         if (cancelled) {
@@ -215,6 +219,7 @@ export function StoryEntityWikiScreen({
         setAgent(loadedAgents.find((item) => item.entityId === loadedEntity.id) ?? null);
         setAllEntities(loadedAllEntities);
         setEntity(loadedEntity);
+        setGroups(loadedGroups);
         setPerspectiveStates(loadedPerspectives);
         setProfileFields(loadedProfileFields);
         setProject(loadedProject);
@@ -243,11 +248,12 @@ export function StoryEntityWikiScreen({
             agent,
             entities: allEntities,
             entity,
+            groups,
             perspectiveStates,
             profileFields,
             relations,
           }),
-    [agent, allEntities, entity, perspectiveStates, profileFields, relations],
+    [agent, allEntities, entity, groups, perspectiveStates, profileFields, relations],
   );
 
   const profileFieldsByKey = useMemo(

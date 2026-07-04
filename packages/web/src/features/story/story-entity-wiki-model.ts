@@ -2,11 +2,7 @@ import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
-import {
-  getStoryProfileFieldGroups,
-  resolveStoryProfileFieldGroup,
-  type StoryProfileFieldGroupKey,
-} from '@shared/story-profile-field-groups';
+import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 import { normalizeImportanceNumber } from './story-character-profile-primitives';
 import type {
   CharacterAgent,
@@ -46,10 +42,24 @@ export type StoryEntityWikiFieldSegment = {
 };
 
 export type StoryEntityWikiSection = {
-  readonly groupKey: StoryProfileFieldGroupKey;
+  readonly groupKey: string;
   readonly label: string;
   readonly segments: readonly StoryEntityWikiFieldSegment[];
 };
+
+/** Категория как её видит сборка секций вики — узкий срез DTO справочника (`storyCodex:
+ * listProfileFieldGroups`), достаточный для группировки/сортировки/подписи секции. */
+export type StoryEntityWikiGroupSource = {
+  readonly key: string;
+  readonly label: string;
+  readonly sortOrder: number;
+};
+
+// Виртуальная секция для полей без группы (settings.group отсутствует/не совпал ни с одной
+// категорией справочника — легаси-поле, чужой проект, гонка с удалённой категорией) — всегда в
+// конце документа, категорией из данных не является.
+const UNGROUPED_SECTION_KEY = '__ungrouped';
+const UNGROUPED_SECTION_LABEL = 'Прочее';
 
 export type StoryEntityWikiStats = {
   readonly filled: number;
@@ -108,11 +118,12 @@ export function buildStoryEntityWikiDocument(input: {
   readonly agent: CharacterAgent | null;
   readonly entities: readonly CharacterEntity[];
   readonly entity: CharacterEntity;
+  readonly groups: readonly StoryEntityWikiGroupSource[];
   readonly profileFields: readonly ProfileFieldSchema[];
   readonly perspectiveStates: readonly PerspectiveState[];
   readonly relations: readonly StoryRelation[];
 }): StoryEntityWikiDocument {
-  const { agent, entities, entity, perspectiveStates, profileFields, relations } = input;
+  const { agent, entities, entity, groups, perspectiveStates, profileFields, relations } = input;
   const kindId = entity.kindId;
   // Легаси-миграция quest (Ф3d, перенесена из снесённого story-storyline-screen-model.ts): старые
   // проекты хранят значения под легаси-ключами (question/conflict/…) — документ должен показать их
@@ -148,7 +159,7 @@ export function buildStoryEntityWikiDocument(input: {
 
   const segments = bodyFields.map((field) => buildFieldSegment(field, attributes, entity));
 
-  const sections = buildSections(kindId, bodyFields, segments);
+  const sections = buildSections(groups, bodyFields, segments);
   const stats: StoryEntityWikiStats = {
     filled: segments.filter((segment) => !segment.isEmpty).length,
     total: segments.length,
@@ -249,13 +260,22 @@ function getTagListSeparator(settings: unknown): string {
   return typeof separator === 'string' && separator.length > 0 ? separator : '; ';
 }
 
+/**
+ * Группирует сегменты по `field.settings.group` (произвольная строка из данных, БЕЗ фолбэка по
+ * ключу поля — резолвер по словарю снесён вместе со словарями). Секции строятся из категорий
+ * справочника проекта (`groups`), у которых нашёлся хотя бы один сегмент, отсортированных по
+ * sortOrder (затем по key для стабильности при равном sortOrder). Поля с отсутствующей/неизвестной
+ * (не входящей в `groups`) группой — легаси-поле без миграции, чужой проект, гонка с удалённой
+ * категорией — попадают в виртуальную секцию «Прочее» в САМОМ КОНЦЕ документа.
+ */
 function buildSections(
-  kindId: string,
+  groups: readonly StoryEntityWikiGroupSource[],
   fields: readonly ProfileFieldSchema[],
   segments: readonly StoryEntityWikiFieldSegment[],
 ): readonly StoryEntityWikiSection[] {
   const segmentByKey = new Map(segments.map((segment) => [segment.fieldKey, segment]));
-  const bucket = new Map<StoryProfileFieldGroupKey, StoryEntityWikiFieldSegment[]>();
+  const groupKeysInCatalog = new Set(groups.map((group) => group.key));
+  const bucket = new Map<string, StoryEntityWikiFieldSegment[]>();
 
   for (const field of fields) {
     const segment = segmentByKey.get(field.key);
@@ -264,7 +284,11 @@ function buildSections(
       continue;
     }
 
-    const groupKey = resolveStoryProfileFieldGroup(field, kindId);
+    const explicitGroupKey = getStoryProfileFieldGroupKey(field.settings);
+    const groupKey =
+      explicitGroupKey !== null && groupKeysInCatalog.has(explicitGroupKey)
+        ? explicitGroupKey
+        : UNGROUPED_SECTION_KEY;
     const existing = bucket.get(groupKey);
 
     if (existing === undefined) {
@@ -274,15 +298,23 @@ function buildSections(
     }
   }
 
-  return getStoryProfileFieldGroups(kindId)
+  const catalogSections = groups
     .filter((group) => (bucket.get(group.key)?.length ?? 0) > 0)
     .slice()
-    .sort((left, right) => left.order - right.order)
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.key.localeCompare(right.key))
     .map((group) => ({
       groupKey: group.key,
       label: group.label,
       segments: bucket.get(group.key) ?? [],
     }));
+  const ungroupedSegments = bucket.get(UNGROUPED_SECTION_KEY) ?? [];
+
+  return ungroupedSegments.length === 0
+    ? catalogSections
+    : [
+        ...catalogSections,
+        { groupKey: UNGROUPED_SECTION_KEY, label: UNGROUPED_SECTION_LABEL, segments: ungroupedSegments },
+      ];
 }
 
 function buildRelationRows(input: {

@@ -29,6 +29,7 @@ import {
   type StoryParameters,
   type StoryProjectDraftSettings,
 } from '@shared/story-settings';
+import { STORY_DEFAULT_FIELD_GROUP_SEEDS } from '@shared/story-profile-field-groups';
 import { mapProject, mapSession } from './mappers';
 import { getDefaultSelection } from './model-selection-service';
 
@@ -188,6 +189,14 @@ export function createProjectsService(
           ...createSliceOfLifeCanonProfileFields(),
           ...createSliceOfLifeStorylineProfileFields(),
         ],
+      });
+      // Категории вики сидируются ВСЕГДА при создании Story-проекта (не зависит от выбранного
+      // шаблона slice-of-life/system) — в отличие от полей профиля, которые selectStoryTemplate
+      // пересеивает под выбранный шаблон. Проект уже создан со справочником групп к моменту выбора
+      // шаблона, поэтому в selectStoryTemplate сиды групп не добавляются.
+      await repositories.storyProfileFieldGroups.upsertGroups({
+        projectId: project.id,
+        groups: buildDefaultStoryProfileFieldGroupSeeds(),
       });
 
       return {
@@ -409,6 +418,23 @@ export function createProjectsService(
       return buildProjectConfiguration(updatedProject);
     },
   };
+}
+
+/** Разворачивает дефолт-сиды категорий (5 видов × их группы) в плоский список для upsertGroups. */
+function buildDefaultStoryProfileFieldGroupSeeds(): readonly {
+  readonly kindId: 'character' | 'location' | 'faction' | 'rule' | 'quest';
+  readonly key: string;
+  readonly label: string;
+  readonly sortOrder: number;
+}[] {
+  return Object.entries(STORY_DEFAULT_FIELD_GROUP_SEEDS).flatMap(([kindId, seeds]) =>
+    seeds.map((seed) => ({
+      kindId: kindId as 'character' | 'location' | 'faction' | 'rule' | 'quest',
+      key: seed.key,
+      label: seed.label,
+      sortOrder: seed.sortOrder,
+    })),
+  );
 }
 
 function createDefaultStoryProjectSettings(): Record<string, unknown> {

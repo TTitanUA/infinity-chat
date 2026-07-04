@@ -48,6 +48,7 @@ export interface InfinityDatabase {
   story_entity_kinds: StoryEntityKindsTable;
   story_entities: StoryEntitiesTable;
   story_entity_profile_fields: StoryEntityProfileFieldsTable;
+  story_profile_field_groups: StoryProfileFieldGroupsTable;
   story_attribute_library: StoryAttributeLibraryTable;
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
@@ -376,6 +377,21 @@ export interface StoryEntityProfileFieldsTable {
   updated_at: TimestampColumn;
 }
 
+// Справочник категорий (групп) полей профиля per-project + kind: правда о категориях проекта, на
+// которую ссылается `story_entity_profile_fields.settings_json.group` (по key, не по FK — settings
+// остаётся непрозрачным JSON). Сиды для новых проектов и опции library-редактора берут дефолты из
+// `@shared/story-profile-field-groups` (STORY_DEFAULT_FIELD_GROUP_SEEDS).
+export interface StoryProfileFieldGroupsTable {
+  id: string;
+  project_id: string;
+  kind_id: StoryEntitiesTable['kind_id'];
+  key: string;
+  label: string;
+  sort_order: ColumnType<number, number | undefined, number>;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
 export interface StoryAttributeLibraryTable {
   id: string;
   kind_id: StoryEntitiesTable['kind_id'];
@@ -662,6 +678,8 @@ export type NewStoryEntityRow = Insertable<StoryEntitiesTable>;
 export type StoryEntityProfileFieldRow = Selectable<StoryEntityProfileFieldsTable>;
 export type NewStoryEntityProfileFieldRow = Insertable<StoryEntityProfileFieldsTable>;
 export type StoryEntityProfileFieldUpdate = Updateable<StoryEntityProfileFieldsTable>;
+export type StoryProfileFieldGroupRow = Selectable<StoryProfileFieldGroupsTable>;
+export type NewStoryProfileFieldGroupRow = Insertable<StoryProfileFieldGroupsTable>;
 export type StoryAttributeLibraryRow = Selectable<StoryAttributeLibraryTable>;
 export type NewStoryAttributeLibraryRow = Insertable<StoryAttributeLibraryTable>;
 export type StoryAttributeLibraryUpdate = Updateable<StoryAttributeLibraryTable>;

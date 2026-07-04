@@ -688,6 +688,14 @@ describe('registerIpcHandlers', () => {
       'storyCodex:updateProfileField',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:listProfileFieldGroups',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:createProfileFieldGroup',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyCodex:listEvents', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyCodex:createEvent',
@@ -862,6 +870,8 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:archiveEntity');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listProfileFields');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateProfileField');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listProfileFieldGroups');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createProfileFieldGroup');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEvents');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createEvent');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEvent');
@@ -1539,6 +1549,15 @@ describe('registerIpcHandlers', () => {
       fieldId: 'field-name',
       label: 'Имя',
     } satisfies IpcRequest<'storyCodex:updateProfileField'>;
+    const profileFieldGroupsPayload = {
+      projectId: 'story-project-1',
+      kindId: 'character',
+    } satisfies IpcRequest<'storyCodex:listProfileFieldGroups'>;
+    const createProfileFieldGroupPayload = {
+      projectId: 'story-project-1',
+      kindId: 'character',
+      label: 'Снаряжение',
+    } satisfies IpcRequest<'storyCodex:createProfileFieldGroup'>;
     const eventPayload = {
       projectId: 'story-project-1',
       summary: 'Анна поставила чай на стол.',
@@ -1561,6 +1580,12 @@ describe('registerIpcHandlers', () => {
       {},
       profileFieldPatchPayload,
     );
+    const profileFieldGroupsEnvelope = await mock.handlers.get(
+      'storyCodex:listProfileFieldGroups',
+    )?.({}, profileFieldGroupsPayload);
+    const createProfileFieldGroupEnvelope = await mock.handlers.get(
+      'storyCodex:createProfileFieldGroup',
+    )?.({}, createProfileFieldGroupPayload);
     const eventEnvelope = await mock.handlers.get('storyCodex:createEvent')?.({}, eventPayload);
     const relationEnvelope = await mock.handlers.get('storyCodex:createRelation')?.(
       {},
@@ -1583,6 +1608,14 @@ describe('registerIpcHandlers', () => {
       ok: true,
       data: expect.objectContaining({ id: 'field-name', label: 'Имя' }),
     });
+    expect(profileFieldGroupsEnvelope).toMatchObject({
+      ok: true,
+      data: [expect.objectContaining({ id: 'group-appearance', key: 'appearance' })],
+    });
+    expect(createProfileFieldGroupEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'group-gear', label: 'Снаряжение' }),
+    });
     expect(eventEnvelope).toMatchObject({
       ok: true,
       data: expect.objectContaining({ id: 'event-1' }),
@@ -1602,6 +1635,12 @@ describe('registerIpcHandlers', () => {
       includeDisabled: false,
     });
     expect(services.storyCodex.updateProfileField).toHaveBeenCalledWith(profileFieldPatchPayload);
+    expect(services.storyCodex.listProfileFieldGroups).toHaveBeenCalledWith(
+      profileFieldGroupsPayload,
+    );
+    expect(services.storyCodex.createProfileFieldGroup).toHaveBeenCalledWith(
+      createProfileFieldGroupPayload,
+    );
     expect(services.storyCodex.createEvent).toHaveBeenCalledWith({
       ...eventPayload,
       attributes: {},
@@ -4156,6 +4195,28 @@ function createServicesMock(): ServicesMock {
           updatedAt: '2026-05-18T10:00:00.000Z',
         },
       ]),
+      listProfileFieldGroups: vi.fn().mockResolvedValue([
+        {
+          id: 'group-appearance',
+          projectId: 'story-project-1',
+          kindId: 'character',
+          key: 'appearance',
+          label: 'Облик',
+          sortOrder: 10,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      ]),
+      createProfileFieldGroup: vi.fn().mockResolvedValue({
+        id: 'group-gear',
+        projectId: 'story-project-1',
+        kindId: 'character',
+        key: 'g_gear',
+        label: 'Снаряжение',
+        sortOrder: 1000,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
       listEvents: vi.fn().mockResolvedValue([]),
       listRelations: vi.fn().mockResolvedValue([]),
       updateEntity: vi.fn().mockResolvedValue({

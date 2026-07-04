@@ -1,4 +1,5 @@
 import type { Repositories, StoryCodexEventWithLinks } from '@main/db/repositories';
+import { createId, nowIso } from '@main/db/ids';
 import type { StoryEntityRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
@@ -16,6 +17,7 @@ import {
   mapStoryCodexEntityKind,
   mapStoryCodexEvent,
   mapStoryCodexProfileField,
+  mapStoryCodexProfileFieldGroup,
   mapStoryCodexRelation,
   mapStoryRelationHistoryEntry,
   mapStorySubjectiveStateDto,
@@ -61,6 +63,12 @@ export type StoryCodexService = {
   updateProfileField(
     input: IpcRequest<'storyCodex:updateProfileField'>,
   ): Promise<IpcResponse<'storyCodex:updateProfileField'>>;
+  listProfileFieldGroups(
+    input: IpcRequest<'storyCodex:listProfileFieldGroups'>,
+  ): Promise<IpcResponse<'storyCodex:listProfileFieldGroups'>>;
+  createProfileFieldGroup(
+    input: IpcRequest<'storyCodex:createProfileFieldGroup'>,
+  ): Promise<IpcResponse<'storyCodex:createProfileFieldGroup'>>;
   listEvents(
     input: IpcRequest<'storyCodex:listEvents'>,
   ): Promise<IpcResponse<'storyCodex:listEvents'>>;
@@ -274,6 +282,53 @@ export function createStoryCodexService(
           ...(parsed.valueFormat === undefined ? {} : { valueFormat: parsed.valueFormat }),
         }),
       );
+    },
+
+    async listProfileFieldGroups(input) {
+      const parsed = ipcContracts['storyCodex:listProfileFieldGroups'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      return (
+        await repositories.storyProfileFieldGroups.listGroups({
+          projectId: parsed.projectId,
+          ...(parsed.kindId === undefined ? {} : { kindId: parsed.kindId }),
+        })
+      ).map(mapStoryCodexProfileFieldGroup);
+    },
+
+    async createProfileFieldGroup(input) {
+      const parsed = ipcContracts['storyCodex:createProfileFieldGroup'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const normalizedLabel = parsed.label.trim();
+      const existingGroups = await repositories.storyProfileFieldGroups.listGroups({
+        projectId: parsed.projectId,
+        kindId: parsed.kindId,
+      });
+      // Идемпотентность по лейблу (без учёта регистра/локали): повторное «создание» той же
+      // категории возвращает существующую, а не плодит дубли с разными key под одним русским именем.
+      const existingByLabel = existingGroups.find(
+        (group) =>
+          group.label.toLocaleLowerCase('ru-RU') === normalizedLabel.toLocaleLowerCase('ru-RU'),
+      );
+
+      if (existingByLabel !== undefined) {
+        return mapStoryCodexProfileFieldGroup(existingByLabel);
+      }
+
+      const sortOrder =
+        existingGroups.length === 0
+          ? 1000
+          : Math.max(...existingGroups.map((group) => group.sort_order)) + 10;
+      const createdGroup = await repositories.storyProfileFieldGroups.createGroup({
+        projectId: parsed.projectId,
+        kindId: parsed.kindId,
+        key: createStoryProfileFieldGroupKey(),
+        label: normalizedLabel,
+        sortOrder,
+      });
+
+      return mapStoryCodexProfileFieldGroup(createdGroup);
     },
 
     async archiveEntity(input) {
@@ -632,6 +687,22 @@ async function requireStoryProject(repositories: Repositories, projectId: string
   if (project.type !== 'interactive-story') {
     throw new RangeError('Проект не является интерактивной историей.');
   }
+}
+
+/**
+ * Ключ новой пользовательской категории: `g_` + normalized createId() (UUID). createId() у нас
+ * всегда даёт lowercase hex + дефисы, но нормализация написана defensively (не завязана на текущую
+ * реализацию createId) — под серверный regex ключа группы (`^[a-z][a-z0-9_]*$`): lowercase, любой
+ * символ вне [a-z0-9_] заменяется на '_', пустой остаток (гипотетический вырожденный случай) —
+ * фолбэк на timestamp, чтобы key никогда не был пустой строкой.
+ */
+function createStoryProfileFieldGroupKey(): string {
+  const normalized = createId()
+    .toLocaleLowerCase('en-US')
+    .replaceAll(/[^a-z0-9_]/gu, '_');
+  const body = normalized.length > 0 ? normalized : String(Date.parse(nowIso()));
+
+  return `g_${body}`;
 }
 
 function requireCharacterProfileFieldGenderScope(

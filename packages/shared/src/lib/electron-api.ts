@@ -294,6 +294,12 @@ export type StoryCodexBridge = {
   readonly createProfileField: (
     input: IpcRequest<'storyCodex:createProfileField'>,
   ) => Promise<IpcResponse<'storyCodex:createProfileField'>>;
+  readonly listProfileFieldGroups: (
+    input: IpcRequest<'storyCodex:listProfileFieldGroups'>,
+  ) => Promise<IpcResponse<'storyCodex:listProfileFieldGroups'>>;
+  readonly createProfileFieldGroup: (
+    input: IpcRequest<'storyCodex:createProfileFieldGroup'>,
+  ) => Promise<IpcResponse<'storyCodex:createProfileFieldGroup'>>;
   readonly listRelations: (
     input: IpcRequest<'storyCodex:listRelations'>,
   ) => Promise<IpcResponse<'storyCodex:listRelations'>>;

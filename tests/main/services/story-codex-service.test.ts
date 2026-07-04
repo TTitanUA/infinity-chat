@@ -482,4 +482,79 @@ describe('story codex service', () => {
       await fixture.cleanup();
     }
   });
+
+  it('lists and creates profile field categories (data instead of a hardcoded dictionary)', async () => {
+    const fixture = await createBackendFixture();
+    const service = createStoryCodexService(fixture.backend.repositories);
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'История категорий',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      // Проект уже засидирован createProject? Нет — сиды групп сеет ТОЛЬКО projects:createStory
+      // (см. backend-services.test.ts). Здесь низкоуровневый createProject без сидов — значит
+      // список категорий изначально пуст, и createProfileFieldGroup должен работать на голом
+      // проекте (первая категория, sortOrder=1000).
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id, kindId: 'character' }),
+      ).resolves.toEqual([]);
+
+      const created = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: '  Снаряжение  ',
+      });
+
+      expect(created).toMatchObject({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Снаряжение',
+        sortOrder: 1000,
+      });
+      expect(created.key).toMatch(/^[a-z][a-z0-9_]*$/u);
+
+      const secondCreated = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Магия',
+      });
+
+      // Инкремент sortOrder относительно максимума существующих групп этого вида.
+      expect(secondCreated.sortOrder).toBe(1010);
+
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id, kindId: 'character' }),
+      ).resolves.toEqual([
+        expect.objectContaining({ key: created.key, label: 'Снаряжение' }),
+        expect.objectContaining({ key: secondCreated.key, label: 'Магия' }),
+      ]);
+
+      // Другой вид (location) не видит категории character — справочник per-kind.
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id, kindId: 'location' }),
+      ).resolves.toEqual([]);
+      // Без kindId — все виды разом.
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id }),
+      ).resolves.toHaveLength(2);
+
+      // Идемпотентное создание по лейблу (без учёта регистра/пробелов вокруг): повторное
+      // «создание» той же по смыслу категории возвращает существующую, а не плодит дубль.
+      const repeatedByLabel = await service.createProfileFieldGroup({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'снаряжение',
+      });
+
+      expect(repeatedByLabel.key).toBe(created.key);
+      await expect(
+        service.listProfileFieldGroups({ projectId: project.id, kindId: 'character' }),
+      ).resolves.toHaveLength(2);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

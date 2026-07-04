@@ -36,6 +36,7 @@ import memoryStoryTimeOrdinalSql from '../../../../migrations/postgres/0034_memo
 import storyAttributeDefaultPrivateSql from '../../../../migrations/postgres/0035_story_attribute_default_private.sql?raw';
 import memoryReachSql from '../../../../migrations/postgres/0036_memory_reach.sql?raw';
 import copilotProposalsSql from '../../../../migrations/postgres/0037_copilot_proposals.sql?raw';
+import storyProfileFieldGroupsSql from '../../../../migrations/postgres/0038_story_profile_field_groups.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -222,5 +223,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0037_copilot_proposals',
     name: 'author copilot: typed proposals table (threads reuse sessions)',
     sql: copilotProposalsSql,
+  },
+  {
+    id: '0038_story_profile_field_groups',
+    name: 'story profile field groups: per-project category catalog replacing client-side dictionaries',
+    sql: storyProfileFieldGroupsSql,
   },
 ];

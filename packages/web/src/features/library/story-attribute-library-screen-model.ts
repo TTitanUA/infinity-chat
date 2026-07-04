@@ -1,5 +1,7 @@
 import type { IpcResponse } from '@shared/ipc';
+import { STORY_DEFAULT_FIELD_GROUP_SEEDS } from '@shared/story-profile-field-groups';
 import {
+  buildFieldGroupOptions,
   buildProfileFieldSettings,
   createEmptyProfileFieldForm,
   createProfileFieldFormFromField,
@@ -20,6 +22,20 @@ export type LibraryTemplateForm = NewProfileFieldForm & {
 };
 
 export const LIBRARY_TEMPLATE_KIND = 'character';
+
+/**
+ * Опции категории для library-редактора: библиотека глобальная (не привязана к проекту), поэтому
+ * не может читать справочник категорий конкретного проекта — использует ДЕФОЛТ-СИДЫ character
+ * (то, с чем стартует любой новый Story-проект). Кастомные категории пользователя остаются
+ * проектными и здесь не видны — тот же компромисс, с которым уже живёт `libraryTemplateToProfileFieldForm`
+ * (шаблон переносит group как строку, доверяя, что она что-то значит в целевом проекте).
+ */
+export function getLibraryFieldGroupOptions(): readonly {
+  readonly label: string;
+  readonly value: string;
+}[] {
+  return buildFieldGroupOptions(STORY_DEFAULT_FIELD_GROUP_SEEDS[LIBRARY_TEMPLATE_KIND]);
+}
 
 export function createEmptyLibraryTemplateForm(): LibraryTemplateForm {
   return { ...createEmptyProfileFieldForm(), isNsfw: false };
@@ -65,6 +81,7 @@ export function libraryTemplateToProfileFieldForm(
     isRequired: form.isRequired,
     key: form.key,
     label: form.label,
+    newGroupLabel: form.newGroupLabel,
     promptHint: form.promptHint,
     settings: form.settings,
     valueFormat: form.valueFormat,

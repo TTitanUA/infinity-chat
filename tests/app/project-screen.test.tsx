@@ -1368,6 +1368,9 @@ async function renderProjectRoute({
         listEntityPerspectives: vi.fn(async () => []),
         listEvents: vi.fn(async () => []),
         listProfileFields: storyCodexListProfileFields,
+        // Категории вики — пустой список достаточен для этих тестов (не проверяют группировку
+        // секций по категориям, см. story-entity-wiki-model.test.ts).
+        listProfileFieldGroups: vi.fn(async () => []),
         listRelations: storyCodexListRelations,
         listRelationHistory: vi.fn(async () => []),
         updateEntity: storyCodexUpdateEntity,
