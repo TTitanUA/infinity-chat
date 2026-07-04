@@ -18,6 +18,7 @@ import {
   createEmptyLibraryTemplateForm,
   createLibraryTemplateFormFromTemplate,
   getLibraryErrorMessage,
+  getLibraryFieldGroupOptions,
   LIBRARY_TEMPLATE_KIND,
   validateLibraryTemplateForm,
   type LibraryTemplateForm,
@@ -47,6 +48,16 @@ export function StoryAttributeLibraryTemplateScreen({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const isEditMode = templateId !== undefined;
   const valueFormatOptions = getValueFormatOptionsForFieldType(form.fieldType);
+  const baseGroupOptions = getLibraryFieldGroupOptions();
+  // Легаси/рукописный ключ категории у существующего шаблона (не из дефолт-сидов): показываем его
+  // отдельным пунктом, чтобы сохранение без смены категории не затирало значение молча — тот же
+  // паттерн, что в проектном редакторе поля.
+  const groupOptions = baseGroupOptions.some((option) => option.value === form.group)
+    ? baseGroupOptions
+    : [
+        { label: `(неизвестная категория: ${form.group})`, value: form.group },
+        ...baseGroupOptions,
+      ];
 
   useEffect(() => {
     let cancelled = false;
@@ -361,6 +372,27 @@ export function StoryAttributeLibraryTemplateScreen({
               <small className={styles.fieldHint}>
                 Атрибут из этого шаблона у персонажа будет таким по умолчанию. На самом персонаже
                 видимость можно переопределить.
+              </small>
+            </label>
+            <label className={styles.formField}>
+              <span>Категория</span>
+              <select
+                onChange={(event) => {
+                  const { value } = event.currentTarget;
+
+                  setForm((current) => ({ ...current, group: value }));
+                }}
+                value={form.group}
+              >
+                {groupOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <small className={styles.fieldHint}>
+                Секция вики, куда попадёт поле при добавлении шаблона в проект. Доступны только
+                стандартные категории: свои категории живут внутри проектов.
               </small>
             </label>
           </div>

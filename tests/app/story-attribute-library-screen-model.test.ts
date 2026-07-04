@@ -3,6 +3,8 @@ import type { IpcResponse } from '@shared/ipc';
 import {
   createEmptyLibraryTemplateForm,
   createLibraryTemplateFormFromTemplate,
+  describeLibraryFieldGroup,
+  getLibraryFieldGroupOptions,
   libraryTemplateToProfileFieldForm,
   sortLibraryTemplates,
   validateLibraryTemplateForm,
@@ -77,6 +79,32 @@ describe('story attribute library screen model', () => {
     expect(
       validateLibraryTemplateForm({ ...createEmptyLibraryTemplateForm(), label: 'X', key: 'good_key' }),
     ).toBeNull();
+  });
+
+  it('offers the character default categories without the "+ new category" entry', () => {
+    const options = getLibraryFieldGroupOptions();
+
+    expect(options.map((option) => option.label)).toEqual([
+      'Без категории (Прочее)',
+      'Облик',
+      'Внутренний мир',
+      'Связи и социальное',
+      'Заметки',
+    ]);
+    // Библиотека глобальная: создать категорию можно только в проекте, поэтому «+ Новая
+    // категория…» из проектного селекта здесь отсутствует.
+    expect(options.some((option) => option.label.startsWith('+'))).toBe(false);
+  });
+
+  it('describes the template category by its default-seed label', () => {
+    expect(
+      describeLibraryFieldGroup(template({ settings: { separator: '; ', group: 'inner' } })),
+    ).toBe('Внутренний мир');
+    expect(describeLibraryFieldGroup(template({ settings: { separator: '; ' } }))).toBeNull();
+    // Неизвестный (легаси/рукописный) ключ показываем как есть, а не прячем.
+    expect(
+      describeLibraryFieldGroup(template({ settings: { group: 'g_custom_123' } })),
+    ).toBe('g_custom_123');
   });
 
   it('sorts templates by sort order then key', () => {

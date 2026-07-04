@@ -1,10 +1,14 @@
 import type { IpcResponse } from '@shared/ipc';
-import { STORY_DEFAULT_FIELD_GROUP_SEEDS } from '@shared/story-profile-field-groups';
+import {
+  getStoryProfileFieldGroupKey,
+  STORY_DEFAULT_FIELD_GROUP_SEEDS,
+} from '@shared/story-profile-field-groups';
 import {
   buildFieldGroupOptions,
   buildProfileFieldSettings,
   createEmptyProfileFieldForm,
   createProfileFieldFormFromField,
+  PROFILE_FIELD_GROUP_NEW_VALUE,
   validateNewProfileFieldForm,
   type NewProfileFieldForm,
   type StoryProfileField,
@@ -34,7 +38,30 @@ export function getLibraryFieldGroupOptions(): readonly {
   readonly label: string;
   readonly value: string;
 }[] {
-  return buildFieldGroupOptions(STORY_DEFAULT_FIELD_GROUP_SEEDS[LIBRARY_TEMPLATE_KIND]);
+  // «+ Новая категория…» здесь недоступна: категории создаются В ПРОЕКТЕ (createProfileFieldGroup
+  // требует projectId), а библиотека глобальная — шаблону можно назначить только дефолтную.
+  return buildFieldGroupOptions(STORY_DEFAULT_FIELD_GROUP_SEEDS[LIBRARY_TEMPLATE_KIND]).filter(
+    (option) => option.value !== PROFILE_FIELD_GROUP_NEW_VALUE,
+  );
+}
+
+/**
+ * Лейбл категории шаблона для меты в списке библиотеки: settings.group → название дефолт-сида
+ * character. Неизвестный ключ (легаси/рукописный) показываем как есть — честнее, чем прятать;
+ * отсутствие категории → null (мета не выводится).
+ */
+export function describeLibraryFieldGroup(template: StoryAttributeLibraryTemplate): string | null {
+  const groupKey = getStoryProfileFieldGroupKey(template.settings);
+
+  if (groupKey === null) {
+    return null;
+  }
+
+  const seed = STORY_DEFAULT_FIELD_GROUP_SEEDS[LIBRARY_TEMPLATE_KIND].find(
+    (candidate) => candidate.key === groupKey,
+  );
+
+  return seed?.label ?? groupKey;
 }
 
 export function createEmptyLibraryTemplateForm(): LibraryTemplateForm {

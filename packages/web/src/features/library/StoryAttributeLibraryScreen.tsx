@@ -6,6 +6,7 @@ import {
   describeProfileFieldValueFormat,
 } from '@features/story/story-profile-fields-screen-model';
 import {
+  describeLibraryFieldGroup,
   getLibraryErrorMessage,
   LIBRARY_TEMPLATE_KIND,
   sortLibraryTemplates,
@@ -146,6 +147,9 @@ export function StoryAttributeLibraryScreen({
               <p className={styles.cardMeta}>
                 <code>{template.key}</code> · {describeFieldType(template.fieldType)} ·{' '}
                 {describeProfileFieldValueFormat(template.valueFormat)}
+                {describeLibraryFieldGroup(template) === null
+                  ? null
+                  : ` · ${describeLibraryFieldGroup(template)}`}
               </p>
               {template.description.length > 0 ? (
                 <p className={styles.cardDescription}>{template.description}</p>
