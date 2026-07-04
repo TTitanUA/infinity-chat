@@ -43,7 +43,6 @@ describe('story codex DTO mappers', () => {
       refSlug: 'CH_ANNA_1',
       label: 'Anna',
       summary: 'Neighbor from across the hall.',
-      visibility: 'assistant-visible',
       status: 'active',
       attributes: { voice: 'warm' },
       attributeVisibility: {},
@@ -160,6 +159,8 @@ function entityRow(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
     label: 'Anna',
     ref_slug: 'CH_ANNA_1',
     summary: 'Neighbor from across the hall.',
+    // Legacy DB column (entity-visibility teardown): StoryEntityRow still requires it (no
+    // migration), but the DTO mapper no longer copies it into the output.
     visibility: 'assistant-visible',
     status: 'active',
     attributes_json: JSON.stringify({ voice: 'warm' }),

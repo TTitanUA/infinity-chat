@@ -29,7 +29,6 @@ describe('story character agents repository', () => {
         kindId: 'character',
         label: 'Анна',
         summary: 'Соседка, которая замечает слишком многое.',
-        visibility: 'assistant-visible',
       });
       const yard = await repos.storyCodex.createEntity({
         projectId: project.id,

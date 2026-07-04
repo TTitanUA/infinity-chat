@@ -23,12 +23,11 @@ describe('copilotEntityPatchPayloadSchema', () => {
     expect(result.success).toBe(true);
   });
 
-  it('accepts a full patch with attributes, visibility, and attribute visibility overrides', () => {
+  it('accepts a full patch with attributes and attribute visibility overrides', () => {
     const result = copilotEntityPatchPayloadSchema.safeParse({
       entityId: 'character-anna',
       attributes: { role: 'соседка' },
       summary: 'Соседка, которая замечает детали.',
-      visibility: 'assistant-visible',
       attributeVisibility: { role: 'private' },
     });
 
@@ -45,6 +44,15 @@ describe('copilotEntityPatchPayloadSchema', () => {
     const result = copilotEntityPatchPayloadSchema.safeParse({
       entityId: 'character-anna',
       unknownField: 'мусор',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects the legacy "visibility" field (entity-visibility снесена)', () => {
+    const result = copilotEntityPatchPayloadSchema.safeParse({
+      entityId: 'character-anna',
+      visibility: 'assistant-visible',
     });
 
     expect(result.success).toBe(false);

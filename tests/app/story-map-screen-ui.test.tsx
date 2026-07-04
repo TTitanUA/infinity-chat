@@ -129,7 +129,6 @@ function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntit
     status: 'active',
     summary: '13 лет, ищет тайный ход в старом доме.',
     updatedAt: '2026-05-18T07:50:00.000Z',
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

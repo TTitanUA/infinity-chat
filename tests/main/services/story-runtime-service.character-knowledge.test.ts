@@ -17,21 +17,24 @@ describe('story runtime service character scene knowledge', () => {
         label: 'KNOW_MAX',
         name: 'Макс',
         summary: 'KNOW_MAX_SUMMARY дерзкий лидер двора.',
-        visibility: 'assistant-visible',
       });
       const alina = await repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'character',
         label: 'KNOW_ALINA',
         summary: 'KNOW_ALINA_SUMMARY сестра Макса.',
-        visibility: 'assistant-visible',
       });
-      const privateEntity = await repositories.storyCodex.createEntity({
+      // Снос entity-visibility: сущность больше не может быть выведена из канона отдельным
+      // уровнем приватности — секретность связи (не сущности) остаётся живым механизмом ниже.
+      const archivedEntity = await repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'character',
-        label: 'KNOW_PRIVATE_SECRET',
-        summary: 'KNOW_PRIVATE_SECRET must stay out of canon.',
-        visibility: 'private',
+        label: 'KNOW_ARCHIVED_SECRET',
+        summary: 'KNOW_ARCHIVED_SECRET must stay out of canon.',
+      });
+      await repositories.storyCodex.archiveEntity({
+        projectId: project.project.id,
+        id: archivedEntity.id,
       });
 
       // Мирознаемая связь-родство (reach.all) — гарантированный факт всем, кто в сцене.
@@ -46,7 +49,7 @@ describe('story runtime service character scene knowledge', () => {
       await repositories.storyCodex.createRelation({
         projectId: project.project.id,
         sourceEntityId: max.id,
-        targetEntityId: privateEntity.id,
+        targetEntityId: archivedEntity.id,
         relationType: 'KNOW_MAX_SECRET_TIE',
         reachJson: { all: false, holders: [max.id] },
       });
@@ -75,9 +78,10 @@ describe('story runtime service character scene knowledge', () => {
       // Сид-память подобрана (без реранкера — упорядоченный фолбэк проектной памяти).
       expect(knowledge.memories.join('\n')).toContain('KNOW_MEMORY');
 
-      // Канон гидрирован в текст и НЕ протекает приватной сущностью.
+      // Канон гидрирован в текст и НЕ протекает архивной сущностью (снос entity-visibility —
+      // status теперь единственная причина исключения из канона).
       expect(knowledge.canonContext ?? '').toContain('KNOW_MAX');
-      expect(knowledge.canonContext ?? '').not.toContain('KNOW_PRIVATE_SECRET');
+      expect(knowledge.canonContext ?? '').not.toContain('KNOW_ARCHIVED_SECRET');
     } finally {
       await fixture.cleanup();
     }
@@ -95,7 +99,6 @@ describe('story runtime service character scene knowledge', () => {
         kindId: 'character',
         label: 'RECALL_ELIDAS',
         summary: 'RECALL_ELIDAS_SUMMARY старый знакомый.',
-        visibility: 'assistant-visible',
       });
 
       await repositories.memory.createMemoryItem({

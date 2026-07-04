@@ -54,7 +54,6 @@ function storyCodexEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodex
     status: 'active',
     summary: 'Городской писарь.',
     updatedAt: '2026-07-02T10:00:00.000Z',
-    visibility: 'assistant-visible',
     ...overrides,
   } as StoryCodexEntity;
 }
@@ -153,7 +152,6 @@ function setupInfinityMock(overrides: {
           attributeVisibility: input.attributeVisibility ?? entity.attributeVisibility,
           name: typeof nameAttribute === 'string' ? nameAttribute : entity.name,
           summary: input.summary ?? entity.summary,
-          visibility: input.visibility ?? entity.visibility,
         };
       }),
   );
@@ -353,7 +351,6 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         // Дефолт фикстуры storyCodexEntity — форма стартует с текущего summary сущности, не пустой
         // строкой.
         summary: 'Городской писарь.',
-        visibility: 'assistant-visible',
       });
     });
 
@@ -415,7 +412,7 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
     expect(updateEntity).not.toHaveBeenCalled();
   });
 
-  it('omits age/gender/importance for a location — only name/visibility/summary are editable', async () => {
+  it('omits age/gender/importance for a location — only name/summary are editable', async () => {
     const entity = storyCodexEntity({
       attributes: { name: 'Тихий Брод', visual: 'старый дом' },
       id: 'location-house',
@@ -461,7 +458,6 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
         attributes: { name: 'Тихий Брод', visual: 'старый дом' },
         // Дефолт фикстуры storyCodexEntity — см. комментарий в предыдущем тесте.
         summary: 'Городской писарь.',
-        visibility: 'assistant-visible',
       });
     });
   });

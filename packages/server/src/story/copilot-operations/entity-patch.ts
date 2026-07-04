@@ -51,7 +51,6 @@ const copilotEntityPatchAgentDraftSchema = z
 const copilotEntityPatchDraftSchema = z
   .object({
     attributes: z.record(z.string(), z.string()).optional(),
-    visibility: z.enum(['private', 'assistant-visible', 'user-visible']).optional(),
     fieldVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
     agent: copilotEntityPatchAgentDraftSchema.optional(),
   })
@@ -182,7 +181,6 @@ function buildEntityPatchUserPrompt(input: {
         name: input.entity.label,
         description: attributes?.description ?? '',
         importance: attributes?.importance ?? '',
-        visibility: input.entity.visibility,
         attributes: attributes ?? {},
       },
       null,
@@ -229,7 +227,6 @@ function sanitizeCopilotEntityPatchDraft(raw: unknown, allowedKeys: ReadonlySet<
 
   return {
     ...(attributes === undefined ? {} : { attributes }),
-    ...(typeof raw.visibility === 'string' ? { visibility: raw.visibility } : {}),
     ...(fieldVisibility === undefined ? {} : { fieldVisibility }),
     ...(agent === undefined ? {} : { agent }),
   };
@@ -288,14 +285,13 @@ export function mapEntityPatchDraftToPayload(
     draft.fieldVisibility !== undefined && Object.keys(draft.fieldVisibility).length > 0;
 
   // Патч из ОДНОЙ смены видимости полей («сделай цели секретными») — тоже валидная правка.
-  if (!hasAttributes && draft.visibility === undefined && !hasAgent && !hasFieldVisibility) {
+  if (!hasAttributes && !hasAgent && !hasFieldVisibility) {
     throw new CopilotOperationError('Модель не предложила изменений.');
   }
 
   return copilotEntityPatchPayloadSchema.parse({
     entityId: entity.id,
     ...(hasAttributes ? { attributes: draft.attributes } : {}),
-    ...(draft.visibility === undefined ? {} : { visibility: draft.visibility }),
     ...(draft.fieldVisibility === undefined
       ? {}
       : { attributeVisibility: draft.fieldVisibility }),
@@ -307,7 +303,6 @@ export function describeCopilotEntityPatchKeys(draft: CopilotEntityPatchDraft): 
   const keys = [
     ...Object.keys(draft.attributes ?? {}),
     ...Object.keys(draft.fieldVisibility ?? {}).map((key) => `видимость ${key}`),
-    ...(draft.visibility === undefined ? [] : ['visibility']),
     ...(draft.agent === undefined ? [] : ['agent']),
   ];
 

@@ -1,10 +1,6 @@
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
-import type {
-  StoryAttributeVisibility,
-  StoryEntityKindId,
-  StoryEntityVisibility,
-} from '@shared/story-codex';
+import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import {
   getStoryProfileFieldGroups,
@@ -39,7 +35,6 @@ export type StoryEntityWikiLead = {
   readonly importance: number;
   readonly name: string;
   readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
 };
 
 export type StoryEntityWikiFieldSegment = {
@@ -135,7 +130,6 @@ export function buildStoryEntityWikiDocument(input: {
     importance: parseImportance(getAttributeString(attributes, 'importance')),
     name: entity.name?.trim() || entity.label,
     summary: entity.summary,
-    visibility: entity.visibility,
   };
 
   // Отсортировано по sortOrder один раз здесь: и сегменты, и группировка по секциям должны видеть
@@ -497,7 +491,6 @@ export type StoryEntityWikiLeadEditInput = {
   readonly importance: string;
   readonly name: string;
   readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
 };
 
 /**
@@ -517,7 +510,6 @@ export function buildEntityLeadPatch(input: {
 }): {
   readonly attributes: Record<string, unknown>;
   readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
 } {
   const { entity, kindId, lead } = input;
 
@@ -537,7 +529,6 @@ export function buildEntityLeadPatch(input: {
   return {
     attributes,
     summary: lead.summary.trim(),
-    visibility: lead.visibility,
   };
 }
 
@@ -606,6 +597,7 @@ export type StoryCodexTocSourceEntity = {
   readonly kindId: string;
   readonly label: string;
   readonly name?: string | undefined;
+  readonly status?: string | undefined;
 };
 
 export function buildStoryCodexToc(
@@ -617,6 +609,13 @@ export function buildStoryCodexToc(
 
   for (const entity of entities) {
     if (!isStoryEntityKindId(entity.kindId)) {
+      continue;
+    }
+
+    // Экран вики грузит listEntities с includeArchived (архивные метки нужны связям/перспективам),
+    // но TOC — навигация по ЖИВОМУ кодексу: архивная сущность в оглавлении выглядит как
+    // несработавшая архивация.
+    if (entity.status !== undefined && entity.status !== 'active') {
       continue;
     }
 

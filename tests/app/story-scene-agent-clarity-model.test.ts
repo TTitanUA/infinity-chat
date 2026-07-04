@@ -157,7 +157,6 @@ function character(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
     refSlug: 'CH_MILA_1',
     label: 'Мила',
     summary: 'Удерживает человеческий тон.',
-    visibility: 'assistant-visible',
     status: 'active',
     attributes: {},
     createdAt: timestamp,

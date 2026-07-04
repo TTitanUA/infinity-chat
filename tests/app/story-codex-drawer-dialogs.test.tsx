@@ -43,29 +43,15 @@ describe('story codex drawer dialogs', () => {
       />,
     );
 
-    const visibilitySelect = screen.getByLabelText('Видимость');
-    expect(
-      within(visibilitySelect).getByRole('option', {
-        name: 'assistant-visible - narrator sees this',
-      }),
-    ).toHaveValue('assistant-visible');
-    expect(
-      within(visibilitySelect).getByRole('option', {
-        name: 'private - hidden from narrator',
-      }),
-    ).toHaveValue('private');
-
     fireEvent.change(screen.getByLabelText('Название'), { target: { value: 'Мира' } });
     fireEvent.change(screen.getByLabelText('Краткое описание'), {
       target: { value: 'Новая соседка.' },
     });
-    fireEvent.change(screen.getByLabelText('Видимость'), { target: { value: 'private' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
 
     expect(onChange).toHaveBeenCalledWith({ label: 'Мира' });
     expect(onChange).toHaveBeenCalledWith({ summary: 'Новая соседка.' });
-    expect(onChange).toHaveBeenCalledWith({ visibility: 'private' });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
@@ -165,7 +151,6 @@ function character(overrides: Partial<StoryCodexCharacterEntity> = {}): StoryCod
     kindId: 'character',
     label: 'Анна',
     summary: 'Соседка из квартиры напротив.',
-    visibility: 'assistant-visible',
     status: 'active',
     attributes: {},
     refSlug: 'CH_ANNA_1',
@@ -180,7 +165,6 @@ function entityDraft(overrides: Partial<StoryCodexEntityDraft> = {}): StoryCodex
     id: null,
     label: 'Анна',
     summary: 'Соседка из квартиры напротив.',
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

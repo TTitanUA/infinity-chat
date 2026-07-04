@@ -28,7 +28,6 @@ import {
  */
 
 const appliedCodexProfileStatus = 'confirmed';
-const appliedCodexVisibility = 'assistant-visible';
 
 export type StoryCompletionCodexApplyDependencies = {
   readonly listEntities: (input: {
@@ -168,7 +167,6 @@ async function applyCanonFactEntity(
     kindId: 'rule',
     label,
     summary,
-    visibility: appliedCodexVisibility,
     attributes,
   });
 
@@ -232,7 +230,6 @@ async function applyStorylineEntity(
     kindId: 'quest',
     label,
     summary,
-    visibility: appliedCodexVisibility,
     attributes,
   });
 

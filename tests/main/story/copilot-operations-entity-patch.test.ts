@@ -34,6 +34,9 @@ function entity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
     label: 'Анна',
     ref_slug: 'anna',
     summary: 'Соседка.',
+    // Легаси-поле БД (снос entity-visibility): StoryEntityRow ещё требует колонку (миграций нет),
+    // но рантайм больше не читает это значение (модель больше не видит его в промпте — см. тест
+    // «silently drops a legacy "visibility" key» ниже).
     visibility: 'user-visible',
     status: 'active',
     attributes_json: { description: 'Внимательная девушка.' },
@@ -128,6 +131,24 @@ describe('runEntityPatchOperation', () => {
       agent: { goals: ['не выдать тревогу'] },
     });
     expect(result.summaryText).toContain('Анна');
+  });
+
+  it('silently drops a legacy "visibility" key if the local model still returns it (entity-visibility снесена)', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        attributes: { role: 'соседка' },
+        // Локальная модель иногда всё ещё держит старый ключ в контексте генерации — санитайзер
+        // должен молча его отбросить ДО Zod .strict(), а не упасть валидацией.
+        visibility: 'private',
+      }),
+    );
+
+    const result = await runEntityPatchOperation(
+      createContext({ adapter, targetEntityId: 'entity-anna' }),
+    );
+
+    expect(result.payload).toMatchObject({ entityId: 'entity-anna', attributes: { role: 'соседка' } });
+    expect(result.payload).not.toHaveProperty('visibility');
   });
 
   it('drops unknown attribute keys not present among profile fields or {name, description}', async () => {

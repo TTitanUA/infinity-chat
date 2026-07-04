@@ -64,28 +64,28 @@ describe('story runtime service canon context', () => {
         kindId: 'character',
         label: 'CANON_ANNA',
         summary: 'CANON_ANNA_SUMMARY remembers the courtyard fountain.',
-        visibility: 'assistant-visible',
       });
       const courtyard = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'location',
         label: 'CANON_COURTYARD',
         summary: 'CANON_COURTYARD_SUMMARY has the old dry fountain.',
-        visibility: 'user-visible',
       });
-      const privateEntity = await fixture.backend.repositories.storyCodex.createEntity({
+      // Снос entity-visibility: INSERT больше не указывает visibility вовсе — колонка (легаси,
+      // миграций нет) молча получает SQL-default 'private' из миграции 0005. Раньше это выводило
+      // бы сущность из канона; теперь active-сущность всегда мирознаема, только status решает
+      // членство — эта сущность демонстрирует именно такой случай (физически private в БД).
+      const legacyPrivateEntity = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'character',
-        label: 'PRIVATE_ENTITY_SECRET',
-        summary: 'PRIVATE_ENTITY_SECRET summary must stay out.',
-        visibility: 'private',
+        label: 'CANON_LEGACY_PRIVATE_ENTITY_NOW_VISIBLE',
+        summary: 'CANON_LEGACY_PRIVATE_ENTITY_NOW_VISIBLE summary now enters canon.',
       });
       const archivedEntity = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'item',
         label: 'ARCHIVED_ENTITY_SECRET',
         summary: 'ARCHIVED_ENTITY_SECRET summary must stay out.',
-        visibility: 'assistant-visible',
       });
 
       await fixture.backend.repositories.storyCodex.archiveEntity({
@@ -97,7 +97,6 @@ describe('story runtime service canon context', () => {
         kindId: 'character',
         label: 'OTHER_PROJECT_ENTITY_SECRET',
         summary: 'OTHER_PROJECT_ENTITY_SECRET summary must stay out.',
-        visibility: 'assistant-visible',
       });
       await fixture.backend.repositories.storyCodex.createEvent({
         projectId: project.project.id,
@@ -141,7 +140,7 @@ describe('story runtime service canon context', () => {
       await fixture.backend.repositories.storyCodex.createRelation({
         projectId: project.project.id,
         sourceEntityId: anna.id,
-        targetEntityId: privateEntity.id,
+        targetEntityId: legacyPrivateEntity.id,
         relationType: 'RELATION_TO_PRIVATE_ENTITY_SECRET',
         reachJson: { all: true, holders: [] },
       });
@@ -188,7 +187,9 @@ describe('story runtime service canon context', () => {
         expect(text).not.toContain('CANON_RELATION_GUARDS');
         expect(text).not.toContain(anna.id);
         expect(text).not.toContain(courtyard.id);
-        expect(text).not.toContain('PRIVATE_ENTITY_SECRET');
+        // Легаси visibility='private' больше не выводит active-сущность из канона (снос
+        // entity-visibility) — только status решает членство.
+        expect(text).toContain('CANON_LEGACY_PRIVATE_ENTITY_NOW_VISIBLE');
         expect(text).not.toContain('ARCHIVED_ENTITY_SECRET');
         expect(text).not.toContain('OTHER_PROJECT_ENTITY_SECRET');
         expect(text).not.toContain('OTHER_SESSION_EVENT_SECRET');
@@ -276,7 +277,6 @@ describe('story runtime service canon context', () => {
           label: `IRRELEVANT_${String(index).padStart(2, '0')}`,
           name: `IRRELEVANT_${String(index).padStart(2, '0')}`,
           summary: 'Фоновая запись кодекса.',
-          visibility: 'assistant-visible',
         });
       }
       const relevant = await fixture.backend.repositories.storyCodex.createEntity({
@@ -284,7 +284,6 @@ describe('story runtime service canon context', () => {
         kindId: 'character',
         label: 'ZZZ_SEMANTIC_RELEVANT_ENTITY',
         summary: 'Эта запись должна попасть в story canon через semantic hit.',
-        visibility: 'assistant-visible',
       });
       storyCanonSemanticRetriever.retrieve.mockResolvedValue({
         entityIds: [relevant.id],

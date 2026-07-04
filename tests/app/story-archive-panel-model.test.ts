@@ -20,7 +20,6 @@ function entity(overrides: Partial<StoryArchiveEntity> = {}): StoryArchiveEntity
     status: 'active',
     summary: 'Соседка из квартиры напротив.',
     updatedAt: timestamp,
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

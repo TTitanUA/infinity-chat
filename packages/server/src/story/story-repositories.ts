@@ -16,13 +16,18 @@ import {
 
 const storyEntityRefSlugUniqueIndex = 'idx_story_entities_project_ref_slug';
 const storyEntityRefSlugInsertMaxAttempts = 20;
+// Снос entity-visibility: колонка осталась в БД мёртвой (миграций нет), но Kysely требует её на
+// INSERT (обычное поле таблицы, не ColumnType с необязательным insert-типом). Значение больше не
+// несёт смысла — рантайм нигде это поле не читает. Пишем 'assistant-visible', а не SQL-default
+// 'private': все существующие строки — 'assistant-visible', и при гипотетическом откате сноса
+// private-новички тихо выпали бы из канона.
+const deadStoryEntityVisibility = 'assistant-visible' as const;
 
 export type CreateStoryEntityInput = {
   readonly projectId: string;
   readonly kindId: StoryEntityRow['kind_id'];
   readonly label: string;
   readonly summary?: string;
-  readonly visibility?: StoryEntityRow['visibility'];
   readonly status?: StoryEntityRow['status'];
   readonly attributes?: unknown;
 };
@@ -118,7 +123,7 @@ function createStoryEntitiesRepository(db: Kysely<InfinityDatabase>): StoryEntit
               label: input.label,
               ref_slug: refSlug,
               summary: input.summary ?? '',
-              visibility: input.visibility ?? 'private',
+              visibility: deadStoryEntityVisibility,
               status: input.status ?? 'active',
               attributes_json: jsonb(input.attributes ?? {}),
               created_at: timestamp,

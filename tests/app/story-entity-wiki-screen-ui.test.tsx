@@ -38,7 +38,6 @@ function noEditProps(): {
     readonly importance: string;
     readonly name: string;
     readonly summary: string;
-    readonly visibility: 'assistant-visible' | 'private' | 'user-visible';
   }) => Promise<void>;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;

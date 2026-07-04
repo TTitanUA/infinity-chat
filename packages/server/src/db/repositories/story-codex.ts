@@ -17,6 +17,12 @@ import {
 
 const storyEntityRefSlugUniqueIndex = 'idx_story_entities_project_ref_slug';
 const storyEntityRefSlugInsertMaxAttempts = 20;
+// Снос entity-visibility: колонка осталась в БД мёртвой (миграций нет), но Kysely требует её на
+// INSERT (обычное поле таблицы, не ColumnType с необязательным insert-типом). Значение больше не
+// несёт смысла — рантайм нигде это поле не читает. Пишем 'assistant-visible', а не SQL-default
+// 'private': все существующие строки — 'assistant-visible', и при гипотетическом откате сноса
+// private-новички тихо выпали бы из канона.
+const deadStoryEntityVisibility = 'assistant-visible' as const;
 
 export type ListStoryCodexEntitiesInput = {
   readonly projectId: string;
@@ -29,7 +35,6 @@ export type CreateStoryCodexEntityInput = {
   readonly kindId: StoryEntityRow['kind_id'];
   readonly label: string;
   readonly summary?: string;
-  readonly visibility?: StoryEntityRow['visibility'];
   readonly attributes?: unknown;
   readonly attributeVisibility?: unknown;
 };
@@ -39,7 +44,6 @@ export type UpdateStoryCodexEntityInput = {
   readonly id: string;
   readonly label?: string;
   readonly summary?: string;
-  readonly visibility?: StoryEntityRow['visibility'];
   readonly status?: Exclude<StoryEntityRow['status'], 'deleted'>;
   readonly attributes?: unknown;
   readonly attributeVisibility?: unknown;
@@ -182,7 +186,10 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
               label: input.label,
               ref_slug: refSlug,
               summary: input.summary ?? '',
-              visibility: input.visibility ?? 'assistant-visible',
+              // Легаси-колонка (снос entity-visibility): Kysely типизирует её как required-поле
+              // INSERT (не ColumnType), поэтому SQL-default 'private' (миграция 0005) молча не
+              // подставится без явного значения — константа здесь мертва смыслово, рантайм её не читает.
+              visibility: deadStoryEntityVisibility,
               status: 'active',
               attributes_json: jsonb(input.attributes ?? {}),
               attribute_visibility_json: jsonb(input.attributeVisibility ?? {}),
@@ -212,7 +219,6 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
         .set({
           ...(input.label === undefined ? {} : { label: input.label }),
           ...(input.summary === undefined ? {} : { summary: input.summary }),
-          ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.attributes === undefined ? {} : { attributes_json: jsonb(input.attributes) }),
           ...(input.attributeVisibility === undefined

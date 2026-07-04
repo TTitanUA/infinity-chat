@@ -35,7 +35,6 @@ describe('Story repositories', () => {
         kindId: 'character',
         label: 'Алиса',
         summary: 'Следопытка, которая ищет пропавший караван.',
-        visibility: 'assistant-visible',
         attributes: { origin: 'Север' },
       });
       const order = await storyRepos.entities.create({

@@ -37,7 +37,6 @@ describe('story scene completion codex apply', () => {
         projectId: 'project-1',
         kindId: 'rule',
         label: 'Цель обряда',
-        visibility: 'assistant-visible',
         attributes: expect.objectContaining({
           fact: 'Цель обряда — привязать Алину.',
           name: 'Цель обряда',
@@ -301,6 +300,8 @@ function storyEntityRow(overrides: Partial<StoryEntityRow>): StoryEntityRow {
     label: 'Сущность',
     ref_slug: 'CN_ENTITY_1',
     summary: '',
+    // Легаси-поле БД (снос entity-visibility): StoryEntityRow ещё требует колонку (миграций нет),
+    // но рантайм больше не читает это значение.
     visibility: 'assistant-visible',
     status: 'active',
     attributes_json: {},

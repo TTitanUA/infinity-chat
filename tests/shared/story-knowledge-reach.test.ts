@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   reachFromAttributeVisibility,
-  reachFromEntityVisibility,
   reachGrantTo,
   reachPrivate,
   reachSharedWith,
@@ -48,11 +47,5 @@ describe('story knowledge reach', () => {
   it('maps legacy attribute visibility to reach', () => {
     expect(reachFromAttributeVisibility('public').all).toBe(true);
     expect(reachFromAttributeVisibility('private').all).toBe(false);
-  });
-
-  it('maps legacy entity/relation visibility to reach', () => {
-    expect(reachFromEntityVisibility('assistant-visible').all).toBe(true);
-    expect(reachFromEntityVisibility('user-visible').all).toBe(true);
-    expect(reachFromEntityVisibility('private').all).toBe(false);
   });
 });

@@ -64,11 +64,13 @@ function eventRow(overrides: Partial<StoryCodexEventWithLinks> = {}): StoryCodex
 }
 
 describe('story canon semantic retriever', () => {
-  it('hydrates semantic hits and rechecks story canon visibility from Postgres', async () => {
+  it('hydrates semantic hits and rechecks story canon status from Postgres', async () => {
     const visibleEntity = entityRow({ label: 'VISIBLE_ENTITY', ref_slug: 'CH_VISIBLE_ENTITY_1' });
-    const privateEntity = entityRow({
-      label: 'PRIVATE_ENTITY_SECRET',
-      ref_slug: 'CH_PRIVATE_ENTITY_SECRET_1',
+    // Легаси-поле visibility='private' в БД (снос entity-visibility, миграций нет) больше НЕ
+    // влияет на результат — active-сущность всегда мирознаема, только status решает членство.
+    const legacyPrivateEntity = entityRow({
+      label: 'LEGACY_PRIVATE_ENTITY_VISIBLE',
+      ref_slug: 'CH_LEGACY_PRIVATE_ENTITY_VISIBLE_1',
       visibility: 'private',
     });
     const archivedEntity = entityRow({
@@ -95,7 +97,7 @@ describe('story canon semantic retriever', () => {
       storyCodex: {
         listEntities: vi.fn(async () => [
           visibleEntity,
-          privateEntity,
+          legacyPrivateEntity,
           archivedEntity,
           otherProjectEntity,
         ]),
@@ -113,7 +115,7 @@ describe('story canon semantic retriever', () => {
       search: vi
         .fn()
         .mockResolvedValueOnce([
-          { id: privateEntity.id, score: 0.99 },
+          { id: legacyPrivateEntity.id, score: 0.99 },
           { id: visibleEntity.id, score: 0.91 },
           { id: archivedEntity.id, score: 0.89 },
           { id: otherProjectEntity.id, score: 0.88 },
@@ -154,9 +156,13 @@ describe('story canon semantic retriever', () => {
       limit: expect.any(Number),
       filter: { projectId: 'project-1' },
     });
-    expect(result.entityIds).toEqual([visibleEntity.id]);
+    // Порядок по убыванию score: legacy-private (0.99) теперь ВКЛЮЧЕНА (снос entity-visibility),
+    // архивная и чужого проекта — по-прежнему исключены. result несёт только id (не лейблы),
+    // поэтому позитивная проверка присутствия идёт через entityIds, а не через JSON.stringify.
+    expect(result.entityIds).toEqual([legacyPrivateEntity.id, visibleEntity.id]);
     expect(result.eventIds).toEqual([currentSessionEvent.id, projectEvent.id]);
-    expect(JSON.stringify(result)).not.toContain('PRIVATE_ENTITY_SECRET');
+    expect(JSON.stringify(result)).not.toContain('ARCHIVED_ENTITY_SECRET');
+    expect(JSON.stringify(result)).not.toContain('OTHER_PROJECT_ENTITY_SECRET');
     expect(JSON.stringify(result)).not.toContain('OTHER_SESSION_EVENT_SECRET');
     expect(JSON.stringify(result)).not.toContain('DRAFT_EVENT_SECRET');
   });

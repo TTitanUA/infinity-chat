@@ -58,7 +58,6 @@ export function toStoryEntityPoint(
         projectId: row.project_id,
         kindId: row.kind_id,
         status: row.status,
-        visibility: row.visibility,
       },
     },
   };

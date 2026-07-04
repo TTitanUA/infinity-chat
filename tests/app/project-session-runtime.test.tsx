@@ -89,7 +89,6 @@ function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntit
     status: 'active',
     summary: 'Главный участник сцены.',
     updatedAt: '2026-05-18T07:00:00.000Z',
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

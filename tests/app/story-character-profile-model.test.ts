@@ -222,7 +222,6 @@ function characterEntity(overrides: Partial<CharacterEntity> = {}): CharacterEnt
     kindId: 'character',
     label: 'Анна',
     summary: 'Соседка.',
-    visibility: 'assistant-visible',
     attributes: {},
     refSlug: 'CH_ANNA_1',
     createdAt: timestamp,

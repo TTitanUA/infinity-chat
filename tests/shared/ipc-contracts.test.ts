@@ -2446,7 +2446,6 @@ describe('shared IPC contracts', () => {
       refSlug: 'CH_ANNA_1',
       label: 'Анна из деревни',
       summary: 'Соседка из квартиры напротив.',
-      visibility: 'assistant-visible',
       status: 'active',
       attributes: { name: 'Анна', voice: 'quiet' },
       attributeVisibility: {},
@@ -2556,7 +2555,6 @@ describe('shared IPC contracts', () => {
       kindId: 'character',
       label: 'Анна из деревни',
       summary: 'Соседка',
-      visibility: 'assistant-visible',
       attributes: { name: 'Анна' },
       attributeVisibility: {},
     });

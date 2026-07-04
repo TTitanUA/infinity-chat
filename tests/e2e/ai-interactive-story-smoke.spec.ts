@@ -299,7 +299,6 @@ async function seedCharacterAgent(page: Page, projectId: string): Promise<void> 
         kindId: 'character',
         label: 'Анна',
         summary: 'Соседка, которая замечает тревожные детали.',
-        visibility: 'assistant-visible',
         attributes: {
           name: 'Анна',
         },

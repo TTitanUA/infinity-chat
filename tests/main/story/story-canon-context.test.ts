@@ -19,6 +19,8 @@ function storyEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
     status: 'active',
     summary: '',
     updated_at: timestamp,
+    // Легаси-поле БД (снос entity-visibility): фикстура его несёт, т.к. StoryEntityRow ещё требует
+    // колонку (миграций нет), но рантайм больше не читает это значение.
     visibility: 'assistant-visible',
     ...overrides,
   };
@@ -79,11 +81,12 @@ describe('buildStoryCanonContext', () => {
     expect(content).not.toContain('->');
   });
 
-  it('excludes private (non-world-known) entities — canon is the reach=all slice (Ф3)', async () => {
+  it('excludes archived entities — canon status is the only lifecycle axis (Ф3, entity-visibility снесена)', async () => {
     const entities = [
-      storyEntity({ id: 'anna', label: 'Анна', ref_slug: 'CH_ANNA_1', visibility: 'user-visible' }),
-      // Приватная сущность = reach НЕ «все» → не канон, в мирознаемый блок не попадает.
-      storyEntity({ id: 'ghost', label: 'Призрак', ref_slug: 'CH_GHOST_1', visibility: 'private' }),
+      storyEntity({ id: 'anna', label: 'Анна', ref_slug: 'CH_ANNA_1' }),
+      // Сущности больше не несут отдельного уровня приватности — членство в каноне решает
+      // только status. Архивная сущность не мирознаема каноном, хотя формально ещё существует.
+      storyEntity({ id: 'ghost', label: 'Призрак', ref_slug: 'CH_GHOST_1', status: 'archived' }),
     ];
 
     const context = await buildStoryCanonContext({

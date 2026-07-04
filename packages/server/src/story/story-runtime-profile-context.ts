@@ -89,7 +89,7 @@ export function buildStoryRuntimeProfileContext(input: {
   const sceneEntityIds = new Set(input.sceneEntityIds);
   const sceneEntities = input.entities
     .filter((entity) => sceneEntityIds.has(entity.id))
-    .filter((entity) => entity.status === 'active' && entity.visibility !== 'private')
+    .filter((entity) => entity.status === 'active')
     .sort((left, right) => left.label.localeCompare(right.label));
   const schemaLines = includeSchema
     ? contextFields

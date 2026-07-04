@@ -16,8 +16,6 @@ export const storyEntityKindIdSchema = z.enum([
   'species',
   'magic-system',
 ]);
-export const storyEntityVisibilitySchema = z.enum(['private', 'assistant-visible', 'user-visible']);
-
 /**
  * Per-attribute visibility tier (L1 firewall).
  * `public` — visible to every present character; `private` — hidden truth that only the
@@ -54,7 +52,6 @@ export const storyCodexEntityDtoSchema = z
     label: trimmedStringSchema.min(1).max(300),
     name: trimmedStringSchema.min(1).max(300).optional(),
     summary: trimmedStringSchema.max(5000),
-    visibility: storyEntityVisibilitySchema,
     status: storyEntityStatusSchema,
     attributes: jsonValueSchema,
     attributeVisibility: storyAttributeVisibilityMapSchema.default({}),
@@ -134,7 +131,6 @@ export const storyRelationHistoryEntryDtoSchema = z
   .strict();
 
 export type StoryEntityKindId = z.output<typeof storyEntityKindIdSchema>;
-export type StoryEntityVisibility = z.output<typeof storyEntityVisibilitySchema>;
 export type StoryAttributeVisibility = z.output<typeof storyAttributeVisibilitySchema>;
 export type StoryAttributeVisibilityMap = z.output<typeof storyAttributeVisibilityMapSchema>;
 export type StoryEntityStatus = z.output<typeof storyEntityStatusSchema>;

@@ -280,7 +280,6 @@ function character(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
     kindId: 'character',
     label: 'Герой',
     summary: 'Главный участник сцены.',
-    visibility: 'assistant-visible',
     status: 'active',
     attributes: {},
     refSlug: 'CH_HERO_1',

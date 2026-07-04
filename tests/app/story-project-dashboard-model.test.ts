@@ -54,7 +54,6 @@ function entity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
     refSlug: 'CH_ANNA_1',
     label: 'Анна',
     summary: '',
-    visibility: 'assistant-visible',
     status: 'active',
     attributes: {},
     attributeVisibility: {},

@@ -1,7 +1,7 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
-import type { StoryAttributeVisibilityMap, StoryEntityVisibility } from '@shared/story-codex';
+import type { StoryAttributeVisibilityMap } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import type { StoryProfilePromptJsonValue } from '@shared/story-profile-field-prompts';
@@ -42,7 +42,6 @@ export type StoryCharacterAssistantProfile = {
   readonly name: string;
   readonly profile: Readonly<Record<string, string>>;
   readonly refSlug: string;
-  readonly visibility: string;
 };
 
 export type StoryCharacterAssistantProfileField = {
@@ -104,7 +103,6 @@ export type CharacterForm = {
   readonly label: string;
   readonly name: string;
   readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
 };
 
 export const characterGenderOptions = [
@@ -216,7 +214,6 @@ export function createCharacterForm(
     label,
     name,
     summary,
-    visibility: entity.visibility,
   };
 }
 
@@ -302,7 +299,6 @@ export function createAssistantProfile(
         .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
-    visibility: form.visibility,
   };
 }
 
@@ -408,18 +404,6 @@ export function getProfileFieldSelectOptions(field: {
 
 function isProfileFieldSettingsRecord(value: unknown): value is { readonly options?: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function describeVisibility(visibility: StoryEntityVisibility): string {
-  if (visibility === 'private') {
-    return 'Приватно';
-  }
-
-  if (visibility === 'user-visible') {
-    return 'Видно игроку';
-  }
-
-  return 'Видно ассистенту';
 }
 
 export function getSourceNodeId(attributes: JsonValue | undefined): string | null {

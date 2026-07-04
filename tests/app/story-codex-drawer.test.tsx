@@ -22,7 +22,6 @@ function entity(overrides: Partial<Entity> = {}): Entity {
     refSlug: 'CH_ANNA_1',
     label: 'Анна',
     summary: 'Соседка из квартиры напротив.',
-    visibility: 'assistant-visible',
     status: 'active',
     attributes: {},
     createdAt: timestamp,
@@ -162,7 +161,6 @@ describe('StoryCodexDrawer', () => {
         id: 'character-anna',
         label: 'Анна',
         summary: 'Соседка, которая замечает детали.',
-        visibility: 'assistant-visible',
       });
     });
 

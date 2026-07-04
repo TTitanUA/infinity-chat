@@ -160,7 +160,6 @@ describe('story runtime branching setup', () => {
         kindId: 'character',
         label: 'Макс',
         summary: 'Лидер деревенской компании.',
-        visibility: 'assistant-visible',
         attributes: { name: 'Макс' },
       });
 

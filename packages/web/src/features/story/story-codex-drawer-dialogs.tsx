@@ -1,6 +1,6 @@
 import { Save } from 'lucide-react';
 import type { FormEvent, JSX, ReactNode } from 'react';
-import type { StoryEntityVisibility, StoryEventStatus } from '@shared/story-codex';
+import type { StoryEventStatus } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
@@ -14,7 +14,6 @@ import {
 import styles from './StoryCodexDrawer.module.css';
 import {
   getStoryCodexEventStatusOptionLabel,
-  getStoryCodexVisibilityOptionLabel,
   type StoryCodexCharacterEntity,
   type StoryCodexEntityDraft,
   type StoryCodexEventDraft,
@@ -65,11 +64,6 @@ export function EntityDraftDialog({
             value={draft.summary}
           />
         </label>
-        <VisibilityField
-          disabled={isPending}
-          onChange={(visibility) => onChange({ visibility })}
-          value={draft.visibility}
-        />
       </form>
     </CodexModal>
   );
@@ -316,34 +310,6 @@ function EntitySelect({
             {formatStoryEntityRef(entity)}
           </option>
         ))}
-      </select>
-    </label>
-  );
-}
-
-function VisibilityField({
-  disabled,
-  onChange,
-  value,
-}: {
-  readonly disabled: boolean;
-  readonly onChange: (visibility: StoryEntityVisibility) => void;
-  readonly value: StoryEntityVisibility;
-}): JSX.Element {
-  return (
-    <label className={styles.field}>
-      <span>Видимость</span>
-      <select
-        aria-label="Видимость"
-        disabled={disabled}
-        onChange={(event) => onChange(event.currentTarget.value as StoryEntityVisibility)}
-        value={value}
-      >
-        <option value="assistant-visible">
-          {getStoryCodexVisibilityOptionLabel('assistant-visible')}
-        </option>
-        <option value="user-visible">{getStoryCodexVisibilityOptionLabel('user-visible')}</option>
-        <option value="private">{getStoryCodexVisibilityOptionLabel('private')}</option>
       </select>
     </label>
   );

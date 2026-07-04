@@ -1,4 +1,4 @@
-import type { StoryAttributeVisibility, StoryEntityVisibility } from './story-codex';
+import type { StoryAttributeVisibility } from './story-codex';
 
 /**
  * Охват знания (reach) факта в живой модели знания: КТО в мире его знает. Базовый примитив трёхтирной
@@ -7,9 +7,10 @@ import type { StoryAttributeVisibility, StoryEntityVisibility } from './story-co
  * - иначе факт известен только перечисленным `holders` (+ субъекту факта о себе и всеведущему
  *   нарратору — но это решает потребитель/резолвер, не сам reach).
  *
- * Текущие легаси-видимости (атрибут public/private, сущность private/assistant-visible/user-visible)
- * проецируются на reach мапперами ниже; нативный reach со множеством holders появится, когда хранилище
- * начнёт его нести (фазы Ф2 связи / Ф5 фантом).
+ * Текущая легаси-видимость атрибута (public/private) проецируется на reach маппером ниже; нативный
+ * reach со множеством holders появится, когда хранилище начнёт его нести (фазы Ф2 связи / Ф5 фантом).
+ * Видимость сущности как отдельный уровень приватности снесена — сущности всегда мирознаемы,
+ * различался только статус (active/archived/deleted).
  */
 export type StoryReach = {
   readonly all: boolean;
@@ -52,11 +53,6 @@ export function reachVisibleTo(reach: StoryReach, viewerEntityId: string): boole
 
 /** Легаси-видимость атрибута → reach: public = мирознаемое, private = приватное. */
 export function reachFromAttributeVisibility(visibility: StoryAttributeVisibility): StoryReach {
-  return visibility === 'private' ? reachPrivate() : reachWorldKnown();
-}
-
-/** Легаси-видимость сущности/связи → reach: private = приватное, остальное = мирознаемое. */
-export function reachFromEntityVisibility(visibility: StoryEntityVisibility): StoryReach {
   return visibility === 'private' ? reachPrivate() : reachWorldKnown();
 }
 

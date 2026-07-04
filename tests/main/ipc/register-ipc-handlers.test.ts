@@ -1596,7 +1596,6 @@ describe('registerIpcHandlers', () => {
       ...entityPayload,
       attributes: {},
       attributeVisibility: {},
-      visibility: 'assistant-visible',
     });
     expect(services.storyCodex.listProfileFields).toHaveBeenCalledWith({
       ...profileFieldsPayload,
@@ -4062,7 +4061,6 @@ function createServicesMock(): ServicesMock {
         refSlug: 'CH_ANNA_1',
         label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
-        visibility: 'assistant-visible',
         status: 'archived',
         attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',
@@ -4100,7 +4098,6 @@ function createServicesMock(): ServicesMock {
         refSlug: 'CH_ANNA_1',
         label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
-        visibility: 'assistant-visible',
         status: 'active',
         attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',
@@ -4168,7 +4165,6 @@ function createServicesMock(): ServicesMock {
         refSlug: 'CH_ANNA_1',
         label: 'Анна',
         summary: 'Соседка, которая замечает детали.',
-        visibility: 'assistant-visible',
         status: 'active',
         attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',

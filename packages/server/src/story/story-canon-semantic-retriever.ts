@@ -163,12 +163,7 @@ function orderVisibleEntityHits(
   for (const hit of mergeHits(hits)) {
     const entity = entityById.get(hit.id);
 
-    if (
-      entity === undefined ||
-      entity.project_id !== projectId ||
-      entity.status !== 'active' ||
-      entity.visibility === 'private'
-    ) {
+    if (entity === undefined || entity.project_id !== projectId || entity.status !== 'active') {
       continue;
     }
 

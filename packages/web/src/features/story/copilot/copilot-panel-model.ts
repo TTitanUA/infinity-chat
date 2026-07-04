@@ -173,10 +173,6 @@ export function describeCopilotProposal(
       lines.push(`Описание: ${data.summary}`);
     }
 
-    if (data.visibility !== undefined) {
-      lines.push(`Видимость: ${data.visibility}`);
-    }
-
     if (data.agent) {
       lines.push('Агент персонажа: обновление настроек');
     }

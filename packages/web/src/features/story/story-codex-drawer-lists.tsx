@@ -5,10 +5,8 @@ import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { Badge, EmptyState, IconButton, StatusChip } from '@shared/ui';
 import styles from './StoryCodexDrawer.module.css';
 import {
-  describeStoryCodexEntityContext,
   describeStoryCodexEventContext,
   describeStoryCodexRelationContext,
-  describeStoryCodexVisibility,
   type StoryCodexCharacterAgent,
   type StoryCodexCharacterEntity,
   type StoryCodexContextDescriptor,
@@ -52,10 +50,8 @@ export function CharacterList({
               <div className={styles.rowTitleLine}>
                 <h3>{entity.label}</h3>
                 <AgentStatus agent={agent} />
-                <ContextStatus descriptor={describeStoryCodexEntityContext(entity)} />
               </div>
               <p>{entity.summary || 'Описание не задано'}</p>
-              <span className={styles.meta}>{describeStoryCodexVisibility(entity.visibility)}</span>
             </div>
             <div className={styles.rowActions}>
               {agent === undefined || agent.id === null ? (

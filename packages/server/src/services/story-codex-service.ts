@@ -127,7 +127,6 @@ export function createStoryCodexService(
         kindId: parsed.kindId,
         label: parsed.label,
         summary: parsed.summary,
-        visibility: parsed.visibility,
         attributes: parsed.attributes,
         attributeVisibility: parsed.attributeVisibility,
       });
@@ -146,7 +145,6 @@ export function createStoryCodexService(
         id: parsed.id,
         ...(parsed.label === undefined ? {} : { label: parsed.label }),
         ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
-        ...(parsed.visibility === undefined ? {} : { visibility: parsed.visibility }),
         ...(parsed.status === undefined ? {} : { status: parsed.status }),
         ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
         ...(parsed.attributeVisibility === undefined

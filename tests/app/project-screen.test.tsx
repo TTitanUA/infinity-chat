@@ -336,7 +336,6 @@ function storyCodexEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodex
     status: 'active',
     summary: '12 лет, прячет обиду за иронией.',
     updatedAt: '2026-05-18T07:50:00.000Z',
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }
@@ -1074,7 +1073,6 @@ async function renderProjectRoute({
           label: input.label,
           projectId: input.projectId,
           summary: input.summary ?? '',
-          visibility: input.visibility ?? 'assistant-visible',
         });
 
         currentStoryEntities = [created, ...currentStoryEntities];
@@ -1180,9 +1178,6 @@ async function renderProjectRoute({
           ...('label' in input && input.label !== undefined ? { label: input.label } : {}),
           ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
           ...('summary' in input && input.summary !== undefined ? { summary: input.summary } : {}),
-          ...('visibility' in input && input.visibility !== undefined
-            ? { visibility: input.visibility }
-            : {}),
           updatedAt: '2026-05-18T08:00:00.000Z',
         } satisfies StoryCodexEntity;
 
@@ -2475,8 +2470,8 @@ describe('ProjectScreen', () => {
     // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.
     expect(firstSaveAttributes).not.toHaveProperty('profileStatus');
 
-    // Лид (шапка) — карандаш открывает инлайн-форму лида: только имя/видимость/описание (quest не
-    // несёт age/gender/importance).
+    // Лид (шапка) — карандаш открывает инлайн-форму лида: только имя/описание (quest не
+    // несёт age/gender/importance; видимость сущности снесена).
     fireEvent.click(screen.getByRole('button', { name: 'Изменить шапку' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Описание' }), {
       target: { value: 'Обновлённое описание линии.' },
@@ -2493,7 +2488,6 @@ describe('ProjectScreen', () => {
           dramatic_question: 'Смогут ли брат и сестра вернуть доверие?',
         }),
         summary: 'Обновлённое описание линии.',
-        visibility: 'assistant-visible',
       });
     });
     expect(storyCodexCreateEntity).not.toHaveBeenCalled();
@@ -2894,7 +2888,6 @@ describe('ProjectScreen', () => {
           goals: 'помириться с сестрой; не признавать это напрямую',
         }),
         summary: '12 лет, прячет обиду за иронией.',
-        visibility: 'assistant-visible',
       });
     });
     // Регрессия сноса статусной модели: легаси-ключ из БД не должен переписываться при сохранении.

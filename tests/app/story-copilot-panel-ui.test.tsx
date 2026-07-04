@@ -78,7 +78,6 @@ function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntit
     refSlug: 'char-1',
     label: 'Мастер Корвин',
     summary: '',
-    visibility: 'user-visible',
     status: 'active',
     attributes: {},
     attributeVisibility: {},

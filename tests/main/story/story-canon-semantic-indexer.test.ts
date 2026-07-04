@@ -35,6 +35,7 @@ function entityRow(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
     label: 'Анна',
     ref_slug: 'CH_ANNA_1',
     summary: 'Соседка, которая помнит фонтан.',
+    // Легаси-поле БД (снос entity-visibility): StoryEntityRow ещё требует колонку.
     visibility: 'assistant-visible',
     status: 'active',
     attributes_json: { privateNote: 'hidden' },
@@ -93,7 +94,6 @@ describe('story canon semantic indexer', () => {
           entityId: entity.id,
           projectId: 'project-1',
           status: 'active',
-          visibility: 'assistant-visible',
         }),
       }),
     ]);
@@ -103,8 +103,10 @@ describe('story canon semantic indexer', () => {
     );
   });
 
-  it.each([entityRow({ status: 'archived' }), entityRow({ visibility: 'private' })])(
-    'deletes non-visible entity vectors',
+  // Сущности больше не несут отдельный уровень приватности (снос entity-visibility) —
+  // единственная причина неиндексируемости теперь статус (active — единственный индексируемый).
+  it.each([entityRow({ status: 'archived' }), entityRow({ status: 'deleted' })])(
+    'deletes non-active entity vectors',
     async (entity) => {
       const semanticIndex = {
         upsert: vi.fn(async () => undefined),

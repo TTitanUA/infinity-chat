@@ -254,7 +254,7 @@ describe('describeCopilotProposal', () => {
     ['char-2', 'Дорн'],
   ]);
 
-  it('entity.patch — резолвит заголовок по entityId и строит строки атрибутов/описания/видимости', () => {
+  it('entity.patch — резолвит заголовок по entityId и строит строки атрибутов/описания', () => {
     const card = describeCopilotProposal(
       proposal({
         kind: 'entity.patch',
@@ -262,7 +262,6 @@ describe('describeCopilotProposal', () => {
           entityId: 'char-1',
           attributes: { возраст: '42', занятие: 'ростовщик' },
           summary: 'Тихий и методичный.',
-          visibility: 'assistant-visible',
         },
       }),
       entityLabelById,
@@ -274,10 +273,29 @@ describe('describeCopilotProposal', () => {
       'возраст: 42',
       'занятие: ростовщик',
       'Описание: Тихий и методичный.',
-      'Видимость: assistant-visible',
     ]);
     expect(card.status).toBe('pending');
     expect(card.error).toBeNull();
+  });
+
+  it('entity.patch — деградирует к пустым lines для легаси-payload с ключом "visibility" (снос entity-visibility)', () => {
+    // copilotEntityPatchPayloadSchema — .strict(): payload с легаси-ключом "visibility" (старый
+    // proposal, сохранённый ДО сноса) не парсится целиком, а не просто теряет одну строку —
+    // describeCopilotProposal деградирует к kindLabel/пустым lines (см. copilot-panel-model.ts).
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'entity.patch',
+        payload: {
+          entityId: 'char-1',
+          attributes: { возраст: '42' },
+          visibility: 'assistant-visible',
+        },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.title).toBe('Правка сущности');
+    expect(card.lines).toEqual([]);
   });
 
   it('entity.patch — заголовок падает на entityId, если резолва в карте нет', () => {

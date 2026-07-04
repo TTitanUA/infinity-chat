@@ -35,17 +35,8 @@ describe('buildStoryEntityWikiDocument (character)', () => {
       importance: 3,
       name: 'Тобиас',
       summary: 'Городской писарь.',
-      visibility: 'assistant-visible',
     });
     expect(doc.kindId).toBe('character');
-  });
-
-  it('reads visibility from the entity for the lead editor initial state', () => {
-    const doc = buildStoryEntityWikiDocument(
-      baseInput({ entity: characterEntity({ visibility: 'private' }) }),
-    );
-
-    expect(doc.lead.visibility).toBe('private');
   });
 
   it('reads importance when stored as a JSON number, not just a string (regression: live-run bug)', () => {
@@ -578,13 +569,12 @@ describe('buildStoryEntityWikiDocument (faction)', () => {
 });
 
 describe('buildStoryEntityWikiDocument (rule)', () => {
-  it('builds the lead as name/visibility/summary only (no age/gender/importance) and groups fields core/bounds/notes', () => {
+  it('builds the lead as name/summary only (no age/gender/importance) and groups fields core/bounds/notes', () => {
     const doc = buildStoryEntityWikiDocument(
       baseInput({
         entity: ruleEntity({
           name: 'Обряд привязки',
           summary: 'Принятый факт истории.',
-          visibility: 'private',
           attributes: {
             name: 'Обряд привязки',
             fact: 'Обряд навсегда привязывает Алину к деревне.',
@@ -640,7 +630,6 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
       importance: 0,
       name: 'Обряд привязки',
       summary: 'Принятый факт истории.',
-      visibility: 'private',
     });
     expect(doc.sections.map((section) => section.groupKey)).toEqual(['core', 'bounds']);
     expect(doc.sections[0]?.label).toBe('Суть');
@@ -912,7 +901,6 @@ describe('buildEntityLeadPatch (quest legacy migration)', () => {
         importance: '0',
         name: 'Доверие семьи',
         summary: 'Новое описание',
-        visibility: 'user-visible',
       },
     });
 
@@ -964,7 +952,6 @@ describe('rule domain status attribute is not stripped as legacy', () => {
         importance: '0',
         name: 'Новое имя',
         summary: '',
-        visibility: 'private',
       },
     });
 
@@ -1031,6 +1018,17 @@ describe('buildStoryCodexToc', () => {
     const toc = buildStoryCodexToc([{ id: 'ch-1', kindId: 'character', label: 'CH_1', name: 'Тобиас' }]);
 
     expect(toc[0]?.items[0]?.label).toBe('Тобиас');
+  });
+
+  it('drops archived entities — the TOC lists only the live codex', () => {
+    // Экран грузит listEntities с includeArchived (лейблы архивных нужны связям/перспективам),
+    // но в оглавлении архивная сущность выглядела бы как несработавшая архивация.
+    const toc = buildStoryCodexToc([
+      { id: 'ch-1', kindId: 'character', label: 'Тобиас', status: 'active' },
+      { id: 'ch-2', kindId: 'character', label: 'Старый призрак', status: 'archived' },
+    ]);
+
+    expect(toc[0]?.items.map((item) => item.label)).toEqual(['Тобиас']);
   });
 
   it('filters by a case-insensitive search query', () => {
@@ -1159,7 +1157,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '4',
         name: ' Лира ',
         summary: ' Новое описание ',
-        visibility: 'user-visible',
       },
     });
 
@@ -1171,7 +1168,6 @@ describe('buildEntityLeadPatch', () => {
       extras: 'заметка',
     });
     expect(patch.summary).toBe('Новое описание');
-    expect(patch.visibility).toBe('user-visible');
   });
 
   it('clamps importance to 0..5 and treats an empty string as 0', () => {
@@ -1186,7 +1182,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '99',
         name: 'X',
         summary: '',
-        visibility: 'private',
       },
     });
     expect(overImportance.attributes.importance).toBe(5);
@@ -1200,7 +1195,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '',
         name: 'X',
         summary: '',
-        visibility: 'private',
       },
     });
     expect(emptyImportance.attributes.importance).toBe(0);
@@ -1218,7 +1212,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '5',
         name: ' Новое имя ',
         summary: 'двор',
-        visibility: 'assistant-visible',
       },
     });
 
@@ -1242,7 +1235,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '0',
         name: 'Тобиас',
         summary: '',
-        visibility: 'private',
       },
     });
 
@@ -1264,7 +1256,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '0',
         name: 'Тобиас',
         summary: '',
-        visibility: 'private',
       },
     });
 
@@ -1285,7 +1276,6 @@ describe('buildEntityLeadPatch', () => {
         importance: '0',
         name: 'Другое имя',
         summary: '',
-        visibility: 'private',
       },
     });
 
@@ -1321,7 +1311,6 @@ function characterEntity(overrides: Partial<CharacterEntity>): CharacterEntity {
     kindId: 'character',
     label: 'Тобиас',
     summary: '',
-    visibility: 'assistant-visible',
     attributes: {},
     refSlug: 'CH_1',
     createdAt: timestamp,

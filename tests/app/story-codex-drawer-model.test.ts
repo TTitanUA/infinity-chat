@@ -8,15 +8,12 @@ import {
   createStoryCodexEventDraft,
   createStoryCodexRelationDraft,
   createStoryCodexRelationEditDraft,
-  describeStoryCodexEntityContext,
   describeStoryCodexEventContext,
   describeStoryCodexRelationContext,
-  describeStoryCodexVisibility,
   emptyStoryCodexEntityDraft,
   emptyStoryCodexEventDraft,
   firstPresentStoryCodexError,
   getStoryCodexEventStatusOptionLabel,
-  getStoryCodexVisibilityOptionLabel,
   normalizeStoryCodexEventLinks,
   type StoryCodexCharacterEntity,
   type StoryCodexEvent,
@@ -37,7 +34,6 @@ function entity(overrides: Partial<StoryCodexCharacterEntity> = {}): StoryCodexC
     status: 'active',
     summary: 'Соседка из квартиры напротив.',
     updatedAt: timestamp,
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }
@@ -89,7 +85,6 @@ describe('story codex drawer model', () => {
       id: null,
       label: '',
       summary: '',
-      visibility: 'assistant-visible',
     });
     expect(emptyStoryCodexEventDraft).toMatchObject({
       entityLinks: [],
@@ -100,7 +95,6 @@ describe('story codex drawer model', () => {
       id: 'character-anna',
       label: 'Анна',
       summary: 'Соседка из квартиры напротив.',
-      visibility: 'assistant-visible',
     });
     expect(createStoryCodexEventDraft(event({ sceneKey: null, storyTime: null }))).toMatchObject({
       entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
@@ -132,7 +126,6 @@ describe('story codex drawer model', () => {
         id: null,
         label: ' Мира ',
         summary: ' Новая соседка. ',
-        visibility: 'user-visible',
       }),
     ).toEqual({
       action: 'create',
@@ -142,7 +135,6 @@ describe('story codex drawer model', () => {
         label: 'Мира',
         projectId: 'story-project-1',
         summary: 'Новая соседка.',
-        visibility: 'user-visible',
       },
     });
     expect(
@@ -150,7 +142,6 @@ describe('story codex drawer model', () => {
         id: 'character-anna',
         label: ' Анна ',
         summary: ' Обновлено. ',
-        visibility: 'private',
       }),
     ).toEqual({
       action: 'update',
@@ -159,7 +150,6 @@ describe('story codex drawer model', () => {
         label: 'Анна',
         projectId: 'story-project-1',
         summary: 'Обновлено.',
-        visibility: 'private',
       },
     });
     expect(
@@ -167,7 +157,6 @@ describe('story codex drawer model', () => {
         id: null,
         label: '   ',
         summary: '',
-        visibility: 'assistant-visible',
       }),
     ).toBeNull();
     expect(buildStoryCodexEnableAgentInput('story-project-1', entity())).toMatchObject({
@@ -276,34 +265,9 @@ describe('story codex drawer model', () => {
       { entityId: 'character-anna', role: 'observer' },
       { entityId: 'character-player', role: 'participant' },
     ]);
-    expect(describeStoryCodexVisibility('assistant-visible')).toBe('Видно ассистенту');
-    expect(describeStoryCodexVisibility('user-visible')).toBe('Видно игроку');
-    expect(describeStoryCodexVisibility('private')).toBe('Приватно');
     expect(firstPresentStoryCodexError([null, 'Не удалось сохранить персонажа.', null])).toBe(
       'Не удалось сохранить персонажа.',
     );
-  });
-
-  it('describes whether entities enter narrator context', () => {
-    expect(describeStoryCodexEntityContext(entity())).toEqual({
-      description: 'Активная запись видна ассистенту и попадет в контекст нарратора.',
-      label: 'В контексте нарратора',
-      tone: 'success',
-    });
-    expect(describeStoryCodexEntityContext(entity({ visibility: 'user-visible' }))).toMatchObject({
-      label: 'В контексте нарратора',
-      tone: 'success',
-    });
-    expect(describeStoryCodexEntityContext(entity({ visibility: 'private' }))).toEqual({
-      description: 'Приватная запись доступна для просмотра, но скрыта от нарратора.',
-      label: 'Не входит в контекст',
-      tone: 'muted',
-    });
-    expect(describeStoryCodexEntityContext(entity({ status: 'archived' }))).toEqual({
-      description: 'Архивная запись не используется при сборке текущего контекста.',
-      label: 'Не входит в контекст',
-      tone: 'muted',
-    });
   });
 
   it('describes whether events enter project or current-scene context', () => {
@@ -372,7 +336,9 @@ describe('story codex drawer model', () => {
         relation(),
         new Map([
           [anna.id, anna],
-          [player.id, entity({ ...player, visibility: 'private' })],
+          // Сущности больше не несут отдельного уровня приватности (снос entity-visibility) —
+          // единственная причина «не входит в контекст нарратора» для endpoint'а теперь статус.
+          [player.id, entity({ ...player, status: 'archived' })],
         ]),
       ),
     ).toEqual({
@@ -383,13 +349,6 @@ describe('story codex drawer model', () => {
   });
 
   it('keeps raw option values at the start and explains context effects', () => {
-    expect(getStoryCodexVisibilityOptionLabel('assistant-visible')).toBe(
-      'assistant-visible - narrator sees this',
-    );
-    expect(getStoryCodexVisibilityOptionLabel('user-visible')).toBe(
-      'user-visible - narrator and player see this',
-    );
-    expect(getStoryCodexVisibilityOptionLabel('private')).toBe('private - hidden from narrator');
     expect(getStoryCodexEventStatusOptionLabel('canon')).toBe('canon - enters Story canon');
     expect(getStoryCodexEventStatusOptionLabel('draft')).toBe('draft - saved outside canon');
     expect(getStoryCodexEventStatusOptionLabel('alternate')).toBe(

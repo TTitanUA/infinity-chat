@@ -80,7 +80,7 @@ export function createStoryCanonSemanticIndexer(
 }
 
 function isIndexableEntity(entity: StoryEntityRow): boolean {
-  return entity.status === 'active' && entity.visibility !== 'private';
+  return entity.status === 'active';
 }
 
 function isIndexableEvent(event: StoryEventRow): boolean {

@@ -33,7 +33,6 @@ describe('story codex repository', () => {
         kindId: 'character',
         label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
-        visibility: 'assistant-visible',
         attributes: { voice: 'quiet' },
       });
       const player = await repos.storyCodex.createEntity({

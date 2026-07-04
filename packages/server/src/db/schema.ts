@@ -328,6 +328,8 @@ export interface StoryEntitiesTable {
   label: string;
   ref_slug: string;
   summary: string;
+  // Легаси-колонка: снос entity-visibility — рантайм её больше не читает/не пишет смыслово
+  // (INSERT кладёт константу, UPDATE не трогает). Колонка НЕ удалена из БД (миграций нет).
   visibility: 'private' | 'assistant-visible' | 'user-visible';
   status: 'active' | 'archived' | 'deleted';
   attributes_json: JsonColumn;

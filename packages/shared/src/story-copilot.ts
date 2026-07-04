@@ -64,7 +64,6 @@ export const copilotEntityPatchPayloadSchema = z
     entityId: storyIdSchema,
     attributes: z.record(z.string(), z.string()).optional(),
     summary: trimmedStringSchema.max(5000).optional(),
-    visibility: z.enum(['private', 'assistant-visible', 'user-visible']).optional(),
     attributeVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
     agent: copilotEntityPatchAgentPayloadSchema.optional(),
   })

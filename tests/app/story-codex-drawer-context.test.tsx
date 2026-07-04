@@ -14,7 +14,12 @@ type StoryCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 const timestamp = '2026-06-10T10:00:00.000Z';
 
 describe('StoryCodexDrawer context clarity', () => {
-  it('shows narrator-context status for characters, events and relations', async () => {
+  // Плашка «В контексте нарратора»/«Не входит в контекст» для ПЕРСОНАЖЕЙ снесена вместе с
+  // entity-visibility (активная сущность = тавтология «в контексте», см. ТЗ снос entity-visibility):
+  // active-сущности больше нет смысла помечать статус-бейджем в списке. Events/relations эту плашку
+  // сохранили — их context-логика (status/reach) не тронута, только endpoint-проверка связи теперь
+  // опирается на entity.status вместо entity.visibility (см. secret/archived ниже).
+  it('shows no narrator-context badge for characters, but keeps it for events and relations', async () => {
     setupBridge({
       characters: [
         entity({ id: 'anna', label: 'Анна', refSlug: 'CH_ANNA_1' }),
@@ -24,11 +29,13 @@ describe('StoryCodexDrawer context clarity', () => {
           label: 'Чердак',
           refSlug: 'LOC_ATTIC_1',
         }),
+        // Архивная, не приватная (entity-visibility снесена) — relation-endpoint-проверка теперь
+        // опирается только на status.
         entity({
           id: 'secret',
           label: 'Тайна',
           refSlug: 'CH_SECRET_1',
-          visibility: 'private',
+          status: 'archived',
         }),
       ],
       events: [
@@ -59,11 +66,10 @@ describe('StoryCodexDrawer context clarity', () => {
 
     renderDrawer();
 
+    // Персонажи (active) больше не несут context-бейдж — плашки нет вовсе в строке.
     const annaRow = await findRowByText('Анна');
-    expect(within(annaRow).getByText('В контексте нарратора')).toBeInTheDocument();
-
-    const secretRow = getRowByText('Тайна');
-    expect(within(secretRow).getByText('Не входит в контекст')).toBeInTheDocument();
+    expect(within(annaRow).queryByText('В контексте нарратора')).not.toBeInTheDocument();
+    expect(within(annaRow).queryByText('Не входит в контекст')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'События' }));
 
@@ -162,7 +168,6 @@ function entity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
     status: 'active',
     summary: 'Соседка из квартиры напротив.',
     updatedAt: timestamp,
-    visibility: 'assistant-visible',
     ...overrides,
   };
 }

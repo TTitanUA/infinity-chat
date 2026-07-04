@@ -42,7 +42,6 @@ function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntit
     refSlug: 'CH_MILA_1',
     label: 'Мила',
     summary: 'Соседка с утренним кофе.',
-    visibility: 'assistant-visible',
     status: 'active',
     attributes: {},
     createdAt: '2026-05-18T07:00:00.000Z',

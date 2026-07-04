@@ -28,12 +28,14 @@ describe('story runtime profile context', () => {
           label: 'Hero',
           ref_slug: 'CH_HERO_1',
         }),
+        // Сущности больше не несут отдельный уровень приватности (снос entity-visibility) —
+        // единственная причина исключения из runtime-контекста теперь статус.
         storyEntity({
           attributes_json: { attractiveness_level: 10 },
           id: 'character-private',
           label: 'Private',
           ref_slug: 'CH_PRIVATE_1',
-          visibility: 'private',
+          status: 'archived',
         }),
       ],
       profileFields: [

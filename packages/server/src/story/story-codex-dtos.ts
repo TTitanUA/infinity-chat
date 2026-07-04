@@ -47,7 +47,6 @@ export function mapStoryCodexEntity(
     label: row.label,
     ...(name === undefined ? {} : { name }),
     summary: row.summary,
-    visibility: row.visibility,
     status: row.status,
     attributes,
     attributeVisibility: normalizeStoryAttributeVisibilityMap(

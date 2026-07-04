@@ -65,6 +65,8 @@ function storyEntityRow(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow
     label: 'Анна',
     ref_slug: 'CH_ANNA_1',
     summary: 'Говорит спокойно.',
+    // Легаси-поле БД (снос entity-visibility): StoryEntityRow ещё требует колонку (миграций нет),
+    // но рантайм больше не читает это значение.
     visibility: 'assistant-visible',
     status: 'active',
     attributes_json: { role: 'соседка', voice: 'quiet' },
@@ -476,7 +478,6 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
       projectId: string;
       id: string;
       summary?: string;
-      visibility?: StoryEntityRow['visibility'];
       attributes?: unknown;
       attributeVisibility?: unknown;
     }) => {
@@ -490,7 +491,6 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
       const updated: StoryEntityRow = {
         ...existing,
         ...(input.summary === undefined ? {} : { summary: input.summary }),
-        ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
         ...(input.attributes === undefined
           ? {}
           : { attributes_json: input.attributes as StoryEntityRow['attributes_json'] }),
@@ -510,7 +510,6 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
         refSlug: updated.ref_slug,
         label: updated.label,
         summary: updated.summary,
-        visibility: updated.visibility,
         status: updated.status,
         attributes: updated.attributes_json,
         attributeVisibility: updated.attribute_visibility_json,
@@ -545,7 +544,6 @@ function createStoryCodexServiceMock(entities: StoryEntityRow[]) {
         refSlug: created.ref_slug,
         label: created.label,
         summary: created.summary,
-        visibility: created.visibility,
         status: created.status,
         attributes: created.attributes_json,
         attributeVisibility: created.attribute_visibility_json,

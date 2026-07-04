@@ -63,7 +63,7 @@ describe('story codex service', () => {
       await service.updateEntity({
         projectId: project.id,
         id: entity.id,
-        visibility: 'private',
+        summary: 'Обновлённая сводка.',
       });
       await service.updateEvent({
         projectId: project.id,
@@ -130,7 +130,6 @@ describe('story codex service', () => {
         refSlug: 'CH_ANNA_1',
         label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
-        visibility: 'assistant-visible',
         status: 'active',
       });
       await expect(

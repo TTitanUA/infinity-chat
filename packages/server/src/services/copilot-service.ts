@@ -961,7 +961,6 @@ async function applyEntityPatchProposal(
     projectId,
     id: patch.entityId,
     ...(patch.summary === undefined ? {} : { summary: patch.summary }),
-    ...(patch.visibility === undefined ? {} : { visibility: patch.visibility }),
     ...(mergedAttributes === undefined ? {} : { attributes: mergedAttributes }),
     ...(mergedVisibility === undefined ? {} : { attributeVisibility: mergedVisibility }),
   });

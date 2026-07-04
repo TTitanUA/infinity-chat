@@ -24,6 +24,8 @@ describe('semantic memory index mappers', () => {
       label: 'Алиса',
       ref_slug: 'CH_ALISA_1',
       summary: 'Secret summary',
+      // Легаси-поле БД (снос entity-visibility): StoryEntityRow ещё требует колонку (миграций
+      // нет), но toStoryEntityPoint больше не копирует его в payload семантического индекса.
       visibility: 'assistant-visible',
       status: 'active',
       attributes_json: { secret: 'hidden' },
@@ -44,7 +46,6 @@ describe('semantic memory index mappers', () => {
           projectId: 'project-1',
           kindId: 'character',
           status: 'active',
-          visibility: 'assistant-visible',
         },
       },
     });
@@ -176,6 +177,7 @@ describe('semantic memory index mappers', () => {
       label: 'Алиса',
       ref_slug: 'CH_ALISA_1',
       summary: '',
+      // Легаси-поле БД (снос entity-visibility): StoryEntityRow ещё требует колонку.
       visibility: 'private',
       status: 'active',
       attributes_json: {},

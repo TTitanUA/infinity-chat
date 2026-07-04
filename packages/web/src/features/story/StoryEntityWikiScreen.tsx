@@ -16,7 +16,7 @@ import {
 import { useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
-import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
+import type { StoryAttributeVisibility } from '@shared/story-codex';
 import {
   Button,
   IconButton,
@@ -31,7 +31,6 @@ import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import {
   characterGenderOptions,
   createAgentConfig,
-  describeVisibility,
   getProfileFieldSelectOptions,
 } from './story-character-profile-model';
 import type {
@@ -348,7 +347,6 @@ export function StoryEntityWikiScreen({
         id: entity.id,
         attributes: patch.attributes,
         summary: patch.summary,
-        visibility: patch.visibility,
       });
 
       applyUpdatedEntity(updatedEntity);
@@ -1069,7 +1067,8 @@ function getWikiSaveErrorMessage(error: unknown, fallback: string): string {
 /** Инлайн-редактор шапки (лида) вики (Ф0-снос классики): компактная форма на месте лида, по стилю
  * сегмент-редактора (та же Escape/Ctrl+Enter готча — автофокус обязателен, иначе горячие клавиши
  * мертвы, DOM-узел с формой заменяет узел с текстом). Character несёт возраст/пол/важность, прочие
- * виды — только имя/видимость/описание (как классические StoryLocationScreen/StoryGroupScreen). */
+ * виды — только имя/описание (как классические StoryLocationScreen/StoryGroupScreen). Селект
+ * видимости сущности снесён вместе с entity-visibility. */
 function StoryWikiLeadEditor({
   kindId,
   lead,
@@ -1091,7 +1090,6 @@ function StoryWikiLeadEditor({
   const [importance, setImportance] = useState(String(lead.importance));
   const [name, setName] = useState(lead.name);
   const [summary, setSummary] = useState(lead.summary);
-  const [visibility, setVisibility] = useState<StoryEntityVisibility>(lead.visibility);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key === 'Escape') {
@@ -1102,7 +1100,7 @@ function StoryWikiLeadEditor({
 
     if (event.key === 'Enter' && event.ctrlKey) {
       event.preventDefault();
-      void onSave({ age, gender, importance, name, summary, visibility });
+      void onSave({ age, gender, importance, name, summary });
     }
   }
 
@@ -1162,19 +1160,6 @@ function StoryWikiLeadEditor({
             </label>
           </>
         ) : null}
-        <label className={styles.leadEditorField}>
-          <span>Видимость</span>
-          <select
-            aria-label="Видимость"
-            disabled={saving}
-            onChange={(event) => setVisibility(event.currentTarget.value as StoryEntityVisibility)}
-            value={visibility}
-          >
-            <option value="assistant-visible">{describeVisibility('assistant-visible')}</option>
-            <option value="user-visible">{describeVisibility('user-visible')}</option>
-            <option value="private">{describeVisibility('private')}</option>
-          </select>
-        </label>
       </div>
       <label className={styles.leadEditorField}>
         <span>Описание</span>
@@ -1195,7 +1180,7 @@ function StoryWikiLeadEditor({
       <span className={styles.segEditorActions}>
         <Button
           disabled={saving}
-          onClick={() => void onSave({ age, gender, importance, name, summary, visibility })}
+          onClick={() => void onSave({ age, gender, importance, name, summary })}
           variant="primary"
         >
           Сохранить

@@ -56,7 +56,6 @@ import {
   storyCodexRelationDtoSchema,
   storyRelationHistoryEntryDtoSchema,
   storyEntityKindIdSchema,
-  storyEntityVisibilitySchema,
   storyWritableEntityStatusSchema,
   storyWritableEventStatusSchema,
   storyReachSchema,
@@ -965,7 +964,6 @@ export const createStoryCodexEntityInputSchema = z
     kindId: storyEntityKindIdSchema,
     label: nonEmptyTextSchema.max(300),
     summary: z.string().trim().max(5000).default(''),
-    visibility: storyEntityVisibilitySchema.default('assistant-visible'),
     attributes: jsonValueSchema.default({}),
     attributeVisibility: storyAttributeVisibilityMapSchema.default({}),
   })
@@ -977,7 +975,6 @@ export const updateStoryCodexEntityInputSchema = z
     id: entityIdSchema,
     label: nonEmptyTextSchema.max(300).optional(),
     summary: z.string().trim().max(5000).optional(),
-    visibility: storyEntityVisibilitySchema.optional(),
     status: storyWritableEntityStatusSchema.optional(),
     attributes: jsonValueSchema.optional(),
     attributeVisibility: storyAttributeVisibilityMapSchema.optional(),
@@ -987,7 +984,6 @@ export const updateStoryCodexEntityInputSchema = z
     if (
       input.label !== undefined ||
       input.summary !== undefined ||
-      input.visibility !== undefined ||
       input.status !== undefined ||
       input.attributes !== undefined ||
       input.attributeVisibility !== undefined

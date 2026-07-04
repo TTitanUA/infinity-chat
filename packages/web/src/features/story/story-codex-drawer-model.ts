@@ -1,5 +1,4 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import type { StoryEntityVisibility } from '@shared/story-codex';
 
 export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryCodexCharacterEntity = StoryCodexEntity;
@@ -24,7 +23,6 @@ export type StoryCodexEntityDraft = {
   readonly id: string | null;
   readonly label: string;
   readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
 };
 
 export type StoryCodexEventDraft = {
@@ -78,7 +76,6 @@ export const emptyStoryCodexEntityDraft: StoryCodexEntityDraft = {
   id: null,
   label: '',
   summary: '',
-  visibility: 'assistant-visible',
 };
 
 export const emptyStoryCodexEventDraft: StoryCodexEventDraft = {
@@ -97,7 +94,6 @@ export function createStoryCodexEntityDraft(
     id: entity.id,
     label: entity.label,
     summary: entity.summary,
-    visibility: entity.visibility,
   };
 }
 
@@ -157,7 +153,6 @@ export function buildStoryCodexEntitySaveInput(
         kindId: 'character',
         label,
         summary: draft.summary.trim(),
-        visibility: draft.visibility,
         attributes: { name: label },
       },
     };
@@ -170,7 +165,6 @@ export function buildStoryCodexEntitySaveInput(
       id: draft.id,
       label,
       summary: draft.summary.trim(),
-      visibility: draft.visibility,
     },
   };
 }
@@ -275,44 +269,6 @@ export function buildStoryCodexEnableAgentInput(
   };
 }
 
-export function describeStoryCodexVisibility(visibility: StoryEntityVisibility): string {
-  if (visibility === 'private') {
-    return 'Приватно';
-  }
-
-  if (visibility === 'user-visible') {
-    return 'Видно игроку';
-  }
-
-  return 'Видно ассистенту';
-}
-
-export function describeStoryCodexEntityContext(
-  entity: StoryCodexCharacterEntity,
-): StoryCodexContextDescriptor {
-  if (entity.status !== 'active') {
-    return {
-      description: 'Архивная запись не используется при сборке текущего контекста.',
-      label: 'Не входит в контекст',
-      tone: 'muted',
-    };
-  }
-
-  if (entity.visibility === 'private') {
-    return {
-      description: 'Приватная запись доступна для просмотра, но скрыта от нарратора.',
-      label: 'Не входит в контекст',
-      tone: 'muted',
-    };
-  }
-
-  return {
-    description: 'Активная запись видна ассистенту и попадет в контекст нарратора.',
-    label: 'В контексте нарратора',
-    tone: 'success',
-  };
-}
-
 export function describeStoryCodexEventContext(
   event: StoryCodexEvent,
   currentSessionId: string | null,
@@ -399,18 +355,6 @@ export function describeStoryCodexRelationContext(
   };
 }
 
-export function getStoryCodexVisibilityOptionLabel(visibility: StoryEntityVisibility): string {
-  if (visibility === 'private') {
-    return 'private - hidden from narrator';
-  }
-
-  if (visibility === 'user-visible') {
-    return 'user-visible - narrator and player see this';
-  }
-
-  return 'assistant-visible - narrator sees this';
-}
-
 export function getStoryCodexEventStatusOptionLabel(status: StoryCodexEvent['status']): string {
   if (status === 'draft') {
     return 'draft - saved outside canon';
@@ -441,5 +385,5 @@ export function normalizeStoryCodexEventLinks(
 }
 
 function isStoryCodexEntityIncludedInNarratorContext(entity: StoryCodexEntity): boolean {
-  return entity.status === 'active' && entity.visibility !== 'private';
+  return entity.status === 'active';
 }
