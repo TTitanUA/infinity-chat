@@ -110,12 +110,21 @@ export type StoryProfileFieldGroupSeed = {
  * Story-проекта и (б) опций категории в library-редакторе (глобальная библиотека без `projectId`).
  */
 export const STORY_DEFAULT_FIELD_GROUP_SEEDS: Readonly<
-  Record<'character' | 'location' | 'faction' | 'rule' | 'quest', readonly StoryProfileFieldGroupSeed[]>
+  Record<
+    'character' | 'location' | 'faction' | 'item' | 'rule' | 'quest',
+    readonly StoryProfileFieldGroupSeed[]
+  >
 > = {
   character: [
     { key: 'appearance', label: 'Облик', sortOrder: 10 },
     { key: 'inner', label: 'Внутренний мир', sortOrder: 20 },
     { key: 'social', label: 'Связи и социальное', sortOrder: 30 },
+    { key: 'notes', label: 'Заметки', sortOrder: 40 },
+  ],
+  item: [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'traits', label: 'Свойства', sortOrder: 20 },
+    { key: 'story', label: 'Роль в истории', sortOrder: 30 },
     { key: 'notes', label: 'Заметки', sortOrder: 40 },
   ],
   location: [
@@ -178,6 +187,16 @@ export type DefaultFactionFieldGroupKey =
   | 'rules'
   | 'conflicts'
   | 'relations_summary'
+  | 'extras';
+
+/** Ключи полей предмета (item), покрытые дефолтным маппингом группы. */
+export type DefaultItemFieldGroupKey =
+  | 'type'
+  | 'description'
+  | 'purpose'
+  | 'properties'
+  | 'material'
+  | 'owner'
   | 'extras';
 
 /** Ключи полей факта канона (rule), покрытые дефолтным маппингом группы. */
@@ -254,6 +273,19 @@ export const DEFAULT_FACTION_FIELD_GROUP_BY_KEY: Readonly<
   dynamics: 'dynamics',
   conflicts: 'dynamics',
   rules: 'dynamics',
+  extras: 'notes',
+};
+
+/** Дефолтный маппинг СИСТЕМНЫХ ключей полей предмета (item) на группы вики. */
+export const DEFAULT_ITEM_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultItemFieldGroupKey, string>
+> = {
+  type: 'core',
+  description: 'core',
+  purpose: 'core',
+  properties: 'traits',
+  material: 'traits',
+  owner: 'story',
   extras: 'notes',
 };
 

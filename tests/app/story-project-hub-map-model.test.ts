@@ -102,6 +102,29 @@ describe('story-project-hub-map-model', () => {
     expect(nodes.map((node) => node.id)).toEqual(['character-nika']);
   });
 
+  // Вики предметов: item — «объективный слой» со связями, на карте с собственной зоной и тоном.
+  it('cards item entities with their own layer and tone', () => {
+    const nodes = createStoryMapNodes({
+      entities: [
+        storyEntity(),
+        storyEntity({
+          id: 'item-lantern',
+          kindId: 'item',
+          label: 'Фонарь смотрителя',
+          summary: 'Не гаснет даже под водой.',
+        }),
+      ],
+    });
+
+    expect(nodes.map((node) => [node.id, node.layerId, node.tone, node.typeLabel])).toEqual([
+      ['character-nika', 'characters', 'character', 'персонаж'],
+      ['item-lantern', 'items', 'item', 'предмет'],
+    ]);
+    expect(nodes.find((node) => node.id === 'item-lantern')?.openLabel).toBe(
+      'Открыть экран предмета',
+    );
+  });
+
   it('applies saved canvas layout, updates active data, and serializes rounded layout', () => {
     const nodes = createStoryMapNodes({ entities: [storyEntity()] });
     const flowNodes = createInitialStoryFlowNodes(nodes, {

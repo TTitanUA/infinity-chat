@@ -16,6 +16,7 @@ import {
   projectStoryCanonWikiPath,
   projectStoryCharacterWikiPath,
   projectStoryGroupWikiPath,
+  projectStoryItemWikiPath,
   projectStoryLocationWikiPath,
   projectStoryMapPath,
   projectStoryProfileFieldCreatePath,
@@ -174,6 +175,12 @@ const projectStoryCanonWikiRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/canon/$canonId/wiki',
   component: ProjectStoryCanonWikiRouteScreen,
+});
+
+const projectStoryItemWikiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/items/$itemId/wiki',
+  component: ProjectStoryItemWikiRouteScreen,
 });
 
 const projectStorySceneRoute = createRoute({
@@ -474,10 +481,10 @@ function ProjectStoryProfileFieldEditRouteScreen(): JSX.Element {
   );
 }
 
-// Общая фабрика TOC-обработчика для всех пяти вики-роутов (character/group/location/rule/quest):
+// Общая фабрика TOC-обработчика для всех вики-роутов (character/group/location/item/rule/quest):
 // выбор сущности в оглавлении кодекса ведёт на её вики — единственную поверхность редактирования
 // этих видов (Ф0 снесла классику character/location/faction, Ф3d — canon/storyline). kindId без
-// экрана вовсе (item/species/magic-system) — no-op, для них навигация ещё не построена нигде в
+// экрана вовсе (species/magic-system) — no-op, для них навигация ещё не построена нигде в
 // приложении.
 function createCodexEntityNavigator(
   navigate: ReturnType<typeof useNavigate>,
@@ -496,6 +503,11 @@ function createCodexEntityNavigator(
 
     if (kindId === 'location') {
       await navigate({ to: projectStoryLocationWikiPath(projectId, entityId) });
+      return;
+    }
+
+    if (kindId === 'item') {
+      await navigate({ to: projectStoryItemWikiPath(projectId, entityId) });
       return;
     }
 
@@ -628,6 +640,37 @@ function ProjectStoryLocationWikiRouteScreen(): JSX.Element {
     <StoryEntityWikiScreen
       entityId={locationId}
       kindId="location"
+      onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
+      onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryItemWikiRouteScreen(): JSX.Element {
+  const { itemId, projectId } = projectStoryItemWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryItemWikiPath(projectId, itemId),
+  );
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'item') });
+  }
+
+  return (
+    <StoryEntityWikiScreen
+      entityId={itemId}
+      kindId="item"
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenProfileFields={handleOpenProfileFields}
@@ -829,6 +872,7 @@ export const routeTree = rootRoute.addChildren([
   projectStoryRelationRoute,
   projectStoryStorylineWikiRoute,
   projectStoryCanonWikiRoute,
+  projectStoryItemWikiRoute,
   projectStorySceneRoute,
   projectSessionRoute,
   projectSessionCompletionReviewRoute,

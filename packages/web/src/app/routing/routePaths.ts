@@ -59,6 +59,10 @@ export function projectStoryGroupWikiPath(projectId: string, groupId: string): s
   return `/projects/${projectId}/story/groups/${groupId}/wiki`;
 }
 
+export function projectStoryItemWikiPath(projectId: string, itemId: string): string {
+  return `/projects/${projectId}/story/items/${itemId}/wiki`;
+}
+
 export function projectStoryLocationWikiPath(projectId: string, locationId: string): string {
   return `/projects/${projectId}/story/locations/${locationId}/wiki`;
 }

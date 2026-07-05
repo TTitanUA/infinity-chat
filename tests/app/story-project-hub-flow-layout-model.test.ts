@@ -56,24 +56,29 @@ describe('story-project-hub-flow-layout-model', () => {
     expect(locationsZone.size.width).toBe(2 * 70 + 4 * 230 + 3 * 90);
   });
 
-  it('lays out characters/groups/locations left to right without overlaps', () => {
+  it('lays out characters/groups/locations/items left to right without overlaps', () => {
     const groups = createStoryMapGroupLayouts([
       ...manyNodes('groups', 3),
       ...manyNodes('characters', 12),
       ...manyNodes('locations', 5),
+      ...manyNodes('items', 2),
     ]);
     const charactersZone = groups.find((group) => group.layerId === 'characters')!;
     const groupsZone = groups.find((group) => group.layerId === 'groups')!;
     const locationsZone = groups.find((group) => group.layerId === 'locations')!;
+    const itemsZone = groups.find((group) => group.layerId === 'items')!;
 
-    expect(groups).toHaveLength(3);
-    // Порядок в ряду слева направо — characters, groups, locations (ТЗ, фидбек 2026-07-03).
+    expect(groups).toHaveLength(4);
+    // Порядок в ряду слева направо — characters, groups, locations, items (вики предметов).
     expect(charactersZone.position).toEqual({ x: 180, y: 120 });
     expect(groupsZone.position.y).toBe(charactersZone.position.y);
     expect(locationsZone.position.y).toBe(charactersZone.position.y);
+    expect(itemsZone.position.y).toBe(charactersZone.position.y);
     // gap 320 между зонами (юзер просил пошире, было 260 в v1) — никаких пересечений по X.
     expect(groupsZone.position.x).toBe(charactersZone.position.x + charactersZone.size.width + 320);
     expect(locationsZone.position.x).toBe(groupsZone.position.x + groupsZone.size.width + 320);
+    expect(itemsZone.position.x).toBe(locationsZone.position.x + locationsZone.size.width + 320);
+    expect(itemsZone.title).toBe('Предметы');
   });
 
   it('ignores a v1 canvasLayout (fixed zones, could contain removed scene/canon zones)', () => {

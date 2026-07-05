@@ -72,7 +72,12 @@ const storyFlowNodeSize = {
   width: 230,
 } as const;
 
-const storyMapZoneOrder = ['characters', 'groups', 'locations'] as const satisfies readonly StoryHubLayerId[];
+const storyMapZoneOrder = [
+  'characters',
+  'groups',
+  'locations',
+  'items',
+] as const satisfies readonly StoryHubLayerId[];
 
 const storyMapZoneContent: Record<
   (typeof storyMapZoneOrder)[number],
@@ -92,6 +97,11 @@ const storyMapZoneContent: Record<
     id: 'locations-zone',
     summary: 'Места, маршруты и точки событий.',
     title: 'Локации',
+  },
+  items: {
+    id: 'items-zone',
+    summary: 'Вещи, артефакты и реликвии истории.',
+    title: 'Предметы',
   },
 };
 
@@ -401,8 +411,8 @@ function normalizeStoryCanvasSize(size: {
   };
 }
 
-// Раскладка v2: три зоны (characters/groups/locations) в ряд слева направо, выровнены по верху,
-// gap между зонами storyMapZoneGap. Каждая зона размерена под своё фактическое число нод —
+// Раскладка v2: четыре зоны (characters/groups/locations/items) в ряд слева направо, выровнены по
+// верху, gap между зонами storyMapZoneGap. Каждая зона размерена под своё фактическое число нод —
 // наложений быть не может, потому что высота/ширина зоны считается от того же nodeCount, что и
 // число колонок для позиционирования нод внутри неё (getStoryMapZoneColumnCount).
 export function createStoryMapGroupLayouts(

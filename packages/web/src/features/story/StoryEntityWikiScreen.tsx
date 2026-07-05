@@ -83,21 +83,24 @@ import styles from './StoryEntityWikiScreen.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
-export type StoryWikiEntityKindId = 'character' | 'location' | 'faction' | 'rule' | 'quest';
+export type StoryWikiEntityKindId = 'character' | 'location' | 'faction' | 'item' | 'rule' | 'quest';
 
 // rule/quest исключены из связей/перспектив по дизайну (тематические сущности кодекса — это
 // утверждения о сюжете, а не акторы; см. selectStoryNonThemeRelationRows,
 // story-relation-candidates.ts) — их вики не грузит и не рендерит эти секции, как и агента
-// (агент существует только у character).
+// (агент существует только у character). item — «объективный слой» наравне с
+// character/location/faction (STORY_THEME_ENTITY_KIND_IDS на сервере — только rule/quest).
 const RELATIONAL_KIND_IDS: ReadonlySet<StoryWikiEntityKindId> = new Set([
   'character',
   'location',
   'faction',
+  'item',
 ]);
 
 const NOT_FOUND_MESSAGE_BY_KIND: Record<StoryWikiEntityKindId, string> = {
   character: 'Персонаж не найден.',
   faction: 'Группа не найдена.',
+  item: 'Предмет не найден.',
   location: 'Локация не найдена.',
   quest: 'Линия не найдена.',
   rule: 'Факт канона не найден.',
@@ -106,6 +109,7 @@ const NOT_FOUND_MESSAGE_BY_KIND: Record<StoryWikiEntityKindId, string> = {
 const DISCUSS_NOUN_BY_KIND: Record<StoryWikiEntityKindId, string> = {
   character: 'персонажа',
   faction: 'группу',
+  item: 'предмет',
   location: 'локацию',
   quest: 'линию истории',
   rule: 'факт канона',
@@ -131,8 +135,8 @@ type StoryEntityWikiScreenProps = {
  * `RelationDraftDialog` из StoryCodexDrawer; карточки перспектив (Ф-perspectives-crud) правятся и
  * удаляются инлайн по id состояния, создаются через диалог «+ Перспектива» (существующие каналы
  * authorRelationPerspective/authorCharacterBelief). TOC слева листает весь кодекс (все виды
- * сущностей) — вики есть только для character/location/faction, выбор прочего вида уходит на
- * классический экран (канон/линии) через onOpenEntity.
+ * сущностей) — вики есть для character/location/faction/item и тематических rule/quest; виды без
+ * своего роута (species/magic-system) выбором из TOC пока никуда не ведут (onOpenEntity no-op).
  */
 export function StoryEntityWikiScreen({
   entityId,
@@ -1200,9 +1204,10 @@ export function StoryEntityWikiDocumentView({
   const { agent: documentAgent, kindId, lead, perspectives, relations, sections, stats } = document;
   const hiddenCount = stats.total - stats.filled;
   const isCharacter = kindId === 'character';
-  // Те же три вида, что RELATIONAL_KIND_IDS несёт на уровне экрана (rule/quest — тематические
+  // Те же виды, что RELATIONAL_KIND_IDS несёт на уровне экрана (rule/quest — тематические
   // сущности кодекса, не акторы; для них секции связей нет вовсе, документ.relations там всегда []).
-  const isRelationalKind = kindId === 'character' || kindId === 'location' || kindId === 'faction';
+  const isRelationalKind =
+    kindId === 'character' || kindId === 'location' || kindId === 'faction' || kindId === 'item';
 
   return (
     <article className={styles.doc}>

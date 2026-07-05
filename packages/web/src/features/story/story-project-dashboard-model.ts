@@ -175,19 +175,20 @@ export function buildStoryDashboardCards(input: {
 
 export type StoryWorldCardTarget = {
   readonly entityId: string;
-  readonly kindId: 'character' | 'faction' | 'location';
+  readonly kindId: 'character' | 'faction' | 'location' | 'item';
 };
 
 const WORLD_CARD_KIND_ORDER: readonly StoryWorldCardTarget['kindId'][] = [
   'character',
   'faction',
   'location',
+  'item',
 ];
 
 /**
  * Куда ведёт карточка «Мир» (Ф3c): кодекс-вики первой вики-способной сущности — в порядке TOC
- * (персонажи → группы → локации, внутри вида по алфавиту), чтобы клик открывал ту же «первую
- * страницу», что и оглавление вики. Канвас с клика карточки убран по фидбеку playtest'а
+ * (персонажи → группы → локации → предметы, внутри вида по алфавиту), чтобы клик открывал ту же
+ * «первую страницу», что и оглавление вики. Канвас с клика карточки убран по фидбеку playtest'а
  * (2026-07-03): дефолтная поверхность мира — вики, карта остаётся отдельной кнопкой. null =
  * вики-способных сущностей нет, вызывающая сторона решает фолбэк (карта со слоем создания).
  */

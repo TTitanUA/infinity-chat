@@ -121,6 +121,8 @@ export function StoryProjectHub({
         routeActions.openCharacter(worldTarget.entityId);
       } else if (worldTarget.kindId === 'faction') {
         routeActions.openGroup(worldTarget.entityId);
+      } else if (worldTarget.kindId === 'item') {
+        routeActions.openItem(worldTarget.entityId);
       } else {
         routeActions.openLocation(worldTarget.entityId);
       }
@@ -184,13 +186,14 @@ export function StoryProjectHub({
       return;
     }
 
-    // «Исправить» из чек-листа: character/location/faction ведут на вики — она теперь редактирует
-    // и системные поля лида (возраст/пол/важность/агент/архивация), классической формы больше нет
-    // (Ф0-снос). rule/quest остаются на канон/линии (классические экраны там намеренно не снесены).
+    // «Исправить» из чек-листа: character/location/faction/item ведут на вики — она теперь
+    // редактирует и системные поля лида (возраст/пол/важность/агент/архивация), классической формы
+    // больше нет (Ф0-снос). rule/quest остаются на канон/линии (те же вики-пути после Ф3d).
     const openByKind: Record<string, (id: string) => void> = {
       character: routeActions.openCharacter,
       location: routeActions.openLocation,
       faction: routeActions.openGroup,
+      item: routeActions.openItem,
       rule: routeActions.openCanon,
       quest: routeActions.openStoryline,
     };

@@ -30,7 +30,7 @@ export type StoryMapNode = {
   };
   readonly summary: string;
   readonly title: string;
-  readonly tone: 'canon' | 'character' | 'group' | 'location' | 'scene' | 'storyline';
+  readonly tone: 'canon' | 'character' | 'group' | 'item' | 'location' | 'scene' | 'storyline';
   readonly typeLabel: string;
 };
 
@@ -83,10 +83,12 @@ export type {
 } from './story-project-hub-flow-layout-model';
 
 // Виды сущностей, между которыми на карте бывают relations (фидбек 2026-07-03: карта — «просто
-// карта для сущностей, у которых могут быть связи», без канона/линий/сцен).
+// карта для сущностей, у которых могут быть связи», без канона/линий/сцен). item — тоже
+// «объективный слой» со связями (владение, поиск, происхождение), с вики-экраном как у остальных.
 const STORY_MAP_ENTITY_KIND_IDS: ReadonlySet<StoryCodexEntity['kindId']> = new Set([
   'character',
   'faction',
+  'item',
   'location',
 ]);
 
@@ -234,7 +236,7 @@ function createStoryMapNodePosition(index: number, columns: number): StoryMapNod
 }
 
 // Экспортируется для дашборда: layerStats карточки «Мир» считает сущности по тем же 6 доменным
-// категориям без прогона через StoryMapNode (карта теперь строит ноды только для 3 из них).
+// категориям без прогона через StoryMapNode (карта теперь строит ноды только для 4 из них).
 export function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLayerId {
   if (kindId === 'character') {
     return 'characters';
@@ -274,6 +276,10 @@ function getStoryEntityTone(kindId: StoryCodexEntity['kindId']): StoryMapNode['t
     return 'group';
   }
 
+  if (kindId === 'item') {
+    return 'item';
+  }
+
   if (kindId === 'location') {
     return 'location';
   }
@@ -296,6 +302,10 @@ function getStoryEntityOpenLabel(kindId: StoryCodexEntity['kindId']): string {
 
   if (kindId === 'faction') {
     return 'Открыть экран группы';
+  }
+
+  if (kindId === 'item') {
+    return 'Открыть экран предмета';
   }
 
   if (kindId === 'location') {

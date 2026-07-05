@@ -270,6 +270,12 @@ describe('resolveStoryWorldCardTarget', () => {
     ).toEqual({ entityId: 'location-1', kindId: 'location' });
   });
 
+  it('falls back to an item when it is the only wiki-capable entity (item wiki exists now)', () => {
+    expect(
+      resolveStoryWorldCardTarget([entity({ id: 'item-1', kindId: 'item', label: 'Фонарь' })]),
+    ).toEqual({ entityId: 'item-1', kindId: 'item' });
+  });
+
   it('returns null when the codex has no wiki-capable entities', () => {
     expect(resolveStoryWorldCardTarget([])).toBeNull();
     expect(resolveStoryWorldCardTarget([entity({ id: 'rule-1', kindId: 'rule', label: 'Канон' })])).toBeNull();

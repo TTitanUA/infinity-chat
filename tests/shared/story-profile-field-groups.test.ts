@@ -85,13 +85,28 @@ describe('STORY_DEFAULT_FIELD_GROUP_SEEDS', () => {
     ]);
   });
 
-  it('covers exactly 18 seeds across the 5 kinds (matches the migration 0038 backfill)', () => {
+  it('is ordered core -> traits -> story -> notes for item', () => {
+    expect(STORY_DEFAULT_FIELD_GROUP_SEEDS.item.map((seed) => seed.key)).toEqual([
+      'core',
+      'traits',
+      'story',
+      'notes',
+    ]);
+    expect(STORY_DEFAULT_FIELD_GROUP_SEEDS.item.map((seed) => seed.label)).toEqual([
+      'Суть',
+      'Свойства',
+      'Роль в истории',
+      'Заметки',
+    ]);
+  });
+
+  it('covers exactly 22 seeds across the 6 kinds (0038 backfill + 0042 item backfill)', () => {
     const total = Object.values(STORY_DEFAULT_FIELD_GROUP_SEEDS).reduce(
       (sum, seeds) => sum + seeds.length,
       0,
     );
 
-    expect(total).toBe(18);
+    expect(total).toBe(22);
   });
 });
 

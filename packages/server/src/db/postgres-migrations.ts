@@ -40,6 +40,7 @@ import storyProfileFieldGroupsSql from '../../../../migrations/postgres/0038_sto
 import storyProfileFieldGroupsSystemSql from '../../../../migrations/postgres/0039_story_profile_field_groups_system.sql?raw';
 import storyRelationsServiceTypeCleanupSql from '../../../../migrations/postgres/0040_story_relations_service_type_cleanup.sql?raw';
 import storyAttributeLibraryGroupsSql from '../../../../migrations/postgres/0041_story_attribute_library_groups.sql?raw';
+import storyItemProfileSeedsSql from '../../../../migrations/postgres/0042_story_item_profile_seeds.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -246,5 +247,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0041_story_attribute_library_groups',
     name: 'story attribute library groups: global category catalog for the attribute library (character seeds)',
     sql: storyAttributeLibraryGroupsSql,
+  },
+  {
+    id: '0042_story_item_profile_seeds',
+    name: 'story item wiki: backfill default field groups and seed profile fields for the item kind',
+    sql: storyItemProfileSeedsSql,
   },
 ];

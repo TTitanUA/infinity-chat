@@ -3,6 +3,7 @@ import {
   projectStoryCharacterWikiPath,
   projectStoryDraftPath,
   projectStoryGroupWikiPath,
+  projectStoryItemWikiPath,
   projectStoryLocationWikiPath,
   projectStoryMapPath,
   projectStoryMemoryPath,
@@ -23,6 +24,7 @@ export type StoryProjectHubRouteActions = {
   readonly openCharacter: (characterId: string) => void;
   readonly openDraft: () => void;
   readonly openGroup: (groupId: string) => void;
+  readonly openItem: (itemId: string) => void;
   readonly openLocation: (locationId: string) => void;
   // Ф5-снос: карта — отдельный роут /story/map, не режим внутри StoryProjectHub.
   readonly openMap: () => void;
@@ -52,6 +54,9 @@ export function createStoryProjectHubRouteActions({
     },
     openGroup: (groupId) => {
       void navigate({ to: projectStoryGroupWikiPath(projectId, groupId) });
+    },
+    openItem: (itemId) => {
+      void navigate({ to: projectStoryItemWikiPath(projectId, itemId) });
     },
     openLocation: (locationId) => {
       void navigate({ to: projectStoryLocationWikiPath(projectId, locationId) });

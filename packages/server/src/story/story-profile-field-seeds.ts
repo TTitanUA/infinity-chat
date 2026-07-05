@@ -11,6 +11,10 @@ export {
   createStoryFactionSystemProfileFields,
 } from './story-profile-field-seeds-faction';
 export {
+  createSliceOfLifeItemProfileFields,
+  createStoryItemSystemProfileFields,
+} from './story-profile-field-seeds-item';
+export {
   createSliceOfLifeCanonProfileFields,
   createStoryCanonSystemProfileFields,
 } from './story-profile-field-seeds-canon';
