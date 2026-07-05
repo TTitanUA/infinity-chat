@@ -57,6 +57,7 @@ function createContext(input: {
   readonly draftMarkdown?: string;
   readonly snapshot?: CopilotProjectSnapshot;
   readonly profileFieldKeysByKind?: Readonly<Record<string, readonly string[]>>;
+  readonly instruction?: string;
 }): CopilotOperationContext {
   // Операция читает у полей профиля только .key (подсказка ключей в промпте + алиас-перекладка) —
   // мок отдаёт строки-ключи per-вид без остальной формы StoryEntityProfileFieldRow.
@@ -77,7 +78,9 @@ function createContext(input: {
     ),
     snapshot: input.snapshot ?? snapshot(),
     recall: async () => ({ canonContext: null, memories: [] }),
-    instruction: 'Извлеки новых персонажей из черновика.',
+    // Нейтральная инструкция без названия вида → извлекаются все виды (см. resolveDraftExtractKinds).
+    // Тесты фильтра по видам передают свою instruction явно.
+    instruction: input.instruction ?? 'Извлеки новых сущностей из черновика.',
   };
 }
 
@@ -364,6 +367,79 @@ describe('runDraftExtractOperation', () => {
     expect(result.payload).not.toHaveProperty('relations');
     // 1 вызов стадии сущностей + 3 попытки стадии связей.
     expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(4);
+  });
+
+  // Инцидент «попросил персонажей — потащил всё»: инструкция с названием вида сужает извлечение,
+  // прочие виды отбрасываются детерминированным пост-фильтром (на промпт локалка не полагается).
+  it('restricts extraction to the requested kind and drops other kinds', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Макс', attributes: {} },
+          { kindId: 'location', name: 'Площадь', attributes: {} },
+          { kindId: 'faction', name: 'Гильдия', attributes: {} },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки всех персонажей из черновика.',
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(asMulti(result).names).toEqual(['Макс']);
+    expect(result.extraProposals).toBeUndefined();
+    // Промпт стадии сущностей ограничен запрошенным видом.
+    const systemPrompt = (
+      (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+        messages: readonly { role: string; content: string }[];
+      }
+    ).messages[0]?.content;
+    expect(systemPrompt).toContain('ТОЛЬКО сущности этих видов: character (персонаж)');
+    expect(systemPrompt).not.toContain('location');
+  });
+
+  it('extracts several requested kinds when the instruction names more than one', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Макс', attributes: {} },
+          { kindId: 'location', name: 'Площадь', attributes: {} },
+          { kindId: 'faction', name: 'Гильдия', attributes: {} },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки персонажей и локации из черновика.',
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    // character + location оставлены, faction отброшен.
+    expect(asMulti(result).names).toEqual(['Макс', 'Площадь']);
+  });
+
+  it('defaults a missing kindId to the sole requested kind, not character', async () => {
+    const adapter = adapterReturning(
+      // Модель забыла проставить kindId — при запросе локаций считаем это локацией.
+      JSON.stringify({ entities: [{ name: 'Портовый док', attributes: {} }] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки локации из черновика.',
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(result.payload).toMatchObject({ kindId: 'location', name: 'Портовый док' });
   });
 
   // Свип: большой черновик режется на несколько кусков, стадия сущностей обходит КАЖДЫЙ — сущности

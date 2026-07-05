@@ -98,6 +98,15 @@ export async function runDraftExtractOperation(
     );
   }
 
+  // Виды, которые просил автор («извлеки персонажей» → только character): сужают и промпт стадии
+  // сущностей, и детерминированный пост-фильтр в dedupeEntityDrafts. Без этого исполнитель хардкодом
+  // тащил все виды, игнорируя просьбу автора (инцидент «попросил персонажей — потащил всё»).
+  const requestedKinds = resolveDraftExtractKinds(ctx.instruction);
+  const allowedKinds = new Set<string>(requestedKinds);
+  // Единственный запрошенный вид становится дефолтом для сущности с пустым/мусорным kindId (автор
+  // просил локации — модель забыла проставить вид — считаем это локацией, а не персонажем-по-умолчанию).
+  const fallbackKind: DraftExtractKindId = requestedKinds.length === 1 ? requestedKinds[0]! : 'character';
+
   const fieldKeysByKind = await loadDraftExtractProfileFieldKeys(ctx);
 
   const entityDrafts: CopilotDraftExtractEntityDraft[] = [];
@@ -107,15 +116,21 @@ export async function runDraftExtractOperation(
     // «слеп» к остальным и заново вводит того же протагониста в другой форме («Элидас»/«Элидас (Эл)»).
     const alreadyExtractedNames = entityDrafts.map((draft) => draft.name);
     entityDrafts.push(
-      ...(await runDraftExtractEntitiesStage(ctx, chunk, fieldKeysByKind, alreadyExtractedNames)),
+      ...(await runDraftExtractEntitiesStage(
+        ctx,
+        chunk,
+        fieldKeysByKind,
+        alreadyExtractedNames,
+        requestedKinds,
+      )),
     );
   }
 
-  const dedupedDrafts = dedupeEntityDrafts(
-    entityDrafts,
-    ctx.snapshot.entityDirectory,
-    COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
-  );
+  const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory, {
+    maxEntities: COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
+    allowedKinds,
+    fallbackKind,
+  });
 
   if (dedupedDrafts.length === 0) {
     throw new CopilotOperationError('Новых сущностей в черновике не нашлось.');
@@ -175,6 +190,36 @@ type CopilotDraftExtractResolvedEntityDraft = {
 // Виды, которые извлекает draft.extract (тот же список, что в системном промпте стадии сущностей).
 const DRAFT_EXTRACT_KIND_IDS = ['character', 'location', 'faction', 'item'] as const;
 
+type DraftExtractKindId = (typeof DRAFT_EXTRACT_KIND_IDS)[number];
+
+const DRAFT_EXTRACT_KIND_LABELS: Record<DraftExtractKindId, string> = {
+  character: 'character (персонаж)',
+  location: 'location (локация)',
+  faction: 'faction (группа/гильдия)',
+  item: 'item (предмет)',
+};
+
+// Русские/английские стволы слов, которыми инструкция автора сужает извлечение до конкретных видов
+// («извлеки персонажей» → только character). Матчим по строчной инструкции. Если ни один вид не
+// распознан — извлекаем все виды (обратная совместимость с «извлеки сущности из черновика»). Пост-
+// фильтр по видам делается ещё и детерминированно (см. dedupeEntityDrafts) — на слово в промпте
+// локальная модель полагаться не даёт.
+const DRAFT_EXTRACT_KIND_KEYWORDS: Record<DraftExtractKindId, RegExp> = {
+  character: /персонаж|геро|действующ|протагонист|антагонист|character/u,
+  location: /локац|город|планет|деревн|замок|остров|локейшн|location/u,
+  faction: /фракц|групп|гильди|орден|культ|организац|клан|faction/u,
+  item: /предмет|артефакт|вещ[ьи]|item/u,
+};
+
+function resolveDraftExtractKinds(instruction: string): readonly DraftExtractKindId[] {
+  const normalized = instruction.toLocaleLowerCase('ru');
+  const matched = DRAFT_EXTRACT_KIND_IDS.filter((kindId) =>
+    DRAFT_EXTRACT_KIND_KEYWORDS[kindId].test(normalized),
+  );
+
+  return matched.length > 0 ? matched : DRAFT_EXTRACT_KIND_IDS;
+}
+
 // Активные ключи полей per-вид: питают и подсказку ключей в промпте стадии сущностей, и
 // алиас-перекладку вольных LLM-ключей при сборке payload'ов (extracted-attributes.ts).
 async function loadDraftExtractProfileFieldKeys(
@@ -199,18 +244,24 @@ async function runDraftExtractEntitiesStage(
   chunk: string,
   fieldKeysByKind: ReadonlyMap<string, readonly string[]>,
   alreadyExtractedNames: readonly string[],
+  requestedKinds: readonly DraftExtractKindId[],
 ): Promise<readonly CopilotDraftExtractEntityDraft[]> {
   // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
   // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
   // нормальных полей. Список активных ключей per-вид в промпте мягко направляет извлечение в поля
-  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты).
+  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты). Показываем
+  // только запрошенные виды, чтобы не приглашать модель извлекать лишнее.
   const fieldKeysHint = [...fieldKeysByKind.entries()]
+    .filter(([kindId]) => requestedKinds.includes(kindId as DraftExtractKindId))
     .filter(([, keys]) => keys.length > 0)
     .map(([kindId, keys]) => `${kindId}: ${keys.join(', ')}`)
     .join('\n');
 
   const messages = [
-    { role: 'system' as const, content: buildDraftExtractEntitiesSystemPrompt(fieldKeysHint) },
+    {
+      role: 'system' as const,
+      content: buildDraftExtractEntitiesSystemPrompt(fieldKeysHint, requestedKinds),
+    },
     {
       role: 'user' as const,
       content: [
@@ -254,7 +305,11 @@ async function runDraftExtractEntitiesStage(
 function dedupeEntityDrafts(
   drafts: readonly CopilotDraftExtractEntityDraft[],
   directory: readonly CopilotDirectoryEntry[],
-  maxEntities: number,
+  options: {
+    readonly maxEntities: number;
+    readonly allowedKinds: ReadonlySet<string>;
+    readonly fallbackKind: DraftExtractKindId;
+  },
 ): CopilotDraftExtractResolvedEntityDraft[] {
   const seenNames = new Set<string>();
   const result: CopilotDraftExtractResolvedEntityDraft[] = [];
@@ -272,15 +327,24 @@ function dedupeEntityDrafts(
       continue;
     }
 
+    const kindId = normalizeKindId(draft.kindId, options.fallbackKind);
+
+    if (!options.allowedKinds.has(kindId)) {
+      // Вид не запрошен автором (или вне 4 видов draft.extract) — отбрасываем, НЕ занимая слот имени:
+      // тот же name правильного вида из другого куска ещё сможет пройти. Детерминированный пост-фильтр
+      // поверх промпта, потому что локальная модель на «только персонажей» полагаться не даёт.
+      continue;
+    }
+
     seenNames.add(normalizedName);
     result.push({
-      kindId: normalizeKindId(draft.kindId),
+      kindId,
       name: draft.name,
       ...(draft.summary === undefined ? {} : { summary: draft.summary }),
       attributes: draft.attributes ?? {},
     });
 
-    if (result.length >= maxEntities) {
+    if (result.length >= options.maxEntities) {
       break;
     }
   }
@@ -388,14 +452,23 @@ function mergeDraftExtractRelations(
   return bySourceName;
 }
 
-function buildDraftExtractEntitiesSystemPrompt(fieldKeysHint: string): string {
+function buildDraftExtractEntitiesSystemPrompt(
+  fieldKeysHint: string,
+  requestedKinds: readonly DraftExtractKindId[],
+): string {
+  const kindsEnum = requestedKinds.join('|');
+  const kindsDescription = requestedKinds.map((kindId) => DRAFT_EXTRACT_KIND_LABELS[kindId]).join(', ');
+  const restricted = requestedKinds.length < DRAFT_EXTRACT_KIND_IDS.length;
+
   return [
     'Ты исполнитель операции «извлечь сущности из черновика» интерактивной истории.',
-    'Извлеки из черновика ключевые СУЩНОСТИ, которых ещё нет в директории проекта.',
+    restricted
+      ? `Извлеки из черновика ТОЛЬКО сущности этих видов: ${kindsDescription}. Сущности прочих видов НЕ включай.`
+      : 'Извлеки из черновика ключевые СУЩНОСТИ, которых ещё нет в директории проекта.',
     'Верни строго JSON без markdown:',
-    '{"entities":[{"kindId":"character|location|faction|item","name":"...","summary":"1-2 предложения","attributes":{"description":"...", ...}}]}',
+    `{"entities":[{"kindId":"${kindsEnum}","name":"...","summary":"1-2 предложения","attributes":{"description":"...", ...}}]}`,
     '0-12 сущностей. Не включай то, что уже есть в директории проекта ниже (по имени или по смыслу).',
-    'kindId — вид сущности: character (персонаж), location (локация), faction (группа/гильдия), item (предмет).',
+    `kindId — вид сущности: ${kindsDescription}.`,
     'attributes — плоский объект ключ→строка, служебный ключ "description" — текстовое описание.',
     'Поля пиши compact tag-list через "; ", кроме description, где допустима короткая проза.',
     ...(fieldKeysHint.length === 0
@@ -431,10 +504,13 @@ function formatNewEntitiesForPrompt(entities: readonly CopilotDraftExtractResolv
   return entities.map((entity) => `${entity.name} | ${entity.kindId} | ${entity.summary ?? ''}`).join('\n');
 }
 
-function normalizeKindId(value: string | undefined): CopilotEntityCreatePayload['kindId'] {
+function normalizeKindId(
+  value: string | undefined,
+  fallback: DraftExtractKindId,
+): CopilotEntityCreatePayload['kindId'] {
   const parsed = storyEntityKindIdSchema.safeParse(value);
 
-  return parsed.success ? parsed.data : 'character';
+  return parsed.success ? parsed.data : fallback;
 }
 
 function normalizeEntityName(value: string): string {
