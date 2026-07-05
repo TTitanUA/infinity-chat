@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { CopilotPanel } from '@features/story/copilot/CopilotPanel';
 import { useCopilotPanelController } from '@features/story/copilot/copilot-panel-controller';
@@ -464,5 +464,151 @@ describe('CopilotPanel', () => {
     expect(
       await screen.findByText('Диспетчер: модель по умолчанию · Исполнитель: модель по умолчанию'),
     ).toBeInTheDocument();
+  });
+});
+
+// Подхват хода-сироты (чип task_278201a7): сервер довершает ход после обрыва SSE-клиента
+// (ea2a3341), но стрим-события завершения принадлежали оборванному запросу — повторно открытая
+// панель видит assistant-сообщение застрявшим в `streaming` и обязана дотащить результат
+// перечитыванием треда, а не показывать пустой пузырь вечно.
+describe('CopilotPanel: подхват хода-сироты', () => {
+  const ORPHAN_SPINNER_TEXT = 'Ход продолжается на сервере — результат появится здесь.';
+
+  beforeEach(() => {
+    useCopilotPanelController.setState({ isOpen: false, prefill: null });
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function orphanStreamingMessages(): ChatMessage[] {
+    return [
+      chatMessage({ id: 'user-1', content: 'Создай шаблон атрибута' }),
+      chatMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        status: 'streaming',
+        content: '',
+        orderIndex: 1,
+      }),
+    ];
+  }
+
+  it('поллит тред до завершения хода и показывает результат вместе с предложениями', async () => {
+    installInfinityMock({ threads: [thread()] });
+    // Мок возвращает КОПИЮ бэкинг-массива: та же ссылка молча бэйлаутит setState (готча React 19).
+    let messagesBacking: ChatMessage[] = orphanStreamingMessages();
+    let proposalsBacking: CopilotProposalDto[] = [];
+    vi.mocked(window.infinity.messages.listRecent).mockImplementation(async () => [
+      ...messagesBacking,
+    ]);
+    vi.mocked(window.infinity.copilot.listProposals).mockImplementation(async () => [
+      ...proposalsBacking,
+    ]);
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // Сирота обнаружена: спиннер продолжения, композер заблокирован как при собственном ходе.
+    expect(screen.getByText(ORPHAN_SPINNER_TEXT)).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение соавтору')).toBeDisabled();
+
+    // Тик 1: ход всё ещё идёт — поллинг перечитал тред и продолжает цикл.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(screen.getByText(ORPHAN_SPINNER_TEXT)).toBeInTheDocument();
+
+    // Сервер довершил ход: сообщение complete, появилось предложение.
+    messagesBacking = [
+      chatMessage({ id: 'user-1', content: 'Создай шаблон атрибута' }),
+      chatMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        status: 'complete',
+        content: 'Готово: шаблон предложен.',
+        orderIndex: 1,
+      }),
+    ];
+    proposalsBacking = [proposal()];
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+
+    expect(screen.getByText('Готово: шаблон предложен.')).toBeInTheDocument();
+    expect(screen.queryByText(ORPHAN_SPINNER_TEXT)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение соавтору')).toBeEnabled();
+    expect(screen.getByText('Правка сущности')).toBeInTheDocument();
+  });
+
+  it('тред без streaming-сообщений не поллится', async () => {
+    installInfinityMock({
+      threads: [thread()],
+      messages: [chatMessage({ id: 'user-1', content: 'Привет, соавтор' })],
+    });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByText('Привет, соавтор')).toBeInTheDocument();
+    expect(screen.queryByText(ORPHAN_SPINNER_TEXT)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+
+    expect(vi.mocked(window.infinity.messages.listRecent)).toHaveBeenCalledTimes(1);
+  });
+
+  it('живой ход этой панели сиротой не считается — поллинг не запускается', async () => {
+    installInfinityMock({ threads: [thread()], messages: [] });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    fireEvent.change(screen.getByLabelText('Сообщение соавтору'), {
+      target: { value: 'Помоги с антагонистом' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const listRecentCallsBefore = vi.mocked(window.infinity.messages.listRecent).mock.calls.length;
+
+    act(() => {
+      emit({
+        type: 'started',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'thread-1',
+        userMessage: chatMessage({ id: 'user-new', content: 'Помоги с антагонистом' }),
+        assistantMessage: chatMessage({
+          id: 'assistant-new',
+          role: 'assistant',
+          status: 'streaming',
+          content: '',
+          orderIndex: 1,
+        }),
+      });
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+
+    expect(vi.mocked(window.infinity.messages.listRecent).mock.calls.length).toBe(
+      listRecentCallsBefore,
+    );
+    expect(screen.queryByText(ORPHAN_SPINNER_TEXT)).not.toBeInTheDocument();
   });
 });

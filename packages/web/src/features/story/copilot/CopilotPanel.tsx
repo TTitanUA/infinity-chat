@@ -29,6 +29,13 @@ import {
 import styles from './copilot-panel.module.css';
 
 const THREAD_MESSAGE_PAGE_SIZE = 50;
+// Подхват хода-сироты (чип task_278201a7): сервер довершает ход после обрыва SSE-клиента
+// (ea2a3341), но события завершения летели в оборванный запрос — новая вкладка/повторно открытая
+// панель видит assistant-сообщение застрявшим в `streaming` и без поллинга не узнала бы результат
+// никогда. Потолок ограничивает поллинг: сообщение, застрявшее навсегда (сервер перезапущен посреди
+// хода), не должно крутить спиннер вечно.
+const ORPHAN_TURN_POLL_INTERVAL_MS = 4_000;
+const ORPHAN_TURN_POLL_LIMIT = 90;
 // Стабильные ссылки для «нет активного треда» — литералы [] в useMemo давали бы новый массив на
 // каждый рендер и ловили бы react-hooks/exhaustive-deps («could change on every render»).
 const EMPTY_MESSAGES: readonly ChatMessage[] = [];
@@ -86,14 +93,26 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
   // состояние во время рендера, когда prop изменился» — ровно тот случай, для которого паттерн
   // предназначен (см. react.dev/reference/react/useState#storing-information-from-previous-renders).
   const [turnStateThreadId, setTurnStateThreadId] = useState<string | null>(null);
+  // Счётчик тиков поллинга хода-сироты (см. эффект ниже) — сбрасывается вместе с turnState при
+  // смене треда: потолок считается на тред, а не на всю жизнь панели.
+  const [orphanPollTick, setOrphanPollTick] = useState(0);
   if (turnStateThreadId !== activeThreadId) {
     setTurnStateThreadId(activeThreadId);
     setTurnState(copilotTurnIdleState);
+    setOrphanPollTick(0);
   }
 
   const activeThread = threads.find((thread) => thread.id === activeThreadId) ?? null;
   const isArchivedThread = activeThread?.status === 'archived';
   const isRunning = turnState.phase === 'running';
+  // Ход-сирота: assistant-сообщение треда застряло в `streaming`, а живого стрима из этой панели
+  // нет (turnState не running) — ход был запущен из закрытой вкладки/до ремоунта панели и
+  // продолжается на сервере. Его стрим-события этой панели недоступны (onStreamEvent — fan-out
+  // кадров СВОЕГО fetch-запроса), результат подхватывается перечитыванием треда.
+  const hasOrphanTurn =
+    turnState.phase !== 'running' &&
+    messages.some((message) => message.role === 'assistant' && message.status === 'streaming');
+  const isOrphanTurnActive = hasOrphanTurn && orphanPollTick < ORPHAN_TURN_POLL_LIMIT;
 
   // reduceCopilotStreamEvent нужна текущая лента на момент события — ref держит её без пересоздания
   // подписки onStreamEvent при каждом изменении messages (иначе тред переподписывался бы на
@@ -265,6 +284,51 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     });
   }, [projectId, activeThreadId]);
 
+  // Поллинг хода-сироты: раз в интервал перечитываем тред целиком (сообщения + предложения), пока
+  // streaming-сообщение не станет complete/error или не упрёмся в потолок. Цикл держится на
+  // orphanPollTick в deps: каждый тик (успешный или упавший — сеть могла мигнуть) перезапускает
+  // эффект, а исчезновение сироты из свежих сообщений гасит его само собой через hasOrphanTurn.
+  useEffect(() => {
+    if (!isOrphanTurnActive || activeThreadId === null) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const threadId = activeThreadId;
+    const timer = window.setTimeout(async () => {
+      try {
+        const [threadMessages, threadProposals] = await Promise.all([
+          window.infinity.messages.listRecent({
+            sessionId: threadId,
+            limit: THREAD_MESSAGE_PAGE_SIZE,
+          }),
+          window.infinity.copilot.listProposals({ projectId, threadSessionId: threadId }),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+
+        setThreadContent({
+          threadId,
+          messages: sortMessagesForDisplay(threadMessages),
+          proposals: threadProposals,
+        });
+      } catch {
+        // Перечитать не удалось — следующий тик попробует снова.
+      } finally {
+        if (!cancelled) {
+          setOrphanPollTick((tick) => tick + 1);
+        }
+      }
+    }, ORPHAN_TURN_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOrphanTurnActive, activeThreadId, projectId, orphanPollTick]);
+
   const createThread = useCallback(
     async (input?: { readonly title?: string; readonly scope?: CopilotPanelPrefill['scope'] }) => {
       setIsCreatingThread(true);
@@ -398,7 +462,9 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     event.preventDefault();
     const content = draft.trim();
 
-    if (content.length === 0 || isRunning || isArchivedThread) {
+    // Сирота блокирует отправку так же, как собственный running-ход: тред занят ходом на сервере,
+    // параллельный второй ход в тот же тред спутал бы историю обоим.
+    if (content.length === 0 || isRunning || isOrphanTurnActive || isArchivedThread) {
       return;
     }
 
@@ -571,6 +637,21 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
           </div>
         ) : null}
 
+        {isOrphanTurnActive ? (
+          <div className={styles.progressBlock} role="status">
+            <span className={`${styles.progressStep} ${styles.progressStepActive}`}>
+              <LoaderCircle aria-hidden size={14} />
+              Ход продолжается на сервере — результат появится здесь.
+            </span>
+          </div>
+        ) : null}
+
+        {hasOrphanTurn && !isOrphanTurnActive ? (
+          <StatusChip dotLabel="Ход завис" tone="warning">
+            Ход так и не завершился — возможно, сервер перезапускался. Откройте тред позже.
+          </StatusChip>
+        ) : null}
+
         {turnState.phase === 'failed' ? (
           <StatusChip className={styles.turnError} dotLabel="Ход не удался" tone="danger">
             {turnState.message}
@@ -612,17 +693,21 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
         <ComposerBase
           aria-label="Сообщение соавтору"
           surfaceClassName={styles.composerSurface}
-          disabled={isRunning || isArchivedThread}
+          disabled={isRunning || isOrphanTurnActive || isArchivedThread}
           onChange={(event) => setDraft(event.currentTarget.value)}
           placeholder={isArchivedThread ? 'Тред закрыт — только просмотр.' : 'Спросить, поручить, обсудить…'}
           rows={2}
           trailingActions={
             <IconButton
-              disabled={draft.trim().length === 0 || isRunning || isArchivedThread}
+              disabled={draft.trim().length === 0 || isRunning || isOrphanTurnActive || isArchivedThread}
               label="Отправить"
               type="submit"
             >
-              {isRunning ? <Loader2 aria-hidden className={styles.progressStepActive} size={16} /> : <Sparkles aria-hidden size={16} />}
+              {isRunning || isOrphanTurnActive ? (
+                <Loader2 aria-hidden className={styles.progressStepActive} size={16} />
+              ) : (
+                <Sparkles aria-hidden size={16} />
+              )}
             </IconButton>
           }
           value={draft}
