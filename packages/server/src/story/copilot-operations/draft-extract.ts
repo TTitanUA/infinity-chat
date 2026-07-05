@@ -6,6 +6,10 @@ import { storyEntityKindIdSchema } from '@shared/story-codex';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import {
+  buildStoryExtractedAttributeVisibility,
+  remapStoryExtractedAttributeKeys,
+} from './extracted-attributes';
+import {
   completeCopilotStageJson,
   CopilotOperationError,
   fixCopilotJsonSemicolons,
@@ -72,7 +76,8 @@ export async function runDraftExtractOperation(
     throw new CopilotOperationError('Черновик пуст — извлекать нечего.');
   }
 
-  const entityDrafts = await runDraftExtractEntitiesStage(ctx, draftMarkdown);
+  const fieldKeysByKind = await loadDraftExtractProfileFieldKeys(ctx);
+  const entityDrafts = await runDraftExtractEntitiesStage(ctx, draftMarkdown, fieldKeysByKind);
   const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory);
 
   if (dedupedDrafts.length === 0) {
@@ -98,12 +103,25 @@ export async function runDraftExtractOperation(
 
   const payloads = dedupedDrafts.map((draft) => {
     const relations = relationsBySourceName.get(normalizeEntityName(draft.name)) ?? [];
+    // Алиасы вольных LLM-ключей → активные поля своего вида (goal→goals), несовпавшие остаются
+    // сиротами; всё извлечённое — private (см. extracted-attributes.ts, решение автора 2026-07-05).
+    // label поднимаем из attributes в лейбл сущности: поле label хранится в entity.label, а не в
+    // attributes.label — оставленный в attributes ключ был бы невидимым мёртвым грузом (схема
+    // стадии верхнеуровневого label не имеет, модели больше некуда его положить).
+    const { label: extractedLabel, ...attributes } = remapStoryExtractedAttributeKeys({
+      attributes: draft.attributes,
+      fieldKeys: new Set(fieldKeysByKind.get(draft.kindId) ?? []),
+    });
+    const attributeVisibility = buildStoryExtractedAttributeVisibility(attributes);
+    const label = extractedLabel?.trim().slice(0, 300) ?? '';
 
     return copilotEntityCreatePayloadSchema.parse({
       kindId: draft.kindId,
       name: draft.name,
+      ...(label.length === 0 ? {} : { label }),
       ...(draft.summary === undefined ? {} : { summary: draft.summary }),
-      attributes: draft.attributes ?? {},
+      attributes,
+      ...(Object.keys(attributeVisibility).length === 0 ? {} : { attributeVisibility }),
       ...(relations.length === 0 ? {} : { relations }),
     });
   });
@@ -131,27 +149,37 @@ type CopilotDraftExtractResolvedEntityDraft = {
 // Виды, которые извлекает draft.extract (тот же список, что в системном промпте стадии сущностей).
 const DRAFT_EXTRACT_KIND_IDS = ['character', 'location', 'faction', 'item'] as const;
 
-async function runDraftExtractEntitiesStage(
+// Активные ключи полей per-вид: питают и подсказку ключей в промпте стадии сущностей, и
+// алиас-перекладку вольных LLM-ключей при сборке payload'ов (extracted-attributes.ts).
+async function loadDraftExtractProfileFieldKeys(
   ctx: CopilotOperationContext,
-  draftMarkdown: string,
-): Promise<readonly CopilotDraftExtractEntityDraft[]> {
-  // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
-  // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
-  // нормальных полей. Список активных ключей per-вид в промпте мягко направляет извлечение в поля
-  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты).
-  const fieldKeysByKind = await Promise.all(
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const entries = await Promise.all(
     DRAFT_EXTRACT_KIND_IDS.map(async (kindId) => {
       const fields = await ctx.repositories.storyProfileFields.listFields({
         projectId: ctx.project.id,
         kindId,
       });
 
-      return { kindId, keys: fields.map((field) => field.key) };
+      return [kindId, fields.map((field) => field.key)] as const;
     }),
   );
-  const fieldKeysHint = fieldKeysByKind
-    .filter(({ keys }) => keys.length > 0)
-    .map(({ kindId, keys }) => `${kindId}: ${keys.join(', ')}`)
+
+  return new Map(entries);
+}
+
+async function runDraftExtractEntitiesStage(
+  ctx: CopilotOperationContext,
+  draftMarkdown: string,
+  fieldKeysByKind: ReadonlyMap<string, readonly string[]>,
+): Promise<readonly CopilotDraftExtractEntityDraft[]> {
+  // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
+  // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
+  // нормальных полей. Список активных ключей per-вид в промпте мягко направляет извлечение в поля
+  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты).
+  const fieldKeysHint = [...fieldKeysByKind.entries()]
+    .filter(([, keys]) => keys.length > 0)
+    .map(([kindId, keys]) => `${kindId}: ${keys.join(', ')}`)
     .join('\n');
 
   const messages = [

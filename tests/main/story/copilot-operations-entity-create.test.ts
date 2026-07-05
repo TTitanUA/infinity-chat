@@ -71,9 +71,13 @@ function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly snapshot?: CopilotProjectSnapshot;
   readonly kindId?: CopilotOperationContext['kindId'];
+  readonly fieldKeys?: readonly string[];
 }): CopilotOperationContext {
   const repositories = {
-    storyProfileFields: { listFields: async () => [profileField()] },
+    storyProfileFields: {
+      listFields: async () =>
+        (input.fieldKeys ?? ['role']).map((key) => profileField({ key, id: `field-${key}` })),
+    },
   } as unknown as Repositories;
 
   return {
@@ -158,5 +162,79 @@ describe('runEntityCreateOperation', () => {
     const result = await runEntityCreateOperation(createContext({ adapter }));
 
     expect(result.payload).toMatchObject({ kindId: 'character' });
+  });
+
+  // Политика извлечённых атрибутов (2026-07-05): алиас перекладывает вольный ключ в существующее
+  // поле ДО allowlist (раньше goal с данными молча выбрасывался), несовпавшее без алиаса режется
+  // как прежде, и всё выжившее помечается private в payload.attributeVisibility.
+  it('remaps an alias key into an existing field before the allowlist and marks attributes private', async () => {
+    const { adapter } = adapterReturning(
+      JSON.stringify({
+        name: 'Ольга',
+        attributes: { goal: 'вернуть лавку', role: 'соседка', invented_key: 'мимо полей' },
+      }),
+      JSON.stringify({ relations: [] }),
+    );
+
+    const result = await runEntityCreateOperation(
+      createContext({ adapter, fieldKeys: ['role', 'goals'] }),
+    );
+
+    expect(result.payload).toMatchObject({
+      attributes: { goals: 'вернуть лавку', role: 'соседка' },
+      attributeVisibility: { goals: 'private', role: 'private' },
+    });
+    expect((result.payload as { attributes: Record<string, string> }).attributes).not.toHaveProperty(
+      'invented_key',
+    );
+  });
+
+  // Поле label хранится в entity.label — присланный моделью attributes.label поднимается в
+  // верхнеуровневый лейбл (если модель не заняла его сама), а не виснет мёртвым ключом.
+  it('lifts attributes.label into the top-level label unless the model already set one', async () => {
+    const { adapter } = adapterReturning(
+      JSON.stringify({ name: 'Ольга', attributes: { label: 'соседка снизу', role: 'соседка' } }),
+      JSON.stringify({ relations: [] }),
+    );
+
+    const result = await runEntityCreateOperation(
+      createContext({ adapter, fieldKeys: ['role', 'label'] }),
+    );
+
+    expect(result.payload).toMatchObject({
+      label: 'соседка снизу',
+      attributes: { role: 'соседка' },
+    });
+    expect((result.payload as { attributes: Record<string, string> }).attributes).not.toHaveProperty(
+      'label',
+    );
+  });
+
+  it('prefers the top-level label over attributes.label', async () => {
+    const { adapter } = adapterReturning(
+      JSON.stringify({
+        name: 'Ольга',
+        label: 'Ольга с пятого',
+        attributes: { label: 'соседка снизу', role: 'соседка' },
+      }),
+      JSON.stringify({ relations: [] }),
+    );
+
+    const result = await runEntityCreateOperation(
+      createContext({ adapter, fieldKeys: ['role', 'label'] }),
+    );
+
+    expect(result.payload).toMatchObject({ label: 'Ольга с пятого', attributes: { role: 'соседка' } });
+  });
+
+  it('omits attributeVisibility when the sanitized card has no attributes', async () => {
+    const { adapter } = adapterReturning(
+      JSON.stringify({ name: 'Ольга', attributes: {} }),
+      JSON.stringify({ relations: [] }),
+    );
+
+    const result = await runEntityCreateOperation(createContext({ adapter }));
+
+    expect(result.payload).not.toHaveProperty('attributeVisibility');
   });
 });

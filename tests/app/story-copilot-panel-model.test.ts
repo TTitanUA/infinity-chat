@@ -328,6 +328,29 @@ describe('describeCopilotProposal', () => {
     expect(card.lines).toEqual(['занятие: ростовщик', 'держит долги → Дорн']);
   });
 
+  it('entity.create — all-private карта видимости даёт строку-предупреждение между атрибутами и связями', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'entity.create',
+        payload: {
+          kindId: 'character',
+          name: 'Ивга',
+          attributes: { role: 'травница', goals: 'вернуть лавку' },
+          attributeVisibility: { role: 'private', goals: 'private' },
+          relations: [{ targetEntityId: 'char-2', relationType: 'должница' }],
+        },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.lines).toEqual([
+      'role: травница',
+      'goals: вернуть лавку',
+      'Атрибуты будут приватными: их видит только сама сущность.',
+      'должница → Дорн',
+    ]);
+  });
+
   it('scene.propose — заголовок из title, строки места и участников по label', () => {
     const card = describeCopilotProposal(
       proposal({

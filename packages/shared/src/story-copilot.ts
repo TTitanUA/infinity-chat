@@ -83,6 +83,10 @@ export const copilotEntityCreatePayloadSchema = z
     label: trimmedStringSchema.min(1).max(300).optional(),
     summary: trimmedStringSchema.max(5000).optional(),
     attributes: z.record(z.string(), z.string()),
+    // Per-attribute видимость при создании: операции извлечения (draft.extract, entity.create)
+    // кладут сюда «всё извлечённое приватно» (см. copilot-operations/extracted-attributes.ts),
+    // apply пробрасывает в storyCodex:createEntity ПОВЕРХ default_visibility полей.
+    attributeVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
     relations: z.array(copilotEntityCreateRelationSchema).max(10).optional(),
   })
   .strict();

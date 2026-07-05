@@ -196,8 +196,15 @@ export function describeCopilotProposal(
       (relation) =>
         `${relation.relationType} → ${entityLabelById.get(relation.targetEntityId) ?? relation.targetEntityId}`,
     );
+    // Политика «всё извлечённое приватно» (extracted-attributes.ts): честно предупреждаем автора
+    // прямо в карточке, что применённые атрибуты не будут видны другим персонажам.
+    const visibilityValues = Object.values(data.attributeVisibility ?? {});
+    const visibilityLines =
+      visibilityValues.length > 0 && visibilityValues.every((value) => value === 'private')
+        ? ['Атрибуты будут приватными: их видит только сама сущность.']
+        : [];
 
-    return { ...base, title, lines: [...attributeLines, ...relationLines] };
+    return { ...base, title, lines: [...attributeLines, ...visibilityLines, ...relationLines] };
   }
 
   if (proposal.kind === 'scene.propose') {

@@ -1175,6 +1175,11 @@ async function applyEntityCreateProposal(
     // name всегда из верхнеуровневого поля — не даём attributes.name (если авторский слой его
     // всё же прислал) молча разойтись с обязательным create.name.
     attributes: { ...create.attributes, name: create.name },
+    // Политика «всё извлечённое приватно»: карту заполняет операция (draft.extract/entity.create,
+    // см. copilot-operations/extracted-attributes.ts), здесь только проброс поверх default_visibility.
+    ...(create.attributeVisibility === undefined
+      ? {}
+      : { attributeVisibility: create.attributeVisibility }),
   });
 
   for (const relation of relations) {

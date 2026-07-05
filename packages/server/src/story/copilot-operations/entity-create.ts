@@ -8,6 +8,10 @@ import {
 import { decodeJson } from '@main/db/json';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import {
+  buildStoryExtractedAttributeVisibility,
+  remapStoryExtractedAttributeKeys,
+} from './extracted-attributes';
+import {
   completeCopilotStageJson,
   type CopilotOperationContext,
   type CopilotOperationResult,
@@ -60,12 +64,16 @@ export async function runEntityCreateOperation(
       ? []
       : await runEntityCreateRelationsStage(ctx, cardDraft);
 
+  // Всё извлечённое моделью — private (см. extracted-attributes.ts, решение автора 2026-07-05):
+  // атрибут видит своя сущность, остальные узнают через фантомов.
+  const attributeVisibility = buildStoryExtractedAttributeVisibility(cardDraft.attributes);
   const payload = copilotEntityCreatePayloadSchema.parse({
     kindId,
     name: cardDraft.name,
     ...(cardDraft.label === undefined ? {} : { label: cardDraft.label }),
     ...(cardDraft.summary === undefined ? {} : { summary: cardDraft.summary }),
     attributes: cardDraft.attributes,
+    ...(Object.keys(attributeVisibility).length === 0 ? {} : { attributeVisibility }),
     ...(relations.length === 0 ? {} : { relations }),
   });
 
@@ -251,27 +259,49 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // объекты отбрасываются, ключи ⊆ полей вида ∪ {description}. attributes.name удаляем отдельно —
 // имя верхнеуровневое (CopilotEntityCreatePayload.name), дублирование в attributes запутывает
 // applyEntityCreateProposal (см. copilot-service.ts — name всегда берётся из верхнего уровня).
+// Перед allowlist-фильтром вольные ключи перекладываются алиасами в поля вида (goal→goals) —
+// иначе значение с промахнувшимся ключом молча выбрасывалось бы вместе с данными.
 function sanitizeCopilotEntityCreateCardDraft(raw: unknown, allowedKeys: ReadonlySet<string>): unknown {
   if (!isRecord(raw)) {
     return raw;
   }
 
   const attributesRaw = isRecord(raw.attributes) ? raw.attributes : {};
-  const attributes: Record<string, string> = {};
+  const primitives: Record<string, string> = {};
 
   for (const [key, entry] of Object.entries(attributesRaw)) {
-    if (key === 'name' || !allowedKeys.has(key) || isRecord(entry) || Array.isArray(entry)) {
+    if (key === 'name' || isRecord(entry) || Array.isArray(entry)) {
       continue;
     }
 
-    attributes[key] = String(entry);
+    primitives[key] = String(entry);
   }
+
+  const remapped = remapStoryExtractedAttributeKeys({ attributes: primitives, fieldKeys: allowedKeys });
+  const attributes: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(remapped)) {
+    if (!allowedKeys.has(key)) {
+      continue;
+    }
+
+    attributes[key] = value;
+  }
+
+  // label поднимаем из attributes в верхнеуровневый лейбл (fieldsBlock показывает модели поле
+  // «Метка», и она вправе положить его в attributes) — само поле хранится в entity.label, ключ
+  // attributes.label остался бы невидимым мёртвым грузом. Верхнеуровневый raw.label приоритетнее.
+  const { label: attributeLabel, ...bodyAttributes } = attributes;
+  const liftedLabel =
+    typeof raw.label === 'string' && raw.label.trim().length > 0
+      ? raw.label
+      : (attributeLabel?.trim().slice(0, 300) ?? '');
 
   return {
     ...(typeof raw.name === 'string' ? { name: raw.name } : {}),
-    ...(typeof raw.label === 'string' ? { label: raw.label } : {}),
+    ...(liftedLabel.length === 0 ? {} : { label: liftedLabel }),
     ...(typeof raw.summary === 'string' ? { summary: raw.summary } : {}),
-    attributes,
+    attributes: bodyAttributes,
   };
 }
 

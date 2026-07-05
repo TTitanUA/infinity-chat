@@ -1340,6 +1340,37 @@ describe('copilot service', () => {
       expect(result.proposal.status).toBe('accepted');
     });
 
+    // Политика «всё извлечённое приватно» (copilot-operations/extracted-attributes.ts): карту
+    // видимости кладёт операция в payload, apply обязан пробросить её в createEntity как есть.
+    it('forwards payload attributeVisibility into createEntity', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'entity.create',
+            payload_json: {
+              kindId: 'character',
+              name: 'Ивга',
+              attributes: { role: 'травница', goals: 'вернуть лавку' },
+              attributeVisibility: { role: 'private', goals: 'private' },
+            },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ entities: [], proposals });
+      const storyCodex = createStoryCodexServiceMock([]);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      await service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' });
+
+      expect(storyCodex.createEntity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attributes: { role: 'травница', goals: 'вернуть лавку', name: 'Ивга' },
+          attributeVisibility: { role: 'private', goals: 'private' },
+        }),
+      );
+    });
+
     it('fails loud before any writes when a relation target does not exist', async () => {
       const proposals = new Map<string, CopilotProposalRow>([
         [

@@ -56,10 +56,22 @@ function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly draftMarkdown?: string;
   readonly snapshot?: CopilotProjectSnapshot;
+  readonly profileFieldKeysByKind?: Readonly<Record<string, readonly string[]>>;
 }): CopilotOperationContext {
+  // Операция читает у полей профиля только .key (подсказка ключей в промпте + алиас-перекладка) —
+  // мок отдаёт строки-ключи per-вид без остальной формы StoryEntityProfileFieldRow.
+  const fieldKeysByKind = input.profileFieldKeysByKind ?? {};
+  const repositories = {
+    storyProfileFields: {
+      listFields: vi.fn(async ({ kindId }: { kindId: string }) =>
+        (fieldKeysByKind[kindId] ?? []).map((key) => ({ key })),
+      ),
+    },
+  } as unknown as Repositories;
+
   return {
     call: stageCall(input.adapter),
-    repositories: {} as Repositories,
+    repositories,
     project: projectRowWithDraft(
       input.draftMarkdown ?? '# Тихий город\n\nМакс и Ольга встречаются на площади у фонтана.',
     ),
@@ -231,6 +243,98 @@ describe('runDraftExtractOperation', () => {
       runDraftExtractOperation(createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) })),
     ).rejects.toThrow(/валидный JSON/u);
     expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(3);
+  });
+
+  // Политика извлечённых атрибутов (2026-07-05): вольные LLM-ключи перекладываются алиасами в
+  // активные поля своего вида, и ВСЁ извлечённое помечается private в payload.attributeVisibility.
+  it('remaps alias keys into active profile fields and marks every attribute private', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          {
+            kindId: 'character',
+            name: 'Ивга',
+            attributes: { goal: 'вернуть лавку', role: 'травница', abilities: 'знает яды' },
+          },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        snapshot: snapshot({ entityDirectory: [] }),
+        profileFieldKeysByKind: { character: ['name', 'role', 'goals'] },
+      }),
+    );
+
+    expect(result.payload).toMatchObject({
+      name: 'Ивга',
+      // goal→goals (алиас в существующее поле), role — точное совпадение, abilities — поля нет,
+      // остаётся приватной сиротой с исходным ключом.
+      attributes: { goals: 'вернуть лавку', role: 'травница', abilities: 'знает яды' },
+      attributeVisibility: { goals: 'private', role: 'private', abilities: 'private' },
+    });
+  });
+
+  // Поле label хранится в entity.label, а не в attributes.label — присланный моделью ключ label
+  // поднимается в верхнеуровневый лейбл сущности, иначе он повис бы невидимым мёртвым грузом.
+  it('lifts attributes.label into the entity label', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          {
+            kindId: 'character',
+            name: 'Тихон Верба',
+            attributes: { label: 'сторож', role: 'ночной сторож' },
+          },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        snapshot: snapshot({ entityDirectory: [] }),
+        profileFieldKeysByKind: { character: ['name', 'label', 'role'] },
+      }),
+    );
+
+    expect(result.payload).toMatchObject({
+      name: 'Тихон Верба',
+      label: 'сторож',
+      attributes: { role: 'ночной сторож' },
+      attributeVisibility: { role: 'private' },
+    });
+    expect((result.payload as { attributes: Record<string, string> }).attributes).not.toHaveProperty(
+      'label',
+    );
+  });
+
+  it('sends the active field keys hint to the entities stage and omits visibility for empty attributes', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        snapshot: snapshot({ entityDirectory: [] }),
+        profileFieldKeysByKind: { character: ['name', 'goals'], item: ['type'] },
+      }),
+    );
+
+    const completeChat = adapter.completeChat as ReturnType<typeof vi.fn>;
+    const systemPrompt = (
+      completeChat.mock.calls[0]?.[0] as {
+        messages: readonly { role: string; content: string }[];
+      }
+    ).messages[0]?.content;
+
+    expect(systemPrompt).toContain('character: name, goals');
+    expect(systemPrompt).toContain('item: type');
+    // Пустые attributes → карта видимости не кладётся вовсе (нечего помечать).
+    expect(result.payload).not.toHaveProperty('attributeVisibility');
   });
 
   // Полный провал стадии связей — НЕ повод терять извлечённые сущности: операция деградирует в
