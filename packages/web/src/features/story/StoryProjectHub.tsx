@@ -2,6 +2,10 @@ import { useEffect, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { projectSessionCompletionReviewPath } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
+import {
+  selectCopilotStoryDataAppliedSeq,
+  useCopilotPanelController,
+} from './copilot/copilot-panel-controller';
 import { createStoryProjectHubRouteActions } from './story-project-hub-navigation-actions';
 import { StoryArchivePanel } from './StoryArchivePanel';
 import { StoryProjectDashboard } from './StoryProjectDashboard';
@@ -12,11 +16,24 @@ import {
   resolveStoryWorldCardTarget,
   type StoryDashboardCardId,
   type StoryDashboardChecklistNavigation,
+  type StoryProjectDashboardStorySetup,
 } from './story-project-dashboard-model';
 import { type StoryMapLoadState } from './story-project-hub-map-state';
 import styles from './StoryProjectHub.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
+
+// Плитка «Замысел» и параметры дашборда живут в project.storySetup. Пульт грузит их вместе со
+// снимком мира (одним эффектом), чтобы «Принять» draft.patch/parameters.patch освежал плитку без
+// F5 и без перезагрузки всего экрана проекта (та мигает «loading» на весь пульт).
+function toDashboardStorySetup(
+  storySetup: StoryProject['storySetup'] | undefined,
+): StoryProjectDashboardStorySetup {
+  return {
+    draftMarkdown: storySetup?.draftMarkdown ?? '',
+    ...(storySetup?.parameters === undefined ? {} : { parameters: storySetup.parameters }),
+  };
+}
 
 type StoryProjectHubProps = {
   readonly onProjectChanged: () => Promise<void> | void;
@@ -46,9 +63,17 @@ export function StoryProjectHub({
     sessions: [],
     status: 'loading',
   });
+  // Плитка «Замысел»/параметры: держим локально, чтобы освежать вместе со снимком мира (пропа
+  // project не перезагружается на apply). Сид — из пропа для мгновенного первого кадра.
+  const [dashboardSetup, setDashboardSetup] = useState<StoryProjectDashboardStorySetup>(() =>
+    toDashboardStorySetup(project.storySetup),
+  );
   const [archiveOpen, setArchiveOpen] = useState(false);
   // Бамп для принудительной перезагрузки данных дашборда (после возврата сущности/связи из архива).
   const [mapReloadToken, setMapReloadToken] = useState(0);
+  // «Принять» в панели соавтора меняет сущности/сцены/черновик/параметры проекта — без подписки
+  // плитки пульта и чек-лист показывали старьё до F5, и apply выглядел как «ничего не произошло».
+  const appliedStoryDataSeq = useCopilotPanelController(selectCopilotStoryDataAppliedSeq);
   const storySetup = project.storySetup ?? {
     draftMarkdown: '',
     setupPhase: 'template-pending',
@@ -65,33 +90,50 @@ export function StoryProjectHub({
     let cancelled = false;
 
     async function loadStoryMap(): Promise<void> {
-      setMapLoadState({
-        entities: [],
-        relations: [],
-        sessions: [],
-        status: 'loading',
-      });
+      // Stale-while-revalidate: спиннер показываем только на первичной загрузке; перезагрузки после
+      // «Принять»/восстановления держат текущие плитки видимыми (иначе они мигали бы в «0»/«пусто»
+      // на каждый apply), заменяя данные атомарно по приходу свежих.
+      setMapLoadState((previous) =>
+        previous.status === 'loaded'
+          ? previous
+          : { entities: [], relations: [], sessions: [], status: 'loading' },
+      );
 
-      try {
-        const [entities, relations, sessions] = await Promise.all([
+      // projects.get (данные плитки «Замысел») изолирован от снимка мира: его отказ НЕ должен
+      // отбрасывать успешно загруженные сущности/сессии (иначе транзиентный сбой одного запроса
+      // обнулял бы плитки «Мир»/«Подготовка»/«Игра»). allSettled грузит оба параллельно, но падают
+      // они независимо.
+      const [worldResult, projectResult] = await Promise.allSettled([
+        Promise.all([
           window.infinity.storyCodex.listEntities({ projectId: project.id }),
           window.infinity.storyCodex.listRelations({ projectId: project.id }),
           window.infinity.sessions.list({ projectId: project.id }),
-        ]);
+        ]),
+        window.infinity.projects.get({ id: project.id }),
+      ]);
 
-        if (!cancelled) {
-          setMapLoadState({ entities, relations, sessions, status: 'loaded' });
-        }
-      } catch {
-        if (!cancelled) {
-          setMapLoadState({
-            entities: [],
-            relations: [],
-            sessions: [],
-            status: 'error',
-          });
-        }
+      if (cancelled) {
+        return;
       }
+
+      if (worldResult.status === 'fulfilled') {
+        const [entities, relations, sessions] = worldResult.value;
+        setMapLoadState({ entities, relations, sessions, status: 'loaded' });
+      } else {
+        // Снимок мира упал — оставляем последние успешные плитки, «error» показываем только если
+        // ещё ничего не загрузилось.
+        setMapLoadState((previous) =>
+          previous.status === 'loaded'
+            ? previous
+            : { entities: [], relations: [], sessions: [], status: 'error' },
+        );
+      }
+
+      if (projectResult.status === 'fulfilled') {
+        setDashboardSetup(toDashboardStorySetup(projectResult.value?.storySetup));
+      }
+      // projectResult отклонён → держим прежний dashboardSetup (SWR): плитка «Замысел» покажет
+      // последнее успешное значение вместо обнуления.
     }
 
     void loadStoryMap();
@@ -99,7 +141,7 @@ export function StoryProjectHub({
     return () => {
       cancelled = true;
     };
-  }, [project.id, templatePending, mapReloadToken]);
+  }, [project.id, templatePending, mapReloadToken, appliedStoryDataSeq]);
 
   function handleOpenDashboardCard(cardId: StoryDashboardCardId): void {
     if (cardId === 'concept') {
@@ -247,8 +289,9 @@ export function StoryProjectHub({
         onProjectSettingsOpen={onProjectSettingsOpen}
         projectId={project.id}
         projectTitle={project.title}
+        reloadToken={mapReloadToken}
         sessions={mapLoadState.sessions}
-        storySetup={storySetup}
+        storySetup={dashboardSetup}
       />
       {archiveOpen ? (
         <StoryArchivePanel

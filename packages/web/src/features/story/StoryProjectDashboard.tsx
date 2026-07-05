@@ -15,7 +15,10 @@ import {
 } from 'lucide-react';
 import { Badge, Button, IconButton } from '@shared/ui';
 import { buildChecklistCopilotPrompt } from './copilot/copilot-panel-model';
-import { useCopilotPanelController } from './copilot/copilot-panel-controller';
+import {
+  selectCopilotStoryDataAppliedSeq,
+  useCopilotPanelController,
+} from './copilot/copilot-panel-controller';
 import {
   buildStoryDashboardCards,
   buildStoryDashboardLayerStats,
@@ -52,6 +55,10 @@ type StoryProjectDashboardProps = {
   readonly onProjectSettingsOpen: () => void;
   readonly projectId: string;
   readonly projectTitle: string;
+  // Бамп от пульта (возврат сущности/связи из архива) — идёт вне пути apply соавтора, поэтому
+  // отдельным сигналом заставляет перечитать чек-лист заодно с плитками, чтобы «Что дальше» не
+  // расходился со свежестью «Мира».
+  readonly reloadToken: number;
   readonly sessions: readonly StoryHubSession[];
   readonly storySetup: StoryProjectDashboardStorySetup;
 };
@@ -67,17 +74,23 @@ export function StoryProjectDashboard({
   onProjectSettingsOpen,
   projectId,
   projectTitle,
+  reloadToken,
   sessions,
   storySetup,
 }: StoryProjectDashboardProps): JSX.Element {
   const [readinessState, setReadinessState] = useState<ReadinessLoadState>({ status: 'loading' });
   const layerStats = buildStoryDashboardLayerStats(entities);
+  // «Принять» в панели соавтора меняет готовность проекта (новая сущность без целей, созданная
+  // сцена, заполненный черновик) — пересчитываем чек-лист по тому же счётчику, что и плитки пульта.
+  const appliedStoryDataSeq = useCopilotPanelController(selectCopilotStoryDataAppliedSeq);
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadChecklist(): Promise<void> {
-      setReadinessState({ status: 'loading' });
+      // Stale-while-revalidate: «Проверяем готовность...» только на первичной загрузке; перезагрузки
+      // после «Принять» держат текущий чек-лист видимым, заменяя его атомарно по приходу свежего.
+      setReadinessState((previous) => (previous.status === 'loaded' ? previous : { status: 'loading' }));
 
       try {
         const response = await window.infinity.storyReadiness.getChecklist({ projectId });
@@ -87,7 +100,7 @@ export function StoryProjectDashboard({
         }
       } catch {
         if (!cancelled) {
-          setReadinessState({ status: 'error' });
+          setReadinessState((previous) => (previous.status === 'loaded' ? previous : { status: 'error' }));
         }
       }
     }
@@ -97,7 +110,7 @@ export function StoryProjectDashboard({
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, appliedStoryDataSeq, reloadToken]);
 
   const cards = buildStoryDashboardCards({ layerStats, sessions, storySetup });
 

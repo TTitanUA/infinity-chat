@@ -78,3 +78,28 @@ export function selectCopilotAppliedSeq(
 ): (state: CopilotPanelControllerState) => number {
   return (state) => state.appliedSeqByKind[kind] ?? 0;
 }
+
+/**
+ * Виды предложений, apply которых меняет данные дашборда Story Hub: сущности (плитка «Мир» +
+ * резолв чек-листа), сцены-сессии (плитки «Подготовка»/«Игра»), черновик и параметры (плитка
+ * «Замысел»), поля профиля и убеждения (влияют на готовность в чек-листе). Сумма seq'ов по всем
+ * этим видам монотонна (каждое слагаемое только растёт) — годится как единый deps-триггер: пульт
+ * и чек-лист перезагружают свои данные после «Принять» любого из этих видов, без F5.
+ */
+const STORY_HUB_DATA_APPLIED_KINDS = [
+  'entity.create',
+  'entity.patch',
+  'scene.propose',
+  'scene.patch',
+  'draft.patch',
+  'parameters.patch',
+  'profile-field.create',
+  'belief.author',
+] as const;
+
+export function selectCopilotStoryDataAppliedSeq(state: CopilotPanelControllerState): number {
+  return STORY_HUB_DATA_APPLIED_KINDS.reduce(
+    (sum, kind) => sum + (state.appliedSeqByKind[kind] ?? 0),
+    0,
+  );
+}

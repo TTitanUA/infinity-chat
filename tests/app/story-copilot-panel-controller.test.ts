@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   selectCopilotAppliedSeq,
+  selectCopilotStoryDataAppliedSeq,
   useCopilotPanelController,
 } from '@features/story/copilot/copilot-panel-controller';
 
@@ -62,5 +63,33 @@ describe('copilot panel controller', () => {
     expect(selectCopilotAppliedSeq('attribute-template.create')(state)).toBe(2);
     expect(selectCopilotAppliedSeq('entity.patch')(state)).toBe(1);
     expect(selectCopilotAppliedSeq('scene.patch')(state)).toBe(0);
+  });
+
+  // Плитки пульта и чек-лист «Что дальше» подписаны на суммарный счётчик видов, меняющих данные
+  // дашборда (сущности/сцены/черновик/параметры/поля/убеждения) — «Принять» любого освежает без F5.
+  it('selectCopilotStoryDataAppliedSeq суммирует все виды, меняющие данные дашборда', () => {
+    const { notifyProposalApplied } = useCopilotPanelController.getState();
+
+    expect(selectCopilotStoryDataAppliedSeq(useCopilotPanelController.getState())).toBe(0);
+
+    notifyProposalApplied('entity.create');
+    notifyProposalApplied('scene.propose');
+    notifyProposalApplied('draft.patch');
+    notifyProposalApplied('parameters.patch');
+    notifyProposalApplied('profile-field.create');
+    notifyProposalApplied('belief.author');
+    notifyProposalApplied('entity.patch');
+    notifyProposalApplied('scene.patch');
+
+    expect(selectCopilotStoryDataAppliedSeq(useCopilotPanelController.getState())).toBe(8);
+  });
+
+  it('selectCopilotStoryDataAppliedSeq игнорирует виды вне данных дашборда (напр. attribute-template.create)', () => {
+    const { notifyProposalApplied } = useCopilotPanelController.getState();
+
+    notifyProposalApplied('attribute-template.create');
+    notifyProposalApplied('attribute-template.create');
+
+    expect(selectCopilotStoryDataAppliedSeq(useCopilotPanelController.getState())).toBe(0);
   });
 });
