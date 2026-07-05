@@ -22,7 +22,14 @@ export type StoryDashboardCard = {
   readonly badge: { readonly label: string; readonly tone: 'default' | 'warning' | 'success' } | null;
 };
 
-const DASHBOARD_LAYER_IDS = ['characters', 'groups', 'locations', 'canon', 'storylines'] as const;
+const DASHBOARD_LAYER_IDS = [
+  'characters',
+  'groups',
+  'locations',
+  'items',
+  'canon',
+  'storylines',
+] as const;
 
 export function countStoryDraftWords(draftMarkdown: string): number {
   const trimmed = draftMarkdown.trim();
@@ -92,6 +99,7 @@ const DASHBOARD_LAYER_LABELS: Record<StoryHubLayerId, string> = {
   canon: 'Канон',
   characters: 'Персонажи',
   groups: 'Группы',
+  items: 'Предметы',
   locations: 'Локации',
   scenes: 'Сцены',
   storylines: 'Линии истории',
@@ -101,7 +109,7 @@ const DASHBOARD_LAYER_LABELS: Record<StoryHubLayerId, string> = {
  * layerStats для карточки «Мир» и чек-листа (Ф5-снос hubView): раньше считалось из storyMapNodes
  * канваса (там были только сущности, попавшие на карту); теперь source-of-truth — entities
  * напрямую, без прогона через StoryMapNode (карта строит ноды только для character/faction/
- * location, а счётчик «Мир» должен видеть все 5 доменных категорий, включая канон/линии).
+ * location, а счётчик «Мир» должен видеть все 6 доменных категорий, включая предметы/канон/линии).
  */
 export function buildStoryDashboardLayerStats(
   entities: readonly StoryCodexEntity[],
@@ -144,7 +152,7 @@ export function buildStoryDashboardCards(input: {
     {
       id: 'world',
       title: 'Мир',
-      meta: `${worldCounts[0]} персонажей · ${worldCounts[1]} групп · ${worldCounts[2]} локаций · ${worldCounts[3]} фактов канона · ${worldCounts[4]} линий.`,
+      meta: `${worldCounts[0]} персонажей · ${worldCounts[1]} групп · ${worldCounts[2]} локаций · ${worldCounts[3]} предметов · ${worldCounts[4]} фактов канона · ${worldCounts[5]} линий.`,
       badge: worldTotal === 0 ? { label: 'пусто', tone: 'warning' } : null,
     },
     {

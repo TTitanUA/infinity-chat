@@ -121,6 +121,7 @@ describe('buildStoryDashboardCards', () => {
     { count: 3, layer: { id: 'characters', label: 'Персонажи' } },
     { count: 1, layer: { id: 'groups', label: 'Группы' } },
     { count: 2, layer: { id: 'locations', label: 'Локации' } },
+    { count: 6, layer: { id: 'items', label: 'Предметы' } },
     { count: 4, layer: { id: 'canon', label: 'Канон' } },
     { count: 5, layer: { id: 'storylines', label: 'Линии истории' } },
     { count: 0, layer: { id: 'scenes', label: 'Сцены' } },
@@ -160,7 +161,7 @@ describe('buildStoryDashboardCards', () => {
     });
 
     expect(cards.find((card) => card.id === 'world')?.meta).toBe(
-      '3 персонажей · 1 групп · 2 локаций · 4 фактов канона · 5 линий.',
+      '3 персонажей · 1 групп · 2 локаций · 6 предметов · 4 фактов канона · 5 линий.',
     );
   });
 
@@ -276,12 +277,13 @@ describe('resolveStoryWorldCardTarget', () => {
 });
 
 describe('buildStoryDashboardLayerStats', () => {
-  it('counts entities by their 5 domain layers (canon/storylines included, map does not see them)', () => {
+  it('counts entities by their 6 domain layers (items/canon/storylines included, map does not see them)', () => {
     const stats = buildStoryDashboardLayerStats([
       entity({ id: 'character-1', kindId: 'character' }),
       entity({ id: 'character-2', kindId: 'character' }),
       entity({ id: 'faction-1', kindId: 'faction' }),
       entity({ id: 'location-1', kindId: 'location' }),
+      entity({ id: 'item-1', kindId: 'item' }),
       entity({ id: 'rule-1', kindId: 'rule' }),
       entity({ id: 'quest-1', kindId: 'quest' }),
     ]);
@@ -290,9 +292,23 @@ describe('buildStoryDashboardLayerStats', () => {
       ['characters', 2],
       ['groups', 1],
       ['locations', 1],
+      ['items', 1],
       ['canon', 1],
       ['storylines', 1],
     ]);
+  });
+
+  // Пойман повторным UI-смоуком «Трамвай №13»: предмет из extraction падал в фолбэк canon, и
+  // плитка «Мир» писала про него «1 фактов канона». Виды без своего слоя (species/magic-system)
+  // остаются в каноне осознанно.
+  it('keeps species and magic-system in the canon layer (deliberate fallback)', () => {
+    const stats = buildStoryDashboardLayerStats([
+      entity({ id: 'species-1', kindId: 'species' }),
+      entity({ id: 'magic-1', kindId: 'magic-system' }),
+    ]);
+
+    expect(stats.find((stat) => stat.layer.id === 'canon')?.count).toBe(2);
+    expect(stats.find((stat) => stat.layer.id === 'items')?.count).toBe(0);
   });
 });
 

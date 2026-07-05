@@ -7,13 +7,14 @@ export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 export type StoryHubSession = IpcResponse<'sessions:list'>[number];
 
-// Дашборд (счётчики карточки «Мир», чек-лист) по-прежнему считает по всем 5 доменным категориям
-// кодекса, включая канон/линии/сцены — только карта (StoryMapScreen) сузилась до character/faction/
-// location (виды, между которыми бывают relations).
+// Дашборд (счётчики карточки «Мир», чек-лист) по-прежнему считает по всем 6 доменным категориям
+// кодекса, включая предметы/канон/линии/сцены — только карта (StoryMapScreen) сузилась до
+// character/faction/location (виды, между которыми бывают relations).
 export type StoryHubLayerId =
   | 'canon'
   | 'characters'
   | 'groups'
+  | 'items'
   | 'locations'
   | 'scenes'
   | 'storylines';
@@ -232,7 +233,7 @@ function createStoryMapNodePosition(index: number, columns: number): StoryMapNod
   };
 }
 
-// Экспортируется для дашборда: layerStats карточки «Мир» считает сущности по тем же 5 доменным
+// Экспортируется для дашборда: layerStats карточки «Мир» считает сущности по тем же 6 доменным
 // категориям без прогона через StoryMapNode (карта теперь строит ноды только для 3 из них).
 export function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLayerId {
   if (kindId === 'character') {
@@ -247,6 +248,10 @@ export function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): Story
     return 'locations';
   }
 
+  if (kindId === 'item') {
+    return 'items';
+  }
+
   if (kindId === 'rule') {
     return 'canon';
   }
@@ -255,6 +260,8 @@ export function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): Story
     return 'storylines';
   }
 
+  // species/magic-system (и будущие виды без своего слоя) — осознанно в каноне: это утверждения
+  // об устройстве мира, а не отдельные фишки дашборда.
   return 'canon';
 }
 
