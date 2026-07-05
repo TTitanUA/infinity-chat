@@ -26,6 +26,9 @@ export const COPILOT_DIRECTORY_LIMIT = 40;
 const COPILOT_DIRECTORY_SUMMARY_MAX = 160;
 const COPILOT_THREAD_DIGEST_LIMIT = 5;
 const COPILOT_THREAD_DIGEST_SUMMARY_MAX = 300;
+// Выжимка начала черновика для блока [Черновик истории]: даёт модели заземление (о чём текст), не
+// раздувая промпт — сам draft.extract читает полный черновик отдельно (до 24k символов).
+const COPILOT_DRAFT_EXCERPT_MAX = 280;
 // Ф7c: кап на список сцен проекта — тот же дух, что и у директории сущностей выше (промпт не должен
 // раздуваться на проекте с десятками сцен). 20 достаточно даже для активно играемого проекта: черновики
 // (обычно то, что автор просит доработать через scene.patch) сортируются первыми внутри капа.
@@ -40,8 +43,19 @@ export type CopilotDirectoryEntry = {
   readonly summary: string;
 };
 
+// Явный сигнал наличия черновика для диспетчера: без него единственным следом черновика в снапшоте
+// был косвенный пункт чек-листа draft-not-extracted (и тот исчезает, как только в кодексе появляется
+// первый персонаж) — локальная модель не связывала его с «черновик у меня под рукой» и на просьбу
+// «извлеки персонажей из черновика» просила автора прислать текст вместо запуска draft.extract.
+export type CopilotDraftSummary = {
+  readonly present: boolean;
+  readonly charCount: number;
+  readonly excerpt: string;
+};
+
 export type CopilotProjectSnapshot = {
   readonly storySettingsBlock: string;
+  readonly draft: CopilotDraftSummary;
   readonly entityDirectory: readonly CopilotDirectoryEntry[];
   // Директория отрезана капом COPILOT_DIRECTORY_LIMIT — форматтер должен это упомянуть в промпте,
   // иначе модель решит, что в проекте больше ничего нет.
@@ -75,13 +89,16 @@ export async function buildCopilotProjectSnapshot(input: {
   // Ф7c: та же коллекция сцен, что уже парсится для чек-листа готовности (parseStoryReadinessSceneSettings
   // отфильтровывает не-сценовые/битые сессии) — переиспользуем её, а не парсим сессии дважды.
   const sceneSessions = collectStoryReadinessSceneSessions(sessions);
+  // Черновик читаем один раз — питает и явный блок [Черновик истории], и чек-лист готовности.
+  const draftMarkdown = readDraftMarkdown(project.settings_json);
 
   return {
     storySettingsBlock: buildStorySettingsBlock(project.settings_json),
+    draft: buildCopilotDraftSummary(draftMarkdown),
     ...buildCopilotEntityDirectory(entityRows),
     sceneDirectory: buildCopilotSceneDirectory(sceneSessions),
     checklist: buildStoryReadinessChecklist({
-      draftMarkdown: readDraftMarkdown(project.settings_json),
+      draftMarkdown,
       sceneSessions,
       entities: entityRows.map(mapStoryCodexEntity),
       agents: agentRows.filter(isSavedAgent).map(mapAgentListRow),
@@ -108,6 +125,16 @@ function buildCopilotSceneDirectory(
     .sort((left, right) => COPILOT_SCENE_PHASE_ORDER[left.phase] - COPILOT_SCENE_PHASE_ORDER[right.phase]);
 
   return entries.slice(0, COPILOT_SCENE_DIRECTORY_LIMIT);
+}
+
+function buildCopilotDraftSummary(draftMarkdown: string): CopilotDraftSummary {
+  const trimmed = draftMarkdown.trim();
+
+  return {
+    present: trimmed.length > 0,
+    charCount: trimmed.length,
+    excerpt: truncateText(trimmed, COPILOT_DRAFT_EXCERPT_MAX),
+  };
 }
 
 function buildStorySettingsBlock(settingsJson: JsonValue): string {
@@ -247,6 +274,9 @@ export function formatCopilotProjectSnapshot(snapshot: CopilotProjectSnapshot): 
     '[Параметры истории]',
     snapshot.storySettingsBlock,
     '',
+    '[Черновик истории]',
+    ...formatCopilotDraftSection(snapshot.draft),
+    '',
     '[Сущности проекта]',
     ...formatCopilotDirectory(snapshot),
     '',
@@ -262,6 +292,19 @@ export function formatCopilotProjectSnapshot(snapshot: CopilotProjectSnapshot): 
   }
 
   return sections.join('\n');
+}
+
+// Явный блок наличия черновика: сообщает диспетчеру, что текст УЖЕ в проекте и операции draft.*
+// читают его сами — иначе локальная модель просит автора прислать текст (см. CopilotDraftSummary).
+function formatCopilotDraftSection(draft: CopilotDraftSummary): string[] {
+  if (!draft.present) {
+    return ['Черновик пуст.'];
+  }
+
+  return [
+    `Черновик присутствует (${draft.charCount} символов) — ты читаешь его сам, не проси автора прислать текст.`,
+    `Начало: ${draft.excerpt}`,
+  ];
 }
 
 function formatCopilotDirectory(snapshot: CopilotProjectSnapshot): string[] {

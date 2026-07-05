@@ -736,6 +736,7 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
 // снапшота.
 const EMPTY_COPILOT_PROJECT_SNAPSHOT: CopilotProjectSnapshot = {
   storySettingsBlock: '',
+  draft: { present: false, charCount: 0, excerpt: '' },
   entityDirectory: [],
   entityDirectoryTruncated: false,
   sceneDirectory: [],

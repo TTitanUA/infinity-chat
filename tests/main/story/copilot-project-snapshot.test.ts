@@ -124,6 +124,30 @@ describe('buildCopilotProjectSnapshot', () => {
     expect(snapshot.storySettingsBlock).toContain('teen');
   });
 
+  it('summarizes a present draft with its char count and a head excerpt', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project({
+        settings_json: { story: { draftMarkdown: '  Жил-был герой Элидас.  ' } },
+      }),
+    });
+
+    expect(snapshot.draft.present).toBe(true);
+    // Длина считается по обрезанному тексту (trim), а не по сырой строке с полями-пробелами.
+    expect(snapshot.draft.charCount).toBe('Жил-был герой Элидас.'.length);
+    expect(snapshot.draft.excerpt).toContain('Элидас');
+  });
+
+  it('marks the draft absent when it is empty or whitespace-only', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project({ settings_json: { story: { draftMarkdown: '   ' } } }),
+    });
+
+    expect(snapshot.draft.present).toBe(false);
+    expect(snapshot.draft.charCount).toBe(0);
+  });
+
   it('sorts the entity directory by importance desc, then updatedAt desc', async () => {
     const low = entity({
       id: 'entity-low',
@@ -325,14 +349,37 @@ describe('formatCopilotProjectSnapshot', () => {
     const formatted = formatCopilotProjectSnapshot(snapshot);
 
     expect(formatted).toContain('[Параметры истории]');
+    expect(formatted).toContain('[Черновик истории]');
     expect(formatted).toContain('[Сущности проекта]');
     expect(formatted).toContain('[Сцены проекта]');
     expect(formatted).toContain('scene-1 | Разговор в таверне | draft');
     expect(formatted).toContain('[Чек-лист готовности]');
     expect(formatted).toContain('директория неполная');
-    expect(formatted.indexOf('[Параметры истории]')).toBeLessThan(formatted.indexOf('[Сущности проекта]'));
+    expect(formatted.indexOf('[Параметры истории]')).toBeLessThan(formatted.indexOf('[Черновик истории]'));
+    expect(formatted.indexOf('[Черновик истории]')).toBeLessThan(formatted.indexOf('[Сущности проекта]'));
     expect(formatted.indexOf('[Сущности проекта]')).toBeLessThan(formatted.indexOf('[Сцены проекта]'));
     expect(formatted.indexOf('[Сцены проекта]')).toBeLessThan(formatted.indexOf('[Чек-лист готовности]'));
+  });
+
+  it('renders an explicit draft-present line telling the model it reads the draft itself', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project({ settings_json: { story: { draftMarkdown: 'Жил-был герой Элидас.' } } }),
+    });
+    const formatted = formatCopilotProjectSnapshot(snapshot);
+
+    expect(formatted).toContain('Черновик присутствует');
+    expect(formatted).toContain('не проси автора прислать');
+    expect(formatted).toContain('Элидас');
+  });
+
+  it('renders "Черновик пуст." when the draft is empty', async () => {
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({}),
+      project: project({ settings_json: { story: { draftMarkdown: '' } } }),
+    });
+
+    expect(formatCopilotProjectSnapshot(snapshot)).toContain('Черновик пуст.');
   });
 
   it('shows a placeholder line when the project has no scenes', async () => {
