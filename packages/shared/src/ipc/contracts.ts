@@ -1083,7 +1083,10 @@ export const rejectCopilotProposalInputSchema = z
 export const applyCopilotProposalOutputSchema = z
   .object({
     proposal: copilotProposalDtoSchema,
-    result: z.object({ entityId: entityIdSchema }).strict(),
+    // entityId — id созданной/затронутой сущности; null, когда apply не создаёт сущность в БД
+    // (attribute-template.create в направлении «Принять заполняет форму»: ручной apply — no-op,
+    // черновик уходит в форму библиотеки, запись происходит по «Создать шаблон»).
+    result: z.object({ entityId: entityIdSchema.nullable() }).strict(),
   })
   .strict();
 

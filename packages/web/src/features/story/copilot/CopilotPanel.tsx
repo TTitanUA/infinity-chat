@@ -10,7 +10,11 @@ import {
 import { Bot, Check, Info, Loader2, LoaderCircle, Plus, Sparkles, X } from 'lucide-react';
 import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import { STORY_COPILOT_DISPATCHER_CHAT_KEY, STORY_COPILOT_EXECUTOR_CHAT_KEY } from '@shared/story-stage-sampling';
-import type { CopilotProposalDto, CopilotThreadDto } from '@shared/story-copilot';
+import {
+  copilotAttributeTemplatePayloadSchema,
+  type CopilotProposalDto,
+  type CopilotThreadDto,
+} from '@shared/story-copilot';
 import { sortMessagesForDisplay } from '@features/chat/chat-message-model';
 import {
   buildCopilotThreadOptions,
@@ -499,9 +503,24 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     try {
       const { proposal } = await window.infinity.copilot.applyProposal({ projectId, proposalId });
       updateProposal(proposalId, () => proposal);
-      // Экран за панелью (библиотека, вики) не связан с ней деревом — без оповещения он показывает
-      // старьё до F5, и «Принять» выглядит как «ничего не произошло».
-      useCopilotPanelController.getState().notifyProposalApplied(proposal.kind);
+
+      // attribute-template.create — особый случай (направление «Принять заполняет форму»): apply
+      // на сервере больше не пишет шаблон в БД, а лишь помечает предложение принятым. Реальные
+      // данные для экрана библиотеки — сам черновик из payload'а; кладём его в staged-слот
+      // контроллера, экран (StoryAttributeLibraryTemplateScreen) заберёт и подставит в форму.
+      // notifyProposalApplied здесь НЕ зовём — экран не должен перечитывать список шаблонов, в БД
+      // ничего не появилось.
+      if (proposal.kind === 'attribute-template.create') {
+        const parsed = copilotAttributeTemplatePayloadSchema.safeParse(proposal.payload);
+
+        if (parsed.success) {
+          useCopilotPanelController.getState().stageLibraryTemplateDraft(parsed.data.template);
+        }
+      } else {
+        // Экран за панелью (библиотека, вики) не связан с ней деревом — без оповещения он
+        // показывает старьё до F5, и «Принять» выглядит как «ничего не произошло».
+        useCopilotPanelController.getState().notifyProposalApplied(proposal.kind);
+      }
     } catch {
       updateProposal(proposalId, (item) => ({
         ...item,

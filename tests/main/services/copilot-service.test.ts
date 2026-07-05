@@ -2041,8 +2041,11 @@ describe('copilot service', () => {
     });
   });
 
-  describe('applyProposal — attribute-template.create (Ф7c)', () => {
-    it('creates the template through storyLibrary.createTemplate (no projectId — the library is global) and returns its id', async () => {
+  describe('applyProposal — attribute-template.create (направление «Принять заполняет форму»)', () => {
+    // apply этого вида больше НЕ пишет шаблон в БД — левая форма экрана библиотеки берёт черновик
+    // из payload'а предложения (staged через copilot-panel-controller) и запись происходит только
+    // по «Создать шаблон». Здесь проверяем именно отсутствие побочного эффекта в БД.
+    it('does not create a template in storyLibrary — only marks the proposal accepted', async () => {
       const proposals = new Map<string, CopilotProposalRow>([
         [
           'proposal-1',
@@ -2061,17 +2064,12 @@ describe('copilot service', () => {
         proposalId: 'proposal-1',
       });
 
-      expect(storyLibrary.createTemplate).toHaveBeenCalledWith(
-        expect.objectContaining({ kindId: 'character', key: 'combat_style', label: 'Боевой стиль' }),
-      );
-      expect(storyLibrary.createTemplate).not.toHaveBeenCalledWith(
-        expect.objectContaining({ projectId: expect.anything() }),
-      );
-      expect(result.result.entityId).toBe('template-combat_style');
+      expect(storyLibrary.createTemplate).not.toHaveBeenCalled();
+      expect(result.result.entityId).toBeNull();
       expect(result.proposal.status).toBe('accepted');
     });
 
-    it('is idempotent on re-apply (no second createTemplate call)', async () => {
+    it('is idempotent on re-apply (still no createTemplate call, same empty entityId)', async () => {
       const proposals = new Map<string, CopilotProposalRow>([
         [
           'proposal-1',
@@ -2091,8 +2089,29 @@ describe('copilot service', () => {
         proposalId: 'proposal-1',
       });
 
-      expect(second.result.entityId).toBe('template-combat_style');
-      expect(storyLibrary.createTemplate).toHaveBeenCalledTimes(1);
+      expect(second.result.entityId).toBeNull();
+      expect(storyLibrary.createTemplate).not.toHaveBeenCalled();
+    });
+
+    it('still fails apply when the payload is invalid (schema still validates)', async () => {
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'attribute-template.create',
+            // key отсутствует — обязательное поле схемы storyAttributeLibraryCreateSchema.
+            payload_json: { template: { label: 'Боевой стиль' } },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ proposals });
+      const storyLibrary = createStoryAttributeLibraryServiceMock();
+      const service = createCopilotServiceForTest({ repositories, storyLibrary });
+
+      await expect(
+        service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
+      ).rejects.toThrow();
+      expect(storyLibrary.createTemplate).not.toHaveBeenCalled();
     });
   });
 
@@ -2437,6 +2456,37 @@ describe('copilot service', () => {
         expect(proposal).toMatchObject({ status: 'accepted' });
         expect(proposal?.appliedAt).not.toBeNull();
         expect((proposal?.provenance as { appliedEntityId?: string } | null)?.appliedEntityId).toBeTruthy();
+      });
+
+      it('trust=true: attribute-template.create IS written to the DB (auto-mode has no review form, so it creates)', async () => {
+        // Направление «Принять заполняет форму» делает РУЧНОЙ apply этого вида no-op'ом, но в
+        // доверенном авто-режиме интерактивной формы нет — шаблон должен создаться сразу (autoApply
+        // ветка). Плюс проверяем, что kindId форсится в character даже если модель вернула другой.
+        const { repositories } = createRepositoriesMock({ project: trustModeProject(true) });
+        const { adapter } = adapterReturning(
+          JSON.stringify({
+            action: 'operation',
+            operation: 'attribute-template.create',
+            instruction: 'Предложи шаблон «Боевой стиль».',
+          }),
+          JSON.stringify({ kindId: 'species', key: 'combat_style', label: 'Боевой стиль' }),
+        );
+        const storyLibrary = createStoryAttributeLibraryServiceMock();
+        const service = createCopilotServiceForTest({ repositories, adapter, storyLibrary });
+
+        const result = await service.sendTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Добавь шаблон в библиотеку.' },
+          () => {},
+        );
+
+        expect(storyLibrary.createTemplate).toHaveBeenCalledTimes(1);
+        expect(storyLibrary.createTemplate).toHaveBeenCalledWith(
+          expect.objectContaining({ kindId: 'character', key: 'combat_style' }),
+        );
+        expect(result.assistantMessage.content).toContain('Применено автоматически (доверенный режим).');
+
+        const [proposal] = await service.listProposals({ projectId: 'story-project-1' });
+        expect(proposal).toMatchObject({ status: 'accepted' });
       });
 
       it('trust=true + applier throws: the proposal stays pending with an error, and the turn does not fail', async () => {

@@ -1,5 +1,6 @@
 import type { IpcResponse } from '@shared/ipc';
 import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
+import type { CopilotLibraryTemplateDraft } from '@features/story/copilot/copilot-panel-controller';
 import {
   buildFieldGroupOptions,
   buildProfileFieldSettings,
@@ -85,6 +86,39 @@ export function createLibraryTemplateFormFromTemplate(
   };
 
   return { ...createProfileFieldFormFromField(field), isNsfw };
+}
+
+/**
+ * Направление «Принять заполняет форму»: черновик из предложения соавтора (attribute-template.create,
+ * уже полностью резолвнутый payload-схемой — дефолты применены) синтезируется в
+ * StoryAttributeLibraryTemplate-подобный объект и делегируется в тот же маппер, что использует режим
+ * редактирования существующего шаблона. id/sortOrder/createdAt/updatedAt — заглушки: это черновик ещё
+ * не сохранённого шаблона, форма их не читает (см. LibraryTemplateForm — подмножество полей формы).
+ */
+export function createLibraryTemplateFormFromCopilotDraft(
+  draft: CopilotLibraryTemplateDraft,
+): LibraryTemplateForm {
+  const template: StoryAttributeLibraryTemplate = {
+    id: '',
+    kindId: 'character',
+    key: draft.key,
+    label: draft.label,
+    description: draft.description,
+    fieldType: draft.fieldType,
+    valueFormat: draft.valueFormat,
+    genderScope: draft.genderScope,
+    defaultVisibility: draft.defaultVisibility,
+    includeInContext: draft.includeInContext,
+    isRequired: draft.isRequired,
+    isNsfw: draft.isNsfw,
+    promptHint: draft.promptHint,
+    settings: draft.settings,
+    sortOrder: 0,
+    createdAt: '',
+    updatedAt: '',
+  };
+
+  return createLibraryTemplateFormFromTemplate(template);
 }
 
 export function validateLibraryTemplateForm(form: LibraryTemplateForm): string | null {

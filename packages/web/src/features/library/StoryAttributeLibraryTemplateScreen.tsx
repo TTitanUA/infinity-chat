@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Bot, Database, Library, Save } from 'lucide-react';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import {
-  selectCopilotAppliedSeq,
+  selectCopilotStagedLibraryTemplateDraft,
   useCopilotPanelController,
 } from '@features/story/copilot/copilot-panel-controller';
 import styles from '@features/story/StoryProfileFieldsScreen.module.css';
@@ -19,6 +19,7 @@ import {
 import {
   buildLibraryTemplateSettings,
   createEmptyLibraryTemplateForm,
+  createLibraryTemplateFormFromCopilotDraft,
   createLibraryTemplateFormFromTemplate,
   getLibraryErrorMessage,
   getLibraryFieldGroupOptions,
@@ -44,10 +45,13 @@ export function StoryAttributeLibraryTemplateScreen({
   onSaved,
 }: StoryAttributeLibraryTemplateScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
-  // «Принять» в панели соавтора создаёт шаблон — сводка/занятые ключи справа должны обновиться
-  // сразу, без F5 (тот же контракт, что у списка библиотеки).
-  const appliedTemplateSeq = useCopilotPanelController(
-    selectCopilotAppliedSeq('attribute-template.create'),
+  // Направление «Принять заполняет форму»: apply в панели соавтора больше не пишет шаблон в БД —
+  // вместо этого кладёт черновик сюда, а экран подставляет его в левую форму на ревью.
+  const stagedLibraryTemplateDraft = useCopilotPanelController(
+    selectCopilotStagedLibraryTemplateDraft,
+  );
+  const consumeStagedLibraryTemplateDraft = useCopilotPanelController(
+    (state) => state.consumeStagedLibraryTemplateDraft,
   );
   const [templates, setTemplates] = useState<readonly StoryAttributeLibraryTemplate[]>([]);
   const [groups, setGroups] = useState<readonly StoryAttributeLibraryGroup[]>([]);
@@ -124,30 +128,24 @@ export function StoryAttributeLibraryTemplateScreen({
     };
   }, [templateId]);
 
-  // Отдельный эффект (НЕ общий загрузочный): после «Принять» в панели обновляем только список
-  // шаблонов (сводка/занятые ключи) — форму не трогаем, пользователь может её заполнять.
+  // Направление «Принять заполняет форму»: staged-черновик из панели подставляем в левую форму —
+  // но только в режиме создания (в режиме редактирования уже открыт конкретный существующий
+  // шаблон, черновик предложения его подменять не должен). В любом режиме черновик потребляется
+  // ровно один раз, чтобы он не завис в контроллере и не подставился повторно при ремоунте экрана.
   useEffect(() => {
-    if (appliedTemplateSeq === 0) {
-      return undefined;
+    if (stagedLibraryTemplateDraft === null) {
+      return;
     }
 
-    let cancelled = false;
+    if (templateId === undefined) {
+      setForm(createLibraryTemplateFormFromCopilotDraft(stagedLibraryTemplateDraft));
+      setIsKeyTouched(true);
+      setSaveError('');
+      setSaveStatus('idle');
+    }
 
-    window.infinity.storyLibrary
-      .listTemplates({ kindId: LIBRARY_TEMPLATE_KIND, includeNsfw: true })
-      .then((loaded) => {
-        if (!cancelled) {
-          setTemplates(loaded);
-        }
-      })
-      .catch(() => {
-        // Сводка — вторичная информация: молча оставляем прежнюю, форму не блокируем.
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [appliedTemplateSeq]);
+    consumeStagedLibraryTemplateDraft();
+  }, [stagedLibraryTemplateDraft, templateId, consumeStagedLibraryTemplateDraft]);
 
   function handleBack(): void {
     void onBack();

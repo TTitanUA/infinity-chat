@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CopilotAttributeTemplatePayload } from '@shared/story-copilot';
 
 /**
  * Мини-стор точек входа панели соавтора (Ф6): кнопки на любых story-экранах (вики персонажа,
@@ -12,6 +13,12 @@ import { create } from 'zustand';
  */
 
 export type CopilotPanelPrefillScope = { readonly type: 'entity'; readonly id: string };
+
+// Черновик шаблона библиотеки атрибутов, уже полностью резолвнутый payload-схемой соавтора
+// (copilotAttributeTemplatePayloadSchema — дефолты применены). Направление «Принять заполняет
+// форму»: экран библиотеки читает staged-черновик и подставляет его в левую форму вместо того,
+// чтобы apply сразу писал шаблон в БД.
+export type CopilotLibraryTemplateDraft = CopilotAttributeTemplatePayload['template'];
 
 export type CopilotPanelPrefill = {
   readonly scope?: CopilotPanelPrefillScope;
@@ -34,16 +41,23 @@ type CopilotPanelControllerState = {
    * своего вида перезагружает данные, чужие виды не дёргают.
    */
   readonly appliedSeqByKind: Readonly<Record<string, number>>;
+  // Направление «Принять заполняет форму» (attribute-template.create): apply на сервере больше не
+  // пишет шаблон в БД — вместо этого панель кладёт сюда предложенный черновик, а экран библиотеки
+  // (StoryAttributeLibraryTemplateScreen) забирает его ровно один раз и подставляет в форму.
+  readonly stagedLibraryTemplateDraft: CopilotLibraryTemplateDraft | null;
   readonly open: (prefill?: CopilotPanelPrefill) => void;
   readonly close: () => void;
   readonly consumePrefill: () => void;
   readonly notifyProposalApplied: (kind: string) => void;
+  readonly stageLibraryTemplateDraft: (draft: CopilotLibraryTemplateDraft) => void;
+  readonly consumeStagedLibraryTemplateDraft: () => void;
 };
 
 export const useCopilotPanelController = create<CopilotPanelControllerState>()((set) => ({
   isOpen: false,
   prefill: null,
   appliedSeqByKind: {},
+  stagedLibraryTemplateDraft: null,
   open: (prefill) => set({ isOpen: true, prefill: prefill ?? null }),
   close: () => set({ isOpen: false }),
   // Панель забирает префилл ровно один раз (создаёт тред/кладёт текст в композер) и сбрасывает
@@ -57,6 +71,10 @@ export const useCopilotPanelController = create<CopilotPanelControllerState>()((
         [kind]: (state.appliedSeqByKind[kind] ?? 0) + 1,
       },
     })),
+  stageLibraryTemplateDraft: (draft) => set({ stagedLibraryTemplateDraft: draft }),
+  // Экран забирает черновик ровно один раз (заполняет форму) и сбрасывает его — иначе повторный
+  // рендер/ремоунт экрана заново подставил бы уже применённый черновик.
+  consumeStagedLibraryTemplateDraft: () => set({ stagedLibraryTemplateDraft: null }),
 }));
 
 export function selectCopilotPanelOpen(state: CopilotPanelControllerState): boolean {
@@ -77,6 +95,12 @@ export function selectCopilotAppliedSeq(
   kind: string,
 ): (state: CopilotPanelControllerState) => number {
   return (state) => state.appliedSeqByKind[kind] ?? 0;
+}
+
+export function selectCopilotStagedLibraryTemplateDraft(
+  state: CopilotPanelControllerState,
+): CopilotLibraryTemplateDraft | null {
+  return state.stagedLibraryTemplateDraft;
 }
 
 /**

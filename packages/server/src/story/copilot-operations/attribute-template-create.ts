@@ -108,19 +108,22 @@ export async function runAttributeTemplateCreateOperation(
     retryHint: COPILOT_ATTRIBUTE_TEMPLATE_CREATE_RETRY_HINT,
   });
 
-  // Галлюцинированный ключ категории (или категория у не-character шаблона — справочник пока
-  // character-only) не должен ехать в данные — шаблон просто останется без категории.
+  // Галлюцинированный ключ категории не должен ехать в данные — шаблон просто останется без
+  // категории. Проверка на kindId здесь больше не нужна: библиотека character-only, и kindId ниже
+  // ВСЕГДА принудительно character, что бы модель ни вернула (см. payload.template.kindId ниже).
   const draftGroup = draft.settings?.group;
-  const groupIsValid =
-    draftGroup !== undefined &&
-    (draft.kindId ?? 'character') === 'character' &&
-    knownGroupKeys.has(draftGroup);
+  const groupIsValid = draftGroup !== undefined && knownGroupKeys.has(draftGroup);
   const sanitizedDraft =
     draftGroup !== undefined && !groupIsValid
       ? { ...draft, settings: omitGroupSetting(draft.settings) }
       : draft;
 
-  const payload = copilotAttributeTemplatePayloadSchema.parse({ template: sanitizedDraft });
+  // Библиотека атрибутов сейчас character-only (LIBRARY_TEMPLATE_KIND) — какой бы kindId модель ни
+  // предложила (species/item/…), реальный шаблон должен уехать в видимый character-бакет, иначе он
+  // осядет в невидимом для UI бакете (живой прогон: модель выбрала kindId:"species").
+  const payload = copilotAttributeTemplatePayloadSchema.parse({
+    template: { ...sanitizedDraft, kindId: 'character' },
+  });
 
   return {
     kind: 'attribute-template.create',
@@ -138,7 +141,7 @@ function buildAttributeTemplateCreateSystemPrompt(
     'Шаблоны библиотеки переиспользуются в проектах как готовые поля профиля персонажа/сущности.',
     'Верни строго один JSON-объект без markdown и пояснений — черновик нового шаблона.',
     'Пример: {"kindId":"character","label":"Боевой стиль","key":"combat_style","fieldType":"select","valueFormat":"enum_one","genderScope":"all","defaultVisibility":"public","description":"...","promptHint":"...","settings":{"options":["Фехтование","Магия"]},"includeInContext":true,"isRequired":false,"isNsfw":false}',
-    'kindId — вид сущности, для которого предназначен шаблон (character, location, faction, item, quest, rule, species, magic-system); по умолчанию character.',
+    'Библиотека — только для персонажей: kindId всегда character (другие виды сущностей не поддерживаются).',
     'fieldType: short_text, tag_list, number, select.',
     'valueFormat для short_text: free_text; для tag_list: compact_tags или sd_visual_tags; для number: number или range; для select: enum_one или enum_many.',
     'genderScope: all для всех персонажей, male только для мужских, female только для женских.',

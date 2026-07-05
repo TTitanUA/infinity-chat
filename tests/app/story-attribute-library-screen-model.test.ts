@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   createEmptyLibraryTemplateForm,
+  createLibraryTemplateFormFromCopilotDraft,
   createLibraryTemplateFormFromTemplate,
   describeLibraryFieldGroup,
   getLibraryFieldGroupOptions,
@@ -130,6 +131,41 @@ describe('story attribute library screen model', () => {
     expect(
       describeLibraryFieldGroup(template({ settings: { group: 'g_custom_123' } }), groups),
     ).toBe('g_custom_123');
+  });
+
+  // Направление «Принять заполняет форму»: черновик соавтора (уже резолвнутый payload-схемой —
+  // дефолты применены) маппится в ту же форму, что редактирование существующего шаблона.
+  it('maps a copilot proposal draft into the editable form', () => {
+    const form = createLibraryTemplateFormFromCopilotDraft({
+      kindId: 'character',
+      key: 'combat_style',
+      label: 'Боевой стиль',
+      description: 'Как персонаж дерётся.',
+      fieldType: 'select',
+      valueFormat: 'enum_one',
+      genderScope: 'all',
+      defaultVisibility: 'private',
+      includeInContext: true,
+      isRequired: false,
+      isNsfw: false,
+      promptHint: 'Подсказка.',
+      settings: { options: ['Фехтование', 'Магия'] },
+    });
+
+    expect(form).toMatchObject({
+      key: 'combat_style',
+      label: 'Боевой стиль',
+      description: 'Как персонаж дерётся.',
+      fieldType: 'select',
+      valueFormat: 'enum_one',
+      genderScope: 'all',
+      defaultVisibility: 'private',
+      includeInContext: true,
+      isRequired: false,
+      isNsfw: false,
+      promptHint: 'Подсказка.',
+    });
+    expect(form.settings.selectOptionsText).toBe('Фехтование\nМагия');
   });
 
   it('sorts templates by sort order then key', () => {

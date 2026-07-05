@@ -294,6 +294,8 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
           storyLibrary,
           projects,
           row,
+          // Ручной «Принять»: attribute-template.create — no-op, черновик уходит в форму библиотеки.
+          false,
         );
         const applied = await repositories.copilotProposals.updateStatus({
           id: row.id,
@@ -965,7 +967,17 @@ async function tryAutoApplyProposal(input: {
   const { repositories, storyCodex, storyScenes, storyLibrary, projects, row } = input;
 
   try {
-    const entityId = await applyPendingProposal(repositories, storyCodex, storyScenes, storyLibrary, projects, row);
+    // Доверенный авто-режим (интерактивной формы у автора нет) применяет attribute-template.create
+    // СРАЗУ в БД — потому autoApply=true, в отличие от ручного «Принять» на экране библиотеки.
+    const entityId = await applyPendingProposal(
+      repositories,
+      storyCodex,
+      storyScenes,
+      storyLibrary,
+      projects,
+      row,
+      true,
+    );
 
     await repositories.copilotProposals.updateStatus({
       id: row.id,
@@ -994,7 +1006,8 @@ async function applyPendingProposal(
   storyLibrary: StoryAttributeLibraryService,
   projects: ProjectsService,
   row: CopilotProposalRow,
-): Promise<string> {
+  autoApply: boolean,
+): Promise<string | null> {
   const payload = decodeJson<unknown>(row.payload_json);
 
   if (row.kind === 'entity.patch') {
@@ -1030,7 +1043,7 @@ async function applyPendingProposal(
   }
 
   if (row.kind === 'attribute-template.create') {
-    return applyAttributeTemplateCreateProposal(storyLibrary, payload);
+    return applyAttributeTemplateCreateProposal(storyLibrary, payload, autoApply);
   }
 
   throw new RangeError(`Неизвестный тип предложения: ${row.kind}.`);
@@ -1466,15 +1479,25 @@ async function applyProfileFieldCreateProposal(
   return created.id;
 }
 
-// Ф7c: attribute-template.create применяется ТЕМ ЖЕ сервисным методом, что канал
-// storyLibrary:createTemplate — дубль key уже проверяет сам сервис (RangeError). Библиотека
-// атрибутов ГЛОБАЛЬНАЯ (без project_id — см. @shared/story-attribute-library.ts), поэтому projectId
-// сюда не передаётся. Возвращает id созданного шаблона.
+// Направление «Принять заполняет форму»: при РУЧНОМ применении (autoApply=false) apply — NO-OP по
+// данным. Раньше он писал шаблон в БД сразу (тем же путём, что storyLibrary:createTemplate), но
+// автор ждёт ревью — «Принять» лишь помечает предложение принятым и кладёт черновик в левую форму
+// экрана библиотеки (см. CopilotPanel.tsx handleApplyProposal + copilot-panel-controller
+// stageLibraryTemplateDraft), а реальная запись в БД происходит по «Создать шаблон» на этом экране.
+// В ДОВЕРЕННОМ авто-режиме (autoApply=true) интерактивной формы нет — там шаблон, как и раньше,
+// создаётся сразу. Payload валидируется в обоих случаях, чтобы битое предложение падало здесь.
 async function applyAttributeTemplateCreateProposal(
   storyLibrary: StoryAttributeLibraryService,
   rawPayload: unknown,
-): Promise<string> {
+  autoApply: boolean,
+): Promise<string | null> {
   const { template } = copilotAttributeTemplatePayloadSchema.parse(rawPayload);
+
+  // Ручной apply не создаёт сущность — сущности (entityId) нет, отсюда null (не '': контракт
+  // требует либо валидный id, либо null).
+  if (!autoApply) {
+    return null;
+  }
 
   const created = await storyLibrary.createTemplate(template);
 
@@ -1543,7 +1566,7 @@ function asVisibilityRecord(value: JsonValue): Record<string, 'public' | 'privat
   return result;
 }
 
-function readAppliedEntityId(row: CopilotProposalRow): string {
+function readAppliedEntityId(row: CopilotProposalRow): string | null {
   const provenance = decodeJson<unknown>(row.provenance_json);
   const appliedEntityId =
     provenance !== null && typeof provenance === 'object' && !Array.isArray(provenance)
@@ -1552,6 +1575,12 @@ function readAppliedEntityId(row: CopilotProposalRow): string {
 
   if (typeof appliedEntityId === 'string') {
     return appliedEntityId;
+  }
+
+  // attribute-template.create при РУЧНОМ apply — no-op: сущность не создаётся, appliedEntityId
+  // законно null. Повторный (идемпотентный) apply возвращает тот же null, не роняя RangeError ниже.
+  if (row.kind === 'attribute-template.create') {
+    return null;
   }
 
   // entity.patch не создаёт новую сущность — entityId уже известен из самого payload'а, даже если

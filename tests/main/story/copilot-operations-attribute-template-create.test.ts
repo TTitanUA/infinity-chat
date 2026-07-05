@@ -192,7 +192,25 @@ describe('runAttributeTemplateCreateOperation', () => {
     expect((result.payload as { template: { settings: Record<string, unknown> } }).template.settings.group).toBe('appearance');
   });
 
-  it('drops the category for a non-character template (catalog is character-only)', async () => {
+  // Библиотека — character-only: kindId в финальном payload всегда 'character', что бы модель ни
+  // вернула (живой прогон: модель выбрала kindId:"species" → шаблон осел в невидимом бакете).
+  // Валидность категории при этом зависит ТОЛЬКО от того, известен ли её ключ справочнику — не от
+  // kindId черновика (справочник и так character-only, а kindId теперь всегда character).
+  it('forces kindId to character regardless of what the model returned', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        kindId: 'species',
+        key: 'ambience',
+        label: 'Атмосфера',
+      }),
+    );
+
+    const result = await runAttributeTemplateCreateOperation(createContext({ adapter }));
+
+    expect((result.payload as { template: { kindId: string } }).template.kindId).toBe('character');
+  });
+
+  it('keeps a valid category even when the model tagged the draft with a non-character kindId', async () => {
     const adapter = adapterReturning(
       JSON.stringify({
         kindId: 'location',
@@ -209,7 +227,12 @@ describe('runAttributeTemplateCreateOperation', () => {
       createContext({ adapter, repositories }),
     );
 
-    expect((result.payload as { template: { settings: Record<string, unknown> } }).template.settings.group).toBeUndefined();
+    expect((result.payload as { template: { kindId: string; settings: Record<string, unknown> } }).template.kindId).toBe(
+      'character',
+    );
+    expect((result.payload as { template: { settings: Record<string, unknown> } }).template.settings.group).toBe(
+      'appearance',
+    );
   });
 
   it('drops an invalid enum fieldType but keeps the rest of the draft', async () => {
