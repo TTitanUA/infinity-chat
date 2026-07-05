@@ -21,6 +21,7 @@ describe('story-project-hub-navigation-actions', () => {
     actions.openStoryline('storyline-1');
     actions.openScene('scene-1');
     actions.openCanon('canon-1');
+    actions.openWorldWiki();
 
     expect(navigate).toHaveBeenNthCalledWith(1, { to: '/projects/project-1/story/draft' });
     expect(navigate).toHaveBeenNthCalledWith(2, { to: '/projects/project-1/story/map' });
@@ -45,6 +46,9 @@ describe('story-project-hub-navigation-actions', () => {
     });
     expect(navigate).toHaveBeenNthCalledWith(10, {
       to: '/projects/project-1/story/canon/canon-1/wiki',
+    });
+    expect(navigate).toHaveBeenNthCalledWith(11, {
+      to: '/projects/project-1/story/world/wiki',
     });
   });
 });

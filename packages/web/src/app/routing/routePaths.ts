@@ -27,6 +27,10 @@ export function projectStoryMapPath(projectId: string): string {
   return `/projects/${projectId}/story/map`;
 }
 
+export function projectStoryWorldWikiPath(projectId: string): string {
+  return `/projects/${projectId}/story/world/wiki`;
+}
+
 export function projectStoryMemoryPath(projectId: string): string {
   return `/projects/${projectId}/story/memory`;
 }

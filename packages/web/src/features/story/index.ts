@@ -3,6 +3,7 @@ export { StoryCodexDrawer } from './StoryCodexDrawer';
 export { StoryEntityWikiScreen } from './StoryEntityWikiScreen';
 export { StoryDraftScreen } from './StoryDraftScreen';
 export { StoryMapScreen } from './StoryMapScreen';
+export { StoryWorldWikiScreen } from './StoryWorldWikiScreen';
 export { StoryParametersScreen } from './StoryParametersScreen';
 export { StoryProfileFieldCreateScreen } from './StoryProfileFieldCreateScreen';
 export { StoryProfileFieldsScreen } from './StoryProfileFieldsScreen';

@@ -11,6 +11,7 @@ import {
   projectStoryRelationPath,
   projectStoryScenePath,
   projectStoryStorylineWikiPath,
+  projectStoryWorldWikiPath,
 } from '@app/routing/routePaths';
 
 type StoryProjectHubNavigate = (input: { readonly to: string }) => unknown;
@@ -29,6 +30,9 @@ export type StoryProjectHubRouteActions = {
   // Ф5-снос: карта — отдельный роут /story/map, не режим внутри StoryProjectHub.
   readonly openMap: () => void;
   readonly openMemory: () => void;
+  // Обзорный вики-экран мира: landing плитки «Мир», когда в кодексе ещё нет сущностей с вики (иначе
+  // плитка открывает вики первой сущности напрямую). Раньше пустой мир фолбэчил на карту.
+  readonly openWorldWiki: () => void;
   readonly openParameters: () => void;
   readonly openRelation: (relationId: string) => void;
   readonly openScene: (sceneId: string) => void;
@@ -66,6 +70,9 @@ export function createStoryProjectHubRouteActions({
     },
     openMemory: () => {
       void navigate({ to: projectStoryMemoryPath(projectId) });
+    },
+    openWorldWiki: () => {
+      void navigate({ to: projectStoryWorldWikiPath(projectId) });
     },
     openParameters: () => {
       void navigate({ to: projectStoryParametersPath(projectId) });

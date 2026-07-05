@@ -42,6 +42,7 @@ import {
   StoryDraftScreen,
   StoryEntityWikiScreen,
   StoryMapScreen,
+  StoryWorldWikiScreen,
   StoryParametersScreen,
   StoryProfileFieldCreateScreen,
   StoryProfileFieldsScreen,
@@ -106,6 +107,12 @@ const projectStoryMapRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/map',
   component: ProjectStoryMapRouteScreen,
+});
+
+const projectStoryWorldWikiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/world/wiki',
+  component: ProjectStoryWorldWikiRouteScreen,
 });
 
 const projectStoryMemoryRoute = createRoute({
@@ -401,6 +408,29 @@ function ProjectStoryMapRouteScreen(): JSX.Element {
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenRelation={handleOpenRelation}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryWorldWikiRouteScreen(): JSX.Element {
+  const { projectId } = projectStoryWorldWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+
+  function handleBackToProject(): void {
+    void navigate({ to: projectPath(projectId) });
+  }
+
+  function handleOpenMap(): void {
+    void navigate({ to: projectStoryMapPath(projectId) });
+  }
+
+  return (
+    <StoryWorldWikiScreen
+      onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
+      onOpenMap={handleOpenMap}
       projectId={projectId}
     />
   );
@@ -861,6 +891,7 @@ export const routeTree = rootRoute.addChildren([
   projectRoute,
   projectStoryDraftRoute,
   projectStoryMapRoute,
+  projectStoryWorldWikiRoute,
   projectStoryMemoryRoute,
   projectStoryParametersRoute,
   projectStoryProfileFieldCreateRoute,

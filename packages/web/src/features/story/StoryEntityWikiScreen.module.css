@@ -200,6 +200,14 @@
   margin: 0;
 }
 
+/* Ряд кнопок приветственной панели обзорного экрана мира (StoryWorldWikiScreen). */
+.worldWikiActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 .seg {
   border-bottom: 1px dashed transparent;
   border-radius: 3px;
