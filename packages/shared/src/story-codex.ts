@@ -131,6 +131,23 @@ export const storyRelationHistoryEntryDtoSchema = z
   .strict();
 
 export type StoryEntityKindId = z.output<typeof storyEntityKindIdSchema>;
+
+/**
+ * Единый человекочитаемый лейбл вида сущности в ЕДИНСТВЕННОМ числе («одна сущность такого вида») —
+ * для шапок карточек предложений соавтора и пикера вида в диалоге создания. Групповые заголовки TOC
+ * кодекса используют СВОЙ набор во множественном числе (story-entity-wiki-model CODEX_KIND_LABELS).
+ */
+export const STORY_ENTITY_KIND_LABELS: Record<StoryEntityKindId, string> = {
+  character: 'Персонаж',
+  location: 'Локация',
+  faction: 'Группа',
+  item: 'Предмет',
+  quest: 'Сюжетная линия',
+  rule: 'Факт канона',
+  species: 'Вид существ',
+  'magic-system': 'Магическая система',
+};
+
 export type StoryAttributeVisibility = z.output<typeof storyAttributeVisibilitySchema>;
 export type StoryAttributeVisibilityMap = z.output<typeof storyAttributeVisibilityMapSchema>;
 export type StoryEntityStatus = z.output<typeof storyEntityStatusSchema>;

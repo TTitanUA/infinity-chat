@@ -15,6 +15,7 @@ import type {
   CopilotProposalKind,
   CopilotThreadDto,
 } from '@shared/story-copilot';
+import { STORY_ENTITY_KIND_LABELS, type StoryEntityKindId } from '@shared/story-codex';
 import type { CopilotStreamEvent } from '@shared/ipc';
 
 /**
@@ -204,7 +205,16 @@ export function describeCopilotProposal(
         ? ['Атрибуты будут приватными: их видит только сама сущность.']
         : [];
 
-    return { ...base, title, lines: [...attributeLines, ...visibilityLines, ...relationLines] };
+    // Вид сущности — в шапку карточки: без него автор не видел, ЧТО именно извлекается (персонаж?
+    // группа? факт канона?), а на «Враг» с type: Магическая раса это критично.
+    const entityKindLabel = STORY_ENTITY_KIND_LABELS[data.kindId as StoryEntityKindId] ?? data.kindId;
+
+    return {
+      ...base,
+      kindLabel: `${kindLabel} · ${entityKindLabel}`,
+      title,
+      lines: [...attributeLines, ...visibilityLines, ...relationLines],
+    };
   }
 
   if (proposal.kind === 'scene.propose') {

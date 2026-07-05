@@ -323,9 +323,23 @@ describe('describeCopilotProposal', () => {
       entityLabelById,
     );
 
-    expect(card.kindLabel).toBe('Создание сущности');
+    // Вид сущности в шапке карточки — автор видит, ЧТО извлекается (инцидент «не знаю какой тип»).
+    expect(card.kindLabel).toBe('Создание сущности · Персонаж');
     expect(card.title).toBe('Мастер Корвин');
     expect(card.lines).toEqual(['занятие: ростовщик', 'держит долги → Дорн']);
+  });
+
+  it('entity.create — вид сущности из kindId попадает в шапку карточки (не только персонаж)', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'entity.create',
+        payload: { kindId: 'faction', name: 'Асуры', label: 'Враг', attributes: { type: 'Магическая раса' } },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.kindLabel).toBe('Создание сущности · Группа');
+    expect(card.title).toBe('Враг');
   });
 
   it('entity.create — all-private карта видимости даёт строку-предупреждение между атрибутами и связями', () => {

@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
-import type { StoryEntityKindId } from '@shared/story-codex';
+import { STORY_ENTITY_KIND_LABELS, type StoryEntityKindId } from '@shared/story-codex';
 import {
   Button,
   ModalBackdrop,
@@ -25,14 +25,18 @@ export type StoryCreatedEntity = IpcResponse<'storyCodex:createEntity'>;
  * поверхности редактирования (createCodexEntityNavigator для них no-op), созданные вручную они
  * повисли бы в TOC без возможности открыть.
  */
-const CREATABLE_KINDS: readonly { readonly id: StoryEntityKindId; readonly label: string }[] = [
-  { id: 'character', label: 'Персонаж' },
-  { id: 'location', label: 'Локация' },
-  { id: 'faction', label: 'Группа' },
-  { id: 'item', label: 'Предмет' },
-  { id: 'rule', label: 'Факт канона' },
-  { id: 'quest', label: 'Сюжетная линия' },
+const CREATABLE_KIND_IDS: readonly StoryEntityKindId[] = [
+  'character',
+  'location',
+  'faction',
+  'item',
+  'rule',
+  'quest',
 ];
+const CREATABLE_KINDS = CREATABLE_KIND_IDS.map((id) => ({
+  id,
+  label: STORY_ENTITY_KIND_LABELS[id],
+}));
 
 export function StoryEntityCreateDialog({
   onCancel,
