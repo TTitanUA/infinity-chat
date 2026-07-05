@@ -54,6 +54,17 @@ function projectRowWithDraft(draftMarkdown: string): ProjectRow {
   } as unknown as ProjectRow;
 }
 
+// Две крупные секции (~15.6k символов каждая) → чанкер (24k) режет черновик ровно на 2 куска.
+function twoChunkDraft(): string {
+  const filler = 'слово '.repeat(2600);
+
+  return [`## Первая часть\n${filler}`, `## Вторая часть\n${filler}`].join('\n\n');
+}
+
+function callCount(adapter: ProviderAdapter): number {
+  return (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length;
+}
+
 function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly draftMarkdown?: string;
@@ -241,5 +252,40 @@ describe('runBeliefsExtractOperation', () => {
       /валидный JSON/u,
     );
     expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(3);
+  });
+
+  // Свип: большой черновик режется на куски, стадия убеждений обходит каждый; одно и то же убеждение
+  // из соседних кусков схлопывается дедупом (holder+target+текст).
+  it('sweeps beliefs across chunks and dedupes a belief repeated in more than one part', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        beliefs: [{ holder: 'Анна', target: 'Макс', belief: 'Анна думает, что Макс что-то скрывает.' }],
+      }),
+      JSON.stringify({
+        beliefs: [
+          // Повтор того же убеждения из второго куска — отбрасывается дедупом.
+          { holder: 'Анна', target: 'Макс', belief: 'Анна думает, что Макс что-то скрывает.' },
+          { holder: 'Макс', target: 'Анна', belief: 'Макс считает Анну наивной.' },
+        ],
+      }),
+    );
+
+    const result = await runBeliefsExtractOperation(
+      createContext({ adapter, draftMarkdown: twoChunkDraft() }),
+    );
+
+    expect(result.payload).toMatchObject({
+      holderEntityId: 'entity-anna',
+      targetEntityId: 'entity-max',
+      belief: 'Анна думает, что Макс что-то скрывает.',
+    });
+    // Дубль схлопнут → всего 2 уникальных убеждения (1 главный + 1 extra).
+    expect(result.extraProposals).toHaveLength(1);
+    expect(result.extraProposals?.[0]).toMatchObject({
+      payload: { holderEntityId: 'entity-max', belief: 'Макс считает Анну наивной.' },
+    });
+    expect(result.summaryText).toContain('2 убеждений');
+    // По одному вызову на кусок.
+    expect(callCount(adapter)).toBe(2);
   });
 });

@@ -4,6 +4,7 @@ import type { JsonValue } from '@main/db/schema';
 import { copilotBeliefAuthorPayloadSchema, type CopilotBeliefAuthorPayload } from '@shared/story-copilot';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import { chunkDraftMarkdown } from './draft-chunking';
 import {
   completeCopilotStageJson,
   CopilotOperationError,
@@ -27,7 +28,9 @@ const COPILOT_BELIEFS_EXTRACT_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
 const COPILOT_BELIEFS_EXTRACT_MAX_BELIEFS = 15;
 const COPILOT_BELIEFS_EXTRACT_MIN_CHARACTERS = 2;
-const COPILOT_BELIEFS_EXTRACT_DRAFT_CHAR_LIMIT = 24_000;
+// Бюджет символов на один кусок черновика — чанкер режет черновик по секциям, стадия обходит все
+// куски (см. draft-chunking.ts). Маленький черновик = один кусок = прежнее поведение.
+const COPILOT_BELIEFS_EXTRACT_CHUNK_CHARS = 24_000;
 
 const copilotBeliefsExtractDraftItemSchema = z
   .object({
@@ -60,37 +63,24 @@ export async function runBeliefsExtractOperation(
     throw new CopilotOperationError('Мало персонажей для убеждений.');
   }
 
-  const messages = [
-    { role: 'system' as const, content: buildBeliefsExtractSystemPrompt() },
-    {
-      role: 'user' as const,
-      content: [
-        'Персонажи проекта (holder и target строго отсюда):',
-        formatRosterForPrompt(roster),
-        '',
-        'Черновик истории:',
-        truncateText(draftMarkdown, COPILOT_BELIEFS_EXTRACT_DRAFT_CHAR_LIMIT),
-        '',
-        '[Инструкция]',
-        ctx.instruction,
-      ].join('\n'),
-    },
-  ];
+  // Свип по всему черновику вместо обрезки на 24k. Единственная стадия — fail-loud (провал куска
+  // после ретраев роняет операцию, как и на одном вызове раньше): ложное «убеждений не нашлось» на
+  // живом черновике хуже честной ошибки парсинга. Дедуп между кусками — в resolveBeliefPayloads.
+  const chunking = chunkDraftMarkdown(draftMarkdown, { maxChars: COPILOT_BELIEFS_EXTRACT_CHUNK_CHARS });
 
-  ctx.emitProgress?.('Стадия 1/1: убеждения');
+  if (chunking.totalChunks > chunking.chunks.length) {
+    ctx.emitProgress?.(
+      `Черновик крупный — беру первые ${chunking.chunks.length} из ${chunking.totalChunks} частей`,
+    );
+  }
 
-  const draft = await completeCopilotStageJson({
-    call: ctx.call,
-    messages,
-    schema: copilotBeliefsExtractDraftSchema,
-    sanitize: sanitizeCopilotBeliefsExtractDraft,
-    preprocessRaw: fixCopilotJsonSemicolons,
-    ...(ctx.captureTrace === undefined ? {} : { captureTrace: ctx.captureTrace }),
-    ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    retryHint: COPILOT_BELIEFS_EXTRACT_RETRY_HINT,
-  });
+  const beliefDrafts: z.output<typeof copilotBeliefsExtractDraftItemSchema>[] = [];
+  for (const [index, chunk] of chunking.chunks.entries()) {
+    ctx.emitProgress?.(formatChunkProgress('Стадия 1/1: убеждения', index, chunking.chunks.length));
+    beliefDrafts.push(...(await runBeliefsExtractChunkStage(ctx, chunk, roster)).beliefs);
+  }
 
-  const payloads = resolveBeliefPayloads(draft.beliefs, roster);
+  const payloads = resolveBeliefPayloads(beliefDrafts, roster);
 
   if (payloads.length === 0) {
     throw new CopilotOperationError('Не удалось выделить убеждения персонажей из черновика.');
@@ -108,11 +98,52 @@ export async function runBeliefsExtractOperation(
   };
 }
 
+async function runBeliefsExtractChunkStage(
+  ctx: CopilotOperationContext,
+  chunk: string,
+  roster: readonly CopilotDirectoryEntry[],
+): Promise<z.output<typeof copilotBeliefsExtractDraftSchema>> {
+  const messages = [
+    { role: 'system' as const, content: buildBeliefsExtractSystemPrompt() },
+    {
+      role: 'user' as const,
+      content: [
+        'Персонажи проекта (holder и target строго отсюда):',
+        formatRosterForPrompt(roster),
+        '',
+        'Черновик истории:',
+        chunk,
+        '',
+        '[Инструкция]',
+        ctx.instruction,
+      ].join('\n'),
+    },
+  ];
+
+  return completeCopilotStageJson({
+    call: ctx.call,
+    messages,
+    schema: copilotBeliefsExtractDraftSchema,
+    sanitize: sanitizeCopilotBeliefsExtractDraft,
+    preprocessRaw: fixCopilotJsonSemicolons,
+    ...(ctx.captureTrace === undefined ? {} : { captureTrace: ctx.captureTrace }),
+    ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+    retryHint: COPILOT_BELIEFS_EXTRACT_RETRY_HINT,
+  });
+}
+
+// Прогресс стадии: одночанковый (маленький) черновик — прежний короткий лейбл; свип — с номером части.
+function formatChunkProgress(label: string, index: number, total: number): string {
+  return total <= 1 ? label : `${label} (часть ${index + 1}/${total})`;
+}
+
 function resolveBeliefPayloads(
   drafts: readonly z.output<typeof copilotBeliefsExtractDraftItemSchema>[],
   roster: readonly CopilotDirectoryEntry[],
 ): CopilotBeliefAuthorPayload[] {
   const result: CopilotBeliefAuthorPayload[] = [];
+  // Дедуп между кусками: при свипе одно и то же убеждение легко приходит из соседних частей.
+  const seen = new Set<string>();
 
   for (const draft of drafts) {
     const holder = resolveCopilotEntityRef(roster, draft.holder);
@@ -124,6 +155,14 @@ function resolveBeliefPayloads(
     if (holder === null || target === null || holder.id === target.id) {
       continue;
     }
+
+    const dedupKey = `${holder.id}|${target.id}|${draft.belief.trim().toLocaleLowerCase('ru')}`;
+
+    if (seen.has(dedupKey)) {
+      continue;
+    }
+
+    seen.add(dedupKey);
 
     result.push(
       copilotBeliefAuthorPayloadSchema.parse({
@@ -158,10 +197,6 @@ function buildBeliefsExtractSystemPrompt(): string {
 
 function formatRosterForPrompt(roster: readonly CopilotDirectoryEntry[]): string {
   return roster.map((entry) => `${entry.label} (${entry.refSlug})`).join('\n');
-}
-
-function truncateText(value: string, maxLength: number): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength)}\n\n[черновик обрезан]` : value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

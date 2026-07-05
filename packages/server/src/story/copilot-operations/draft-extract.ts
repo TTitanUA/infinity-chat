@@ -5,6 +5,7 @@ import { copilotEntityCreatePayloadSchema, type CopilotEntityCreatePayload } fro
 import { storyEntityKindIdSchema } from '@shared/story-codex';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import { chunkDraftMarkdown } from './draft-chunking';
 import {
   buildStoryExtractedAttributeVisibility,
   remapStoryExtractedAttributeKeys,
@@ -29,10 +30,21 @@ const COPILOT_DRAFT_EXTRACT_ENTITIES_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
 const COPILOT_DRAFT_EXTRACT_RELATIONS_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
+// Кап на сущности В ОДНОМ куске (ответ модели на один чанк). Итоговый кап после дедупа по всем
+// кускам — COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL: свип по большому черновику должен уметь поднять
+// больше сущностей, чем помещалось в один обрезанный до 24k промпт (иначе покрытие хвоста бессмысленно).
 const COPILOT_DRAFT_EXTRACT_MAX_ENTITIES = 12;
+// Итоговый кап (≤ 30 — потолок proposalIds в контракте sendTurn, с запасом на главный proposal).
+const COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL = 24;
 const COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY = 10;
-const COPILOT_DRAFT_EXTRACT_DRAFT_CHAR_LIMIT_ENTITIES = 24_000;
-const COPILOT_DRAFT_EXTRACT_DRAFT_CHAR_LIMIT_RELATIONS = 8_000;
+// Бюджет символов на один кусок черновика (стадия сущностей): чанкер режет черновик на куски этого
+// размера, стадия сущностей обходит все куски (см. draft-chunking.ts).
+const COPILOT_DRAFT_EXTRACT_CHUNK_CHARS = 24_000;
+// Стадия связей намеренно получает МЕНЬШЕ контекста, чем стадия сущностей: её задача — сопоставить уже
+// извлечённые новые сущности с директорией, а не открывать новое, поэтому ей хватает головы каждого
+// куска. Держим прежний per-call бюджет 8k (не раздуваем контекст локальной модели): связи свипаются по
+// тем же кускам, что и сущности, но каждый вызов берёт лишь первые 8k своего куска.
+const COPILOT_DRAFT_EXTRACT_RELATIONS_CHUNK_CHARS = 8_000;
 
 const copilotDraftExtractEntityDraftSchema = z
   .object({
@@ -76,30 +88,44 @@ export async function runDraftExtractOperation(
     throw new CopilotOperationError('Черновик пуст — извлекать нечего.');
   }
 
+  // Свип по всему черновику вместо обрезки на 24k: чанкер режет черновик по секциям, каждая стадия
+  // обходит все куски. Маленький черновик = один кусок = прежнее поведение (без лишних вызовов).
+  const chunking = chunkDraftMarkdown(draftMarkdown, { maxChars: COPILOT_DRAFT_EXTRACT_CHUNK_CHARS });
+
+  if (chunking.totalChunks > chunking.chunks.length) {
+    ctx.emitProgress?.(
+      `Черновик крупный — беру первые ${chunking.chunks.length} из ${chunking.totalChunks} частей`,
+    );
+  }
+
   const fieldKeysByKind = await loadDraftExtractProfileFieldKeys(ctx);
-  const entityDrafts = await runDraftExtractEntitiesStage(ctx, draftMarkdown, fieldKeysByKind);
-  const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory);
+
+  const entityDrafts: CopilotDraftExtractEntityDraft[] = [];
+  for (const [index, chunk] of chunking.chunks.entries()) {
+    ctx.emitProgress?.(formatChunkProgress('Стадия 1/2: сущности', index, chunking.chunks.length));
+    // Имена, уже извлечённые из предыдущих кусков, уходят в промпт следующего куска: каждый кусок иначе
+    // «слеп» к остальным и заново вводит того же протагониста в другой форме («Элидас»/«Элидас (Эл)»).
+    const alreadyExtractedNames = entityDrafts.map((draft) => draft.name);
+    entityDrafts.push(
+      ...(await runDraftExtractEntitiesStage(ctx, chunk, fieldKeysByKind, alreadyExtractedNames)),
+    );
+  }
+
+  const dedupedDrafts = dedupeEntityDrafts(
+    entityDrafts,
+    ctx.snapshot.entityDirectory,
+    COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
+  );
 
   if (dedupedDrafts.length === 0) {
     throw new CopilotOperationError('Новых сущностей в черновике не нашлось.');
   }
 
-  let relationsBySourceName: ReadonlyMap<
-    string,
-    { readonly targetEntityId: string; readonly relationType: string }[]
-  > = new Map();
-
-  if (ctx.snapshot.entityDirectory.length > 0) {
-    try {
-      relationsBySourceName = await runDraftExtractRelationsStage(ctx, draftMarkdown, dedupedDrafts);
-    } catch (error) {
-      if (!(error instanceof CopilotOperationError)) {
-        throw error;
-      }
-      // Связи — необязательное дополнение к извлечённым сущностям: полный провал стадии связей не
-      // должен терять всё извлечение. Деградируем в «без связей»; попытки стадии уже сняты в трассу.
-    }
-  }
+  // Связи новых сущностей с уже существующими: без директории связывать не с чем — стадию пропускаем.
+  const relationsBySourceName =
+    ctx.snapshot.entityDirectory.length > 0
+      ? await collectDraftExtractRelations(ctx, chunking.chunks, dedupedDrafts)
+      : new Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>();
 
   const payloads = dedupedDrafts.map((draft) => {
     const relations = relationsBySourceName.get(normalizeEntityName(draft.name)) ?? [];
@@ -170,8 +196,9 @@ async function loadDraftExtractProfileFieldKeys(
 
 async function runDraftExtractEntitiesStage(
   ctx: CopilotOperationContext,
-  draftMarkdown: string,
+  chunk: string,
   fieldKeysByKind: ReadonlyMap<string, readonly string[]>,
+  alreadyExtractedNames: readonly string[],
 ): Promise<readonly CopilotDraftExtractEntityDraft[]> {
   // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
   // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
@@ -189,17 +216,22 @@ async function runDraftExtractEntitiesStage(
       content: [
         'Директория проекта (не дублируй уже существующее):',
         formatDirectoryForPrompt(ctx.snapshot.entityDirectory),
+        ...(alreadyExtractedNames.length === 0
+          ? []
+          : [
+              '',
+              'Уже извлечено из предыдущих частей черновика (НЕ повторяй эти сущности, ни в какой другой форме имени):',
+              alreadyExtractedNames.join(', '),
+            ]),
         '',
         'Черновик истории:',
-        truncateText(draftMarkdown, COPILOT_DRAFT_EXTRACT_DRAFT_CHAR_LIMIT_ENTITIES),
+        chunk,
         '',
         '[Инструкция]',
         ctx.instruction,
       ].join('\n'),
     },
   ];
-
-  ctx.emitProgress?.('Стадия 1/2: сущности');
 
   const draft = await completeCopilotStageJson({
     call: ctx.call,
@@ -216,12 +248,13 @@ async function runDraftExtractEntitiesStage(
 }
 
 // Дедуп: против директории проекта (resolveCopilotEntityRef резолвится → сущность уже есть,
-// отбрасываем) и между собой (повторное имя в ответе модели — оставляем первое вхождение). Кап 12
-// применяется здесь ЕЩЁ РАЗ на выходе (санитайзер уже режет входной массив, но дедуп мог быть не
-// нужен — на всякий случай не полагаемся на порядок операций).
+// отбрасываем) и между собой (повторное имя — оставляем первое вхождение; при свипе по кускам одна
+// сущность легко всплывает в нескольких соседних частях). Итоговый кап maxEntities применяется здесь
+// на выходе поверх пер-чанковых ответов.
 function dedupeEntityDrafts(
   drafts: readonly CopilotDraftExtractEntityDraft[],
   directory: readonly CopilotDirectoryEntry[],
+  maxEntities: number,
 ): CopilotDraftExtractResolvedEntityDraft[] {
   const seenNames = new Set<string>();
   const result: CopilotDraftExtractResolvedEntityDraft[] = [];
@@ -247,7 +280,7 @@ function dedupeEntityDrafts(
       attributes: draft.attributes ?? {},
     });
 
-    if (result.length >= COPILOT_DRAFT_EXTRACT_MAX_ENTITIES) {
+    if (result.length >= maxEntities) {
       break;
     }
   }
@@ -255,11 +288,39 @@ function dedupeEntityDrafts(
   return result;
 }
 
-async function runDraftExtractRelationsStage(
+// Свип стадии связей по всем кускам черновика. Каждая часть — свой LLM-вызов; провал ОДНОЙ части
+// после ретраев не должен терять связи из успешных частей (пер-чанковый try/catch), а полный провал
+// всех частей операция и так переживает деградацией в «без связей» (см. вызывающую сторону: связи —
+// необязательное дополнение к извлечённым сущностям).
+async function collectDraftExtractRelations(
   ctx: CopilotOperationContext,
-  draftMarkdown: string,
+  chunks: readonly string[],
   entityDrafts: readonly CopilotDraftExtractResolvedEntityDraft[],
-): Promise<ReadonlyMap<string, { readonly targetEntityId: string; readonly relationType: string }[]>> {
+): Promise<Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>> {
+  const rawRelations: z.output<typeof copilotDraftExtractRelationDraftSchema>[] = [];
+
+  for (const [index, chunk] of chunks.entries()) {
+    ctx.emitProgress?.(formatChunkProgress('Стадия 2/2: связи', index, chunks.length));
+
+    try {
+      const draft = await runDraftExtractRelationsChunkStage(ctx, chunk, entityDrafts);
+      rawRelations.push(...draft.relations);
+    } catch (error) {
+      if (!(error instanceof CopilotOperationError)) {
+        throw error;
+      }
+      // Эта часть провалила стадию связей после всех ретраев — пропускаем её, попытки уже в трассе.
+    }
+  }
+
+  return mergeDraftExtractRelations(rawRelations, ctx.snapshot.entityDirectory);
+}
+
+async function runDraftExtractRelationsChunkStage(
+  ctx: CopilotOperationContext,
+  chunk: string,
+  entityDrafts: readonly CopilotDraftExtractResolvedEntityDraft[],
+): Promise<z.output<typeof copilotDraftExtractRelationsDraftSchema>> {
   const messages = [
     { role: 'system' as const, content: buildDraftExtractRelationsSystemPrompt() },
     {
@@ -271,15 +332,13 @@ async function runDraftExtractRelationsStage(
         'Директория проекта (targetEntityId — ТОЛЬКО отсюда):',
         formatDirectoryForPrompt(ctx.snapshot.entityDirectory),
         '',
-        'Черновик истории (выжимка):',
-        truncateText(draftMarkdown, COPILOT_DRAFT_EXTRACT_DRAFT_CHAR_LIMIT_RELATIONS),
+        'Черновик истории (фрагмент):',
+        chunk.slice(0, COPILOT_DRAFT_EXTRACT_RELATIONS_CHUNK_CHARS),
       ].join('\n'),
     },
   ];
 
-  ctx.emitProgress?.('Стадия 2/2: связи');
-
-  const draft = await completeCopilotStageJson({
+  return completeCopilotStageJson({
     call: ctx.call,
     messages,
     schema: copilotDraftExtractRelationsDraftSchema,
@@ -289,14 +348,19 @@ async function runDraftExtractRelationsStage(
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     retryHint: COPILOT_DRAFT_EXTRACT_RELATIONS_RETRY_HINT,
   });
+}
 
+function mergeDraftExtractRelations(
+  rawRelations: readonly z.output<typeof copilotDraftExtractRelationDraftSchema>[],
+  directory: readonly CopilotDirectoryEntry[],
+): Map<string, { readonly targetEntityId: string; readonly relationType: string }[]> {
   const bySourceName = new Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>();
 
-  for (const relation of draft.relations) {
+  for (const relation of rawRelations) {
     // Нерезолвнутая цель ИЛИ цель среди только что извлечённых новых сущностей — отбрасываем: связи
     // новых-с-новыми в v1 не поддерживаются (targetEntityId должен существовать на момент apply,
     // а новая сущность ещё не создана и своего id не имеет).
-    const target = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, relation.targetEntityId);
+    const target = resolveCopilotEntityRef(directory, relation.targetEntityId);
 
     if (target === null) {
       continue;
@@ -306,6 +370,11 @@ async function runDraftExtractRelationsStage(
     const existing = bySourceName.get(normalizedSource) ?? [];
 
     if (existing.length >= COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY) {
+      continue;
+    }
+
+    // Дедуп цели внутри источника: при свипе одна и та же связь легко приходит из нескольких кусков.
+    if (existing.some((entry) => entry.targetEntityId === target.id)) {
       continue;
     }
 
@@ -369,11 +438,14 @@ function normalizeKindId(value: string | undefined): CopilotEntityCreatePayload[
 }
 
 function normalizeEntityName(value: string): string {
-  return value.trim().toLocaleLowerCase('ru');
+  // Складываем ё→е: при свипе локалка легко пишет одно имя то через «е», то через «ё» в разных
+  // кусках («Звездный»/«Звёздный»), и без этого дедуп по имени их не схлопнет.
+  return value.trim().toLocaleLowerCase('ru').replace(/ё/gu, 'е');
 }
 
-function truncateText(value: string, maxLength: number): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength)}\n\n[черновик обрезан]` : value;
+// Прогресс стадии: одночанковый (маленький) черновик — прежний короткий лейбл; свип — с номером части.
+function formatChunkProgress(label: string, index: number, total: number): string {
+  return total <= 1 ? label : `${label} (часть ${index + 1}/${total})`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

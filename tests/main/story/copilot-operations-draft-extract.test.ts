@@ -81,6 +81,17 @@ function createContext(input: {
   };
 }
 
+// Две крупные секции (~15.6k символов каждая) → чанкер (24k) режет черновик ровно на 2 куска.
+function twoChunkDraft(): string {
+  const filler = 'слово '.repeat(2600);
+
+  return [`## Первая часть\n${filler}`, `## Вторая часть\n${filler}`].join('\n\n');
+}
+
+function callCount(adapter: ProviderAdapter): number {
+  return (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length;
+}
+
 function asMulti(result: CopilotOperationResult): {
   readonly kind: CopilotOperationResult['kind'];
   readonly names: readonly string[];
@@ -353,5 +364,156 @@ describe('runDraftExtractOperation', () => {
     expect(result.payload).not.toHaveProperty('relations');
     // 1 вызов стадии сущностей + 3 попытки стадии связей.
     expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(4);
+  });
+
+  // Свип: большой черновик режется на несколько кусков, стадия сущностей обходит КАЖДЫЙ — сущности
+  // из хвоста черновика больше не теряются (раньше всё за 24k молча обрезалось).
+  it('sweeps entities across every chunk of a large draft and merges them', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань', attributes: {} }] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        draftMarkdown: twoChunkDraft(),
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+    const { names } = asMulti(result);
+
+    // По одной сущности из каждого куска — обе попали в результат.
+    expect(names).toEqual(['Алекс', 'Гавань']);
+    // Ровно 2 вызова (по куску); стадия связей пропущена — директория пуста.
+    expect(callCount(adapter)).toBe(2);
+  });
+
+  it('dedupes across chunks an entity that appears in more than one part', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Алекс', attributes: {} },
+          { kindId: 'character', name: 'Борис', attributes: {} },
+        ],
+      }),
+      JSON.stringify({
+        entities: [
+          // «Алекс» повторяется из соседнего куска — второе вхождение отбрасывается дедупом.
+          { kindId: 'character', name: 'Алекс', attributes: {} },
+          { kindId: 'character', name: 'Вера', attributes: {} },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        draftMarkdown: twoChunkDraft(),
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(asMulti(result).names).toEqual(['Алекс', 'Борис', 'Вера']);
+  });
+
+  it('dedupes across chunks the same name spelled with ё vs е', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Звёздный Скиталец', attributes: {} }] }),
+      // Тот же топоним через «е» из соседнего куска — схлопывается нормализацией ё→е.
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Звездный Скиталец', attributes: {} }] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        draftMarkdown: twoChunkDraft(),
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(asMulti(result).names).toEqual(['Звёздный Скиталец']);
+    expect(result.extraProposals).toBeUndefined();
+  });
+
+  it('feeds names found in earlier chunks into the next chunk prompt (anti-duplication)', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань', attributes: {} }] }),
+    );
+
+    await runDraftExtractOperation(
+      createContext({
+        adapter,
+        draftMarkdown: twoChunkDraft(),
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    const completeChat = adapter.completeChat as ReturnType<typeof vi.fn>;
+    // Первый кусок — без подсказки; второй получает уже извлечённое имя из первого.
+    const firstUserPrompt = (
+      completeChat.mock.calls[0]?.[0] as { messages: readonly { role: string; content: string }[] }
+    ).messages[1]?.content;
+    const secondUserPrompt = (
+      completeChat.mock.calls[1]?.[0] as { messages: readonly { role: string; content: string }[] }
+    ).messages[1]?.content;
+
+    expect(firstUserPrompt).not.toContain('Уже извлечено');
+    expect(secondUserPrompt).toContain('Уже извлечено');
+    expect(secondUserPrompt).toContain('Алекс');
+  });
+
+  it('sweeps the relations stage across chunks and dedupes the same relation from multiple parts', async () => {
+    const adapter = adapterReturning(
+      // Стадия сущностей по кускам: новая «Макс» в первой части, во второй — ничего нового.
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
+      JSON.stringify({ entities: [] }),
+      // Стадия связей по кускам: обе части предлагают одну и ту же связь Макс→Анна — дедуп цели.
+      JSON.stringify({
+        relations: [{ sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' }],
+      }),
+      JSON.stringify({
+        relations: [{ sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' }],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({ adapter, draftMarkdown: twoChunkDraft() }),
+    );
+
+    // Связь одна, не задублирована из двух кусков.
+    expect(result.payload).toMatchObject({
+      name: 'Макс',
+      relations: [{ targetEntityId: 'entity-anna', relationType: 'знает' }],
+    });
+    // 2 куска сущностей + 2 куска связей.
+    expect(callCount(adapter)).toBe(4);
+  });
+
+  it('keeps one failed relations chunk from losing relations found in other chunks', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
+      JSON.stringify({ entities: [] }),
+      // Первый кусок связей — мусор во всех 3 попытках (стадия этого куска падает и пропускается).
+      'мусор',
+      'мусор',
+      'мусор',
+      // Второй кусок связей отдаёт валидную связь — она должна выжить.
+      JSON.stringify({
+        relations: [{ sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' }],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({ adapter, draftMarkdown: twoChunkDraft() }),
+    );
+
+    expect(result.payload).toMatchObject({
+      name: 'Макс',
+      relations: [{ targetEntityId: 'entity-anna', relationType: 'знает' }],
+    });
+    // 2 куска сущностей + (3 провальные попытки первого куска связей) + 1 успешный второй кусок.
+    expect(callCount(adapter)).toBe(6);
   });
 });
