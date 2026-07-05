@@ -286,6 +286,17 @@
   width: 100%;
 }
 
+/* Строка «Ключ» редактора атрибута-сироты (атрибут вне полей профиля). */
+.segEditorKeyRow {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.segEditorKeyRow .segEditorControl {
+  flex: 1;
+}
+
 .segEditorError {
   color: var(--color-danger, #c62828);
   font-size: 12.5px;

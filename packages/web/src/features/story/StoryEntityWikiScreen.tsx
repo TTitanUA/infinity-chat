@@ -69,6 +69,7 @@ import {
   relationPerspectiveBandOptions,
 } from './story-relation-screen-model';
 import {
+  buildEntityAttributeDeletePatch,
   buildEntityAttributePatch,
   buildEntityLeadPatch,
   buildStoryCodexToc,
@@ -251,7 +252,10 @@ export function StoryEntityWikiScreen({
         kindId === 'character'
           ? window.infinity.storyCharacterAgents.list({ projectId })
           : Promise.resolve([]),
-        window.infinity.storyCodex.listProfileFields({ projectId, kindId }),
+        // includeDisabled: ключи ВСЕХ полей вида (включая выключенные) нужны, чтобы атрибут
+        // выключенного поля не показывался «сиротой» в «Прочем» — сегменты выключенных полей
+        // модель отфильтровывает сама (bodyFields по isEnabled).
+        window.infinity.storyCodex.listProfileFields({ projectId, kindId, includeDisabled: true }),
         // Ошибка любого канала — общий error-путь вызывающего эффекта (единый Promise.all/catch).
         window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId }),
       ]);
@@ -453,16 +457,31 @@ export function StoryEntityWikiScreen({
     setEditingFieldKey(null);
   }
 
-  async function handleSegmentSave(input: {
-    readonly fieldKey: string;
-    readonly value: string;
-    readonly visibility: StoryAttributeVisibility;
-  }): Promise<void> {
+  async function handleSegmentSave(input: StoryEntityWikiSegmentSaveInput): Promise<void> {
     if (entity === null) {
       return;
     }
 
     const patch = buildEntityAttributePatch({ entity, ...input });
+    const updatedEntity = await window.infinity.storyCodex.updateEntity({
+      projectId,
+      id: entity.id,
+      attributes: patch.attributes,
+      attributeVisibility: patch.attributeVisibility,
+    });
+
+    applyUpdatedEntity(updatedEntity);
+    setEditingFieldKey(null);
+  }
+
+  // Удаление атрибута-сироты из «Прочего» (кнопка «Удалить» в редакторе сегмента): у обычных
+  // полей удаления нет — их пустое значение и есть «нет значения», а сирота без значения — мусор.
+  async function handleSegmentDelete(fieldKey: string): Promise<void> {
+    if (entity === null) {
+      return;
+    }
+
+    const patch = buildEntityAttributeDeletePatch({ entity, fieldKey });
     const updatedEntity = await window.infinity.storyCodex.updateEntity({
       projectId,
       id: entity.id,
@@ -1032,6 +1051,7 @@ export function StoryEntityWikiScreen({
           onPerspectiveEditSave={handlePerspectiveEditSave}
           onPerspectiveEditStart={handlePerspectiveEditStart}
           onRelationCreateStart={handleRelationCreateStart}
+          onSegmentDelete={handleSegmentDelete}
           onSegmentEditCancel={handleSegmentEditCancel}
           onSegmentEditStart={handleSegmentEditStart}
           onSegmentSave={handleSegmentSave}
@@ -1124,6 +1144,9 @@ export function StoryCodexTocPanel({
 
 export type StoryEntityWikiSegmentSaveInput = {
   readonly fieldKey: string;
+  // Переименование ключа атрибута-сироты (см. buildEntityAttributePatch): ключ, совпавший с полем
+  // профиля вида, «легализует» значение в обычное поле.
+  readonly renameToKey?: string;
   readonly value: string;
   readonly visibility: StoryAttributeVisibility;
 };
@@ -1159,6 +1182,7 @@ export function StoryEntityWikiDocumentView({
   onPerspectiveEditSave,
   onPerspectiveEditStart,
   onRelationCreateStart,
+  onSegmentDelete,
   onSegmentEditCancel,
   onSegmentEditStart,
   onSegmentSave,
@@ -1191,6 +1215,7 @@ export function StoryEntityWikiDocumentView({
   readonly onPerspectiveEditSave: (input: StoryEntityWikiPerspectiveEditSaveInput) => Promise<void>;
   readonly onPerspectiveEditStart: (stateId: string) => void;
   readonly onRelationCreateStart: () => void;
+  readonly onSegmentDelete: (fieldKey: string) => Promise<void>;
   readonly onSegmentEditCancel: () => void;
   readonly onSegmentEditStart: (fieldKey: string) => void;
   readonly onSegmentSave: (input: StoryEntityWikiSegmentSaveInput) => Promise<void>;
@@ -1276,6 +1301,7 @@ export function StoryEntityWikiDocumentView({
                     field={profileFieldsByKey.get(segment.fieldKey)}
                     key={segment.fieldKey}
                     onCancel={onSegmentEditCancel}
+                    onDelete={onSegmentDelete}
                     onSave={onSegmentSave}
                     segment={segment}
                   />
@@ -1517,16 +1543,21 @@ function StoryWikiSegment({
 function StoryWikiSegmentEditor({
   field,
   onCancel,
+  onDelete,
   onSave,
   segment,
 }: {
   readonly field: ProfileFieldSchema | undefined;
   readonly onCancel: () => void;
+  readonly onDelete: (fieldKey: string) => Promise<void>;
   readonly onSave: (input: StoryEntityWikiSegmentSaveInput) => Promise<void>;
   readonly segment: StoryEntityWikiFieldSegment;
 }): JSX.Element {
   const [errorMessage, setErrorMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  // Ключ атрибута-сироты (isOrphan): редактируемый — переименование в ключ существующего поля
+  // «легализует» значение (см. buildEntityAttributePatch). У обычных полей ключ не показывается.
+  const [keyValue, setKeyValue] = useState(segment.fieldKey);
   const [value, setValue] = useState(segment.text);
   const [visibility, setVisibility] = useState<StoryAttributeVisibility>(segment.visibility);
   const isPrivate = visibility === 'private';
@@ -1542,10 +1573,33 @@ function StoryWikiSegmentEditor({
     setErrorMessage('');
 
     try {
-      await onSave({ fieldKey: segment.fieldKey, value, visibility });
+      await onSave({
+        fieldKey: segment.fieldKey,
+        ...(segment.isOrphan && keyValue.trim() !== segment.fieldKey
+          ? { renameToKey: keyValue }
+          : {}),
+        value,
+        visibility,
+      });
     } catch (error) {
       setIsSaving(false);
       setErrorMessage(getWikiSaveErrorMessage(error, 'Не удалось сохранить поле.'));
+    }
+  }
+
+  async function handleDelete(): Promise<void> {
+    if (isSaving) {
+      return;
+    }
+
+    setIsSaving(true);
+    setErrorMessage('');
+
+    try {
+      await onDelete(segment.fieldKey);
+    } catch (error) {
+      setIsSaving(false);
+      setErrorMessage(getWikiSaveErrorMessage(error, 'Не удалось удалить атрибут.'));
     }
   }
 
@@ -1583,6 +1637,19 @@ function StoryWikiSegmentEditor({
           {isPrivate ? 'Приватно' : 'Публично'}
         </button>
       </span>
+      {segment.isOrphan ? (
+        <label className={styles.segEditorKeyRow}>
+          <span className={styles.segLabel}>Ключ</span>
+          <input
+            aria-label={`Ключ атрибута «${segment.fieldKey}»`}
+            className={styles.segEditorControl}
+            disabled={isSaving}
+            onChange={(event) => setKeyValue(event.currentTarget.value)}
+            title="Атрибут вне полей профиля (обычно из извлечения соавтором). Переименование в ключ существующего поля переносит значение в это поле."
+            value={keyValue}
+          />
+        </label>
+      ) : null}
       {isSelectField ? (
         <select
           aria-label={segment.label}
@@ -1626,6 +1693,12 @@ function StoryWikiSegmentEditor({
         <Button disabled={isSaving} onClick={onCancel} variant="ghost">
           Отмена
         </Button>
+        {segment.isOrphan ? (
+          <Button disabled={isSaving} onClick={() => void handleDelete()} variant="ghost">
+            <Trash2 aria-hidden="true" size={14} />
+            Удалить
+          </Button>
+        ) : null}
       </span>
     </span>
   );

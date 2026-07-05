@@ -1,6 +1,10 @@
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
+import {
+  collectStoryOrphanAttributeKeys,
+  formatStoryOrphanAttributeValue,
+} from '@shared/story-orphan-attributes';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 import { normalizeImportanceNumber } from './story-character-profile-primitives';
@@ -36,6 +40,9 @@ export type StoryEntityWikiLead = {
 export type StoryEntityWikiFieldSegment = {
   readonly fieldKey: string;
   readonly isEmpty: boolean;
+  // Атрибут-сирота (ключ без поля профиля вида, обычно из извлечения соавтором): рендерится в
+  // «Прочем» с редактированием/удалением/переименованием ключа; label — сам ключ.
+  readonly isOrphan: boolean;
   readonly label: string;
   readonly text: string;
   readonly visibility: StoryAttributeVisibility;
@@ -150,6 +157,9 @@ export function buildStoryEntityWikiDocument(input: {
   const bodyFields = profileFields
     .filter(
       (field) =>
+        // Экран грузит поля с includeDisabled (ключи выключенных нужны для вычисления сирот
+        // ниже), но сегменты строятся только по включённым — выключенное поле на вики невидимо.
+        field.isEnabled &&
         field.storagePath === `attributes.${field.key}` &&
         !LEAD_FIELD_KEYS.has(field.key) &&
         isStoryProfileFieldGenderScopeApplicable(field.genderScope, genderValue),
@@ -158,11 +168,31 @@ export function buildStoryEntityWikiDocument(input: {
     .sort((left, right) => left.sortOrder - right.sortOrder);
 
   const segments = bodyFields.map((field) => buildFieldSegment(field, attributes, entity));
+  // Атрибуты-сироты (пойман UI-смоуком «Ярмарка»: draft.extract пишет вольные LLM-ключи, которых
+  // нет среди полей вида — goal/items/abilities у Ивги были невидимы и нередактируемы). Ключ
+  // сироты сравнивается со ВСЕМИ полями вида (не только bodyFields): выключенное или лид-поле —
+  // всё ещё поле, его атрибут не сирота. Видимость — private по умолчанию (см. shared-модуль).
+  const orphanSegments = collectStoryOrphanAttributeKeys({
+    attributes,
+    fieldKeys: new Set(profileFields.map((field) => field.key)),
+  }).map((key): StoryEntityWikiFieldSegment => {
+    return {
+      fieldKey: key,
+      isEmpty: false,
+      isOrphan: true,
+      label: key,
+      text: formatStoryOrphanAttributeValue(attributes[key]),
+      visibility: resolveAttributeVisibility(
+        { key },
+        { attributeVisibility: entity.attributeVisibility },
+      ),
+    };
+  });
 
-  const sections = buildSections(groups, bodyFields, segments);
+  const sections = buildSections(groups, bodyFields, segments, orphanSegments);
   const stats: StoryEntityWikiStats = {
-    filled: segments.filter((segment) => !segment.isEmpty).length,
-    total: segments.length,
+    filled: segments.filter((segment) => !segment.isEmpty).length + orphanSegments.length,
+    total: segments.length + orphanSegments.length,
   };
 
   const relationRows = buildRelationRows({
@@ -219,6 +249,7 @@ function buildFieldSegment(
   return {
     fieldKey: field.key,
     isEmpty: text.trim().length === 0,
+    isOrphan: false,
     label: field.label,
     text,
     visibility,
@@ -272,6 +303,7 @@ function buildSections(
   groups: readonly StoryEntityWikiGroupSource[],
   fields: readonly ProfileFieldSchema[],
   segments: readonly StoryEntityWikiFieldSegment[],
+  orphanSegments: readonly StoryEntityWikiFieldSegment[],
 ): readonly StoryEntityWikiSection[] {
   const segmentByKey = new Map(segments.map((segment) => [segment.fieldKey, segment]));
   const groupKeysInCatalog = new Set(groups.map((group) => group.key));
@@ -307,7 +339,9 @@ function buildSections(
       label: group.label,
       segments: bucket.get(group.key) ?? [],
     }));
-  const ungroupedSegments = bucket.get(UNGROUPED_SECTION_KEY) ?? [];
+  // Сироты — в конец «Прочего», после полей-без-группы: секция объединяет всё, что не легло в
+  // категории справочника, но поля (со схемой) идут первыми.
+  const ungroupedSegments = [...(bucket.get(UNGROUPED_SECTION_KEY) ?? []), ...orphanSegments];
 
   return ungroupedSegments.length === 0
     ? catalogSections
@@ -498,6 +532,13 @@ function isFilledAttributeValue(value: unknown): boolean {
 export function buildEntityAttributePatch(input: {
   readonly entity: CharacterEntity;
   readonly fieldKey: string;
+  /**
+   * Переименование ключа атрибута (сироты из «Прочего»): значение и видимость переезжают под новый
+   * ключ, старый удаляется. Ключ, совпавший с полем профиля вида, «легализует» значение — оно
+   * становится обычным полем и начинает попадать в контекст хода. Занятый непустой ключ — ошибка
+   * (значение чужого атрибута не затирается молча).
+   */
+  readonly renameToKey?: string;
   readonly value: string;
   readonly visibility: StoryAttributeVisibility;
 }): {
@@ -511,13 +552,58 @@ export function buildEntityAttributePatch(input: {
     entity.kindId === 'quest'
       ? migrateStoryQuestLegacyAttributes(baseAttributes)
       : { ...baseAttributes };
-  attributes[fieldKey] = value.trim();
+  const attributeVisibility: Record<string, StoryAttributeVisibility> = {
+    ...normalizeAttributeVisibilityRecord(entity.attributeVisibility),
+  };
+  const targetKey = input.renameToKey === undefined ? fieldKey : input.renameToKey.trim();
+
+  if (targetKey !== fieldKey) {
+    if (!/^[a-z][a-z0-9_]*$/u.test(targetKey)) {
+      throw new Error('Ключ: латинские строчные буквы, цифры и подчёркивание, начиная с буквы.');
+    }
+
+    if (isFilledAttributeValue(attributes[targetKey])) {
+      throw new Error(`Ключ «${targetKey}» уже занят заполненным атрибутом.`);
+    }
+
+    delete attributes[fieldKey];
+    delete attributeVisibility[fieldKey];
+  }
+
+  attributes[targetKey] = value.trim();
+  stripLegacyStatusAttributes(attributes, entity.kindId);
+  // Видимость фиксируется явно и при переименовании: приватная сирота, легализованная в публичное
+  // по дефолту поле, не должна молча стать публичной — приватность переезжает вместе со значением.
+  attributeVisibility[targetKey] = visibility;
+
+  return { attributes, attributeVisibility };
+}
+
+/**
+ * Патч удаления одного атрибута (кнопка «Удалить» у сироты в «Прочем»): та же готча полного клона,
+ * что и у buildEntityAttributePatch — сервер затирает attributes/attributeVisibility целиком.
+ */
+export function buildEntityAttributeDeletePatch(input: {
+  readonly entity: CharacterEntity;
+  readonly fieldKey: string;
+}): {
+  readonly attributes: Record<string, unknown>;
+  readonly attributeVisibility: Record<string, StoryAttributeVisibility>;
+} {
+  const { entity, fieldKey } = input;
+
+  const baseAttributes = toRecord(entity.attributes);
+  const attributes: Record<string, unknown> =
+    entity.kindId === 'quest'
+      ? migrateStoryQuestLegacyAttributes(baseAttributes)
+      : { ...baseAttributes };
+  delete attributes[fieldKey];
   stripLegacyStatusAttributes(attributes, entity.kindId);
 
   const attributeVisibility: Record<string, StoryAttributeVisibility> = {
     ...normalizeAttributeVisibilityRecord(entity.attributeVisibility),
   };
-  attributeVisibility[fieldKey] = visibility;
+  delete attributeVisibility[fieldKey];
 
   return { attributes, attributeVisibility };
 }

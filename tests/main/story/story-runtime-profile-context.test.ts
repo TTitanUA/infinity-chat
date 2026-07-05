@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema';
 import {
+  buildStoryNpcPrivateRedactionTextByHolder,
   buildStoryNpcProfileContextByHolder,
   buildStoryRuntimeProfileContext,
   collectStoryProfileContextSceneEntityIds,
@@ -536,6 +537,115 @@ describe('collectStoryProfileContextSceneEntityIds (location entity binding, gri
     expect(context).toContain(longAtmosphere);
     // Приватный атрибут локации всё равно скрыт от НПС (firewall места держится).
     expect(context).not.toContain('скрытый ход за очагом');
+  });
+});
+
+// Атрибуты-сироты (чип task_6658d1ed, решение 2026-07-05): вольные ключи извлечения без поля
+// профиля доезжают до хода ПРИВАТНЫМИ — их видит сам холдер и всеведущий нарратор/писатель,
+// чужой viewer — только при явном public-override; остальные узнают по сюжету через фантомов.
+describe('атрибуты-сироты в runtime-контексте', () => {
+  const orphanEntities = [
+    storyEntity({
+      attributes_json: { role: 'травница', goal: 'вернуть лавку' },
+      id: 'character-ivga',
+      label: 'Ивга',
+      ref_slug: 'CH_IVGA_1',
+    }),
+    storyEntity({
+      attributes_json: { role: 'торговец' },
+      id: 'character-savras',
+      label: 'Саврас',
+      ref_slug: 'CH_SAVRAS_1',
+    }),
+  ];
+  const orphanFields = [
+    profileField({ key: 'role', label: 'Роль', storage_path: 'attributes.role' }),
+  ];
+  const orphanSceneIds = ['character-ivga', 'character-savras'];
+
+  it('всеведущий поток видит сироту, holder видит свою, чужой viewer — нет', () => {
+    const omniscient = buildStoryRuntimeProfileContext({
+      entities: orphanEntities,
+      profileFields: orphanFields,
+      sceneEntityIds: orphanSceneIds,
+    });
+
+    expect(omniscient).toContain('goal=вернуть лавку');
+
+    const selfView = buildStoryRuntimeProfileContext({
+      entities: orphanEntities,
+      profileFields: orphanFields,
+      sceneEntityIds: orphanSceneIds,
+      viewerEntityId: 'character-ivga',
+      includeSchema: false,
+    });
+
+    expect(selfView).toContain('goal: вернуть лавку');
+
+    const otherView = buildStoryRuntimeProfileContext({
+      entities: orphanEntities,
+      profileFields: orphanFields,
+      sceneEntityIds: orphanSceneIds,
+      viewerEntityId: 'character-savras',
+      includeSchema: false,
+    });
+
+    expect(otherView).not.toContain('вернуть лавку');
+    // Публичное поле Ивги чужому viewer'у видно по-прежнему.
+    expect(otherView).toContain('травница');
+  });
+
+  it('явный public-override открывает сироту чужому viewer, ключ выключенного поля — не сирота', () => {
+    const entities = [
+      storyEntity({
+        attributes_json: { goal: 'вернуть лавку', mood: 'встревожена' },
+        attribute_visibility_json: { goal: 'public' },
+        id: 'character-ivga',
+        label: 'Ивга',
+        ref_slug: 'CH_IVGA_1',
+      }),
+      storyEntity({ id: 'character-savras', label: 'Саврас', ref_slug: 'CH_SAVRAS_1' }),
+    ];
+    const fields = [
+      profileField({ key: 'role', label: 'Роль', storage_path: 'attributes.role' }),
+      // Выключенное поле: его ключ покрыт схемой — атрибут mood не сирота и в контекст не идёт.
+      profileField({
+        is_enabled: false,
+        key: 'mood',
+        label: 'Настроение',
+        storage_path: 'attributes.mood',
+      }),
+    ];
+
+    const otherView = buildStoryRuntimeProfileContext({
+      entities,
+      profileFields: fields,
+      sceneEntityIds: ['character-ivga', 'character-savras'],
+      viewerEntityId: 'character-savras',
+      includeSchema: false,
+    });
+
+    // Чужой present сворачивается в одну строку значений без лейблов (№ 9 п.4).
+    expect(otherView).toContain('- Ивга: вернуть лавку');
+    expect(otherView).not.toContain('встревожена');
+
+    const omniscient = buildStoryRuntimeProfileContext({
+      entities,
+      profileFields: fields,
+      sceneEntityIds: ['character-ivga', 'character-savras'],
+    });
+
+    expect(omniscient).not.toContain('встревожена');
+  });
+
+  it('приватная сирота холдера попадает в firewall-редакцию его публичного выхода', () => {
+    const redaction = buildStoryNpcPrivateRedactionTextByHolder({
+      entities: orphanEntities,
+      profileFields: orphanFields,
+      holderEntityIds: ['character-ivga'],
+    });
+
+    expect(redaction.get('character-ivga')).toContain('вернуть лавку');
   });
 });
 

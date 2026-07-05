@@ -470,6 +470,90 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
     expect(screen.queryByRole('textbox', { name: 'Цели' })).not.toBeInTheDocument();
   });
 
+  // Атрибуты-сироты (чип task_6658d1ed): вольный ключ извлечения без поля профиля — приватный
+  // сегмент в «Прочем» с редактором, где есть инпут «Ключ» и кнопка «Удалить».
+  it('удаляет атрибут-сироту кнопкой «Удалить» (полный клон без ключа сироты)', async () => {
+    const entity = storyCodexEntity({
+      attributes: { name: 'Тобиас', goals: 'найти смелость', mood: 'встревожен' },
+    });
+    const { updateEntity } = setupInfinityMock({
+      entity,
+      profileFields: [
+        storyProfileField({ key: 'goals', label: 'Цели', storagePath: 'attributes.goals' }),
+      ],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    // Сирота видна в «Прочем» и приватна по умолчанию.
+    const orphanButton = await screen.findByRole('button', { name: 'Изменить «mood»' });
+    expect(orphanButton).toHaveAttribute('title', 'mood · приватно');
+    fireEvent.click(orphanButton);
+
+    await screen.findByRole('textbox', { name: 'Ключ атрибута «mood»' });
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(updateEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'character-tobias',
+        attributes: { name: 'Тобиас', goals: 'найти смелость' },
+        attributeVisibility: {},
+      });
+    });
+  });
+
+  it('легализует сироту переименованием ключа в существующее поле, перенося приватность', async () => {
+    const entity = storyCodexEntity({
+      attributes: { name: 'Тобиас', goal: 'найти смелость' },
+    });
+    const { updateEntity } = setupInfinityMock({
+      entity,
+      profileFields: [
+        storyProfileField({ key: 'goals', label: 'Цели', storagePath: 'attributes.goals' }),
+      ],
+    });
+
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+        projectId="project-1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Изменить «goal»' }));
+
+    const keyInput = await screen.findByRole('textbox', { name: 'Ключ атрибута «goal»' });
+    fireEvent.change(keyInput, { target: { value: 'goals' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(updateEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'character-tobias',
+        attributes: { name: 'Тобиас', goals: 'найти смелость' },
+        // Приватность сироты переезжает явной записью — легализация в публичное по дефолту поле
+        // не открывает значение молча.
+        attributeVisibility: { goals: 'private' },
+      });
+    });
+  });
+
   it('renders sections grouped by the location category catalog and does not call storyCharacterAgents.list', async () => {
     const entity = storyCodexEntity({
       attributes: { name: 'Тихий Брод', visual: 'старый дом', type: 'дом' },

@@ -6,6 +6,7 @@ import type {
   StoryRelation,
 } from '@features/story/story-character-profile-model';
 import {
+  buildEntityAttributeDeletePatch,
   buildEntityAttributePatch,
   buildEntityLeadPatch,
   buildStoryCodexToc,
@@ -1359,6 +1360,147 @@ describe('buildEntityLeadPatch', () => {
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
+
+// Пойман UI-смоуком «Ярмарка в Полых Холмах» (чип task_6658d1ed): draft.extract пишет вольные
+// LLM-ключи (goal/items/abilities у Ивги), которых нет среди полей вида — раньше они были
+// полностью невидимы и нередактируемы на вики.
+describe('атрибуты-сироты (ключи вне полей профиля)', () => {
+  it('показывает сирот в «Прочем» приватными по умолчанию и считает их в статистике', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: characterEntity({
+          attributes: { role: 'травница', goal: 'вернуть лавку', items: 'амулет; нож' },
+        }),
+        profileFields: [profileFieldSchema({ key: 'role', settings: { group: 'social' } })],
+      }),
+    );
+
+    const otherSection = doc.sections.find((section) => section.groupKey === '__ungrouped');
+
+    expect(otherSection?.segments).toEqual([
+      expect.objectContaining({
+        fieldKey: 'goal',
+        isOrphan: true,
+        label: 'goal',
+        text: 'вернуть лавку',
+        visibility: 'private',
+      }),
+      expect.objectContaining({ fieldKey: 'items', isOrphan: true, text: 'амулет; нож' }),
+    ]);
+    // role — поле (не сирота), goal/items — сироты: 1 поле + 2 сироты, все заполнены.
+    expect(doc.stats).toEqual({ filled: 3, total: 3 });
+  });
+
+  it('уважает явный public-override сироты из attributeVisibility', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: characterEntity({
+          attributes: { goal: 'вернуть лавку' },
+          attributeVisibility: { goal: 'public' },
+        }),
+      }),
+    );
+
+    const otherSection = doc.sections.find((section) => section.groupKey === '__ungrouped');
+
+    expect(otherSection?.segments[0]).toMatchObject({ fieldKey: 'goal', visibility: 'public' });
+  });
+
+  it('не считает сиротами лид-ключи, легаси-статус и ключи выключенных полей', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: characterEntity({
+          attributes: {
+            name: 'Ивга',
+            age: '30',
+            gender: 'Женщина',
+            importance: 2,
+            profileStatus: 'ready',
+            status: 'active',
+            mood: 'встревожена',
+          },
+        }),
+        profileFields: [
+          // Выключенное поле — всё ещё поле: его ключ не сирота.
+          profileFieldSchema({ key: 'mood', isEnabled: false, storagePath: 'attributes.mood' }),
+        ],
+      }),
+    );
+
+    expect(doc.sections).toEqual([]);
+  });
+
+  it('поле-сегмент несёт isOrphan: false', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: characterEntity({ attributes: { role: 'травница' } }),
+        profileFields: [profileFieldSchema({ key: 'role', settings: { group: 'social' } })],
+      }),
+    );
+
+    expect(doc.sections[0]?.segments[0]).toMatchObject({ fieldKey: 'role', isOrphan: false });
+  });
+});
+
+describe('buildEntityAttributePatch: переименование ключа сироты', () => {
+  it('переносит значение и видимость под новый ключ и удаляет старый', () => {
+    const patch = buildEntityAttributePatch({
+      entity: characterEntity({
+        attributes: { goal: 'вернуть лавку', role: 'травница' },
+        attributeVisibility: { goal: 'private' },
+      }),
+      fieldKey: 'goal',
+      renameToKey: 'goals',
+      value: 'вернуть лавку',
+      visibility: 'private',
+    });
+
+    expect(patch.attributes).toEqual({ goals: 'вернуть лавку', role: 'травница' });
+    // Приватность переезжает явной записью: легализация в публичное по дефолту поле не должна
+    // молча открыть значение.
+    expect(patch.attributeVisibility).toEqual({ goals: 'private' });
+  });
+
+  it('отклоняет занятый заполненным атрибутом ключ и невалидный формат ключа', () => {
+    const entity = characterEntity({
+      attributes: { goal: 'вернуть лавку', role: 'травница' },
+    });
+
+    expect(() =>
+      buildEntityAttributePatch({
+        entity,
+        fieldKey: 'goal',
+        renameToKey: 'role',
+        value: 'вернуть лавку',
+        visibility: 'private',
+      }),
+    ).toThrow(/уже занят/u);
+    expect(() =>
+      buildEntityAttributePatch({
+        entity,
+        fieldKey: 'goal',
+        renameToKey: 'Плохой Ключ',
+        value: 'вернуть лавку',
+        visibility: 'private',
+      }),
+    ).toThrow(/латинские/u);
+  });
+});
+
+describe('buildEntityAttributeDeletePatch', () => {
+  it('удаляет атрибут и его видимость, сохраняя остальные (полный клон)', () => {
+    const patch = buildEntityAttributeDeletePatch({
+      entity: characterEntity({
+        attributes: { goal: 'вернуть лавку', role: 'травница' },
+        attributeVisibility: { goal: 'private', role: 'public' },
+      }),
+      fieldKey: 'goal',
+    });
+
+    expect(patch.attributes).toEqual({ role: 'травница' });
+    expect(patch.attributeVisibility).toEqual({ role: 'public' });
+  });
+});
 
 function baseInput(
   overrides: Partial<Parameters<typeof buildStoryEntityWikiDocument>[0]> = {},

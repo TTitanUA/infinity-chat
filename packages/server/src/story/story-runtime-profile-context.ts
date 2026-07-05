@@ -6,6 +6,10 @@ import {
   resolveAttributeVisibility,
 } from '@shared/story-attribute-visibility';
 import {
+  collectStoryOrphanAttributeKeys,
+  formatStoryOrphanAttributeValue,
+} from '@shared/story-orphan-attributes';
+import {
   compareStoryProfilePromptFields,
   formatStoryProfileFieldPromptLine,
   type StoryProfilePromptJsonValue,
@@ -34,6 +38,11 @@ export async function loadStoryRuntimeProfileFields(input: {
       input.repositories.storyProfileFields.listFields({
         kindId,
         projectId: input.projectId,
+        // Выключенные поля нужны для вычисления атрибутов-сирот: ключ ЛЮБОГО поля вида — не
+        // сирота, даже выключенного (автор явно управляет полем; его значение не должно
+        // возвращаться в контекст «приватной сиротой»). В сам контекст/редакцию выключенные не
+        // попадают — все потребители фильтруют is_enabled внутри.
+        includeDisabled: true,
       }),
     ),
   );
@@ -86,6 +95,20 @@ export function buildStoryRuntimeProfileContext(input: {
     return null;
   }
 
+  // Ключи ВСЕХ полей per-вид (не только контекстных): атрибут с ключом любого поля вида — не
+  // сирота, даже если поле выключено из контекста (автор управляет полем явно). Сироты — вольные
+  // ключи извлечения (draft.extract), их значения доезжают до хода как приватные атрибуты холдера
+  // (см. formatEntityProfileValues) — решение 2026-07-05: холдер знает своё, остальные узнают
+  // через фантомов.
+  const fieldKeysByKind = new Map<string, Set<string>>();
+
+  for (const field of input.profileFields) {
+    const keys = fieldKeysByKind.get(field.kind_id) ?? new Set<string>();
+
+    keys.add(field.key);
+    fieldKeysByKind.set(field.kind_id, keys);
+  }
+
   const sceneEntityIds = new Set(input.sceneEntityIds);
   const sceneEntities = input.entities
     .filter((entity) => sceneEntityIds.has(entity.id))
@@ -131,6 +154,7 @@ export function buildStoryRuntimeProfileContext(input: {
         // на поле с человеческим лейблом, без служебных slug/kind. Всеведущий путь (нарратор/экстракт)
         // держит компактный `key=value`, т.к. его ключи завязаны на блок «Схема:».
         readable: !includeSchema,
+        allFieldKeys: fieldKeysByKind.get(entity.kind_id) ?? EMPTY_FIELD_KEYS,
       });
     })
     .filter((line): line is string => line !== null);
@@ -200,6 +224,15 @@ export function buildStoryNpcPrivateRedactionTextByHolder(input: {
   const attributeFields = input.profileFields.filter(
     (field) => field.is_enabled && field.storage_path === `attributes.${field.key}`,
   );
+  // Для сирот ключ сравнивается со ВСЕМИ полями вида (та же логика, что в контексте профилей).
+  const fieldKeysByKind = new Map<string, Set<string>>();
+
+  for (const field of input.profileFields) {
+    const keys = fieldKeysByKind.get(field.kind_id) ?? new Set<string>();
+
+    keys.add(field.key);
+    fieldKeysByKind.set(field.kind_id, keys);
+  }
 
   for (const entity of input.entities) {
     if (!holders.has(entity.id) || entity.status !== 'active') {
@@ -221,9 +254,22 @@ export function buildStoryNpcPrivateRedactionTextByHolder(input: {
       )
       .map((field) => formatAttributeValue(attributes[field.key]))
       .filter((value) => value.length > 0);
+    // Сироты приватны по умолчанию → их значения тоже подлежат firewall-редакции публичного
+    // выхода холдера (defense-in-depth, как и private-поля не из контекста).
+    const privateOrphanValues = collectStoryOrphanAttributeKeys({
+      attributes,
+      fieldKeys: fieldKeysByKind.get(entity.kind_id) ?? EMPTY_FIELD_KEYS,
+    })
+      .filter(
+        (key) =>
+          resolveAttributeVisibility({ key }, { attributeVisibility: visibilityMap }) === 'private',
+      )
+      .map((key) => formatStoryOrphanAttributeValue(attributes[key]))
+      .filter((value) => value.length > 0);
+    const allPrivateValues = [...privateValues, ...privateOrphanValues];
 
-    if (privateValues.length > 0) {
-      byHolder.set(entity.id, privateValues.join('\n'));
+    if (allPrivateValues.length > 0) {
+      byHolder.set(entity.id, allPrivateValues.join('\n'));
     }
   }
 
@@ -245,6 +291,8 @@ function toPromptField(field: StoryEntityProfileFieldRow) {
   };
 }
 
+const EMPTY_FIELD_KEYS: ReadonlySet<string> = new Set();
+
 function formatEntityProfileValues(
   entity: StoryEntityRow,
   fields: readonly StoryEntityProfileFieldRow[],
@@ -255,6 +303,8 @@ function formatEntityProfileValues(
     readonly readable?: boolean;
     readonly singleLine?: boolean;
     readonly maxLineLength?: number;
+    /** Ключи ВСЕХ полей вида сущности — для вычисления атрибутов-сирот (ключей без поля). */
+    readonly allFieldKeys?: ReadonlySet<string>;
   },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
@@ -280,11 +330,34 @@ function formatEntityProfileValues(
         options.maxValueLength,
       );
 
-      return value.length === 0 ? null : { field, value };
+      return value.length === 0 ? null : { label: field.label.trim() || field.key, key: field.key, value };
     })
-    .filter((entry): entry is { field: StoryEntityProfileFieldRow; value: string } => entry !== null);
+    .filter((entry): entry is { label: string; key: string; value: string } => entry !== null);
+  // Атрибуты-сироты (вольные ключи извлечения без поля вида): по умолчанию ПРИВАТНЫ — их видит
+  // только сам холдер (и всеведущий нарратор/писатель); чужой viewer — только при явном public
+  // из attribute_visibility_json (публикация с вики). Механизм узнавания другими — фантомы/L2,
+  // как у обычных приватных атрибутов.
+  const orphanEntries = collectStoryOrphanAttributeKeys({
+    attributes,
+    fieldKeys: options.allFieldKeys ?? EMPTY_FIELD_KEYS,
+  })
+    .filter(
+      (key) =>
+        options.includePrivate ||
+        resolveAttributeVisibility({ key }, { attributeVisibility: visibilityMap }) === 'public',
+    )
+    .map((key) => {
+      const value = truncateProfileValue(
+        formatStoryOrphanAttributeValue(attributes[key]),
+        options.maxValueLength,
+      );
 
-  if (visibleFields.length === 0) {
+      return value.length === 0 ? null : { label: key, key, value };
+    })
+    .filter((entry): entry is { label: string; key: string; value: string } => entry !== null);
+  const visibleEntries = [...visibleFields, ...orphanEntries];
+
+  if (visibleEntries.length === 0) {
     return null;
   }
 
@@ -292,7 +365,7 @@ function formatEntityProfileValues(
   // многострочной стены полей. Лейблы полей опускаем: для краткого «кто это» хватает значений
   // (роль/гист), свой профиль остаётся полным с лейблами ниже.
   if (options.singleLine === true) {
-    const joined = visibleFields.map(({ value }) => value).join('; ');
+    const joined = visibleEntries.map(({ value }) => value).join('; ');
 
     return `- ${entity.label}: ${truncateProfileValue(joined, options.maxLineLength)}`;
   }
@@ -301,15 +374,13 @@ function formatEntityProfileValues(
   // служебных `(slug) [kind]` и без неоднозначного `key=value; key=value` (где `; ` внутри значения
   // сливался с разделителем полей). Лейбл поля свой → внутренний `; ` тегов уже не двусмысленен.
   if (options.readable === true) {
-    const lines = visibleFields.map(
-      ({ field, value }) => `  ${field.label.trim() || field.key}: ${value}`,
-    );
+    const lines = visibleEntries.map(({ label, value }) => `  ${label}: ${value}`);
 
     return [`- ${entity.label}:`, ...lines].join('\n');
   }
 
-  return `- ${entity.label} (${entity.ref_slug}) [${entity.kind_id}]: ${visibleFields
-    .map(({ field, value }) => `${field.key}=${value}`)
+  return `- ${entity.label} (${entity.ref_slug}) [${entity.kind_id}]: ${visibleEntries
+    .map(({ key, value }) => `${key}=${value}`)
     .join('; ')}`;
 }
 

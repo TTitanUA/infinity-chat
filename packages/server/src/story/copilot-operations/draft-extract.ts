@@ -128,12 +128,34 @@ type CopilotDraftExtractResolvedEntityDraft = {
   readonly attributes: Record<string, string>;
 };
 
+// Виды, которые извлекает draft.extract (тот же список, что в системном промпте стадии сущностей).
+const DRAFT_EXTRACT_KIND_IDS = ['character', 'location', 'faction', 'item'] as const;
+
 async function runDraftExtractEntitiesStage(
   ctx: CopilotOperationContext,
   draftMarkdown: string,
 ): Promise<readonly CopilotDraftExtractEntityDraft[]> {
+  // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
+  // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
+  // нормальных полей. Список активных ключей per-вид в промпте мягко направляет извлечение в поля
+  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты).
+  const fieldKeysByKind = await Promise.all(
+    DRAFT_EXTRACT_KIND_IDS.map(async (kindId) => {
+      const fields = await ctx.repositories.storyProfileFields.listFields({
+        projectId: ctx.project.id,
+        kindId,
+      });
+
+      return { kindId, keys: fields.map((field) => field.key) };
+    }),
+  );
+  const fieldKeysHint = fieldKeysByKind
+    .filter(({ keys }) => keys.length > 0)
+    .map(({ kindId, keys }) => `${kindId}: ${keys.join(', ')}`)
+    .join('\n');
+
   const messages = [
-    { role: 'system' as const, content: buildDraftExtractEntitiesSystemPrompt() },
+    { role: 'system' as const, content: buildDraftExtractEntitiesSystemPrompt(fieldKeysHint) },
     {
       role: 'user' as const,
       content: [
@@ -269,7 +291,7 @@ async function runDraftExtractRelationsStage(
   return bySourceName;
 }
 
-function buildDraftExtractEntitiesSystemPrompt(): string {
+function buildDraftExtractEntitiesSystemPrompt(fieldKeysHint: string): string {
   return [
     'Ты исполнитель операции «извлечь сущности из черновика» интерактивной истории.',
     'Извлеки из черновика ключевые СУЩНОСТИ, которых ещё нет в директории проекта.',
@@ -279,6 +301,12 @@ function buildDraftExtractEntitiesSystemPrompt(): string {
     'kindId — вид сущности: character (персонаж), location (локация), faction (группа/гильдия), item (предмет).',
     'attributes — плоский объект ключ→строка, служебный ключ "description" — текстовое описание.',
     'Поля пиши compact tag-list через "; ", кроме description, где допустима короткая проза.',
+    ...(fieldKeysHint.length === 0
+      ? []
+      : [
+          'Предпочитай для attributes ключи активных полей своего вида (иные ключи допустимы, но станут приватными заметками вне профиля):',
+          fieldKeysHint,
+        ]),
   ].join('\n');
 }
 
