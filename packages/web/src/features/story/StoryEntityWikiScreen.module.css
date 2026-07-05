@@ -208,6 +208,29 @@
   margin-top: 16px;
 }
 
+/* Диалог создания сущности любого вида (StoryEntityCreateDialog). */
+.createEntityForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.createEntityField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.createEntityField > span {
+  color: var(--color-text-muted);
+}
+
+.createEntityField select,
+.createEntityField textarea {
+  width: 100%;
+}
+
 .seg {
   border-bottom: 1px dashed transparent;
   border-radius: 3px;

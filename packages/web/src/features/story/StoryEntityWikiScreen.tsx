@@ -34,6 +34,7 @@ import {
   useCopilotPanelController,
 } from './copilot/copilot-panel-controller';
 import { RelationDraftDialog } from './story-codex-drawer-dialogs';
+import { StoryEntityCreateDialog, type StoryCreatedEntity } from './story-entity-create-dialog';
 import {
   buildStoryCodexRelationSaveInput,
   createStoryCodexRelationDraft,
@@ -188,6 +189,7 @@ export function StoryEntityWikiScreen({
   const [relations, setRelations] = useState<readonly StoryRelation[]>([]);
   const [showEmptyFields, setShowEmptyFields] = useState(false);
   const [tocQuery, setTocQuery] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   // «Принять» в панели соавтора меняет данные вики (правка/создание сущности, убеждение, новое
   // поле профиля) — без подписки экран показывал старьё до F5, и apply выглядел как «ничего».
@@ -434,6 +436,13 @@ export function StoryEntityWikiScreen({
     }
 
     void onOpenEntity(selectedId, selectedKindId);
+  }
+
+  function handleEntityCreated(created: StoryCreatedEntity): void {
+    setCreateOpen(false);
+    // Новую сущность (любого вида) открываем в её вики — создал, редактируешь; все виды пикера
+    // имеют свой вики-роут, поэтому onOpenEntity не no-op.
+    void onOpenEntity(created.id, created.kindId);
   }
 
   function handleDiscussWithCopilot(): void {
@@ -999,6 +1008,14 @@ export function StoryEntityWikiScreen({
           </ModalDialog>
         </ModalBackdrop>
       ) : null}
+
+      {createOpen ? (
+        <StoryEntityCreateDialog
+          onCancel={() => setCreateOpen(false)}
+          onCreated={handleEntityCreated}
+          projectId={projectId}
+        />
+      ) : null}
     </section>
   );
 
@@ -1023,6 +1040,7 @@ export function StoryEntityWikiScreen({
       <div className={styles.codex}>
         <StoryCodexTocPanel
           activeEntityId={entityId}
+          onCreateEntity={() => setCreateOpen(true)}
           onQueryChange={setTocQuery}
           onSelect={handleTocSelect}
           query={tocQuery}
@@ -1073,12 +1091,16 @@ export function StoryEntityWikiScreen({
 
 export function StoryCodexTocPanel({
   activeEntityId,
+  onCreateEntity,
   onQueryChange,
   onSelect,
   query,
   toc,
 }: {
   readonly activeEntityId: string;
+  // Необязательный: если задан — «+ Создать» открывает kind-aware диалог вызывающей стороны (обзорный
+  // экран мира умеет любой вид); иначе фолбэк на StoryCodexDrawer (только персонажи), как раньше.
+  readonly onCreateEntity?: () => void;
   readonly onQueryChange: (value: string) => void;
   readonly onSelect: (entityId: string, kindId: string) => void;
   readonly query: string;
@@ -1103,7 +1125,7 @@ export function StoryCodexTocPanel({
           // StoryCodexDrawer, что и «Кодекс истории» из чат-сессии — GlobalOverlayHost теперь
           // рендерит его и вне chat scope (резолвит projectId из /projects/:id пути).
           label="Создать сущность"
-          onClick={() => openOverlay('storyCodex')}
+          onClick={onCreateEntity ?? (() => openOverlay('storyCodex'))}
         >
           <Plus aria-hidden="true" size={16} />
         </IconButton>

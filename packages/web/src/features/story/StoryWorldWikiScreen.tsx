@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState, type JSX } from 'react';
 import { ArrowLeft, BookOpen, Map, Plus, Sparkles } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, IconButton } from '@shared/ui';
-import { useUiStore } from '@app/state';
 import {
   selectCopilotAppliedSeq,
   useCopilotPanelController,
 } from './copilot/copilot-panel-controller';
 import { StoryCodexTocPanel } from './StoryEntityWikiScreen';
+import { StoryEntityCreateDialog, type StoryCreatedEntity } from './story-entity-create-dialog';
 import { buildStoryCodexToc } from './story-entity-wiki-model';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import styles from './StoryEntityWikiScreen.module.css';
@@ -39,8 +39,8 @@ export function StoryWorldWikiScreen({
   projectId,
 }: StoryWorldWikiScreenProps): JSX.Element {
   const [tocQuery, setTocQuery] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
   const queryClient = useQueryClient();
-  const openOverlay = useUiStore((state) => state.openOverlay);
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const appliedEntityCreateSeq = useCopilotPanelController(
     selectCopilotAppliedSeq('entity.create'),
@@ -76,9 +76,15 @@ export function StoryWorldWikiScreen({
   }
 
   function handleCreateEntity(): void {
-    // Тот же StoryCodexDrawer, что и «+ Создать» в TOC вики (GlobalOverlayHost резолвит projectId из
-    // /projects/:id пути) — единственный вход ручного создания сущности.
-    openOverlay('storyCodex');
+    setCreateOpen(true);
+  }
+
+  function handleEntityCreated(entity: StoryCreatedEntity): void {
+    setCreateOpen(false);
+    // Свежая сущность в список кодекса + сразу в её вики (создал — редактируешь). Виды пикера все
+    // имеют вики-роут, поэтому onOpenEntity не no-op.
+    void queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.entities(projectId) });
+    void onOpenEntity(entity.id, entity.kindId);
   }
 
   function handleDiscussWithCopilot(): void {
@@ -113,6 +119,7 @@ export function StoryWorldWikiScreen({
         <div className={styles.codex}>
           <StoryCodexTocPanel
             activeEntityId=""
+            onCreateEntity={handleCreateEntity}
             onQueryChange={setTocQuery}
             onSelect={handleTocSelect}
             query={tocQuery}
@@ -142,6 +149,14 @@ export function StoryWorldWikiScreen({
           </article>
         </div>
       )}
+
+      {createOpen ? (
+        <StoryEntityCreateDialog
+          onCancel={() => setCreateOpen(false)}
+          onCreated={handleEntityCreated}
+          projectId={projectId}
+        />
+      ) : null}
     </section>
   );
 }
