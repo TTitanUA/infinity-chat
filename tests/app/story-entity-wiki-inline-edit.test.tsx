@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import { StoryEntityWikiScreen } from '@features/story/StoryEntityWikiScreen';
+import { useCopilotPanelController } from '@features/story/copilot/copilot-panel-controller';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
@@ -1495,5 +1496,106 @@ describe('StoryEntityWikiScreen "+ Перспектива" create dialog (Ф-per
     // должна быть вызвана (тот же паттерн, что и у RelationDraftDialog).
     expect(within(dialog).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
     expect(authorRelationPerspective).not.toHaveBeenCalled();
+  });
+});
+
+// Фикс «нажал Принять и ничего» (193a932f) для вики: экран подписан на applied-предложения
+// соавтора, влияющие на его данные, и тихо перезагружает документ — без лоадера и без сброса
+// открытых инлайн-редакторов.
+describe('StoryEntityWikiScreen: тихая перезагрузка после apply соавтора', () => {
+  beforeEach(() => {
+    useCopilotPanelController.setState({ isOpen: false, prefill: null, appliedSeqByKind: {} });
+  });
+
+  function renderWiki(): void {
+    render(
+      <StoryEntityWikiScreen
+        entityId="character-tobias"
+        kindId="character"
+        onBackToProject={vi.fn()}
+        onOpenEntity={vi.fn()}
+        onOpenProfileFields={vi.fn()}
+        onOpenRelation={vi.fn()}
+      />,
+    );
+  }
+
+  it('обновляет документ после notify entity.patch, не мигая лоадером', async () => {
+    const entity = storyCodexEntity({
+      attributes: { name: 'Тобиас', goals: 'найти смелость' },
+    });
+    setupInfinityMock({
+      entity,
+      profileFields: [
+        storyProfileField({ key: 'goals', label: 'Цели', storagePath: 'attributes.goals' }),
+      ],
+    });
+
+    renderWiki();
+    expect(await screen.findByText('найти смелость')).toBeInTheDocument();
+
+    // Соавтор применил entity.patch: сервер уже хранит новое значение — мок отдаёт его со
+    // ВТОРОГО вызова (новый массив, не мутация — готча React 19 setState-бэйлаута).
+    const updated = storyCodexEntity({
+      attributes: { name: 'Тобиас', goals: 'обрести уверенность' },
+    });
+    (
+      window.infinity.storyCodex.listEntities as ReturnType<typeof vi.fn>
+    ).mockResolvedValue([updated]);
+    useCopilotPanelController.getState().notifyProposalApplied('entity.patch');
+
+    expect(await screen.findByText('обрести уверенность')).toBeInTheDocument();
+    // Экран не уходил в состояние загрузки — заголовок сущности оставался на месте.
+    expect(screen.getByRole('heading', { level: 1, name: 'Тобиас' })).toBeInTheDocument();
+  });
+
+  it('не закрывает открытый инлайн-редактор при тихой перезагрузке', async () => {
+    const entity = storyCodexEntity({
+      attributes: { name: 'Тобиас', goals: 'найти смелость' },
+    });
+    setupInfinityMock({
+      entity,
+      profileFields: [
+        storyProfileField({ key: 'goals', label: 'Цели', storagePath: 'attributes.goals' }),
+      ],
+    });
+
+    renderWiki();
+    fireEvent.click(await screen.findByRole('button', { name: 'Изменить «Цели»' }));
+    const textarea = await screen.findByRole('textbox', { name: 'Цели' });
+    fireEvent.change(textarea, { target: { value: 'черновик автора — не трогать' } });
+
+    const listEntities = window.infinity.storyCodex.listEntities as ReturnType<typeof vi.fn>;
+    useCopilotPanelController.getState().notifyProposalApplied('belief.author');
+
+    await waitFor(() => {
+      expect(listEntities).toHaveBeenCalledTimes(2);
+    });
+    // Редактор жив, черновик автора не затёрт тихой перезагрузкой.
+    expect(screen.getByRole('textbox', { name: 'Цели' })).toHaveValue(
+      'черновик автора — не трогать',
+    );
+  });
+
+  it('не перезагружает документ после применения предложения чужого вида', async () => {
+    const entity = storyCodexEntity({
+      attributes: { name: 'Тобиас', goals: 'найти смелость' },
+    });
+    setupInfinityMock({
+      entity,
+      profileFields: [
+        storyProfileField({ key: 'goals', label: 'Цели', storagePath: 'attributes.goals' }),
+      ],
+    });
+
+    renderWiki();
+    expect(await screen.findByText('найти смелость')).toBeInTheDocument();
+
+    const listEntities = window.infinity.storyCodex.listEntities as ReturnType<typeof vi.fn>;
+    useCopilotPanelController.getState().notifyProposalApplied('scene.patch');
+
+    await waitFor(() => {
+      expect(listEntities).toHaveBeenCalledTimes(1);
+    });
   });
 });

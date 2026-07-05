@@ -29,7 +29,10 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
-import { useCopilotPanelController } from './copilot/copilot-panel-controller';
+import {
+  selectCopilotAppliedSeq,
+  useCopilotPanelController,
+} from './copilot/copilot-panel-controller';
 import { RelationDraftDialog } from './story-codex-drawer-dialogs';
 import {
   buildStoryCodexRelationSaveInput,
@@ -181,6 +184,116 @@ export function StoryEntityWikiScreen({
   const [showEmptyFields, setShowEmptyFields] = useState(false);
   const [tocQuery, setTocQuery] = useState('');
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
+  // «Принять» в панели соавтора меняет данные вики (правка/создание сущности, убеждение, новое
+  // поле профиля) — без подписки экран показывал старьё до F5, и apply выглядел как «ничего».
+  const appliedEntityPatchSeq = useCopilotPanelController(selectCopilotAppliedSeq('entity.patch'));
+  const appliedEntityCreateSeq = useCopilotPanelController(
+    selectCopilotAppliedSeq('entity.create'),
+  );
+  const appliedBeliefSeq = useCopilotPanelController(selectCopilotAppliedSeq('belief.author'));
+  const appliedProfileFieldSeq = useCopilotPanelController(
+    selectCopilotAppliedSeq('profile-field.create'),
+  );
+  // Сумма монотонна (каждое слагаемое только растёт) — годится как единый deps-триггер.
+  const appliedWikiSeq =
+    appliedEntityPatchSeq + appliedEntityCreateSeq + appliedBeliefSeq + appliedProfileFieldSeq;
+
+  type WikiScreenData = {
+    readonly agent: CharacterAgent | null;
+    readonly allEntities: readonly CharacterEntity[];
+    readonly entity: CharacterEntity;
+    readonly groups: readonly StoryProfileFieldGroupDto[];
+    readonly perspectives: readonly PerspectiveState[];
+    readonly profileFields: readonly ProfileFieldSchema[];
+    readonly project: StoryProject;
+    readonly relations: readonly StoryRelation[];
+  };
+  type WikiScreenFetchResult =
+    | { readonly kind: 'ok'; readonly data: WikiScreenData }
+    | { readonly kind: 'error' }
+    | { readonly kind: 'template-required'; readonly project: StoryProject }
+    | {
+        readonly kind: 'not-found';
+        readonly project: StoryProject;
+        readonly allEntities: readonly CharacterEntity[];
+      };
+
+  async function fetchWikiScreenData(): Promise<WikiScreenFetchResult> {
+    const loadedProject = await window.infinity.projects.get({ id: projectId });
+
+    if (!loadedProject || loadedProject.type !== 'interactive-story') {
+      return { kind: 'error' };
+    }
+
+    const storySetup = loadedProject.storySetup ?? {
+      draftMarkdown: '',
+      setupPhase: 'template-pending',
+      templateId: null,
+    };
+
+    if (storySetup.templateId === null) {
+      return { kind: 'template-required', project: loadedProject };
+    }
+
+    const isRelationalKind = RELATIONAL_KIND_IDS.has(kindId);
+    const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields, loadedGroups] =
+      await Promise.all([
+        window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
+        // rule/quest исключены из связей по дизайну (RELATIONAL_KIND_IDS) — их вики не грузит
+        // и не рендерит секцию связей.
+        isRelationalKind
+          ? window.infinity.storyCodex.listRelations({ projectId })
+          : Promise.resolve([]),
+        kindId === 'character'
+          ? window.infinity.storyCharacterAgents.list({ projectId })
+          : Promise.resolve([]),
+        window.infinity.storyCodex.listProfileFields({ projectId, kindId }),
+        // Ошибка любого канала — общий error-путь вызывающего эффекта (единый Promise.all/catch).
+        window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId }),
+      ]);
+
+    const loadedEntity = loadedAllEntities.find((candidate) => candidate.id === entityId) ?? null;
+
+    // URL руками с чужим видом (например /story/locations/<id-персонажа>/wiki) не должен
+    // рисовать кашу из полей чужого вида — тот же not-found, что и для несуществующего id.
+    if (loadedEntity === null || loadedEntity.kindId !== kindId) {
+      return { kind: 'not-found', project: loadedProject, allEntities: loadedAllEntities };
+    }
+
+    // Перспективы имеют смысл только для акторов сцены (rule/quest — тематические сущности,
+    // не акторы) — тот же RELATIONAL_KIND_IDS-гард, что и у связей выше.
+    const loadedPerspectives = isRelationalKind
+      ? await window.infinity.storyCodex.listEntityPerspectives({
+          projectId,
+          entityId: loadedEntity.id,
+        })
+      : [];
+
+    return {
+      kind: 'ok',
+      data: {
+        agent: loadedAgents.find((item) => item.entityId === loadedEntity.id) ?? null,
+        allEntities: loadedAllEntities,
+        entity: loadedEntity,
+        groups: loadedGroups,
+        perspectives: loadedPerspectives,
+        profileFields: loadedProfileFields,
+        project: loadedProject,
+        relations: loadedRelations,
+      },
+    };
+  }
+
+  function applyWikiScreenData(data: WikiScreenData): void {
+    setAgent(data.agent);
+    setAllEntities(data.allEntities);
+    setEntity(data.entity);
+    setGroups(data.groups);
+    setPerspectiveStates(data.perspectives);
+    setProfileFields(data.profileFields);
+    setProject(data.project);
+    setRelations(data.relations);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -194,83 +307,31 @@ export function StoryEntityWikiScreen({
       setArchiveError('');
 
       try {
-        const loadedProject = await window.infinity.projects.get({ id: projectId });
+        const result = await fetchWikiScreenData();
 
         if (cancelled) {
           return;
         }
 
-        if (!loadedProject || loadedProject.type !== 'interactive-story') {
+        if (result.kind === 'error') {
           setLoadStatus('error');
           return;
         }
 
-        const storySetup = loadedProject.storySetup ?? {
-          draftMarkdown: '',
-          setupPhase: 'template-pending',
-          templateId: null,
-        };
-
-        if (storySetup.templateId === null) {
-          setProject(loadedProject);
+        if (result.kind === 'template-required') {
+          setProject(result.project);
           setLoadStatus('template-required');
           return;
         }
 
-        const isRelationalKind = RELATIONAL_KIND_IDS.has(kindId);
-        const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields, loadedGroups] =
-          await Promise.all([
-            window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
-            // rule/quest исключены из связей по дизайну (RELATIONAL_KIND_IDS) — их вики не грузит
-            // и не рендерит секцию связей.
-            isRelationalKind
-              ? window.infinity.storyCodex.listRelations({ projectId })
-              : Promise.resolve([]),
-            kindId === 'character'
-              ? window.infinity.storyCharacterAgents.list({ projectId })
-              : Promise.resolve([]),
-            window.infinity.storyCodex.listProfileFields({ projectId, kindId }),
-            // Ошибка канала групп — тот же общий error-путь экрана (единый Promise.all/catch ниже).
-            window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId }),
-          ]);
-
-        if (cancelled) {
-          return;
-        }
-
-        const loadedEntity =
-          loadedAllEntities.find((candidate) => candidate.id === entityId) ?? null;
-
-        // URL руками с чужим видом (например /story/locations/<id-персонажа>/wiki) не должен
-        // рисовать кашу из полей чужого вида — тот же not-found, что и для несуществующего id.
-        if (loadedEntity === null || loadedEntity.kindId !== kindId) {
-          setProject(loadedProject);
-          setAllEntities(loadedAllEntities);
+        if (result.kind === 'not-found') {
+          setProject(result.project);
+          setAllEntities(result.allEntities);
           setLoadStatus('not-found');
           return;
         }
 
-        // Перспективы имеют смысл только для акторов сцены (rule/quest — тематические сущности,
-        // не акторы) — тот же RELATIONAL_KIND_IDS-гард, что и у связей выше.
-        const loadedPerspectives = isRelationalKind
-          ? await window.infinity.storyCodex.listEntityPerspectives({
-              projectId,
-              entityId: loadedEntity.id,
-            })
-          : [];
-
-        if (cancelled) {
-          return;
-        }
-
-        setAgent(loadedAgents.find((item) => item.entityId === loadedEntity.id) ?? null);
-        setAllEntities(loadedAllEntities);
-        setEntity(loadedEntity);
-        setGroups(loadedGroups);
-        setPerspectiveStates(loadedPerspectives);
-        setProfileFields(loadedProfileFields);
-        setProject(loadedProject);
-        setRelations(loadedRelations);
+        applyWikiScreenData(result.data);
         setShowEmptyFields(false);
         setLoadStatus('loaded');
       } catch {
@@ -285,7 +346,37 @@ export function StoryEntityWikiScreen({
     return () => {
       cancelled = true;
     };
+    // fetchWikiScreenData/applyWikiScreenData пересоздаются каждый рендер, но читают только эти
+    // три параметра — классические deps загрузочного эффекта экрана.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entityId, kindId, projectId]);
+
+  // Тихая перезагрузка после «Принять» в панели соавтора: обновляем ДАННЫЕ без сброса открытых
+  // инлайн-редакторов, без setLoadStatus('loading') (экран не мигает) и без сброса showEmptyFields
+  // — в отличие от полного загрузочного эффекта выше. Ошибку глотаем: данные вторичны, юзер видит
+  // прежнее состояние и может обновить страницу сам.
+  useEffect(() => {
+    if (appliedWikiSeq === 0 || loadStatus !== 'loaded') {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    fetchWikiScreenData()
+      .then((result) => {
+        if (!cancelled && result.kind === 'ok') {
+          applyWikiScreenData(result.data);
+        }
+      })
+      .catch(() => {
+        // Молча: тихое обновление не должно ронять экран в error.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appliedWikiSeq]);
 
   const document = useMemo(
     () =>
