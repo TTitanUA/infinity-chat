@@ -58,6 +58,7 @@ function createContext(input: {
   readonly snapshot?: CopilotProjectSnapshot;
   readonly profileFieldKeysByKind?: Readonly<Record<string, readonly string[]>>;
   readonly instruction?: string;
+  readonly userMessage?: string;
 }): CopilotOperationContext {
   // Операция читает у полей профиля только .key (подсказка ключей в промпте + алиас-перекладка) —
   // мок отдаёт строки-ключи per-вид без остальной формы StoryEntityProfileFieldRow.
@@ -81,6 +82,9 @@ function createContext(input: {
     // Нейтральная инструкция без названия вида → извлекаются все виды (см. resolveDraftExtractKinds).
     // Тесты фильтра по видам передают свою instruction явно.
     instruction: input.instruction ?? 'Извлеки новых сущностей из черновика.',
+    // Виды резолвятся по userMessage (сообщение автора); по умолчанию = instruction, чтобы прежние
+    // тесты фильтра работали без изменений. Тест приоритета передаёт userMessage отдельно.
+    userMessage: input.userMessage ?? input.instruction ?? 'Извлеки новых сущностей из черновика.',
   };
 }
 
@@ -442,6 +446,93 @@ describe('runDraftExtractOperation', () => {
     expect(result.payload).toMatchObject({ kindId: 'location', name: 'Портовый док' });
   });
 
+  // Решение автора 2026-07-05: все 8 видов извлекаемы, но канон/линии/виды/магсистемы — ТОЛЬКО по
+  // явному запросу (в набор по умолчанию не входят).
+  it('extracts canon (rule) when explicitly requested and drops non-requested kinds', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'rule', name: 'Природа маны', attributes: {} },
+          { kindId: 'character', name: 'Эл', attributes: {} },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки канон из черновика.',
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(asMulti(result).names).toEqual(['Природа маны']);
+  });
+
+  it('does NOT extract canon/quest under a generic instruction (default kinds only)', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Эл', attributes: {} },
+          { kindId: 'rule', name: 'Природа маны', attributes: {} },
+          { kindId: 'quest', name: 'Поиск истока', attributes: {} },
+        ],
+      }),
+    );
+
+    // Дефолтная инструкция createContext нейтральна → набор по умолчанию (4 базовых вида).
+    const result = await runDraftExtractOperation(
+      createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) }),
+    );
+
+    // rule и quest не в наборе по умолчанию — отброшены; character остаётся.
+    expect(asMulti(result).names).toEqual(['Эл']);
+  });
+
+  // Инцидент 2026-07-05: диспетчер разворачивает «извлеки канон» в инструкцию с локациями/фракциями/
+  // магсистемами, поэтому виды берём из СООБЩЕНИЯ АВТОРА, а не из перефраза диспетчера в instruction.
+  it('resolves kinds from the author message, not the dispatcher instruction rephrase', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'rule', name: 'Природа маны', attributes: {} },
+          { kindId: 'location', name: 'Люциум', attributes: {} },
+          { kindId: 'faction', name: 'Асуры', attributes: {} },
+        ],
+      }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        userMessage: 'Извлеки канон из черновика.',
+        // Диспетчер развернул «канон» в локации/фракции/правила — но виды берём из userMessage.
+        instruction:
+          'Извлеки локации (location), фракции (faction) и правила/магсистемы (rule/magic-system).',
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    // userMessage «канон» → только rule; location и faction из instruction НЕ подтянуты.
+    expect(asMulti(result).names).toEqual(['Природа маны']);
+  });
+
+  it('extracts species (a wiki-less kind) when explicitly requested', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'species', name: 'Магические звери', attributes: {} }] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки виды существ из черновика.',
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(result.payload).toMatchObject({ kindId: 'species', name: 'Магические звери' });
+  });
+
   // Свип: большой черновик режется на несколько кусков, стадия сущностей обходит КАЖДЫЙ — сущности
   // из хвоста черновика больше не теряются (раньше всё за 24k молча обрезалось).
   it('sweeps entities across every chunk of a large draft and merges them', async () => {
@@ -538,6 +629,29 @@ describe('runDraftExtractOperation', () => {
     expect(firstUserPrompt).not.toContain('Уже извлечено');
     expect(secondUserPrompt).toContain('Уже извлечено');
     expect(secondUserPrompt).toContain('Алекс');
+  });
+
+  // Пер-чанковая устойчивость стадии сущностей: провал ОДНОГО куска не роняет весь свип, если другие
+  // куски дали сущности (fail-loud остаётся только когда провалились ВСЕ куски).
+  it('keeps entities from successful chunks when one entities chunk fails to parse', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс', attributes: {} }] }),
+      'мусор',
+      'мусор',
+      'мусор',
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        draftMarkdown: twoChunkDraft(),
+        snapshot: snapshot({ entityDirectory: [] }),
+      }),
+    );
+
+    expect(asMulti(result).names).toEqual(['Алекс']);
+    // 1-й кусок (1 вызов) + 2-й кусок (3 провальные попытки); стадия связей пропущена (директория пуста).
+    expect(callCount(adapter)).toBe(4);
   });
 
   it('sweeps the relations stage across chunks and dedupes the same relation from multiple parts', async () => {

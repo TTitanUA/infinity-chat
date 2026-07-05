@@ -288,4 +288,24 @@ describe('runBeliefsExtractOperation', () => {
     // По одному вызову на кусок.
     expect(callCount(adapter)).toBe(2);
   });
+
+  // Пер-чанковая устойчивость: провал одного куска не роняет весь свип, если другой дал убеждения.
+  it('keeps beliefs from successful chunks when one beliefs chunk fails to parse', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        beliefs: [{ holder: 'Анна', target: 'Макс', belief: 'Анна не доверяет Максу.' }],
+      }),
+      'мусор',
+      'мусор',
+      'мусор',
+    );
+
+    const result = await runBeliefsExtractOperation(
+      createContext({ adapter, draftMarkdown: twoChunkDraft() }),
+    );
+
+    expect(result.payload).toMatchObject({ belief: 'Анна не доверяет Максу.' });
+    // 1-й кусок (1 вызов) + 2-й кусок (3 провальные попытки).
+    expect(callCount(adapter)).toBe(4);
+  });
 });

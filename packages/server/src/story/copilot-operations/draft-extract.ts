@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { decodeJson } from '@main/db/json';
 import type { JsonValue } from '@main/db/schema';
 import { copilotEntityCreatePayloadSchema, type CopilotEntityCreatePayload } from '@shared/story-copilot';
-import { storyEntityKindIdSchema } from '@shared/story-codex';
+import {
+  STORY_ENTITY_KIND_LABELS,
+  storyEntityKindIdSchema,
+  type StoryEntityKindId,
+} from '@shared/story-codex';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import { chunkDraftMarkdown } from './draft-chunking';
@@ -101,29 +105,54 @@ export async function runDraftExtractOperation(
   // Виды, которые просил автор («извлеки персонажей» → только character): сужают и промпт стадии
   // сущностей, и детерминированный пост-фильтр в dedupeEntityDrafts. Без этого исполнитель хардкодом
   // тащил все виды, игнорируя просьбу автора (инцидент «попросил персонажей — потащил всё»).
-  const requestedKinds = resolveDraftExtractKinds(ctx.instruction);
+  // По сообщению АВТОРА, не по перефразу диспетчера: диспетчер разворачивает «извлеки канон» в
+  // «локации/фракции/правила/магсистемы» и парсинг его instruction подтянул бы лишние виды.
+  const { kinds: requestedKinds, restricted } = resolveDraftExtractKinds(
+    ctx.userMessage ?? ctx.instruction,
+  );
   const allowedKinds = new Set<string>(requestedKinds);
   // Единственный запрошенный вид становится дефолтом для сущности с пустым/мусорным kindId (автор
   // просил локации — модель забыла проставить вид — считаем это локацией, а не персонажем-по-умолчанию).
-  const fallbackKind: DraftExtractKindId = requestedKinds.length === 1 ? requestedKinds[0]! : 'character';
+  const fallbackKind: StoryEntityKindId = requestedKinds.length === 1 ? requestedKinds[0]! : 'character';
 
-  const fieldKeysByKind = await loadDraftExtractProfileFieldKeys(ctx);
+  const fieldKeysByKind = await loadDraftExtractProfileFieldKeys(ctx, requestedKinds);
 
+  // Пер-чанковая устойчивость: один кусок, не отдавший валидный JSON после ретраев, НЕ должен ронять
+  // весь свип (на 5-кусковом черновике слабая локалка легко спотыкается на одной части). Сохраняем
+  // сущности успешных кусков; fail-loud остаётся, только если провалились ВСЕ куски — тогда это честная
+  // ошибка парсинга, а не ложное «ничего не нашлось» (тот же инвариант, что был у одиночного вызова).
   const entityDrafts: CopilotDraftExtractEntityDraft[] = [];
+  let entitiesStageError: CopilotOperationError | null = null;
+  let succeededEntityChunks = 0;
   for (const [index, chunk] of chunking.chunks.entries()) {
     ctx.emitProgress?.(formatChunkProgress('Стадия 1/2: сущности', index, chunking.chunks.length));
     // Имена, уже извлечённые из предыдущих кусков, уходят в промпт следующего куска: каждый кусок иначе
     // «слеп» к остальным и заново вводит того же протагониста в другой форме («Элидас»/«Элидас (Эл)»).
     const alreadyExtractedNames = entityDrafts.map((draft) => draft.name);
-    entityDrafts.push(
-      ...(await runDraftExtractEntitiesStage(
-        ctx,
-        chunk,
-        fieldKeysByKind,
-        alreadyExtractedNames,
-        requestedKinds,
-      )),
-    );
+
+    try {
+      entityDrafts.push(
+        ...(await runDraftExtractEntitiesStage(
+          ctx,
+          chunk,
+          fieldKeysByKind,
+          alreadyExtractedNames,
+          requestedKinds,
+          restricted,
+        )),
+      );
+      succeededEntityChunks += 1;
+    } catch (error) {
+      if (!(error instanceof CopilotOperationError)) {
+        throw error;
+      }
+      entitiesStageError = error;
+      // Эта часть не разобралась после ретраев — пропускаем, попытки уже в трассе.
+    }
+  }
+
+  if (succeededEntityChunks === 0 && entitiesStageError !== null) {
+    throw entitiesStageError;
   }
 
   const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory, {
@@ -187,46 +216,73 @@ type CopilotDraftExtractResolvedEntityDraft = {
   readonly attributes: Record<string, string>;
 };
 
-// Виды, которые извлекает draft.extract (тот же список, что в системном промпте стадии сущностей).
-const DRAFT_EXTRACT_KIND_IDS = ['character', 'location', 'faction', 'item'] as const;
+// Все виды кодекса, которые draft.extract умеет извлечь по ЯВНОМУ запросу автора (решение автора
+// 2026-07-05 — «все 8 видов»; species/magic-system извлекаются, хотя своей вики-страницы не имеют).
+const DRAFT_EXTRACT_ALL_KIND_IDS: readonly StoryEntityKindId[] = [
+  'character',
+  'location',
+  'faction',
+  'item',
+  'quest',
+  'rule',
+  'species',
+  'magic-system',
+];
 
-type DraftExtractKindId = (typeof DRAFT_EXTRACT_KIND_IDS)[number];
+// Набор ПО УМОЛЧАНИЮ — когда автор не назвал вид явно («извлеки сущности из черновика»). Канон (rule),
+// сюжетные линии (quest), виды существ (species) и магсистемы в него НЕ входят (решение автора — тащить
+// их только по явному запросу, чтобы не зашумлять обычное извлечение); их поднимает лишь ключевое слово.
+const DRAFT_EXTRACT_DEFAULT_KIND_IDS: readonly StoryEntityKindId[] = [
+  'character',
+  'location',
+  'faction',
+  'item',
+];
 
-const DRAFT_EXTRACT_KIND_LABELS: Record<DraftExtractKindId, string> = {
-  character: 'character (персонаж)',
-  location: 'location (локация)',
-  faction: 'faction (группа/гильдия)',
-  item: 'item (предмет)',
-};
-
-// Русские/английские стволы слов, которыми инструкция автора сужает извлечение до конкретных видов
-// («извлеки персонажей» → только character). Матчим по строчной инструкции. Если ни один вид не
-// распознан — извлекаем все виды (обратная совместимость с «извлеки сущности из черновика»). Пост-
-// фильтр по видам делается ещё и детерминированно (см. dedupeEntityDrafts) — на слово в промпте
-// локальная модель полагаться не даёт.
-const DRAFT_EXTRACT_KIND_KEYWORDS: Record<DraftExtractKindId, RegExp> = {
+// Стволы слов, которыми инструкция автора сужает извлечение до конкретных видов («извлеки персонажей»
+// → только character). Для 4 базовых видов — широкие (частый запрос); для «по запросу»-видов (канон/
+// линии/виды/магсистемы) — узкие, чтобы не поднимать их случайно. Пост-фильтр делается ещё и
+// детерминированно (см. dedupeEntityDrafts) — на слово в промпте локальная модель полагаться не даёт.
+const DRAFT_EXTRACT_KIND_KEYWORDS: Record<StoryEntityKindId, RegExp> = {
   character: /персонаж|геро|действующ|протагонист|антагонист|character/u,
   location: /локац|город|планет|деревн|замок|остров|локейшн|location/u,
   faction: /фракц|групп|гильди|орден|культ|организац|клан|faction/u,
   item: /предмет|артефакт|вещ[ьи]|item/u,
+  quest: /сюжетн|сюжетную|сюжетных|квест|storyline|quest/u,
+  rule: /канон|\bлор\b|мироустройств|world.?rule|rule/u,
+  species: /рас[аыу]|расо|вид[а-я]*\s+сущест|species/u,
+  'magic-system': /магическ\w*\s*систем|систем\w*\s*маги|magic.?system/u,
 };
 
-function resolveDraftExtractKinds(instruction: string): readonly DraftExtractKindId[] {
+function resolveDraftExtractKinds(instruction: string): {
+  readonly kinds: readonly StoryEntityKindId[];
+  readonly restricted: boolean;
+} {
   const normalized = instruction.toLocaleLowerCase('ru');
-  const matched = DRAFT_EXTRACT_KIND_IDS.filter((kindId) =>
+  const matched = DRAFT_EXTRACT_ALL_KIND_IDS.filter((kindId) =>
     DRAFT_EXTRACT_KIND_KEYWORDS[kindId].test(normalized),
   );
 
-  return matched.length > 0 ? matched : DRAFT_EXTRACT_KIND_IDS;
+  // Ни один вид не назван — набор по умолчанию (4 базовых), без жёсткого «ТОЛЬКО» в промпте.
+  return matched.length > 0
+    ? { kinds: matched, restricted: true }
+    : { kinds: DRAFT_EXTRACT_DEFAULT_KIND_IDS, restricted: false };
+}
+
+// «character (персонаж)» — модель получает и англ. kindId для enum, и русскую подсказку из общего реестра.
+function draftExtractKindPromptLabel(kindId: StoryEntityKindId): string {
+  return `${kindId} (${STORY_ENTITY_KIND_LABELS[kindId].toLocaleLowerCase('ru')})`;
 }
 
 // Активные ключи полей per-вид: питают и подсказку ключей в промпте стадии сущностей, и
-// алиас-перекладку вольных LLM-ключей при сборке payload'ов (extracted-attributes.ts).
+// алиас-перекладку вольных LLM-ключей при сборке payload'ов (extracted-attributes.ts). Грузим только
+// запрошенные виды — незапрошенные всё равно отфильтруются, читать их поля незачем.
 async function loadDraftExtractProfileFieldKeys(
   ctx: CopilotOperationContext,
+  kinds: readonly StoryEntityKindId[],
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   const entries = await Promise.all(
-    DRAFT_EXTRACT_KIND_IDS.map(async (kindId) => {
+    kinds.map(async (kindId) => {
       const fields = await ctx.repositories.storyProfileFields.listFields({
         projectId: ctx.project.id,
         kindId,
@@ -244,15 +300,15 @@ async function runDraftExtractEntitiesStage(
   chunk: string,
   fieldKeysByKind: ReadonlyMap<string, readonly string[]>,
   alreadyExtractedNames: readonly string[],
-  requestedKinds: readonly DraftExtractKindId[],
+  requestedKinds: readonly StoryEntityKindId[],
+  restricted: boolean,
 ): Promise<readonly CopilotDraftExtractEntityDraft[]> {
   // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
   // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
   // нормальных полей. Список активных ключей per-вид в промпте мягко направляет извлечение в поля
-  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты). Показываем
-  // только запрошенные виды, чтобы не приглашать модель извлекать лишнее.
+  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты). fieldKeysByKind
+  // уже содержит только запрошенные виды (loadDraftExtractProfileFieldKeys), фильтровать не нужно.
   const fieldKeysHint = [...fieldKeysByKind.entries()]
-    .filter(([kindId]) => requestedKinds.includes(kindId as DraftExtractKindId))
     .filter(([, keys]) => keys.length > 0)
     .map(([kindId, keys]) => `${kindId}: ${keys.join(', ')}`)
     .join('\n');
@@ -260,7 +316,7 @@ async function runDraftExtractEntitiesStage(
   const messages = [
     {
       role: 'system' as const,
-      content: buildDraftExtractEntitiesSystemPrompt(fieldKeysHint, requestedKinds),
+      content: buildDraftExtractEntitiesSystemPrompt(fieldKeysHint, requestedKinds, restricted),
     },
     {
       role: 'user' as const,
@@ -308,7 +364,7 @@ function dedupeEntityDrafts(
   options: {
     readonly maxEntities: number;
     readonly allowedKinds: ReadonlySet<string>;
-    readonly fallbackKind: DraftExtractKindId;
+    readonly fallbackKind: StoryEntityKindId;
   },
 ): CopilotDraftExtractResolvedEntityDraft[] {
   const seenNames = new Set<string>();
@@ -454,11 +510,11 @@ function mergeDraftExtractRelations(
 
 function buildDraftExtractEntitiesSystemPrompt(
   fieldKeysHint: string,
-  requestedKinds: readonly DraftExtractKindId[],
+  requestedKinds: readonly StoryEntityKindId[],
+  restricted: boolean,
 ): string {
   const kindsEnum = requestedKinds.join('|');
-  const kindsDescription = requestedKinds.map((kindId) => DRAFT_EXTRACT_KIND_LABELS[kindId]).join(', ');
-  const restricted = requestedKinds.length < DRAFT_EXTRACT_KIND_IDS.length;
+  const kindsDescription = requestedKinds.map(draftExtractKindPromptLabel).join(', ');
 
   return [
     'Ты исполнитель операции «извлечь сущности из черновика» интерактивной истории.',
@@ -506,7 +562,7 @@ function formatNewEntitiesForPrompt(entities: readonly CopilotDraftExtractResolv
 
 function normalizeKindId(
   value: string | undefined,
-  fallback: DraftExtractKindId,
+  fallback: StoryEntityKindId,
 ): CopilotEntityCreatePayload['kindId'] {
   const parsed = storyEntityKindIdSchema.safeParse(value);
 

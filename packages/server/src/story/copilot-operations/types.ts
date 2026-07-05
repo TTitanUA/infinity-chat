@@ -32,6 +32,10 @@ export type CopilotOperationContext = {
   readonly snapshot: CopilotProjectSnapshot;
   readonly recall: CopilotRecall;
   readonly instruction: string;
+  // Исходное сообщение автора (не перефраз диспетчера). draft.extract распознаёт по нему запрошенные
+  // виды: диспетчер в instruction развернул бы «извлеки канон» в «локации/фракции/правила/магсистемы»
+  // (реальный инцидент 2026-07-05), и парсинг instruction подтянул бы лишние виды.
+  readonly userMessage?: string;
   readonly targetEntityId?: string;
   readonly kindId?: StoryEntityKindId;
   readonly captureTrace?: (trace: StoryStageTrace) => void;

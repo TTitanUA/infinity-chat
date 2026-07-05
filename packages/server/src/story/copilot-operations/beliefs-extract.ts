@@ -74,10 +74,28 @@ export async function runBeliefsExtractOperation(
     );
   }
 
+  // Пер-чанковая устойчивость (как в draft-extract): один кусок, не отдавший валидный JSON после
+  // ретраев, не роняет весь свип; fail-loud остаётся, только если провалились ВСЕ куски (честная
+  // ошибка парсинга вместо ложного «убеждений не нашлось»).
   const beliefDrafts: z.output<typeof copilotBeliefsExtractDraftItemSchema>[] = [];
+  let beliefsStageError: CopilotOperationError | null = null;
+  let succeededBeliefChunks = 0;
   for (const [index, chunk] of chunking.chunks.entries()) {
     ctx.emitProgress?.(formatChunkProgress('Стадия 1/1: убеждения', index, chunking.chunks.length));
-    beliefDrafts.push(...(await runBeliefsExtractChunkStage(ctx, chunk, roster)).beliefs);
+
+    try {
+      beliefDrafts.push(...(await runBeliefsExtractChunkStage(ctx, chunk, roster)).beliefs);
+      succeededBeliefChunks += 1;
+    } catch (error) {
+      if (!(error instanceof CopilotOperationError)) {
+        throw error;
+      }
+      beliefsStageError = error;
+    }
+  }
+
+  if (succeededBeliefChunks === 0 && beliefsStageError !== null) {
+    throw beliefsStageError;
   }
 
   const payloads = resolveBeliefPayloads(beliefDrafts, roster);

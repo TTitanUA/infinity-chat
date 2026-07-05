@@ -563,6 +563,9 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
             snapshot,
             recall,
             instruction: decision.instruction,
+            // Сообщение автора как есть (draft.extract распознаёт по нему запрошенные виды, а не по
+            // перефразу диспетчера в instruction — см. CopilotOperationContext.userMessage).
+            userMessage: parsed.content,
             ...(decision.targetEntityId === undefined ? {} : { targetEntityId: decision.targetEntityId }),
             ...(decision.kindId === undefined ? {} : { kindId: decision.kindId }),
             captureTrace: (trace) => operationTraces.push(trace),
