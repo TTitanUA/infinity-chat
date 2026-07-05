@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { ArrowLeft, Bot, FileText, Save } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
-import { useCopilotPanelController } from './copilot/copilot-panel-controller';
+import { selectCopilotAppliedSeq, useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryDraftScreen.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
@@ -19,6 +19,10 @@ export function StoryDraftScreen({
   projectId,
 }: StoryDraftScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
+  // Ручное «Принять» draft.patch в панели соавтора: стрим-событий у ручного apply нет — экран
+  // узнаёт о применении через счётчик применённых предложений (тот же канал, что у вики и
+  // библиотеки) и перечитывает черновик ниже.
+  const appliedDraftPatchSeq = useCopilotPanelController(selectCopilotAppliedSeq('draft.patch'));
   const [draftMarkdown, setDraftMarkdown] = useState('');
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
@@ -83,11 +87,32 @@ export function StoryDraftScreen({
     };
   }, [projectId]);
 
+  // Общий перечит черновика с сервера для обоих путей применения draft.patch (trust-стрим и
+  // ручное «Принять»). Локальные несохранённые правки автора не затираем: заменяем поле только
+  // если оно совпадает с последним загруженным/сохранённым значением.
+  const reloadDraftPreservingEdits = useCallback((): void => {
+    void window.infinity.projects.get({ id: projectId }).then((loadedProject) => {
+      if (!loadedProject || loadedProject.type !== 'interactive-story') {
+        return;
+      }
+
+      const serverDraft = loadedProject.storySetup?.draftMarkdown ?? '';
+      const current = draftMarkdownRef.current;
+      const untouched = current === lastLoadedDraftRef.current || current.trim().length === 0;
+
+      setProject(loadedProject);
+
+      if (untouched) {
+        lastLoadedDraftRef.current = serverDraft;
+        setDraftMarkdown(serverDraft);
+      }
+    });
+  }, [projectId]);
+
   // Ф8: draft.patch в доверенном режиме применяется СЕРВЕРОМ прямо в ходе соавтора — экран узнаёт
   // об этом только из completed-события стрима. Перечитываем черновик, когда ход принёс
   // предложения; без этого симпл-путь показывает пустой редактор при уже применённом черновике
-  // (пойман live-гейтом Ф8). Локальные несохранённые правки автора при этом не затираем:
-  // заменяем поле только если оно совпадает с последним загруженным/сохранённым значением.
+  // (пойман live-гейтом Ф8).
   useEffect(() => {
     const unsubscribe = window.infinity.copilot.onStreamEvent((event) => {
       if (event.type !== 'completed' || event.projectId !== projectId) {
@@ -98,26 +123,21 @@ export function StoryDraftScreen({
         return;
       }
 
-      void window.infinity.projects.get({ id: projectId }).then((loadedProject) => {
-        if (!loadedProject || loadedProject.type !== 'interactive-story') {
-          return;
-        }
-
-        const serverDraft = loadedProject.storySetup?.draftMarkdown ?? '';
-        const current = draftMarkdownRef.current;
-        const untouched = current === lastLoadedDraftRef.current || current.trim().length === 0;
-
-        setProject(loadedProject);
-
-        if (untouched) {
-          lastLoadedDraftRef.current = serverDraft;
-          setDraftMarkdown(serverDraft);
-        }
-      });
+      reloadDraftPreservingEdits();
     });
 
     return unsubscribe;
-  }, [projectId]);
+  }, [projectId, reloadDraftPreservingEdits]);
+
+  // Ручное «Принять» карточки draft.patch (пойман UI-смоуком «Ярмарка в Полых Холмах»): apply
+  // проходит без стрим-событий, и без этой подписки редактор показывал пустой черновик до F5.
+  useEffect(() => {
+    if (appliedDraftPatchSeq === 0) {
+      return;
+    }
+
+    reloadDraftPreservingEdits();
+  }, [appliedDraftPatchSeq, reloadDraftPreservingEdits]);
 
   async function handleSaveDraft(): Promise<void> {
     setSaveStatus('saving');
