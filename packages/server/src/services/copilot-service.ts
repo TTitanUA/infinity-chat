@@ -38,6 +38,7 @@ import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-p
 import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
 import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
 import { runBeliefsExtractOperation } from '@main/story/copilot-operations/beliefs-extract';
+import { runRelationsExtractOperation } from '@main/story/copilot-operations/relations-extract';
 import { runParametersPatchOperation } from '@main/story/copilot-operations/parameters-patch';
 import { runScenePatchOperation } from '@main/story/copilot-operations/scene-patch';
 import { runProfileFieldCreateOperation } from '@main/story/copilot-operations/profile-field-create';
@@ -75,6 +76,7 @@ import {
   copilotProfileFieldCreatePayloadSchema,
   copilotProposalPayloadSchema,
   copilotProposalProvenanceSchema,
+  copilotRelationCreatePayloadSchema,
   copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
   isCopilotLibraryProjectSettings,
@@ -1104,6 +1106,10 @@ async function runCopilotOperation(
     return runBeliefsExtractOperation(ctx);
   }
 
+  if (operation === 'relations.extract') {
+    return runRelationsExtractOperation(ctx);
+  }
+
   if (operation === 'parameters.patch') {
     return runParametersPatchOperation(ctx);
   }
@@ -1294,6 +1300,10 @@ async function applyPendingProposal(
     return applyEntityCreateProposal(repositories, storyCodex, row.project_id, payload);
   }
 
+  if (row.kind === 'relation.create') {
+    return applyRelationCreateProposal(repositories, storyCodex, row.project_id, payload);
+  }
+
   if (row.kind === 'scene.propose') {
     return applySceneProposeProposal(repositories, storyScenes, row.project_id, payload);
   }
@@ -1481,6 +1491,40 @@ async function applyEntityCreateProposal(
   }
 
   return entity.id;
+}
+
+// relation.create (relations.extract, применяется ПОСЛЕ того, как обе сущности уже в кодексе):
+// fail-loud ДО записи — если хоть одна сторона недоступна/неактивна, предложение не применяется
+// вообще. Возвращает null: в отличие от entity.create/scene.propose это предложение не порождает
+// собственную сущность — appliedEntityId предложению ставить нечего.
+async function applyRelationCreateProposal(
+  repositories: Repositories,
+  storyCodex: StoryCodexService,
+  projectId: string,
+  rawPayload: unknown,
+): Promise<string | null> {
+  const relation = copilotRelationCreatePayloadSchema.parse(rawPayload);
+  const entities = await repositories.storyCodex.listEntities({ projectId, includeArchived: true });
+  const activeIds = new Set(
+    entities.filter((entity) => entity.status === 'active').map((entity) => entity.id),
+  );
+
+  if (!activeIds.has(relation.sourceEntityId)) {
+    throw new RangeError(`Сущность связи недоступна: ${relation.sourceEntityId}.`);
+  }
+
+  if (!activeIds.has(relation.targetEntityId)) {
+    throw new RangeError(`Сущность связи недоступна: ${relation.targetEntityId}.`);
+  }
+
+  await storyCodex.createRelation({
+    projectId,
+    sourceEntityId: relation.sourceEntityId,
+    targetEntityId: relation.targetEntityId,
+    relationType: relation.relationType,
+  });
+
+  return null;
 }
 
 // scene.propose: черновик сцены → session-сцена в фазе draft (confirmed: false — автор

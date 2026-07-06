@@ -32,6 +32,7 @@ const isoTimestampSchema = trimmedStringSchema.min(1);
 export const copilotProposalKindSchema = z.enum([
   'entity.patch',
   'entity.create',
+  'relation.create',
   'scene.propose',
   'draft.patch',
   'belief.author',
@@ -246,10 +247,26 @@ export const copilotAttributeTemplatePayloadSchema = z
 
 export type CopilotAttributeTemplatePayload = z.output<typeof copilotAttributeTemplatePayloadSchema>;
 
+// relation.create (двухступенчатое извлечение связей): связь между ДВУМЯ УЖЕ СУЩЕСТВУЮЩИМИ сущностями
+// кодекса. Обе стороны — резолвнутые id (операция relations.extract резолвит имена в id ДО предложения).
+// Apply — fail-loud (как entity.create): если любая сторона недоступна/архивна, предложение не применяется.
+export const copilotRelationCreatePayloadSchema = z
+  .object({
+    sourceEntityId: storyIdSchema,
+    targetEntityId: storyIdSchema,
+    relationType: z.string().trim().min(1).max(160),
+  })
+  .strict();
+
+export type CopilotRelationCreatePayload = z.output<typeof copilotRelationCreatePayloadSchema>;
+
 export const copilotProposalPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entity.patch'), payload: copilotEntityPatchPayloadSchema }).strict(),
   z
     .object({ kind: z.literal('entity.create'), payload: copilotEntityCreatePayloadSchema })
+    .strict(),
+  z
+    .object({ kind: z.literal('relation.create'), payload: copilotRelationCreatePayloadSchema })
     .strict(),
   z
     .object({ kind: z.literal('scene.propose'), payload: copilotSceneProposePayloadSchema })
@@ -297,6 +314,7 @@ export const copilotOperationKindSchema = z.enum([
   'draft.patch',
   'draft.extract',
   'beliefs.extract',
+  'relations.extract',
   'parameters.patch',
   'scene.patch',
   'profile-field.create',

@@ -10,6 +10,7 @@ import type {
   CopilotParametersPatchPayload,
   CopilotProfileFieldCreatePayload,
   CopilotProposalKind,
+  CopilotRelationCreatePayload,
   CopilotScenePatchPayload,
   CopilotSceneProposePayload,
 } from '@shared/story-copilot';
@@ -48,6 +49,7 @@ export type CopilotOperationContext = {
 export type CopilotOperationPayload =
   | CopilotEntityPatchPayload
   | CopilotEntityCreatePayload
+  | CopilotRelationCreatePayload
   | CopilotSceneProposePayload
   | CopilotDraftPatchPayload
   | CopilotBeliefAuthorPayload

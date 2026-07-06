@@ -7,6 +7,7 @@ import {
   copilotEntityPatchPayloadSchema,
   copilotParametersPatchPayloadSchema,
   copilotProfileFieldCreatePayloadSchema,
+  copilotRelationCreatePayloadSchema,
   copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
 } from '@shared/story-copilot';
@@ -123,6 +124,7 @@ export type CopilotProposalCardModel = {
 const proposalKindLabels: Record<CopilotProposalKind, string> = {
   'entity.create': 'Создание сущности',
   'entity.patch': 'Правка сущности',
+  'relation.create': 'Создание связи',
   'scene.propose': 'Черновик сцены',
   'draft.patch': 'Правка черновика',
   'belief.author': 'Убеждение персонажа',
@@ -214,6 +216,24 @@ export function describeCopilotProposal(
       kindLabel: `${kindLabel} · ${entityKindLabel}`,
       title,
       lines: [...attributeLines, ...visibilityLines, ...relationLines],
+    };
+  }
+
+  if (proposal.kind === 'relation.create') {
+    const parsed = copilotRelationCreatePayloadSchema.safeParse(proposal.payload);
+
+    if (!parsed.success) {
+      return { ...base, title: kindLabel, lines: [] };
+    }
+
+    const { data } = parsed;
+    const sourceLabel = entityLabelById.get(data.sourceEntityId) ?? data.sourceEntityId;
+    const targetLabel = entityLabelById.get(data.targetEntityId) ?? data.targetEntityId;
+
+    return {
+      ...base,
+      title: kindLabel,
+      lines: [`${sourceLabel} → ${data.relationType} → ${targetLabel}`],
     };
   }
 
