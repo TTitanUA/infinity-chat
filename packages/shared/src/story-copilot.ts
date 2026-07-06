@@ -408,7 +408,7 @@ function normalizeLegacyCopilotThreadScope(value: unknown): unknown {
 export const COPILOT_SURFACE_OPERATIONS: Record<CopilotSurface, readonly CopilotOperationKind[]> = {
   project: copilotOperationKindSchema.options,
   parameters: ['parameters.patch'],
-  draft: ['draft.patch', 'draft.extract'],
+  draft: ['draft.patch', 'draft.extract', 'beliefs.extract', 'relations.extract'],
   'world-wiki': ['entity.create', 'draft.extract', 'beliefs.extract', 'relations.extract', 'audit.fill'],
   entity: ['entity.patch', 'beliefs.extract', 'relations.extract', 'audit.fill', 'profile-field.create'],
   'profile-fields': ['profile-field.create', 'attribute-template.create'],
