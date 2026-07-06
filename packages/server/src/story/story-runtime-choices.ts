@@ -110,6 +110,26 @@ export async function generateStoryChoices(
   const adapter = input.adapterRegistry.get(provider.kind);
   const providerSettings = decodeJson<JsonValue>(provider.settings_json);
   const preparedSceneContext = validatePreparedStoryScene({ project, session });
+
+  // agencyMode=open → choicesPerTurn=0: вариантов не предлагаем вовсе и не тратим вызов модели.
+  // Пишем пустой набор (а не просто выходим), чтобы «Обновить варианты» убрало ранее сгенерированные
+  // варианты, если режим переключили после их создания. См. mapStoryParameterChoicesPerTurn в @shared/story-settings.
+  if (preparedSceneContext.projectSettings.choicesPerTurn <= 0) {
+    const clearedMetadata = readMessageMetadata(assistantMessage);
+    const clearedAssistant = await input.repositories.messages.updateMessage({
+      id: assistantMessage.id,
+      metadata: mergeStoryChoicesMetadata(clearedMetadata, {
+        sourceAssistantMessageId: assistantMessage.id,
+        stateSnapshotId: resolveChoiceStateSnapshotId(clearedMetadata),
+        generatedAt: nowIso(),
+        rawText: '',
+        choices: [],
+      }),
+    });
+
+    return { assistantMessage: clearedAssistant, choices: [] };
+  }
+
   const storyEntities = await loadProjectStoryEntities(input.repositories, project);
   const storyEntityRefs = mapStoryEntityRefs(storyEntities);
 

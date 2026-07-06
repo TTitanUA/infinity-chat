@@ -431,4 +431,48 @@ describe('story runtime service choices', () => {
       await fixture.cleanup();
     }
   });
+
+  it('offers no choices in open agency mode (choicesPerTurn=0) and clears any prior choices without calling the model', async () => {
+    const streamChat = vi.fn(async function* () {
+      yield { type: 'delta', delta: '{"choices":[]}' };
+      yield { type: 'completed', finishReason: 'stop' };
+    });
+    const completeChat = vi.fn(async () => ({
+      content: '{"choices":[]}',
+      finishReason: 'stop' as const,
+    }));
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      streamChat,
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend, { choicesPerTurn: 0 });
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const assistant = await appendLatestAssistantWithChoices(fixture, project);
+
+      const result = await fixture.backend.services.storyRuntime.generateChoices({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        assistantMessageId: assistant.id,
+      });
+
+      expect(result.choices).toEqual([]);
+      expect(completeChat).not.toHaveBeenCalled();
+      expect(streamChat).not.toHaveBeenCalled();
+
+      const storedMessages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const updatedAssistant = storedMessages.find((message) => message.id === assistant.id);
+
+      expect(readStoryChoicesMetadata(updatedAssistant!)).toMatchObject({ choices: [] });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

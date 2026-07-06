@@ -13,9 +13,7 @@ describe('story project runtime settings', () => {
       tone: 'Теплый реализм с тревожной подкладкой.',
       playerRole: 'Новый сосед.',
       narration: 'second-person',
-      responseMode: 'hybrid',
       choicesPerTurn: 3,
-      showChoicesByDefault: true,
       characterAgentsEnabled: true,
       memoryEnabled: true,
       filesEnabled: true,
@@ -43,14 +41,26 @@ describe('story project runtime settings', () => {
       premise: 'Максим и Алина едут в деревню к дедушке и бабушке.',
       playerRole: 'Текущая роль игрока задается подготовкой сцены.',
       narration: 'third-person',
-      responseMode: 'freeform',
       choicesPerTurn: 0,
-      showChoicesByDefault: false,
       memoryEnabled: true,
       filesEnabled: false,
     });
     expect(runtimeSettings.tone).toContain('Жанры: Драма.');
     expect(runtimeSettings.tone).toContain('Тон: Тревожный.');
+  });
+
+  it('maps agency mode to distinct choicesPerTurn (guided/hybrid/open)', () => {
+    const choicesFor = (agencyMode: 'guided' | 'hybrid' | 'open'): number =>
+      normalizeStoryProjectRuntimeSettings({
+        setupPhase: 'drafting',
+        templateId: 'slice-of-life',
+        draftMarkdown: 'x',
+        parameters: { agencyMode },
+      }).choicesPerTurn;
+
+    expect(choicesFor('guided')).toBe(4);
+    expect(choicesFor('hybrid')).toBe(3);
+    expect(choicesFor('open')).toBe(0);
   });
 });
 

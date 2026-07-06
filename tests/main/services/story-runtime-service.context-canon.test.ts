@@ -79,9 +79,7 @@ describe('story runtime service context and canon', () => {
       expect(systemText).toContain('DISTINCTIVE_TONE');
       expect(systemText).toContain('DISTINCTIVE_PLAYER_ROLE');
       expect(systemText).toContain('second-person');
-      expect(systemText).toContain('hybrid');
       expect(systemText).toContain('choicesPerTurn: 3');
-      expect(systemText).toContain('showChoicesByDefault: true');
       expect(systemText).toContain('DISTINCTIVE_STAT Curious');
       expect(systemText).toContain('DISTINCTIVE_LOCATION');
       expect(systemText).toContain(`participants: Анна (${anna.ref_slug})`);

@@ -83,7 +83,7 @@ export async function createBackendFixture(providerAdapters?: ProviderAdapterReg
 
 export async function createMockStoryProject(
   backend: Awaited<ReturnType<typeof createMainBackend>>,
-  settingsOverrides: { readonly memoryEnabled?: boolean } = {},
+  settingsOverrides: { readonly memoryEnabled?: boolean; readonly choicesPerTurn?: number } = {},
 ) {
   const provider = await backend.repositories.providers.createProvider({
     kind: 'mock',
@@ -101,9 +101,7 @@ export async function createMockStoryProject(
     tone: 'DISTINCTIVE_TONE теплый реализм с легкой тревогой.',
     playerRole: 'DISTINCTIVE_PLAYER_ROLE новый сосед и наблюдатель.',
     narration: 'second-person',
-    responseMode: 'hybrid',
-    choicesPerTurn: 3,
-    showChoicesByDefault: true,
+    choicesPerTurn: settingsOverrides.choicesPerTurn ?? 3,
     mechanics: {
       profile: 'custom',
       templateId: 'slice-of-life',

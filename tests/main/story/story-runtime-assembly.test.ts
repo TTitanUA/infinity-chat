@@ -132,9 +132,7 @@ function storyProjectSettings(): StoryProjectSettings {
     tone: 'PROJECT_TONE',
     playerRole: 'LEGACY_PLAYER_ROLE',
     narration: 'second-person',
-    responseMode: 'hybrid',
     choicesPerTurn: 3,
-    showChoicesByDefault: true,
     mechanics: {
       profile: 'light',
       templateId: 'slice-of-life',

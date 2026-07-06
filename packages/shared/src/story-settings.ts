@@ -25,7 +25,6 @@ export const storyGenreSchema = z.literal('slice-of-life');
 export const storyTemplateIdSchema = z.literal('slice-of-life');
 export const storyProjectSetupPhaseSchema = z.enum(['template-pending', 'drafting', 'configured']);
 export const storyNarrationSchema = z.enum(['first-person', 'second-person', 'third-person']);
-export const storyResponseModeSchema = z.enum(['choices', 'freeform', 'hybrid']);
 export const storyMechanicsProfileSchema = z.enum(['off', 'light', 'custom']);
 
 export const storyMechanicStatSchema = z
@@ -98,9 +97,7 @@ export const storyProjectSettingsSchema = z
     tone: z.string().trim().min(1).max(1000),
     playerRole: z.string().trim().min(1).max(1000),
     narration: storyNarrationSchema.default('second-person'),
-    responseMode: storyResponseModeSchema.default('hybrid'),
     choicesPerTurn: z.number().int().min(0).max(6).default(3),
-    showChoicesByDefault: z.boolean().default(true),
     mechanics: storyMechanicsSettingsSchema.default({
       profile: 'light',
       templateId: 'slice-of-life',
@@ -164,9 +161,7 @@ export function normalizeStoryProjectRuntimeSettings(value: unknown): StoryProje
     tone: createRuntimeTone(parameters),
     playerRole: scenePlayerRoleRuntimeFallback,
     narration: mapStoryParameterNarration(parameters.perspective),
-    responseMode: mapStoryParameterResponseMode(parameters.agencyMode),
-    choicesPerTurn: parameters.agencyMode === 'open' ? 0 : 3,
-    showChoicesByDefault: parameters.agencyMode !== 'open',
+    choicesPerTurn: mapStoryParameterChoicesPerTurn(parameters.agencyMode),
     mechanics: storyMechanicsSettingsSchema.parse({}),
     characterAgentsEnabled: false,
     memoryEnabled: draftSettings.memoryEnabled,
@@ -204,18 +199,19 @@ function mapStoryParameterNarration(
   return 'third-person';
 }
 
-function mapStoryParameterResponseMode(
+function mapStoryParameterChoicesPerTurn(
   agencyMode: StoryParameters['agencyMode'],
-): StoryProjectSettings['responseMode'] {
+): StoryProjectSettings['choicesPerTurn'] {
+  // guided «держит маршрут» — больше опор; hybrid — базовый; open «игрок ведёт сам» — без вариантов.
   if (agencyMode === 'guided') {
-    return 'choices';
+    return 4;
   }
 
   if (agencyMode === 'open') {
-    return 'freeform';
+    return 0;
   }
 
-  return 'hybrid';
+  return 3;
 }
 
 function limitProjectSettingText(value: string, maxLength: number): string {

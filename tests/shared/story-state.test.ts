@@ -1889,9 +1889,7 @@ function storyProjectSettings(): StoryProjectSettings {
     tone: 'Warm and observant.',
     playerRole: 'The protagonist.',
     narration: 'second-person',
-    responseMode: 'hybrid',
     choicesPerTurn: 3,
-    showChoicesByDefault: true,
     mechanics: {
       profile: 'light',
       templateId: 'slice-of-life',

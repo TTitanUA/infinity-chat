@@ -131,9 +131,7 @@ function promptFixture(): Parameters<typeof buildStoryNarratorSystemPrompt>[0] {
     tone: 'PROJECT_TONE_MARKER',
     playerRole: 'LEGACY_PLAYER_ROLE',
     narration: 'second-person',
-    responseMode: 'hybrid',
     choicesPerTurn: 3,
-    showChoicesByDefault: true,
     mechanics: {
       profile: 'slice-of-life',
       stats: [
