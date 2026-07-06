@@ -409,7 +409,7 @@ export const COPILOT_SURFACE_OPERATIONS: Record<CopilotSurface, readonly Copilot
   project: copilotOperationKindSchema.options,
   parameters: ['parameters.patch'],
   draft: ['draft.patch', 'draft.extract'],
-  'world-wiki': ['entity.create', 'relations.extract', 'beliefs.extract'],
+  'world-wiki': ['entity.create', 'draft.extract', 'beliefs.extract', 'relations.extract', 'audit.fill'],
   entity: ['entity.patch', 'beliefs.extract', 'relations.extract', 'audit.fill', 'profile-field.create'],
   'profile-fields': ['profile-field.create', 'attribute-template.create'],
   scene: ['scene.patch'],

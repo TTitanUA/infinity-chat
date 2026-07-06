@@ -994,6 +994,16 @@ describe('resolveAllowedCopilotOperations — гейтинг операций п
     expect(resolveAllowedCopilotOperations({ surface: 'parameters' })).toEqual(['parameters.patch']);
   });
 
+  it('world-wiki (кодекс) → включает draft.extract и остальные операции наполнения кодекса', () => {
+    const allowed = resolveAllowedCopilotOperations({ surface: 'world-wiki' });
+
+    // Пустая страница мира зовёт «извлеки из черновика» → draft.extract обязан быть доступен здесь.
+    expect(allowed).toContain('draft.extract');
+    expect(allowed).toContain('entity.create');
+    expect(allowed).toContain('beliefs.extract');
+    expect(allowed).toContain('relations.extract');
+  });
+
   it('entity-карточка → правки/убеждения/связи/аудит/поле, без entity.create и parameters.patch', () => {
     const allowed = resolveAllowedCopilotOperations({ surface: 'entity' });
 
