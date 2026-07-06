@@ -27,7 +27,7 @@ import {
  * Операция «настроить параметры истории» (Ф7b): единственная JSON-стадия, унаследованная ПО СУТИ от
  * клиентского ассистента параметров (снесённый story-parameters-assistant-drawer-model.ts
  * buildParametersAssistantPrompt / story-parameters-assistant-tools.ts) — та же роль (жанры, тон,
- * темп, камера, свобода игрока, возрастная рамка, жанровая динамика), но как серверный исполнитель
+ * темп, камера, свобода игрока, возрастная рамка), но как серверный исполнитель
  * операции соавтора, а не отдельный чат-дровер.
  *
  * Урок Ф7a (fixCopilotJsonSemicolons): локальная модель иногда путает разделитель пар объекта на
@@ -39,17 +39,6 @@ const COPILOT_PARAMETERS_PATCH_RETRY_HINT =
 const COPILOT_PARAMETERS_PATCH_DRAFT_LIMIT = 24_000;
 const COPILOT_PARAMETERS_PATCH_SUMMARY_INSTRUCTION_MAX = 200;
 
-const genreDynamicsPatchSchema = z
-  .object({
-    baseline: z.string().max(2000).optional(),
-    latentLayer: z.string().max(2000).optional(),
-    escalationTriggers: z.string().max(2000).optional(),
-    deescalationTriggers: z.string().max(2000).optional(),
-    upperBound: z.string().max(2000).optional(),
-    narratorRule: z.string().max(2000).optional(),
-  })
-  .strict();
-
 // Локальная Zod-схема выхода стадии — форма патча параметров, которую предлагает модель ДО
 // финального parse через copilotParametersPatchPayloadSchema (summary модель тоже возвращает, но
 // финальный summary формируется отдельно из instruction — см. описание ниже, как у draft-patch.ts).
@@ -57,7 +46,6 @@ const copilotParametersPatchDraftSchema = z
   .object({
     agencyMode: storyParameterAgencyModeSchema.optional(),
     detailLevel: storyParameterDetailLevelSchema.optional(),
-    genreDynamics: genreDynamicsPatchSchema.optional(),
     genres: z.array(z.string()).max(8).optional(),
     notes: z.string().max(5000).optional(),
     pace: z.string().optional(),
@@ -126,7 +114,7 @@ function buildParametersPatchSystemPrompt(): string {
   return [
     'Ты исполнитель операции «настроить параметры истории» интерактивной истории.',
     'Верни строго один JSON-объект без markdown и пояснений — частичный патч параметров.',
-    'Пример: {"genres":["Драма"],"toneTags":["Тревожный"],"pace":"Медленный","perspective":"third-person-limited","detailLevel":"balanced","agencyMode":"hybrid","rating":"teen","genreDynamics":{"narratorRule":"..."},"notes":"..."}',
+    'Пример: {"genres":["Драма"],"toneTags":["Тревожный"],"pace":"Медленный","perspective":"third-person-limited","detailLevel":"balanced","agencyMode":"hybrid","rating":"teen","notes":"..."}',
     'Меняй только то, что просит инструкция или явно вытекает из найденного контекста/черновика — не изобретай лишнего. Не заполняй поле, если нет оснований для уверенного значения.',
     `Допустимые genres: ${storyParameterGenreValues.join(', ')}.`,
     `Допустимые toneTags: ${storyParameterToneValues.join(', ')}.`,
@@ -135,7 +123,6 @@ function buildParametersPatchSystemPrompt(): string {
     `Допустимые detailLevel: ${storyParameterDetailLevelSchema.options.join(', ')}.`,
     `Допустимые agencyMode: ${storyParameterAgencyModeSchema.options.join(', ')}.`,
     `Допустимые rating: ${storyParameterRatingSchema.options.join(', ')}.`,
-    'genreDynamics — жанровая динамика; правь ТОЛЬКО те подполя (baseline, latentLayer, escalationTriggers, deescalationTriggers, upperBound, narratorRule), которые просит инструкция — это частичный патч, не переписывай всё целиком.',
     'genres и toneTags — если меняешь, верни ПОЛНЫЙ желаемый список (замена, а не добавление одного элемента).',
     'Если инструкция не даёт оснований что-либо менять — верни пустой JSON-объект {} без выдумывания правок.',
   ].join('\n');
@@ -238,7 +225,6 @@ function sanitizeCopilotParametersPatchDraft(raw: unknown): unknown {
   const detailLevel = sanitizeEnumValue(raw.detailLevel, storyParameterDetailLevelSchema.options);
   const agencyMode = sanitizeEnumValue(raw.agencyMode, storyParameterAgencyModeSchema.options);
   const rating = sanitizeEnumValue(raw.rating, storyParameterRatingSchema.options);
-  const genreDynamics = isRecord(raw.genreDynamics) ? raw.genreDynamics : undefined;
   const notes = typeof raw.notes === 'string' ? raw.notes : undefined;
 
   return {
@@ -249,7 +235,6 @@ function sanitizeCopilotParametersPatchDraft(raw: unknown): unknown {
     ...(detailLevel === undefined ? {} : { detailLevel }),
     ...(agencyMode === undefined ? {} : { agencyMode }),
     ...(rating === undefined ? {} : { rating }),
-    ...(genreDynamics === undefined ? {} : { genreDynamics }),
     ...(notes === undefined ? {} : { notes }),
   };
 }

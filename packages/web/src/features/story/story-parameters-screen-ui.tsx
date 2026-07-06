@@ -14,7 +14,6 @@ import { Button, IconButton, StatusChip } from '@shared/ui';
 import {
   agencyModeOptions,
   detailLevelOptions,
-  genreDynamicFields,
   groupOptionsByCategory,
   perspectiveOptions,
   ratingOptions,
@@ -44,10 +43,6 @@ type StoryParametersScreenContentProps = {
   readonly availableToneOptions: readonly ParameterOption<StoryParameters['toneTags'][number]>[];
   readonly catalogVisible: boolean;
   readonly onCatalogToggle: () => void;
-  readonly onGenreDynamicsChange: (
-    key: keyof StoryParameters['genreDynamics'],
-    value: string,
-  ) => void;
   readonly onGenreToggle: (genre: StoryParameters['genres'][number]) => void;
   readonly onParametersChange: (patch: Partial<StoryParameters>) => void;
   readonly onPresetApply: (presetId: string) => void;
@@ -132,7 +127,6 @@ export function StoryParametersScreenContent({
   availableToneOptions,
   catalogVisible,
   onCatalogToggle,
-  onGenreDynamicsChange,
   onGenreToggle,
   onParametersChange,
   onPresetApply,
@@ -234,25 +228,6 @@ export function StoryParametersScreenContent({
               />
             )}
           </GroupedChoiceGrid>
-        </ParameterBlock>
-
-        <ParameterBlock
-          description="Интерактивная рамка: откуда история стартует, когда темнеет и когда возвращается обратно."
-          title="Жанровая динамика"
-        >
-          <div className={styles.dynamicsGrid}>
-            {genreDynamicFields.map((field) => (
-              <label className={styles.dynamicField} key={field.key}>
-                <span>{field.label}</span>
-                <small>{field.hint}</small>
-                <textarea
-                  aria-label={field.label}
-                  onChange={(event) => onGenreDynamicsChange(field.key, event.target.value)}
-                  value={parameters.genreDynamics[field.key]}
-                />
-              </label>
-            ))}
-          </div>
         </ParameterBlock>
 
         <ParameterBlock description="Ритм сцен, детализации и последствий." title="Подача">

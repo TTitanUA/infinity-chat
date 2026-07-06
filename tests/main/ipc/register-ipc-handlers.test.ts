@@ -7,10 +7,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { BackendServices } from '@main/services';
 import { createMemoryService } from '@main/services/memory-service';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import {
-  defaultStoryParameterGenreDynamics,
-  defaultStoryScenePlayerRole,
-} from '@shared/story-settings';
+import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 
 type CreateChatMock = ReturnType<
   typeof vi.fn<
@@ -1170,22 +1167,13 @@ describe('registerIpcHandlers', () => {
     } satisfies IpcRequest<'projects:updateStoryParameters'>;
     const envelope = await mock.handlers.get('projects:updateStoryParameters')?.({}, payload);
 
-    expect(services.projects.updateStoryParameters).toHaveBeenCalledWith({
-      ...payload,
-      parameters: {
-        ...payload.parameters,
-        genreDynamics: defaultStoryParameterGenreDynamics,
-      },
-    });
+    expect(services.projects.updateStoryParameters).toHaveBeenCalledWith(payload);
     expect(envelope).toEqual({
       ok: true,
       data: expect.objectContaining({
         id: 'story-project-1',
         storySetup: expect.objectContaining({
-          parameters: {
-            ...payload.parameters,
-            genreDynamics: defaultStoryParameterGenreDynamics,
-          },
+          parameters: payload.parameters,
         }),
       }),
     });

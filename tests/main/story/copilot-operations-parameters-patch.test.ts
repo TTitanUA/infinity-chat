@@ -138,18 +138,6 @@ describe('runParametersPatchOperation', () => {
     expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(3);
   });
 
-  it('merges a partial genreDynamics patch instead of replacing the whole block', async () => {
-    const adapter = adapterReturning(
-      JSON.stringify({ genreDynamics: { narratorRule: 'Не нагнетать хоррор без триггера.' } }),
-    );
-
-    const result = await runParametersPatchOperation(createContext({ adapter }));
-
-    expect(result.payload).toMatchObject({
-      patch: { genreDynamics: { narratorRule: 'Не нагнетать хоррор без триггера.' } },
-    });
-  });
-
   it('includes a truncated instruction in the summary payload', async () => {
     const adapter = adapterReturning(JSON.stringify({ pace: 'Медленный' }));
     const longInstruction = 'Замедли темп '.repeat(30);

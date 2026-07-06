@@ -19,12 +19,6 @@ export type ParameterOption<T extends string> = {
   readonly nsfw?: boolean;
 };
 
-export type GenreDynamicField = {
-  readonly hint: string;
-  readonly key: keyof StoryParameters['genreDynamics'];
-  readonly label: string;
-};
-
 export type StoryParametersSummaryRow = {
   readonly label: string;
   readonly value: string;
@@ -59,39 +53,6 @@ export const ratingOptions = [
   { id: 'mature', label: 'Взрослый', hint: 'тяжелее темы и последствия' },
 ] satisfies readonly ParameterOption<StoryParameters['rating']>[];
 
-export const genreDynamicFields = [
-  {
-    key: 'baseline',
-    label: 'Базовый режим',
-    hint: 'Тон и жанровая оптика, в которой история стартует и держится по умолчанию.',
-  },
-  {
-    key: 'latentLayer',
-    label: 'Скрытый жанровый слой',
-    hint: 'Что может проявиться позже, но не должно доминировать в спокойных сценах.',
-  },
-  {
-    key: 'escalationTriggers',
-    label: 'Пороги эскалации',
-    hint: 'Решения и события, после которых история имеет право темнеть или менять жанровый вес.',
-  },
-  {
-    key: 'deescalationTriggers',
-    label: 'Пути деэскалации',
-    hint: 'Выборы и события, которые возвращают историю к базовому режиму или смягчают угрозу.',
-  },
-  {
-    key: 'upperBound',
-    label: 'Верхняя граница',
-    hint: 'Насколько далеко история может зайти, если игрок ведёт её в тяжёлую сторону.',
-  },
-  {
-    key: 'narratorRule',
-    label: 'Правило рассказчика',
-    hint: 'Запреты и условия для прозы, чтобы модель не нагнетала тон без опоры на состояние сцены.',
-  },
-] satisfies readonly GenreDynamicField[];
-
 export function createStoryParametersSummaryRows(
   parameters: StoryParameters,
 ): readonly StoryParametersSummaryRow[] {
@@ -124,10 +85,6 @@ export function createStoryParametersSummaryRows(
       label: 'Возрастная рамка',
       value: findOptionLabel(ratingOptions, parameters.rating),
     },
-    {
-      label: 'Динамика жанра',
-      value: formatGenreDynamicsSummary(parameters.genreDynamics),
-    },
   ];
 }
 
@@ -143,23 +100,6 @@ export function findOptionLabel<T extends string>(
   selectedId: T,
 ): string {
   return options.find((option) => option.id === selectedId)?.label ?? selectedId;
-}
-
-export function formatGenreDynamicsSummary(
-  genreDynamics: StoryParameters['genreDynamics'],
-): string {
-  const baseline = genreDynamics.baseline.trim();
-  const latentLayer = genreDynamics.latentLayer.trim();
-
-  if (baseline.length === 0) {
-    return latentLayer || 'Не задана';
-  }
-
-  if (latentLayer.length === 0) {
-    return baseline;
-  }
-
-  return `${baseline} / ${latentLayer}`;
 }
 
 export function filterOptionsForProject<T extends string>(
@@ -242,27 +182,12 @@ function parametersMatchPreset(parameters: StoryParameters, preset: StoryParamet
     parameters.detailLevel === presetParameters.detailLevel &&
     parameters.agencyMode === presetParameters.agencyMode &&
     parameters.rating === presetParameters.rating &&
-    parameters.notes === presetParameters.notes &&
-    sameGenreDynamics(parameters.genreDynamics, presetParameters.genreDynamics)
+    parameters.notes === presetParameters.notes
   );
 }
 
 function sameStringList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && right.every((value) => left.includes(value));
-}
-
-function sameGenreDynamics(
-  left: StoryParameters['genreDynamics'],
-  right: StoryParameters['genreDynamics'],
-): boolean {
-  return (
-    left.baseline === right.baseline &&
-    left.latentLayer === right.latentLayer &&
-    left.escalationTriggers === right.escalationTriggers &&
-    left.deescalationTriggers === right.deescalationTriggers &&
-    left.upperBound === right.upperBound &&
-    left.narratorRule === right.narratorRule
-  );
 }
 
 function createVocabularyOptions<T extends string>(

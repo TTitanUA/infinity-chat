@@ -295,19 +295,9 @@ export function describeCopilotProposal(
     }
 
     const { data } = parsed;
-    const { genreDynamics, ...scalarPatch } = data.patch;
-    const lines = [
-      ...Object.entries(scalarPatch).map(([key, value]) =>
-        Array.isArray(value) ? `${key}: ${value.join(', ')}` : `${key}: ${value}`,
-      ),
-      ...(genreDynamics === undefined
-        ? []
-        : [
-            `genreDynamics: ${Object.entries(genreDynamics)
-              .map(([key, value]) => `${key} = ${value}`)
-              .join('; ')}`,
-          ]),
-    ];
+    const lines = Object.entries(data.patch).map(([key, value]) =>
+      Array.isArray(value) ? `${key}: ${value.join(', ')}` : `${key}: ${value}`,
+    );
 
     return { ...base, title: 'Параметры', lines };
   }

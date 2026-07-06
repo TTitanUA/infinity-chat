@@ -3387,13 +3387,9 @@ describe('ProjectScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Показать весь каталог/u }));
     expect(await screen.findByRole('button', { name: /Драма/u })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Эротика/u })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Жанровая динамика' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Драма/u }));
     fireEvent.click(screen.getByRole('button', { name: /Медленный/u }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Правило рассказчика' }), {
-      target: { value: 'Не нагнетать хоррор без сюжетного триггера.' },
-    });
     fireEvent.change(screen.getByRole('textbox', { name: 'Заметки к параметрам истории' }), {
       target: { value: 'Не давить хоррором, держать семейный конфликт.' },
     });
@@ -3403,9 +3399,6 @@ describe('ProjectScreen', () => {
       expect(projectsUpdateStoryParameters).toHaveBeenCalledWith({
         projectId: 'project-1',
         parameters: expect.objectContaining({
-          genreDynamics: expect.objectContaining({
-            narratorRule: 'Не нагнетать хоррор без сюжетного триггера.',
-          }),
           genres: ['Слайс-оф-лайф', 'Драма'],
           notes: 'Не давить хоррором, держать семейный конфликт.',
           pace: 'Медленный',

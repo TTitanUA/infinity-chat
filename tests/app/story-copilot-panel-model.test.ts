@@ -384,7 +384,7 @@ describe('describeCopilotProposal', () => {
     expect(card.lines).toEqual(['Место: Таверна «Полынь»', 'Участники: Мастер Корвин, Дорн']);
   });
 
-  it('parameters.patch — заголовок «Параметры», строки ключ: значение, genreDynamics одной строкой', () => {
+  it('parameters.patch — заголовок «Параметры», строки ключ: значение', () => {
     const card = describeCopilotProposal(
       proposal({
         kind: 'parameters.patch',
@@ -392,7 +392,6 @@ describe('describeCopilotProposal', () => {
           patch: {
             pace: 'Быстрый',
             toneTags: ['Тревожный'],
-            genreDynamics: { narratorRule: 'Не нагнетать без триггера.' },
           },
           summary: 'Настройка параметров: ускорить темп.',
         },
@@ -402,11 +401,7 @@ describe('describeCopilotProposal', () => {
 
     expect(card.kindLabel).toBe('Параметры истории');
     expect(card.title).toBe('Параметры');
-    expect(card.lines).toEqual([
-      'pace: Быстрый',
-      'toneTags: Тревожный',
-      'genreDynamics: narratorRule = Не нагнетать без триггера.',
-    ]);
+    expect(card.lines).toEqual(['pace: Быстрый', 'toneTags: Тревожный']);
   });
 
   it('scene.patch — заголовок из title (или резолв по entityLabelById), строка изменённых полей', () => {

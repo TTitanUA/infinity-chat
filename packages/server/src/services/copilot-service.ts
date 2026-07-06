@@ -1615,8 +1615,7 @@ async function applyBeliefAuthorProposal(
 // projects:updateStoryParameters — но тот канал ЗАМЕНЯЕТ parameters ЦЕЛИКОМ (полная перезапись
 // story.parameters, не мерж), поэтому мерж патча с ТЕКУЩИМИ параметрами проекта делаем здесь, ДО
 // вызова сервисного метода: скалярные поля — замена, genres/toneTags — замена массивом целиком
-// (та же семантика патча, что у клиентского снесённого applyStoryParametersPatch), genreDynamics —
-// мерж по-ключево (частичный патч дополняет, а не переписывает весь блок динамики).
+// (та же семантика патча, что у клиентского снесённого applyStoryParametersPatch).
 async function applyParametersPatchProposal(
   repositories: Repositories,
   projects: ProjectsService,
@@ -1635,9 +1634,6 @@ async function applyParametersPatchProposal(
   const mergedParameters = normalizeStoryParameters({
     ...currentParameters,
     ...patch,
-    ...(patch.genreDynamics === undefined
-      ? {}
-      : { genreDynamics: { ...currentParameters.genreDynamics, ...patch.genreDynamics } }),
     ...(patch.genres === undefined ? {} : { genres: [...patch.genres] }),
     ...(patch.toneTags === undefined ? {} : { toneTags: [...patch.toneTags] }),
   });

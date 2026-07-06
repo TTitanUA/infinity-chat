@@ -188,7 +188,6 @@ function createRuntimeTone(parameters: StoryParameters): string {
       `Темп: ${parameters.pace}.`,
       `Детальность: ${parameters.detailLevel}.`,
       `Рейтинг: ${parameters.rating}.`,
-      `Правило жанра: ${parameters.genreDynamics.narratorRule}`,
       parameters.notes.length > 0 ? `Заметки: ${parameters.notes}` : '',
     ].join(' '),
     1000,

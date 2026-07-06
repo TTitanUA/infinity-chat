@@ -169,18 +169,6 @@ export function StoryParametersScreen({
     setSaveStatus('idle');
   }
 
-  function updateGenreDynamics(key: keyof StoryParameters['genreDynamics'], value: string): void {
-    setParameters((current) => ({
-      ...current,
-      genreDynamics: {
-        ...current.genreDynamics,
-        [key]: value,
-      },
-    }));
-    setSaveErrorMessage('');
-    setSaveStatus('idle');
-  }
-
   function toggleGenre(genre: StoryParameters['genres'][number]): void {
     setParameters((current) => {
       const selected = current.genres.includes(genre);
@@ -253,7 +241,6 @@ export function StoryParametersScreen({
         availableToneOptions={availableToneOptions}
         catalogVisible={catalogVisible}
         onCatalogToggle={() => setCatalogVisible((current) => !current)}
-        onGenreDynamicsChange={updateGenreDynamics}
         onGenreToggle={toggleGenre}
         onParametersChange={updateParameters}
         onPresetApply={handlePresetApply}

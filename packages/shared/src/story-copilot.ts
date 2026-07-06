@@ -138,24 +138,8 @@ export const copilotBeliefAuthorPayloadSchema = z
 
 export type CopilotBeliefAuthorPayload = z.output<typeof copilotBeliefAuthorPayloadSchema>;
 
-// Ф7b: частичный патч жанровой динамики — НЕ storyParameterGenreDynamicsSchema.partial(): та схема
-// объявляет .default(...) на каждом поле, а .partial() не отменяет default (Zod заполняет
-// отсутствующие ключи дефолтами при parse, а не оставляет их undefined) — это превратило бы патч из
-// одного поля в полный объект со всеми полями и стёрло бы «мержится по-ключево» из семантики патча.
-// Поэтому поля здесь — обычные .optional() строки без default.
-const copilotParametersPatchGenreDynamicsSchema = z
-  .object({
-    baseline: trimmedStringSchema.max(2000).optional(),
-    latentLayer: trimmedStringSchema.max(2000).optional(),
-    escalationTriggers: trimmedStringSchema.max(2000).optional(),
-    deescalationTriggers: trimmedStringSchema.max(2000).optional(),
-    upperBound: trimmedStringSchema.max(2000).optional(),
-    narratorRule: trimmedStringSchema.max(2000).optional(),
-  })
-  .strict();
-
 // Ф7b: частичная правка параметров истории (жанры/тон/темп/перспектива/детальность/агентность/
-// рейтинг/жанровая динамика/заметки) — та же форма патча, что клиентский
+// рейтинг/заметки) — та же форма патча, что клиентский
 // story-parameters-assistant-tools.ts StoryParametersPatch (снесён вместе с drawer'ом), перенесённая
 // на сервер как операция-исполнитель. Все поля опциональны: и диспетчер, и модель предлагают только
 // то, что реально просит автор — остальные параметры аппликатор оставляет как есть (см.
@@ -167,7 +151,6 @@ export const copilotParametersPatchPayloadSchema = z
       .object({
         agencyMode: storyParameterAgencyModeSchema.optional(),
         detailLevel: storyParameterDetailLevelSchema.optional(),
-        genreDynamics: copilotParametersPatchGenreDynamicsSchema.optional(),
         genres: z.array(storyParameterGenreSchema).min(1).max(8).optional(),
         notes: trimmedStringSchema.max(5000).optional(),
         pace: storyParameterPaceSchema.optional(),

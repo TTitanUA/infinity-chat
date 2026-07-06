@@ -65,7 +65,6 @@ describe('story parameters screen UI', () => {
 
   it('renders loaded content and emits parameter and submit callbacks', () => {
     const onCatalogToggle = vi.fn();
-    const onGenreDynamicsChange = vi.fn();
     const onGenreToggle = vi.fn();
     const onParametersChange = vi.fn();
     const onPresetApply = vi.fn();
@@ -83,7 +82,6 @@ describe('story parameters screen UI', () => {
         availableToneOptions={filterOptionsForProject(toneOptions, true)}
         catalogVisible
         onCatalogToggle={onCatalogToggle}
-        onGenreDynamicsChange={onGenreDynamicsChange}
         onGenreToggle={onGenreToggle}
         onParametersChange={onParametersChange}
         onPresetApply={onPresetApply}
@@ -105,9 +103,6 @@ describe('story parameters screen UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /Сюжет вокруг расследования/ }));
     fireEvent.click(screen.getByRole('button', { name: /Мрачный/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Быстрый/ }));
-    fireEvent.change(screen.getByLabelText('Базовый режим'), {
-      target: { value: 'уютная бытовая драма с тайнами' },
-    });
     fireEvent.change(screen.getByLabelText('Заметки к параметрам истории'), {
       target: { value: 'Сохранять камерный масштаб.' },
     });
@@ -118,10 +113,6 @@ describe('story parameters screen UI', () => {
     expect(onGenreToggle).toHaveBeenCalledWith('Детектив');
     expect(onToneToggle).toHaveBeenCalledWith('Мрачный');
     expect(onParametersChange).toHaveBeenCalledWith({ pace: 'Быстрый' });
-    expect(onGenreDynamicsChange).toHaveBeenCalledWith(
-      'baseline',
-      'уютная бытовая драма с тайнами',
-    );
     expect(onParametersChange).toHaveBeenCalledWith({
       notes: 'Сохранять камерный масштаб.',
     });
@@ -139,7 +130,6 @@ describe('story parameters screen UI', () => {
         availableToneOptions={filterOptionsForProject(toneOptions, true)}
         catalogVisible={false}
         onCatalogToggle={vi.fn()}
-        onGenreDynamicsChange={vi.fn()}
         onGenreToggle={vi.fn()}
         onParametersChange={vi.fn()}
         onPresetApply={vi.fn()}
@@ -158,7 +148,6 @@ describe('story parameters screen UI', () => {
     expect(
       screen.queryByRole('button', { name: /Сюжет вокруг расследования/ }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Базовый режим')).not.toBeInTheDocument();
     expect(
       screen.getByRole('complementary', { name: 'Сводка параметров истории' }),
     ).toBeInTheDocument();
@@ -186,11 +175,6 @@ function storyParameters(): StoryParameters {
     ...defaults,
     agencyMode: 'hybrid',
     detailLevel: 'balanced',
-    genreDynamics: {
-      ...defaults.genreDynamics,
-      baseline: 'уютная бытовая драма',
-      latentLayer: 'тайна пансионата',
-    },
     genres: ['Фэнтези', 'Драма'],
     notes: 'Не перегонять историю в экшен.',
     pace: 'Размеренный',

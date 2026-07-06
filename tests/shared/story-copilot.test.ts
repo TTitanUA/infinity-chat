@@ -623,12 +623,11 @@ describe('copilotParametersPatchPayloadSchema (Ф7b)', () => {
     expect(result.success).toBe(true);
   });
 
-  it('accepts a full patch with genres, toneTags and a partial genreDynamics', () => {
+  it('accepts a full patch with genres and toneTags', () => {
     const result = copilotParametersPatchPayloadSchema.safeParse({
       patch: {
         agencyMode: 'open',
         detailLevel: 'dense',
-        genreDynamics: { narratorRule: 'Не нагнетать хоррор без триггера.' },
         genres: ['Триллер', 'Драма'],
         notes: 'Держать тревожный подтекст.',
         pace: 'Быстрый',

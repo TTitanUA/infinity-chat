@@ -37,9 +37,6 @@ describe('story parameters settings contracts', () => {
       normalizeStoryParameters({
         agencyMode: 'open',
         detailLevel: 'dense',
-        genreDynamics: {
-          baseline: ' бытовая драма ',
-        },
         genres: ['slice-of-life', 'romance', 'slice-of-life'],
         notes: ' держать тон ',
         pace: 'dynamic',
@@ -55,6 +52,51 @@ describe('story parameters settings contracts', () => {
       pace: 'Быстрый',
       perspective: 'first-person',
       rating: 'mature',
+      toneTags: ['Тёплый', 'Уютный'],
+    });
+  });
+
+  it('drops a vestigial genreDynamics block from old stored parameters without failing to parse', () => {
+    const legacyStoredParameters = {
+      agencyMode: 'hybrid',
+      detailLevel: 'balanced',
+      genreDynamics: {
+        baseline: 'Повседневная интерактивная проза с человеческим конфликтом и выбранным тоном.',
+        latentLayer: 'Скрытый жанровый слой может проявляться, но не доминирует без причины.',
+        escalationTriggers:
+          'эскалация конфликта; опасный выбор игрока; нарушение запрета; сознательное движение к тайне',
+        deescalationTriggers:
+          'примирение; честный разговор; отказ от мести; забота и восстановление доверия',
+        upperBound:
+          'Жанр может темнеть до заявленной верхней границы только по последствиям решений.',
+        narratorRule:
+          'Не нагнетать скрытый жанр без сюжетного триггера в текущей сцене; спокойные сцены держать в базовом тоне.',
+      },
+      genres: ['Слайс-оф-лайф'],
+      notes: '',
+      pace: 'Размеренный',
+      perspective: 'third-person-limited',
+      rating: 'teen',
+      toneTags: ['Тёплый', 'Уютный'],
+    };
+
+    const parsed = storyParametersInputSchema.safeParse(legacyStoredParameters);
+
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).not.toHaveProperty('genreDynamics');
+    }
+
+    const normalized = normalizeStoryParameters(legacyStoredParameters);
+
+    expect(normalized).not.toHaveProperty('genreDynamics');
+    expect(normalized).toMatchObject({
+      agencyMode: 'hybrid',
+      detailLevel: 'balanced',
+      genres: ['Слайс-оф-лайф'],
+      pace: 'Размеренный',
+      perspective: 'third-person-limited',
+      rating: 'teen',
       toneTags: ['Тёплый', 'Уютный'],
     });
   });

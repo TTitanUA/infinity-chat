@@ -8,7 +8,6 @@ import {
   createStoryParametersSummaryRows,
   filterOptionsForProject,
   findMatchingPresetId,
-  formatGenreDynamicsSummary,
   genreOptions,
   getStoryParametersErrorMessage,
   groupOptionsByCategory,
@@ -52,11 +51,6 @@ describe('story parameters screen model', () => {
       ...previous,
       agencyMode: 'open',
       detailLevel: 'dense',
-      genreDynamics: {
-        ...previous.genreDynamics,
-        baseline: 'уютная бытовая драма',
-        latentLayer: 'мистика подъезда',
-      },
       genres: ['Фэнтези', 'Драма'],
       notes: 'Не перегонять историю в экшен.',
       pace: 'Быстрый',
@@ -71,11 +65,7 @@ describe('story parameters screen model', () => {
         { label: 'Подача', value: 'Быстрый' },
         { label: 'Камера', value: 'Первое лицо' },
         { label: 'Свобода игрока', value: 'Свободно' },
-        { label: 'Динамика жанра', value: 'уютная бытовая драма / мистика подъезда' },
       ]),
-    );
-    expect(formatGenreDynamicsSummary({ ...next.genreDynamics, baseline: '' })).toBe(
-      'мистика подъезда',
     );
   });
 
@@ -106,7 +96,6 @@ describe('story parameters screen model', () => {
     expect(applied.toneTags).toEqual(['Саспенсный', 'Отстранённый']);
     expect(applied.pace).toBe('Нарастающий');
     expect(applied.perspective).toBe('first-person');
-    expect(applied.genreDynamics.narratorRule).toBe(detective!.parameters.genreDynamics.narratorRule);
   });
 
   it('finds the matching preset and returns null after a deviation', () => {
@@ -119,12 +108,6 @@ describe('story parameters screen model', () => {
     expect(findMatchingPresetId(applied)).toBe('horror');
     expect(findMatchingPresetId({ ...applied, pace: 'Медленный' })).toBeNull();
     expect(findMatchingPresetId({ ...applied, notes: 'своя заметка' })).toBeNull();
-    expect(
-      findMatchingPresetId({
-        ...applied,
-        genreDynamics: { ...applied.genreDynamics, upperBound: 'мягче' },
-      }),
-    ).toBeNull();
     expect(findMatchingPresetId(createDefaultStoryParameters())).toBeNull();
     expect(
       findMatchingPresetId({ ...applied, toneTags: [...applied.toneTags].reverse() }),
