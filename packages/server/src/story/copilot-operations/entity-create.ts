@@ -42,7 +42,9 @@ type CopilotEntityCreateCardDraft = z.output<typeof copilotEntityCreateCardDraft
 
 const copilotEntityCreateRelationDraftSchema = z
   .object({
-    targetEntityId: z.string().trim().min(1).max(160),
+    // Локальная модель ссылается на цель ПО ИМЕНИ, не по UUID (id она копировать не умеет — плодит
+    // один и тот же id на все связи). Резолвим имя в реальный id через resolveCopilotEntityRef.
+    targetName: z.string().trim().min(1).max(300),
     relationType: z.string().trim().max(160).optional(),
   })
   .strict();
@@ -154,9 +156,9 @@ async function runEntityCreateRelationsStage(
       content: [
         'Ты исполнитель второй стадии операции «создать сущность» интерактивной истории.',
         'Выбери связи новой сущности с существующими. Верни строго JSON без markdown:',
-        '{"relations":[{"targetEntityId":"<id ИЗ ДИРЕКТОРИИ>","relationType":"..."}]}',
+        '{"relations":[{"targetName":"ТОЧНОЕ имя из директории","relationType":"..."}]}',
         '0-10 связей, пустой массив если связей нет.',
-        'targetEntityId — ТОЛЬКО id из директории ниже, не выдумывай новые.',
+        'targetName — ТОЧНОЕ имя существующей сущности из директории ниже (первый столбец). Не выдумывай, не пиши id/UUID, не ссылайся на несуществующее.',
         'relationType пиши на русском языке проекта.',
       ].join('\n'),
     },
@@ -190,7 +192,7 @@ async function runEntityCreateRelationsStage(
   const resolved: { targetEntityId: string; relationType: string }[] = [];
 
   for (const relation of draft.relations) {
-    const target = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, relation.targetEntityId);
+    const target = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, relation.targetName);
 
     if (target === null) {
       // Нерезолвнутая связь выбрасывается молча — не retry: связи необязательны, важнее не сорвать
@@ -234,8 +236,9 @@ function formatDirectoryForPrompt(directory: readonly CopilotDirectoryEntry[]): 
     return 'Сущностей пока нет.';
   }
 
+  // Имя-первым, БЕЗ UUID: локальная модель ссылается на цель по имени (id копировать не умеет).
   return directory
-    .map((entry) => `${entry.id} | ${entry.label} | ${entry.kindId} | ${entry.summary}`)
+    .map((entry) => `${entry.label} | ${entry.kindId} | ${entry.summary}`)
     .join('\n');
 }
 
@@ -314,9 +317,9 @@ function sanitizeCopilotEntityCreateRelationsDraft(raw: unknown): unknown {
 
   const relations = raw.relations
     .filter(isRecord)
-    .filter((relation) => typeof relation.targetEntityId === 'string')
+    .filter((relation) => typeof relation.targetName === 'string')
     .map((relation) => ({
-      targetEntityId: relation.targetEntityId,
+      targetName: relation.targetName,
       ...(typeof relation.relationType === 'string' ? { relationType: relation.relationType } : {}),
     }))
     // Излишек связей срезаем до капа сами: иначе .max(10) схемы отбраковал бы ВЕСЬ ответ и сжёг

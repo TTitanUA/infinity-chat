@@ -99,6 +99,10 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     [threadContent, activeThreadId],
   );
   const [entityLabelById, setEntityLabelById] = useState<ReadonlyMap<string, string>>(new Map());
+  // Токен перезагрузки карты id→label: применённое предложение (entity.create) добавляет сущность,
+  // на которую могут ссылаться связи ДРУГИХ карточек — без перезагрузки их цель показалась бы сырым
+  // UUID (карта грузится один раз при монтировании).
+  const [entityLabelReloadToken, setEntityLabelReloadToken] = useState(0);
   const [turnState, setTurnState] = useState<CopilotTurnState>(copilotTurnIdleState);
   const [draft, setDraft] = useState('');
   const [operationError, setOperationError] = useState<string | null>(null);
@@ -232,7 +236,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, entityLabelReloadToken]);
 
   // Строка модели в футере — не блокирует рендер панели, подгружается в фоне после монтирования.
   useEffect(() => {
@@ -676,6 +680,11 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
         // Экран за панелью (библиотека, вики) не связан с ней деревом — без оповещения он
         // показывает старьё до F5, и «Принять» выглядит как «ничего не произошло».
         useCopilotPanelController.getState().notifyProposalApplied(proposal.kind);
+        // Новая/изменённая сущность могла стать целью связей в других карточках — освежаем карту
+        // id→label, чтобы там показался лейбл, а не сырой UUID.
+        if (proposal.kind === 'entity.create' || proposal.kind === 'entity.patch') {
+          setEntityLabelReloadToken((token) => token + 1);
+        }
       }
     } catch {
       if (!(await resolveStaleProposal(proposalId))) {

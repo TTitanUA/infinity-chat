@@ -72,7 +72,9 @@ const copilotDraftExtractEntitiesDraftSchema = z
 const copilotDraftExtractRelationDraftSchema = z
   .object({
     sourceName: z.string().trim().min(1).max(300),
-    targetEntityId: z.string().trim().min(1).max(160),
+    // Цель — ПО ИМЕНИ существующей сущности, не по UUID: локальная модель id копировать не умеет
+    // (лепит один и тот же id на все связи). Имя резолвим в реальный id через resolveCopilotEntityRef.
+    targetName: z.string().trim().min(1).max(300),
     relationType: z.string().trim().max(160).optional(),
   })
   .strict();
@@ -589,7 +591,7 @@ async function runDraftExtractRelationsChunkStage(
         'Новые сущности (ещё не в директории):',
         formatNewEntitiesForPrompt(entityDrafts),
         '',
-        'Директория проекта (targetEntityId — ТОЛЬКО отсюда):',
+        'Директория проекта (targetName бери ТОЛЬКО из первого столбца — имя):',
         formatDirectoryForPrompt(ctx.snapshot.entityDirectory),
         '',
         'Черновик истории (фрагмент):',
@@ -620,7 +622,7 @@ function mergeDraftExtractRelations(
     // Нерезолвнутая цель ИЛИ цель среди только что извлечённых новых сущностей — отбрасываем: связи
     // новых-с-новыми в v1 не поддерживаются (targetEntityId должен существовать на момент apply,
     // а новая сущность ещё не создана и своего id не имеет).
-    const target = resolveCopilotEntityRef(directory, relation.targetEntityId);
+    const target = resolveCopilotEntityRef(directory, relation.targetName);
 
     if (target === null) {
       continue;
@@ -688,9 +690,9 @@ function buildDraftExtractRelationsSystemPrompt(): string {
     'Ты исполнитель второй стадии операции «извлечь сущности из черновика» — связи.',
     'Для каждой новой сущности предложи связи с СУЩЕСТВУЮЩИМИ сущностями директории проекта.',
     'Верни строго JSON без markdown:',
-    '{"relations":[{"sourceName":"имя новой сущности","targetEntityId":"<id ИЗ ДИРЕКТОРИИ>","relationType":"..."}]}',
-    '0-20 связей суммарно. targetEntityId — ТОЛЬКО id из директории проекта, не выдумывай новые и не ссылайся на другие новые сущности.',
-    'relationType пиши на русском языке проекта. sourceName и targetEntityId оставляй как есть.',
+    '{"relations":[{"sourceName":"имя новой сущности","targetName":"ТОЧНОЕ имя из директории","relationType":"..."}]}',
+    '0-20 связей суммарно. targetName — ТОЧНОЕ имя существующей сущности из директории проекта (первый столбец). Не пиши id/UUID, не выдумывай, не ссылайся на другие новые сущности.',
+    'relationType пиши на русском языке проекта. sourceName — имя новой сущности как есть.',
   ].join('\n');
 }
 
@@ -699,8 +701,10 @@ function formatDirectoryForPrompt(directory: readonly CopilotDirectoryEntry[]): 
     return 'Сущностей пока нет.';
   }
 
+  // Имя-первым, БЕЗ UUID: и для дедупа (стадия сущностей), и как ключ ссылки (стадия связей) модели
+  // нужно имя, а не id, который локальная модель копировать не умеет.
   return directory
-    .map((entry) => `${entry.id} | ${entry.label} | ${entry.kindId} | ${entry.summary}`)
+    .map((entry) => `${entry.label} | ${entry.kindId} | ${entry.summary}`)
     .join('\n');
 }
 
@@ -786,10 +790,10 @@ function sanitizeCopilotDraftExtractRelationsDraft(raw: unknown): unknown {
 
   const relations = raw.relations
     .filter(isRecord)
-    .filter((relation) => typeof relation.sourceName === 'string' && typeof relation.targetEntityId === 'string')
+    .filter((relation) => typeof relation.sourceName === 'string' && typeof relation.targetName === 'string')
     .map((relation) => ({
       sourceName: relation.sourceName,
-      targetEntityId: relation.targetEntityId,
+      targetName: relation.targetName,
       ...(typeof relation.relationType === 'string' ? { relationType: relation.relationType } : {}),
     }))
     .slice(0, COPILOT_DRAFT_EXTRACT_MAX_ENTITIES * COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY);

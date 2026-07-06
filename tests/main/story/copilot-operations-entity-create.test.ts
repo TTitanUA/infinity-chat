@@ -95,7 +95,7 @@ describe('runEntityCreateOperation', () => {
   it('runs both stages (card, then relations) and produces a valid payload', async () => {
     const { adapter, completeChat } = adapterReturning(
       JSON.stringify({ name: 'Ольга', summary: 'Новая соседка.', attributes: { role: 'соседка' } }),
-      JSON.stringify({ relations: [{ targetEntityId: 'entity-anna', relationType: 'соседка' }] }),
+      JSON.stringify({ relations: [{ targetName: 'Анна', relationType: 'соседка' }] }),
     );
 
     const result = await runEntityCreateOperation(createContext({ adapter, kindId: 'character' }));
@@ -113,13 +113,13 @@ describe('runEntityCreateOperation', () => {
     expect(result.summaryText).toContain('связи');
   });
 
-  it('drops relations with an unresolvable targetEntityId', async () => {
+  it('drops relations with an unresolvable targetName', async () => {
     const { adapter } = adapterReturning(
       JSON.stringify({ name: 'Ольга', attributes: {} }),
       JSON.stringify({
         relations: [
-          { targetEntityId: 'entity-anna', relationType: 'соседка' },
-          { targetEntityId: 'кто-то несуществующий', relationType: 'знакомая' },
+          { targetName: 'Анна', relationType: 'соседка' },
+          { targetName: 'кто-то несуществующий', relationType: 'знакомая' },
         ],
       }),
     );

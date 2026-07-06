@@ -200,8 +200,8 @@ describe('runDraftExtractOperation', () => {
       JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
       JSON.stringify({
         relations: [
-          { sourceName: 'Макс', targetEntityId: 'кто-то несуществующий', relationType: 'знает' },
-          { sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' },
+          { sourceName: 'Макс', targetName: 'кто-то несуществующий', relationType: 'знает' },
+          { sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' },
         ],
       }),
     );
@@ -223,8 +223,8 @@ describe('runDraftExtractOperation', () => {
       }),
       JSON.stringify({
         relations: [
-          // targetEntityId — имя новой сущности, а не id из директории; резолвится в null.
-          { sourceName: 'Макс', targetEntityId: 'Площадь', relationType: 'находится в' },
+          // targetName — имя ДРУГОЙ новой сущности, а не существующей из директории; резолвится в null.
+          { sourceName: 'Макс', targetName: 'Площадь', relationType: 'находится в' },
         ],
       }),
     );
@@ -706,10 +706,10 @@ describe('runDraftExtractOperation', () => {
       JSON.stringify({ entities: [] }),
       // Стадия связей по кускам: обе части предлагают одну и ту же связь Макс→Анна — дедуп цели.
       JSON.stringify({
-        relations: [{ sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' }],
+        relations: [{ sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' }],
       }),
       JSON.stringify({
-        relations: [{ sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' }],
+        relations: [{ sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' }],
       }),
     );
 
@@ -736,7 +736,7 @@ describe('runDraftExtractOperation', () => {
       'мусор',
       // Второй кусок связей отдаёт валидную связь — она должна выжить.
       JSON.stringify({
-        relations: [{ sourceName: 'Макс', targetEntityId: 'entity-anna', relationType: 'знает' }],
+        relations: [{ sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' }],
       }),
     );
 
