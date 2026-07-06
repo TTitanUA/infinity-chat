@@ -353,6 +353,12 @@ function createRepositoriesMock(
     listSessions: vi.fn(async (projectId: string) =>
       [...sessions.values()].filter((session) => session.project_id === projectId),
     ),
+    deleteSession: vi.fn(async (id: string) => {
+      const existing = sessions.get(id) ?? null;
+      sessions.delete(id);
+
+      return existing;
+    }),
   };
   const storyCodexRepo = {
     listEntities: vi.fn(async () => entities),
@@ -465,6 +471,26 @@ function createRepositoriesMock(
         proposals.set(updated.id, updated);
 
         return updated;
+      },
+    ),
+    deleteByMessage: vi.fn(
+      async (deleteInput: { messageId: string; keepAccepted?: boolean }) => {
+        let deleted = 0;
+
+        for (const [id, row] of [...proposals.entries()]) {
+          if (row.message_id !== deleteInput.messageId) {
+            continue;
+          }
+
+          if (deleteInput.keepAccepted === true && row.status === 'accepted') {
+            continue;
+          }
+
+          proposals.delete(id);
+          deleted += 1;
+        }
+
+        return deleted;
       },
     ),
   };
@@ -2714,6 +2740,288 @@ describe('copilot service', () => {
         const [proposal] = await service.listProposals({ projectId: 'library-project-1' });
         expect(proposal).toMatchObject({ kind: 'attribute-template.create' });
       });
+    });
+  });
+
+  describe('deleteThread', () => {
+    it('deletes the thread session (messages + proposals cascade at the DB) and returns deleted:true', async () => {
+      const { repositories, sessionsRepo, sessions } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+
+      const result = await service.deleteThread({
+        projectId: 'story-project-1',
+        threadSessionId: 'thread-1',
+      });
+
+      expect(result).toEqual({ deleted: true });
+      expect(sessionsRepo.deleteSession).toHaveBeenCalledWith('thread-1');
+      expect(sessions.has('thread-1')).toBe(false);
+    });
+
+    it('rejects deleting a thread that belongs to another project, writing nothing', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow({ project_id: 'other-project' })],
+      ]);
+      const { repositories, sessionsRepo } = createRepositoriesMock({ sessions });
+      const service = createCopilotServiceForTest({ repositories });
+
+      await expect(
+        service.deleteThread({ projectId: 'story-project-1', threadSessionId: 'thread-1' }),
+      ).rejects.toThrow('Тред соавтора недоступен');
+      expect(sessionsRepo.deleteSession).not.toHaveBeenCalled();
+    });
+
+    it('rejects deleting a non-copilot-thread session', async () => {
+      const sessions = new Map<string, SessionRow>([
+        ['thread-1', threadSessionRow({ settings_json: { sessionKind: 'scene' } })],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions });
+      const service = createCopilotServiceForTest({ repositories });
+
+      await expect(
+        service.deleteThread({ projectId: 'story-project-1', threadSessionId: 'thread-1' }),
+      ).rejects.toThrow('не является тредом соавтора');
+    });
+  });
+
+  describe('cancelTurn', () => {
+    it('returns cancelled:false when no turn is in flight', async () => {
+      const { repositories } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+
+      const result = await service.cancelTurn({
+        projectId: 'story-project-1',
+        threadSessionId: 'thread-1',
+      });
+
+      expect(result).toEqual({ cancelled: false });
+    });
+
+    it('cancels an in-flight turn: the running turn resolves as a neutral stop (completed, not failed)', async () => {
+      const { repositories } = createRepositoriesMock();
+      const abortError = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      // Диспетчерский completeChat зависает, пока ход не оборвут signal'ом — так тестируем отмену
+      // выполняющегося хода без гонки на таймингах.
+      const completeChat = vi.fn(
+        (request: { signal?: AbortSignal }) =>
+          new Promise<ProviderChatCompletionResult>((_resolve, reject) => {
+            const signal = request.signal;
+
+            if (signal?.aborted === true) {
+              reject(abortError());
+              return;
+            }
+
+            signal?.addEventListener('abort', () => reject(abortError()));
+          }),
+      );
+      const adapter = { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
+      const service = createCopilotServiceForTest({ repositories, adapter });
+      const events: unknown[] = [];
+
+      const turnPromise = service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'подумай подольше' },
+        (event) => events.push(event),
+      );
+
+      // Ждём, пока диспетчерский completeChat реально стартует (ход уже зарегистрирован в реестре).
+      await vi.waitFor(() => expect(completeChat).toHaveBeenCalled());
+
+      const cancelResult = await service.cancelTurn({
+        projectId: 'story-project-1',
+        threadSessionId: 'thread-1',
+      });
+      expect(cancelResult).toEqual({ cancelled: true });
+
+      const result = await turnPromise;
+      expect(result.assistantMessage.content).toBe('Ход остановлен.');
+      expect(result.assistantMessage.status).toBe('complete');
+      expect(result.proposalIds).toEqual([]);
+      // Завершение — completed (нейтральная остановка), НЕ failed.
+      expect((events[events.length - 1] as { type: string }).type).toBe('completed');
+      expect(events.some((event) => (event as { type: string }).type === 'failed')).toBe(false);
+    });
+
+    it('tolerates the assistant message being cascaded away mid-abort (thread deleted during a turn): the turn still resolves, not rejects', async () => {
+      const { repositories } = createRepositoriesMock();
+      const abortError = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      const completeChat = vi.fn(
+        (request: { signal?: AbortSignal }) =>
+          new Promise<ProviderChatCompletionResult>((_resolve, reject) => {
+            const signal = request.signal;
+
+            if (signal?.aborted === true) {
+              reject(abortError());
+              return;
+            }
+
+            signal?.addEventListener('abort', () => reject(abortError()));
+          }),
+      );
+      const adapter = { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      // Симулируем каскадный снос сообщения (deleteThread во время хода): первый updateMessage —
+      // именно запись abort-ветки «Ход остановлен.» — бросает, как executeTakeFirstOrThrow при
+      // снесённой строке. Guard в abort-ветке обязан это стерпеть и всё равно резолвить ход.
+      (repositories.messages.updateMessage as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        async () => {
+          throw new Error('no result');
+        },
+      );
+
+      const turnPromise = service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'думай' },
+        () => {},
+      );
+      await vi.waitFor(() => expect(completeChat).toHaveBeenCalled());
+      await service.cancelTurn({ projectId: 'story-project-1', threadSessionId: 'thread-1' });
+
+      // Ключевое: промис хода РЕЗОЛВИТСЯ, несмотря на брошенный updateMessage (не reject).
+      const result = await turnPromise;
+      expect(result.proposalIds).toEqual([]);
+      expect(result.assistantMessage).toBeDefined();
+    });
+  });
+
+  describe('regenerateTurn', () => {
+    async function seedFinishedTurn(repositories: Repositories): Promise<{ assistantId: string }> {
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'user',
+        content: 'Создай антагониста.',
+        status: 'complete',
+      });
+      const assistant = await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'assistant',
+        content: 'Старый ответ.',
+        status: 'complete',
+      });
+
+      return { assistantId: assistant.id };
+    }
+
+    it('regenerates the last turn in place: reuses the prior author message, resets the assistant message, drops only non-accepted proposals', async () => {
+      const { repositories, copilotProposalsRepo, proposals } = createRepositoriesMock({
+        proposals: new Map(),
+      });
+      const { assistantId } = await seedFinishedTurn(repositories);
+      proposals.set(
+        'p-pending',
+        proposalRow({ id: 'p-pending', message_id: assistantId, status: 'pending' }),
+      );
+      proposals.set(
+        'p-accepted',
+        proposalRow({ id: 'p-accepted', message_id: assistantId, status: 'accepted' }),
+      );
+      const { adapter } = adapterReturning(JSON.stringify({ action: 'reply', text: 'Новый ответ.' }));
+      const service = createCopilotServiceForTest({ repositories, adapter });
+      const events: unknown[] = [];
+
+      const result = await service.regenerateTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', assistantMessageId: assistantId },
+        (event) => events.push(event),
+      );
+
+      // То же assistant-сообщение (тот же id), новый контент.
+      expect(result.assistantMessage.id).toBe(assistantId);
+      expect(result.assistantMessage.content).toBe('Новый ответ.');
+      // Сообщение автора НЕ задвоилось.
+      const stored = await repositories.messages.listRecentMessages('thread-1', 30);
+      expect(stored.filter((message) => message.role === 'user')).toHaveLength(1);
+      // Непринятое предложение снесено, принятое — осталось.
+      expect(copilotProposalsRepo.deleteByMessage).toHaveBeenCalledWith({
+        messageId: assistantId,
+        keepAccepted: true,
+      });
+      expect(proposals.has('p-pending')).toBe(false);
+      expect(proposals.has('p-accepted')).toBe(true);
+      // Стрим прошёл обычную последовательность.
+      expect((events[0] as { type: string }).type).toBe('started');
+      expect((events[events.length - 1] as { type: string }).type).toBe('completed');
+    });
+
+    it('rejects when the assistant message is not found', async () => {
+      const { repositories } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+
+      await expect(
+        service.regenerateTurn(
+          {
+            projectId: 'story-project-1',
+            threadSessionId: 'thread-1',
+            assistantMessageId: 'missing-message',
+          },
+          () => {},
+        ),
+      ).rejects.toThrow('Сообщение хода недоступно для повтора.');
+    });
+
+    it('rejects regenerating a non-last turn — only the last turn is retriable (guards a raw-RPC middle-turn regenerate)', async () => {
+      const { repositories } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+      // Лента [U1, A1, U2, A2]: перегенерация A1 (не последнего) должна отклоняться.
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'user',
+        content: 'U1',
+        status: 'complete',
+      });
+      const a1 = await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'assistant',
+        content: 'A1',
+        status: 'complete',
+      });
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'user',
+        content: 'U2',
+        status: 'complete',
+      });
+      await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'assistant',
+        content: 'A2',
+        status: 'complete',
+      });
+
+      await expect(
+        service.regenerateTurn(
+          { projectId: 'story-project-1', threadSessionId: 'thread-1', assistantMessageId: a1.id },
+          () => {},
+        ),
+      ).rejects.toThrow('Повторить можно только последний ход');
+    });
+
+    it('rejects when there is no preceding author message to reuse', async () => {
+      const { repositories } = createRepositoriesMock();
+      const service = createCopilotServiceForTest({ repositories });
+      const assistant = await repositories.messages.appendMessage({
+        projectId: 'story-project-1',
+        sessionId: 'thread-1',
+        role: 'assistant',
+        content: 'Одинокий ответ без вопроса.',
+        status: 'complete',
+      });
+
+      await expect(
+        service.regenerateTurn(
+          {
+            projectId: 'story-project-1',
+            threadSessionId: 'thread-1',
+            assistantMessageId: assistant.id,
+          },
+          () => {},
+        ),
+      ).rejects.toThrow('Нет исходного сообщения автора для повтора.');
     });
   });
 });

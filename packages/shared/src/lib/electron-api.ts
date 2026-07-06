@@ -233,6 +233,9 @@ export type CopilotBridge = {
   readonly closeThread: (
     input: IpcRequest<'copilot:closeThread'>,
   ) => Promise<IpcResponse<'copilot:closeThread'>>;
+  readonly deleteThread: (
+    input: IpcRequest<'copilot:deleteThread'>,
+  ) => Promise<IpcResponse<'copilot:deleteThread'>>;
   readonly createProposal: (
     input: IpcRequest<'copilot:createProposal'>,
   ) => Promise<IpcResponse<'copilot:createProposal'>>;
@@ -248,6 +251,12 @@ export type CopilotBridge = {
   readonly sendTurn: (
     input: IpcRequest<'copilot:sendTurn'>,
   ) => Promise<IpcResponse<'copilot:sendTurn'>>;
+  readonly cancelTurn: (
+    input: IpcRequest<'copilot:cancelTurn'>,
+  ) => Promise<IpcResponse<'copilot:cancelTurn'>>;
+  readonly regenerateTurn: (
+    input: IpcRequest<'copilot:regenerateTurn'>,
+  ) => Promise<IpcResponse<'copilot:regenerateTurn'>>;
   readonly onStreamEvent: (listener: (event: CopilotStreamEvent) => void) => () => void;
 };
 

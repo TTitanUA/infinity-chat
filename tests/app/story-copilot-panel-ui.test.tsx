@@ -139,6 +139,7 @@ function installInfinityMock(options: {
         closeThread: vi.fn(async (input: IpcRequest<'copilot:closeThread'>) =>
           thread({ id: input.threadSessionId, status: 'archived', closedSummary: 'Сводка треда.' }),
         ),
+        deleteThread: vi.fn(async () => ({ deleted: true })),
         createProposal: vi.fn(),
         listProposals: vi.fn(async () => options.proposals ?? []),
         applyProposal: vi.fn(
@@ -153,6 +154,16 @@ function installInfinityMock(options: {
           options.sendTurn ??
             (async () => ({
               runId: 'run-1',
+              userMessage: chatMessage({ id: 'user-1' }),
+              assistantMessage: chatMessage({ id: 'assistant-1', role: 'assistant' }),
+              proposalIds: [],
+            })),
+        ),
+        cancelTurn: vi.fn(async () => ({ cancelled: true })),
+        regenerateTurn: vi.fn(
+          options.sendTurn ??
+            (async () => ({
+              runId: 'run-2',
               userMessage: chatMessage({ id: 'user-1' }),
               assistantMessage: chatMessage({ id: 'assistant-1', role: 'assistant' }),
               proposalIds: [],
@@ -454,6 +465,77 @@ describe('CopilotPanel', () => {
       }),
     );
     expect(await screen.findByText('Сводка треда.')).toBeInTheDocument();
+  });
+
+  it('кнопка «Удалить тред» просит подтверждение и по нему удаляет тред', async () => {
+    installInfinityMock({ threads: [thread()] });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить тред' }));
+
+    // Появляется баннер подтверждения — удаление не происходит без второго клика.
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить безвозвратно' }));
+
+    await waitFor(() =>
+      expect(window.infinity.copilot.deleteThread).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        threadSessionId: 'thread-1',
+      }),
+    );
+    // Единственный тред удалён → селектор показывает «Нет тредов».
+    expect(await screen.findByText('Нет тредов')).toBeInTheDocument();
+  });
+
+  it('после завершённого хода показывает «Повторить последний ход» и перегенерирует его', async () => {
+    installInfinityMock({
+      threads: [thread()],
+      messages: [
+        chatMessage({ id: 'user-1', role: 'user', content: 'Создай злодея' }),
+        chatMessage({ id: 'assistant-1', role: 'assistant', status: 'complete', content: 'Готово.' }),
+      ],
+    });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Повторить последний ход' }));
+
+    await waitFor(() =>
+      expect(window.infinity.copilot.regenerateTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        threadSessionId: 'thread-1',
+        assistantMessageId: 'assistant-1',
+      }),
+    );
+  });
+
+  it('во время выполняющегося хода показывает «Остановить ход» и отменяет ход', async () => {
+    installInfinityMock({ threads: [thread()] });
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    // Ждём, пока активный тред подгрузится (listProposals по нему = подписка на стрим готова).
+    await waitFor(() => expect(window.infinity.copilot.listProposals).toHaveBeenCalled());
+
+    act(() => {
+      emit({
+        type: 'started',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'thread-1',
+        userMessage: chatMessage({ id: 'user-1', role: 'user' }),
+        assistantMessage: chatMessage({ id: 'assistant-1', role: 'assistant', status: 'streaming', content: '' }),
+      });
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Остановить ход/ }));
+
+    await waitFor(() =>
+      expect(window.infinity.copilot.cancelTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        threadSessionId: 'thread-1',
+      }),
+    );
   });
 
   it('футер показывает «модель по умолчанию», когда у обоих chat-key нет выбранной модели', async () => {

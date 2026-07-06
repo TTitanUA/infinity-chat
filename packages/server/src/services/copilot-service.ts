@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
-import type { CopilotProposalRow, JsonValue, SessionRow } from '@main/db/schema';
+import type { CopilotProposalRow, JsonValue, MessageRow, SessionRow } from '@main/db/schema';
 import { createMessageTraceRecorder, type ChatMessageTraceMode } from '@main/chat';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
@@ -44,6 +44,11 @@ import { runProfileFieldCreateOperation } from '@main/story/copilot-operations/p
 import { runAttributeTemplateCreateOperation } from '@main/story/copilot-operations/attribute-template-create';
 import { recordCopilotTraceGraph } from '@main/story/copilot-trace';
 import type { StoryStageTrace } from '@main/story/story-llm-json';
+import {
+  createStoryTurnRegistry,
+  isStoryTurnAbort,
+  storyTurnKey,
+} from '@main/story/story-turn-cancellation';
 import { resolveStoryStageCall, type StoryStageCall } from '@main/story/story-stage-model-selection';
 import type { StoryRuntimeJournal } from '@main/story/story-runtime-narrator-journal';
 import { persistStoryTraceSafely } from '@main/story/story-runtime-narrator-trace';
@@ -115,6 +120,9 @@ export type CopilotService = {
   createThread(input: IpcRequest<'copilot:createThread'>): Promise<IpcResponse<'copilot:createThread'>>;
   listThreads(input: IpcRequest<'copilot:listThreads'>): Promise<IpcResponse<'copilot:listThreads'>>;
   closeThread(input: IpcRequest<'copilot:closeThread'>): Promise<IpcResponse<'copilot:closeThread'>>;
+  deleteThread(
+    input: IpcRequest<'copilot:deleteThread'>,
+  ): Promise<IpcResponse<'copilot:deleteThread'>>;
   createProposal(
     input: IpcRequest<'copilot:createProposal'>,
   ): Promise<IpcResponse<'copilot:createProposal'>>;
@@ -131,6 +139,13 @@ export type CopilotService = {
     input: IpcRequest<'copilot:sendTurn'>,
     emit: CopilotEventEmitter,
   ): Promise<IpcResponse<'copilot:sendTurn'>>;
+  cancelTurn(
+    input: IpcRequest<'copilot:cancelTurn'>,
+  ): Promise<IpcResponse<'copilot:cancelTurn'>>;
+  regenerateTurn(
+    input: IpcRequest<'copilot:regenerateTurn'>,
+    emit: CopilotEventEmitter,
+  ): Promise<IpcResponse<'copilot:regenerateTurn'>>;
 };
 
 export type CopilotServiceDependencies = {
@@ -161,6 +176,25 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
     journal,
     traceMode,
   } = input;
+
+  // Общий набор зависимостей пайплайна хода — sendTurn и regenerateTurn гоняют один и тот же
+  // executeCopilotTurnPipeline, различаясь лишь подготовкой сообщений (новые vs переиспользованные).
+  const deps: CopilotTurnDeps = {
+    repositories,
+    storyCodex,
+    adapterRegistry,
+    storyScenes,
+    storyLibrary,
+    projects,
+    ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
+    ...(journal === undefined ? {} : { journal }),
+    ...(traceMode === undefined ? {} : { traceMode }),
+  };
+
+  // Реестр отмены хода соавтора — по одному AbortController на тред (переиспользуем доменно-
+  // нейтральный storyTurnRegistry, несмотря на «story» в имени). cancelTurn обрывает активный ход,
+  // sendTurn/regenerateTurn запускают его под run(signal).
+  const turnRegistry = createStoryTurnRegistry();
 
   return {
     async ensureLibraryScope() {
@@ -230,6 +264,28 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
       });
 
       return mapCopilotThread(updated, 0);
+    },
+
+    async deleteThread(rawInput) {
+      const parsed = ipcContracts['copilot:deleteThread'].input.parse(rawInput);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      const session = await requireCopilotThread(
+        repositories,
+        parsed.projectId,
+        parsed.threadSessionId,
+      );
+
+      // Если тред занят ходом на сервере — сперва обрываем его, чтобы пайплайн не писал в
+      // удаляемую сессию после сноса (записи упадут/осиротеют). cancel — no-op, если хода нет.
+      turnRegistry.cancel(storyTurnKey(parsed.projectId, session.id));
+
+      // Сессия сносится целиком: сообщения (FK sessions ON DELETE CASCADE), предложения
+      // (copilot_proposals.thread_session_id ON DELETE CASCADE) и трассы уходят каскадом. Уже
+      // применённые к миру правки НЕ откатываются — они живут в кодексе/черновике, тред лишь их родил.
+      await repositories.sessions.deleteSession(session.id);
+
+      return { deleted: true };
     },
 
     async createProposal(rawInput) {
@@ -352,311 +408,25 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
         throw new RangeError('Тред закрыт.');
       }
 
-      // Снос пикера проектов на /library* (см. @shared/story-copilot.ts COPILOT_LIBRARY_SYSTEM_ROLE):
-      // тред живёт в скрытом служебном контейнере — вместо проектного снапшота/recall/диспетчера
-      // используется библиотечный набор (ниже), доступна только attribute-template.create.
-      const isLibraryScope = isCopilotLibraryProjectSettings(project.settings_json);
+      const setup = await prepareCopilotTurn(deps, project, thread);
 
-      // Ф8: доверенный режим читается один раз на весь ход — тот же паттерн чтения
-      // settings_json.story, что readCurrentStoryParameters (см. ниже в файле).
-      const copilotTrustMode = readCopilotTrustMode(project.settings_json);
-
-      const modelSelection = await resolveRuntimeChatModel({
-        repositories,
-        project,
-        session: thread,
-      });
-
-      if (modelSelection === null) {
-        throw new RangeError('Для проекта не выбрана модель чата.');
-      }
-
-      const { provider, chatModel } = modelSelection;
-      const fallbackCall: StoryStageCall = {
-        adapter: adapterRegistry.get(provider.kind),
-        providerId: provider.id,
-        model: chatModel.provider_model_id,
-        settings: decodeJson<JsonValue>(provider.settings_json),
-      };
-
-      const runId = createId();
-      const userMessage = await repositories.messages.appendMessage({
-        projectId: project.id,
-        sessionId: thread.id,
-        role: 'user',
-        content: parsed.content,
-        status: 'complete',
-        metadata: { runId },
-        tokenCount: null,
-      });
-      const assistantStreaming = await repositories.messages.createStreamingAssistantMessage({
-        projectId: project.id,
-        sessionId: thread.id,
-        metadata: {
-          runId,
-          providerId: provider.id,
-          providerKind: provider.kind,
-          modelId: chatModel.id,
-          modelName: chatModel.display_name,
-          providerModelId: chatModel.provider_model_id,
-        },
-      });
-      const assistantMessageId = assistantStreaming.id;
-      const traceRecorder = createMessageTraceRecorder({
-        mode: traceMode ?? 'production',
-        projectId: project.id,
-        sessionId: thread.id,
-        runId,
-        assistantMessageId,
-      });
-
-      emit({
-        type: 'started',
-        runId,
-        projectId: project.id,
-        sessionId: thread.id,
-        userMessage: mapMessage(userMessage),
-        assistantMessage: mapMessage(assistantStreaming),
-      });
-
-      try {
-        emit({
-          type: 'progress',
-          runId,
+      // Ход исполняется под реестром отмены: cancelTurn (кнопка «Стоп») обрывает его signal, и
+      // executeCopilotTurnPipeline завершает ход остановкой вместо ошибки (см. isStoryTurnAbort ниже).
+      return turnRegistry.run(storyTurnKey(project.id, thread.id), async (signal) => {
+        const { provider, chatModel } = setup.modelSelection;
+        const runId = createId();
+        const userMessage = await repositories.messages.appendMessage({
           projectId: project.id,
           sessionId: thread.id,
-          assistantMessageId,
-          step: 'recall',
-          label: 'Собираю контекст проекта',
-        });
-
-        // Library-режим: НЕ строим проектный снапшот/recall (директория сущностей, чек-лист,
-        // канон — всё это принадлежит проекту, у скрытого контейнера ничего этого нет и быть не
-        // может), только пустая типовая заглушка снапшота для ctx операции ниже (см. её комментарий) —
-        // attribute-template.create физически её не читает, остальные операции здесь недостижимы
-        // (защита в раннере ниже деградирует любую другую операцию в reply ДО их запуска).
-        const snapshot = isLibraryScope
-          ? EMPTY_COPILOT_PROJECT_SNAPSHOT
-          : await buildCopilotProjectSnapshot({ repositories, project });
-        const recall = isLibraryScope
-          ? createNoopCopilotRecall()
-          : createCopilotRecall({
-              repositories,
-              project,
-              session: thread,
-              ...(storyCanonSemanticRetriever === undefined
-                ? {}
-                : { semanticRetriever: storyCanonSemanticRetriever }),
-            });
-        const recallResult = isLibraryScope ? undefined : await recall(parsed.content);
-
-        const threadHistory = await buildCopilotThreadHistory(repositories, thread.id, userMessage.id);
-
-        const dispatcherRow = await repositories.projectAiChatSettings.getSettings({
-          projectId: project.id,
-          chatKey: STORY_COPILOT_DISPATCHER_CHAT_KEY,
-        });
-        const dispatcherCall = await resolveStoryStageCall({
-          repositories,
-          adapterRegistry,
-          ...(journal === undefined ? {} : { journal }),
-          stageRow: dispatcherRow,
-          fallback: fallbackCall,
-        });
-
-        emit({
-          type: 'progress',
-          runId,
-          projectId: project.id,
-          sessionId: thread.id,
-          assistantMessageId,
-          step: 'dispatcher',
-          label: 'Выбираю действие',
-        });
-
-        const dispatcherTraces: StoryStageTrace[] = [];
-        let decision: CopilotDispatcherDecision | null = null;
-        let dispatcherError: string | undefined;
-
-        try {
-          const dispatcherSnapshotBlock = isLibraryScope
-            ? formatCopilotLibrarySnapshotBlock(await buildCopilotLibrarySnapshot(repositories))
-            : formatCopilotProjectSnapshot(snapshot);
-
-          decision = await runCopilotDispatcher({
-            call: dispatcherCall,
-            messages: buildCopilotDispatcherMessages({
-              ...(isLibraryScope ? { systemPrompt: COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT } : {}),
-              snapshotBlock: dispatcherSnapshotBlock,
-              ...(recallResult === undefined ? {} : { recall: recallResult }),
-              threadHistory,
-              userMessage: parsed.content,
-            }),
-            captureTrace: (trace) => dispatcherTraces.push(trace),
-          });
-
-          // Защита в раннере (снос пикера — library-режим): диспетчер библиотеки может всё равно
-          // галлюцинировать сюжетную операцию (обучающая инерция — copilotOperationKindSchema
-          // допускает все 11 значений независимо от того, какой промпт получил диспетчер). Единственная
-          // разрешённая в library-режиме операция — attribute-template.create; любая другая ЗДЕСЬ,
-          // ДО запуска исполнителя, деградирует в вежливый reply (не ошибка хода).
-          if (isLibraryScope && decision.action === 'operation' && decision.operation !== 'attribute-template.create') {
-            decision = {
-              action: 'reply',
-              text: 'В библиотеке доступно только создание шаблонов атрибутов — сюжетные операции недоступны здесь. Откройте соавтора внутри нужного проекта истории.',
-            };
-          }
-        } catch (error) {
-          if (!(error instanceof CopilotDispatcherError)) {
-            throw error;
-          }
-
-          dispatcherError = error.message;
-          decision = {
-            action: 'reply',
-            // Fallback-подсказка тоже скоупится: в библиотеке примеры про проект только путают.
-            text: isLibraryScope
-              ? 'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с библиотекой — например: «создай шаблон атрибута для боевого стиля».'
-              : 'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с проектом — например: «создай персонажа-антагониста» или «заполни пропуски в карточках».',
-          };
-        }
-
-        let proposalIds: string[] = [];
-        let operationInfo:
-          | {
-              readonly kind: CopilotOperationKind;
-              readonly traces: readonly StoryStageTrace[];
-              readonly proposalId?: string;
-              readonly error?: string;
-            }
-          | undefined;
-        let assistantText: string;
-
-        if (decision.action === 'operation') {
-          const executorRow = await repositories.projectAiChatSettings.getSettings({
-            projectId: project.id,
-            chatKey: STORY_COPILOT_EXECUTOR_CHAT_KEY,
-          });
-          const executorCall = await resolveStoryStageCall({
-            repositories,
-            adapterRegistry,
-            ...(journal === undefined ? {} : { journal }),
-            stageRow: executorRow,
-            fallback: fallbackCall,
-          });
-
-          emit({
-            type: 'progress',
-            runId,
-            projectId: project.id,
-            sessionId: thread.id,
-            assistantMessageId,
-            step: 'operation',
-            label: `Операция ${decision.operation}`,
-          });
-
-          const operationTraces: StoryStageTrace[] = [];
-          const ctx: CopilotOperationContext = {
-            call: executorCall,
-            repositories,
-            project,
-            snapshot,
-            recall,
-            instruction: decision.instruction,
-            // Сообщение автора как есть (draft.extract распознаёт по нему запрошенные виды, а не по
-            // перефразу диспетчера в instruction — см. CopilotOperationContext.userMessage).
-            userMessage: parsed.content,
-            ...(decision.targetEntityId === undefined ? {} : { targetEntityId: decision.targetEntityId }),
-            ...(decision.kindId === undefined ? {} : { kindId: decision.kindId }),
-            captureTrace: (trace) => operationTraces.push(trace),
-            emitProgress: (label) =>
-              emit({
-                type: 'progress',
-                runId,
-                projectId: project.id,
-                sessionId: thread.id,
-                assistantMessageId,
-                step: 'operation',
-                label,
-              }),
-          };
-
-          try {
-            const result = await runCopilotOperation(decision.operation, ctx);
-            const proposal = await repositories.copilotProposals.create({
-              projectId: project.id,
-              threadSessionId: thread.id,
-              messageId: assistantStreaming.id,
-              kind: result.kind,
-              payload: result.payload,
-              provenance: { source: 'copilot-thread', operation: decision.operation },
-            });
-
-            // Ф7a: мульти-proposal операции (draft.extract, beliefs.extract) несут дополнительные
-            // предложения помимо главного — каждое создаётся тем же провенансом, ПОСЛЕДОВАТЕЛЬНО
-            // (не Promise.all — порядок id должен совпадать с порядком, в котором операция вернула
-            // сущности/убеждения, это упрощает ручную проверку в трассе хода).
-            const extraProposalIds: string[] = [];
-            const createdProposals: CopilotProposalRow[] = [proposal];
-
-            for (const extra of result.extraProposals ?? []) {
-              const extraProposal = await repositories.copilotProposals.create({
-                projectId: project.id,
-                threadSessionId: thread.id,
-                messageId: assistantStreaming.id,
-                kind: extra.kind,
-                payload: extra.payload,
-                provenance: { source: 'copilot-thread', operation: decision.operation },
-              });
-
-              extraProposalIds.push(extraProposal.id);
-              createdProposals.push(extraProposal);
-            }
-
-            proposalIds = [proposal.id, ...extraProposalIds];
-            assistantText = result.summaryText;
-            operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
-
-            // Ф8: доверенный режим — КАЖДОЕ созданное предложение хода (главное + extras) сразу
-            // прогоняется через тот же аппликатор, что и ручной copilot:applyProposal,
-            // ПОСЛЕДОВАТЕЛЬНО (тот же порядок, что и их создание выше — не Promise.all). Провал
-            // применения одного предложения НЕ прерывает цикл и НЕ роняет ход — оно остаётся pending
-            // с error, автор увидит карточку.
-            if (copilotTrustMode) {
-              let allApplied = true;
-
-              for (const createdProposal of createdProposals) {
-                const applied = await tryAutoApplyProposal({
-                  repositories,
-                  storyCodex,
-                  storyScenes,
-                  storyLibrary,
-                  projects,
-                  row: createdProposal,
-                });
-                allApplied &&= applied;
-              }
-
-              assistantText += allApplied
-                ? ' Применено автоматически (доверенный режим).'
-                : ' Часть предложений не применилась — посмотрите карточки.';
-            }
-          } catch (error) {
-            if (!(error instanceof CopilotOperationError)) {
-              throw error;
-            }
-
-            assistantText = `Операция не выполнена: ${error.message}`;
-            operationInfo = { kind: decision.operation, traces: operationTraces, error: error.message };
-          }
-        } else {
-          assistantText = decision.text;
-        }
-
-        const final = await repositories.messages.updateMessage({
-          id: assistantStreaming.id,
-          content: assistantText,
+          role: 'user',
+          content: parsed.content,
           status: 'complete',
+          metadata: { runId },
+          tokenCount: null,
+        });
+        const assistantStreaming = await repositories.messages.createStreamingAssistantMessage({
+          projectId: project.id,
+          sessionId: thread.id,
           metadata: {
             runId,
             providerId: provider.id,
@@ -664,70 +434,572 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
             modelId: chatModel.id,
             modelName: chatModel.display_name,
             providerModelId: chatModel.provider_model_id,
-            ...(proposalIds.length > 0 ? { proposalIds } : {}),
           },
         });
-
-        recordCopilotTraceGraph(traceRecorder, {
-          userMessage: parsed.content,
-          // Library-режим не зовёт recall вовсе (canon/memory принадлежат проекту, у контейнера их
-          // нет) — поле опционально в recordCopilotTraceGraph, отсутствие честнее фиктивных нулей.
-          ...(recallResult === undefined
-            ? {}
-            : {
-                recall: {
-                  query: parsed.content,
-                  canonFound: recallResult.canonContext !== null,
-                  memoryCount: recallResult.memories.length,
-                },
-              }),
-          dispatcherTraces,
-          decision,
-          ...(dispatcherError === undefined ? {} : { dispatcherError }),
-          ...(operationInfo === undefined ? {} : { operation: operationInfo }),
-        });
-        await persistStoryTraceSafely(repositories, traceRecorder);
-
-        emit({
-          type: 'completed',
-          runId,
+        const traceRecorder = createMessageTraceRecorder({
+          mode: traceMode ?? 'production',
           projectId: project.id,
           sessionId: thread.id,
-          assistantMessage: mapMessage(final),
-          proposalIds,
-        });
-
-        return {
           runId,
-          userMessage: mapMessage(userMessage),
-          assistantMessage: mapMessage(final),
-          proposalIds,
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-
-        await repositories.messages.updateMessage({
-          id: assistantMessageId,
-          content: '',
-          status: 'error',
-          metadata: { runId, error: { message } },
+          assistantMessageId: assistantStreaming.id,
         });
 
-        emit({
-          type: 'failed',
+        return executeCopilotTurnPipeline(deps, {
+          project,
+          thread,
+          setup,
           runId,
-          projectId: project.id,
-          sessionId: thread.id,
-          assistantMessageId,
-          // Форма без явной аннотации UserFacingError (readonly fieldErrors) — copilotStreamEventSchema
-          // (Zod output, mutable fieldErrors) требует структурно совместимый, но не readonly массив.
-          error: { code: 'unavailable', message: 'Ход соавтора не удался.' },
+          userMessage,
+          assistantStreaming,
+          traceRecorder,
+          content: parsed.content,
+          emit,
+          signal,
         });
+      });
+    },
 
-        throw error;
+    async cancelTurn(rawInput) {
+      const parsed = ipcContracts['copilot:cancelTurn'].input.parse(rawInput);
+
+      return { cancelled: turnRegistry.cancel(storyTurnKey(parsed.projectId, parsed.threadSessionId)) };
+    },
+
+    async regenerateTurn(rawInput, emit) {
+      const parsed = ipcContracts['copilot:regenerateTurn'].input.parse(rawInput);
+      const project = await requireStoryProjectRow(repositories, parsed.projectId);
+      const thread = await requireCopilotThread(repositories, parsed.projectId, parsed.threadSessionId);
+
+      if (thread.status === 'archived') {
+        throw new RangeError('Тред закрыт.');
       }
+
+      // Перегенерация НА МЕСТЕ: находим assistant-сообщение хода и предшествующее ему сообщение
+      // автора — его текст переиспользуем как вход (нового сообщения автора не добавляем, лента не
+      // двоится). Кап окна — потолок листинга; ретрай в UI доступен только на последнем ходе, он
+      // всегда внутри окна.
+      const recent = await repositories.messages.listRecentMessages(thread.id, 200);
+      const assistantIndex = recent.findIndex(
+        (message) => message.id === parsed.assistantMessageId && message.role === 'assistant',
+      );
+
+      if (assistantIndex < 0) {
+        throw new RangeError('Сообщение хода недоступно для повтора.');
+      }
+
+      // Перегенерировать можно ТОЛЬКО последний ход треда (UI и так предлагает ретрай лишь на нём).
+      // Иначе сброс среднего assistant-сообщения оставил бы более поздние ходы в ленте, и
+      // buildCopilotThreadHistory подсунул бы будущие реплики как контекст ДО повторяемого хода
+      // (listRecentMessages возвращает asc — «хвост» после цели уцелел бы). Жёсткий guard на сервере,
+      // а не только конвенция клиента: канал доступен и по сырому RPC.
+      if (assistantIndex !== recent.length - 1) {
+        throw new RangeError('Повторить можно только последний ход треда.');
+      }
+
+      const priorUserMessage = [...recent.slice(0, assistantIndex)]
+        .reverse()
+        .find((message) => message.role === 'user');
+
+      if (priorUserMessage === undefined) {
+        throw new RangeError('Нет исходного сообщения автора для повтора.');
+      }
+
+      const setup = await prepareCopilotTurn(deps, project, thread);
+
+      return turnRegistry.run(storyTurnKey(project.id, thread.id), async (signal) => {
+        const { provider, chatModel } = setup.modelSelection;
+        const runId = createId();
+
+        // Сносим НЕпринятые предложения прошлого прохода этого хода (принятые уже применены к миру —
+        // их не трогаем), иначе они копились бы с каждым повтором.
+        await repositories.copilotProposals.deleteByMessage({
+          messageId: parsed.assistantMessageId,
+          keepAccepted: true,
+        });
+
+        // Переиспользуем ТО ЖЕ assistant-сообщение: сбрасываем в streaming/пусто под новый runId.
+        const assistantStreaming = await repositories.messages.updateMessage({
+          id: parsed.assistantMessageId,
+          content: '',
+          status: 'streaming',
+          metadata: {
+            runId,
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
+          },
+        });
+        const traceRecorder = createMessageTraceRecorder({
+          mode: traceMode ?? 'production',
+          projectId: project.id,
+          sessionId: thread.id,
+          runId,
+          assistantMessageId: assistantStreaming.id,
+        });
+
+        return executeCopilotTurnPipeline(deps, {
+          project,
+          thread,
+          setup,
+          runId,
+          userMessage: priorUserMessage,
+          assistantStreaming,
+          traceRecorder,
+          content: priorUserMessage.content,
+          emit,
+          signal,
+        });
+      });
     },
   };
+}
+
+// Зависимости пайплайна хода (подмножество CopilotServiceDependencies) — sendTurn и regenerateTurn
+// собирают его один раз в замыкании и прокидывают в общие prepareCopilotTurn/executeCopilotTurnPipeline.
+type CopilotTurnDeps = {
+  readonly repositories: Repositories;
+  readonly storyCodex: StoryCodexService;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+  readonly storyScenes: StoryScenesService;
+  readonly storyLibrary: StoryAttributeLibraryService;
+  readonly projects: ProjectsService;
+  readonly storyCanonSemanticRetriever?: StoryCanonSemanticRetriever;
+  readonly journal?: StoryRuntimeJournal;
+  readonly traceMode?: ChatMessageTraceMode;
+};
+
+// Результат подготовки хода: скоуп/режим + разрешённая модель чата (fallback-вызов + сама выборка).
+type CopilotTurnSetup = {
+  readonly isLibraryScope: boolean;
+  readonly copilotTrustMode: boolean;
+  readonly fallbackCall: StoryStageCall;
+  readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
+};
+
+// Всё, что пайплайну нужно поверх deps: проект/тред, подготовка, runId, уже созданные сообщения хода
+// (новые в sendTurn, переиспользованные в regenerateTurn), рекордер трассы, текст и signal отмены.
+type CopilotTurnExecution = {
+  readonly project: Awaited<ReturnType<typeof requireStoryProjectRow>>;
+  readonly thread: SessionRow;
+  readonly setup: CopilotTurnSetup;
+  readonly runId: string;
+  readonly userMessage: MessageRow;
+  readonly assistantStreaming: MessageRow;
+  readonly traceRecorder: ReturnType<typeof createMessageTraceRecorder>;
+  readonly content: string;
+  readonly emit: CopilotEventEmitter;
+  readonly signal: AbortSignal;
+};
+
+// Подготовка хода — общая часть sendTurn/regenerateTurn: библиотечный скоуп, доверенный режим и
+// разрешение модели чата (с fallback-вызовом). Fail-loud, если модель не выбрана.
+async function prepareCopilotTurn(
+  deps: CopilotTurnDeps,
+  project: Awaited<ReturnType<typeof requireStoryProjectRow>>,
+  thread: SessionRow,
+): Promise<CopilotTurnSetup> {
+  const isLibraryScope = isCopilotLibraryProjectSettings(project.settings_json);
+  const copilotTrustMode = readCopilotTrustMode(project.settings_json);
+
+  const modelSelection = await resolveRuntimeChatModel({
+    repositories: deps.repositories,
+    project,
+    session: thread,
+  });
+
+  if (modelSelection === null) {
+    throw new RangeError('Для проекта не выбрана модель чата.');
+  }
+
+  const { provider, chatModel } = modelSelection;
+  const fallbackCall: StoryStageCall = {
+    adapter: deps.adapterRegistry.get(provider.kind),
+    providerId: provider.id,
+    model: chatModel.provider_model_id,
+    settings: decodeJson<JsonValue>(provider.settings_json),
+  };
+
+  return { isLibraryScope, copilotTrustMode, fallbackCall, modelSelection };
+}
+
+// Ядро хода соавтора (recall → диспетчер → операция → предложения → трасса), общее для sendTurn и
+// regenerateTurn. Различие вызывающих — только в подготовке сообщений (новые vs переиспользованные):
+// здесь `params.userMessage`/`params.assistantStreaming` уже созданы. signal протянут в диспетчер и
+// ctx операции: cancelTurn обрывает LLM-вызов, и ход завершается нейтральной остановкой
+// (isStoryTurnAbort), а не ошибкой.
+async function executeCopilotTurnPipeline(
+  deps: CopilotTurnDeps,
+  params: CopilotTurnExecution,
+): Promise<IpcResponse<'copilot:sendTurn'>> {
+  const { repositories, adapterRegistry, storyCodex, storyScenes, storyLibrary, projects, journal } =
+    deps;
+  const { project, thread, setup, runId, userMessage, assistantStreaming, traceRecorder, content, emit, signal } =
+    params;
+  const { isLibraryScope, copilotTrustMode, fallbackCall } = setup;
+  const { provider, chatModel } = setup.modelSelection;
+  const assistantMessageId = assistantStreaming.id;
+
+  emit({
+    type: 'started',
+    runId,
+    projectId: project.id,
+    sessionId: thread.id,
+    userMessage: mapMessage(userMessage),
+    assistantMessage: mapMessage(assistantStreaming),
+  });
+
+  try {
+    emit({
+      type: 'progress',
+      runId,
+      projectId: project.id,
+      sessionId: thread.id,
+      assistantMessageId,
+      step: 'recall',
+      label: 'Собираю контекст проекта',
+    });
+
+    // Library-режим: НЕ строим проектный снапшот/recall (директория сущностей, чек-лист,
+    // канон — всё это принадлежит проекту, у скрытого контейнера ничего этого нет и быть не
+    // может), только пустая типовая заглушка снапшота для ctx операции ниже (см. её комментарий) —
+    // attribute-template.create физически её не читает, остальные операции здесь недостижимы
+    // (защита в раннере ниже деградирует любую другую операцию в reply ДО их запуска).
+    const snapshot = isLibraryScope
+      ? EMPTY_COPILOT_PROJECT_SNAPSHOT
+      : await buildCopilotProjectSnapshot({ repositories, project });
+    const recall = isLibraryScope
+      ? createNoopCopilotRecall()
+      : createCopilotRecall({
+          repositories,
+          project,
+          session: thread,
+          ...(deps.storyCanonSemanticRetriever === undefined
+            ? {}
+            : { semanticRetriever: deps.storyCanonSemanticRetriever }),
+        });
+    const recallResult = isLibraryScope ? undefined : await recall(content);
+
+    const threadHistory = await buildCopilotThreadHistory(repositories, thread.id, userMessage.id);
+
+    const dispatcherRow = await repositories.projectAiChatSettings.getSettings({
+      projectId: project.id,
+      chatKey: STORY_COPILOT_DISPATCHER_CHAT_KEY,
+    });
+    const dispatcherCall = await resolveStoryStageCall({
+      repositories,
+      adapterRegistry,
+      ...(journal === undefined ? {} : { journal }),
+      stageRow: dispatcherRow,
+      fallback: fallbackCall,
+    });
+
+    emit({
+      type: 'progress',
+      runId,
+      projectId: project.id,
+      sessionId: thread.id,
+      assistantMessageId,
+      step: 'dispatcher',
+      label: 'Выбираю действие',
+    });
+
+    const dispatcherTraces: StoryStageTrace[] = [];
+    let decision: CopilotDispatcherDecision | null = null;
+    let dispatcherError: string | undefined;
+
+    try {
+      const dispatcherSnapshotBlock = isLibraryScope
+        ? formatCopilotLibrarySnapshotBlock(await buildCopilotLibrarySnapshot(repositories))
+        : formatCopilotProjectSnapshot(snapshot);
+
+      decision = await runCopilotDispatcher({
+        call: dispatcherCall,
+        messages: buildCopilotDispatcherMessages({
+          ...(isLibraryScope ? { systemPrompt: COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT } : {}),
+          snapshotBlock: dispatcherSnapshotBlock,
+          ...(recallResult === undefined ? {} : { recall: recallResult }),
+          threadHistory,
+          userMessage: content,
+        }),
+        captureTrace: (trace) => dispatcherTraces.push(trace),
+        signal,
+      });
+
+      // Защита в раннере (снос пикера — library-режим): диспетчер библиотеки может всё равно
+      // галлюцинировать сюжетную операцию (обучающая инерция — copilotOperationKindSchema
+      // допускает все 11 значений независимо от того, какой промпт получил диспетчер). Единственная
+      // разрешённая в library-режиме операция — attribute-template.create; любая другая ЗДЕСЬ,
+      // ДО запуска исполнителя, деградирует в вежливый reply (не ошибка хода).
+      if (isLibraryScope && decision.action === 'operation' && decision.operation !== 'attribute-template.create') {
+        decision = {
+          action: 'reply',
+          text: 'В библиотеке доступно только создание шаблонов атрибутов — сюжетные операции недоступны здесь. Откройте соавтора внутри нужного проекта истории.',
+        };
+      }
+    } catch (error) {
+      if (!(error instanceof CopilotDispatcherError)) {
+        throw error;
+      }
+
+      dispatcherError = error.message;
+      decision = {
+        action: 'reply',
+        // Fallback-подсказка тоже скоупится: в библиотеке примеры про проект только путают.
+        text: isLibraryScope
+          ? 'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с библиотекой — например: «создай шаблон атрибута для боевого стиля».'
+          : 'Я не смог разобрать запрос. Сформулируйте, пожалуйста, что сделать с проектом — например: «создай персонажа-антагониста» или «заполни пропуски в карточках».',
+      };
+    }
+
+    let proposalIds: string[] = [];
+    let operationInfo:
+      | {
+          readonly kind: CopilotOperationKind;
+          readonly traces: readonly StoryStageTrace[];
+          readonly proposalId?: string;
+          readonly error?: string;
+        }
+      | undefined;
+    let assistantText: string;
+
+    if (decision.action === 'operation') {
+      const executorRow = await repositories.projectAiChatSettings.getSettings({
+        projectId: project.id,
+        chatKey: STORY_COPILOT_EXECUTOR_CHAT_KEY,
+      });
+      const executorCall = await resolveStoryStageCall({
+        repositories,
+        adapterRegistry,
+        ...(journal === undefined ? {} : { journal }),
+        stageRow: executorRow,
+        fallback: fallbackCall,
+      });
+
+      emit({
+        type: 'progress',
+        runId,
+        projectId: project.id,
+        sessionId: thread.id,
+        assistantMessageId,
+        step: 'operation',
+        label: `Операция ${decision.operation}`,
+      });
+
+      const operationTraces: StoryStageTrace[] = [];
+      const ctx: CopilotOperationContext = {
+        call: executorCall,
+        repositories,
+        project,
+        snapshot,
+        recall,
+        instruction: decision.instruction,
+        // Сообщение автора как есть (draft.extract распознаёт по нему запрошенные виды, а не по
+        // перефразу диспетчера в instruction — см. CopilotOperationContext.userMessage).
+        userMessage: content,
+        ...(decision.targetEntityId === undefined ? {} : { targetEntityId: decision.targetEntityId }),
+        ...(decision.kindId === undefined ? {} : { kindId: decision.kindId }),
+        captureTrace: (trace) => operationTraces.push(trace),
+        emitProgress: (label) =>
+          emit({
+            type: 'progress',
+            runId,
+            projectId: project.id,
+            sessionId: thread.id,
+            assistantMessageId,
+            step: 'operation',
+            label,
+          }),
+        // Отмена: операции-исполнители (draft.extract/beliefs.extract и др.) прокидывают signal в
+        // completeCopilotStageJson → adapter.completeChat, поэтому «Стоп» рвёт и LLM-вызов операции.
+        signal,
+      };
+
+      try {
+        const result = await runCopilotOperation(decision.operation, ctx);
+        const proposal = await repositories.copilotProposals.create({
+          projectId: project.id,
+          threadSessionId: thread.id,
+          messageId: assistantStreaming.id,
+          kind: result.kind,
+          payload: result.payload,
+          provenance: { source: 'copilot-thread', operation: decision.operation },
+        });
+
+        // Ф7a: мульти-proposal операции (draft.extract, beliefs.extract) несут дополнительные
+        // предложения помимо главного — каждое создаётся тем же провенансом, ПОСЛЕДОВАТЕЛЬНО
+        // (не Promise.all — порядок id должен совпадать с порядком, в котором операция вернула
+        // сущности/убеждения, это упрощает ручную проверку в трассе хода).
+        const extraProposalIds: string[] = [];
+        const createdProposals: CopilotProposalRow[] = [proposal];
+
+        for (const extra of result.extraProposals ?? []) {
+          const extraProposal = await repositories.copilotProposals.create({
+            projectId: project.id,
+            threadSessionId: thread.id,
+            messageId: assistantStreaming.id,
+            kind: extra.kind,
+            payload: extra.payload,
+            provenance: { source: 'copilot-thread', operation: decision.operation },
+          });
+
+          extraProposalIds.push(extraProposal.id);
+          createdProposals.push(extraProposal);
+        }
+
+        proposalIds = [proposal.id, ...extraProposalIds];
+        assistantText = result.summaryText;
+        operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
+
+        // Ф8: доверенный режим — КАЖДОЕ созданное предложение хода (главное + extras) сразу
+        // прогоняется через тот же аппликатор, что и ручной copilot:applyProposal,
+        // ПОСЛЕДОВАТЕЛЬНО (тот же порядок, что и их создание выше — не Promise.all). Провал
+        // применения одного предложения НЕ прерывает цикл и НЕ роняет ход — оно остаётся pending
+        // с error, автор увидит карточку.
+        if (copilotTrustMode) {
+          let allApplied = true;
+
+          for (const createdProposal of createdProposals) {
+            const applied = await tryAutoApplyProposal({
+              repositories,
+              storyCodex,
+              storyScenes,
+              storyLibrary,
+              projects,
+              row: createdProposal,
+            });
+            allApplied &&= applied;
+          }
+
+          assistantText += allApplied
+            ? ' Применено автоматически (доверенный режим).'
+            : ' Часть предложений не применилась — посмотрите карточки.';
+        }
+      } catch (error) {
+        if (!(error instanceof CopilotOperationError)) {
+          throw error;
+        }
+
+        assistantText = `Операция не выполнена: ${error.message}`;
+        operationInfo = { kind: decision.operation, traces: operationTraces, error: error.message };
+      }
+    } else {
+      assistantText = decision.text;
+    }
+
+    const final = await repositories.messages.updateMessage({
+      id: assistantStreaming.id,
+      content: assistantText,
+      status: 'complete',
+      metadata: {
+        runId,
+        providerId: provider.id,
+        providerKind: provider.kind,
+        modelId: chatModel.id,
+        modelName: chatModel.display_name,
+        providerModelId: chatModel.provider_model_id,
+        ...(proposalIds.length > 0 ? { proposalIds } : {}),
+      },
+    });
+
+    recordCopilotTraceGraph(traceRecorder, {
+      userMessage: content,
+      // Library-режим не зовёт recall вовсе (canon/memory принадлежат проекту, у контейнера их
+      // нет) — поле опционально в recordCopilotTraceGraph, отсутствие честнее фиктивных нулей.
+      ...(recallResult === undefined
+        ? {}
+        : {
+            recall: {
+              query: content,
+              canonFound: recallResult.canonContext !== null,
+              memoryCount: recallResult.memories.length,
+            },
+          }),
+      dispatcherTraces,
+      decision,
+      ...(dispatcherError === undefined ? {} : { dispatcherError }),
+      ...(operationInfo === undefined ? {} : { operation: operationInfo }),
+    });
+    await persistStoryTraceSafely(repositories, traceRecorder);
+
+    emit({
+      type: 'completed',
+      runId,
+      projectId: project.id,
+      sessionId: thread.id,
+      assistantMessage: mapMessage(final),
+      proposalIds,
+    });
+
+    return {
+      runId,
+      userMessage: mapMessage(userMessage),
+      assistantMessage: mapMessage(final),
+      proposalIds,
+    };
+  } catch (error) {
+    // Остановка хода (кнопка «Стоп» → cancelTurn оборвал signal): это НЕ ошибка. Предложения
+    // ещё не создавались (abort рвёт LLM-вызов диспетчера/операции ДО их записи) — помечаем
+    // сообщение завершённым нейтральным текстом и отдаём completed без предложений, чтобы UI не
+    // показывал красную ошибку и спурьёзное «не удалось отправить».
+    if (isStoryTurnAbort(signal, error)) {
+      // Персистим нейтральную остановку. Если тред удалили ПРЯМО во время хода (deleteThread сперва
+      // обрывает ход, затем сносит сессию — сообщение уходит каскадом ON DELETE CASCADE), запись в
+      // уже несуществующую строку кинет — толерируем и отдаём in-memory строку, не роняя ход промисом
+      // (тред всё равно удалён, ронять IPC-вызов нечестной ошибкой незачем).
+      let stopped = assistantStreaming;
+
+      try {
+        stopped = await repositories.messages.updateMessage({
+          id: assistantMessageId,
+          content: 'Ход остановлен.',
+          status: 'complete',
+          metadata: { runId, stopped: true },
+        });
+      } catch {
+        // Сообщение снесено вместе с тредом — оставляем in-memory assistantStreaming для emit/return.
+      }
+
+      emit({
+        type: 'completed',
+        runId,
+        projectId: project.id,
+        sessionId: thread.id,
+        assistantMessage: mapMessage(stopped),
+        proposalIds: [],
+      });
+
+      return {
+        runId,
+        userMessage: mapMessage(userMessage),
+        assistantMessage: mapMessage(stopped),
+        proposalIds: [],
+      };
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+
+    await repositories.messages.updateMessage({
+      id: assistantMessageId,
+      content: '',
+      status: 'error',
+      metadata: { runId, error: { message } },
+    });
+
+    emit({
+      type: 'failed',
+      runId,
+      projectId: project.id,
+      sessionId: thread.id,
+      assistantMessageId,
+      // Форма без явной аннотации UserFacingError (readonly fieldErrors) — copilotStreamEventSchema
+      // (Zod output, mutable fieldErrors) требует структурно совместимый, но не readonly массив.
+      error: { code: 'unavailable', message: 'Ход соавтора не удался.' },
+    });
+
+    throw error;
+  }
 }
 
 // Library-режим sendTurn: ctx операции (CopilotOperationContext) требует project/snapshot/recall

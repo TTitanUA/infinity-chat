@@ -35,6 +35,9 @@ export type CopilotProposalsRepository = {
   listByThread(threadSessionId: string): Promise<CopilotProposalRow[]>;
   countPendingByThread(threadSessionIds: readonly string[]): Promise<Map<string, number>>;
   updateStatus(input: UpdateCopilotProposalStatusInput): Promise<CopilotProposalRow>;
+  // Ретрай хода (перегенерация на месте): сносит предложения конкретного assistant-сообщения. При
+  // keepAccepted оставляет уже применённые (accepted) — их правки в мире, откатывать нельзя.
+  deleteByMessage(input: { readonly messageId: string; readonly keepAccepted?: boolean }): Promise<number>;
 };
 
 export function createCopilotProposalsRepository(
@@ -120,6 +123,16 @@ export function createCopilotProposalsRepository(
       }
 
       return counts;
+    },
+
+    async deleteByMessage(input) {
+      const result = await db
+        .deleteFrom('copilot_proposals')
+        .where('message_id', '=', input.messageId)
+        .$if(input.keepAccepted === true, (query) => query.where('status', '!=', 'accepted'))
+        .executeTakeFirst();
+
+      return Number(result.numDeletedRows);
     },
 
     updateStatus(input) {

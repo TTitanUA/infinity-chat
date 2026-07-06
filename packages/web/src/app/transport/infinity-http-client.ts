@@ -143,11 +143,14 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       createThread: (input) => invokeDomain('copilot:createThread', input),
       listThreads: (input) => invokeDomain('copilot:listThreads', input),
       closeThread: (input) => invokeDomain('copilot:closeThread', input),
+      deleteThread: (input) => invokeDomain('copilot:deleteThread', input),
       createProposal: (input) => invokeDomain('copilot:createProposal', input),
       listProposals: (input) => invokeDomain('copilot:listProposals', input),
       applyProposal: (input) => invokeDomain('copilot:applyProposal', input),
       rejectProposal: (input) => invokeDomain('copilot:rejectProposal', input),
       sendTurn: (input) => invokeStreaming('copilot:sendTurn', input, emitCopilot),
+      cancelTurn: (input) => invokeDomain('copilot:cancelTurn', input),
+      regenerateTurn: (input) => invokeStreaming('copilot:regenerateTurn', input, emitCopilot),
       onStreamEvent: (listener) => {
         copilotListeners.add(listener);
 

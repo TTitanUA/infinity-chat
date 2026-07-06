@@ -632,6 +632,12 @@ export function createHandlers(
           ipcContracts['copilot:closeThread'].input.parse(payload),
         ),
       ),
+    'copilot:deleteThread': async (payload) =>
+      ok(
+        await services.copilot.deleteThread(
+          ipcContracts['copilot:deleteThread'].input.parse(payload),
+        ),
+      ),
     'copilot:createProposal': async (payload) =>
       ok(
         await services.copilot.createProposal(
@@ -666,6 +672,28 @@ export function createHandlers(
       return ok(
         await services.copilot.sendTurn(
           ipcContracts['copilot:sendTurn'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('copilot:streamEvent', copilotStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
+    'copilot:cancelTurn': async (payload) =>
+      ok(
+        await services.copilot.cancelTurn(
+          ipcContracts['copilot:cancelTurn'].input.parse(payload),
+        ),
+      ),
+    'copilot:regenerateTurn': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Copilot stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.copilot.regenerateTurn(
+          ipcContracts['copilot:regenerateTurn'].input.parse(payload),
           (streamEvent) => {
             sender.send('copilot:streamEvent', copilotStreamEventSchema.parse(streamEvent));
           },

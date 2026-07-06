@@ -345,6 +345,49 @@
   background: color-mix(in srgb, var(--color-accent-muted) 30%, var(--color-app-bg));
 }
 
+.retryButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Кнопка «Остановить ход» — тот же плашечный язык, что .retryButton, но с danger-акцентом:
+   это прерывание, а не повтор. */
+.stopButton {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-border));
+  color: var(--color-danger);
+}
+
+.stopButton:hover {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 14%, var(--color-app-bg));
+}
+
+/* Подтверждение удаления треда: удаление безвозвратно (сессия + сообщения + предложения каскадом),
+   поэтому спрашиваем перед сносом — тот же баннерный язык, что .closedBanner, но с danger-рамкой. */
+.deleteConfirm {
+  display: grid;
+  gap: 10px;
+  margin: 12px 16px 0;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 55%, var(--color-border));
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.deleteConfirmText {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.deleteConfirmActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .composer {
   padding: 10px 16px 16px;
 }

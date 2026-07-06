@@ -1038,6 +1038,22 @@ export const closeCopilotThreadInputSchema = z
   })
   .strict();
 
+// Удаление треда соавтора (в отличие от closeThread = архивация): сносит сессию треда целиком —
+// сообщения и предложения уходят каскадом (FK ON DELETE CASCADE). Применённые к миру изменения
+// НЕ откатываются (они уже в кодексе/черновике — тред лишь их породил).
+export const deleteCopilotThreadInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema,
+  })
+  .strict();
+
+export const deleteCopilotThreadResultSchema = z
+  .object({
+    deleted: z.boolean(),
+  })
+  .strict();
+
 // Снос пикера проектов соавтора на /library* (жёсткий фидбек пользователя): вместо выбора проекта
 // панель лениво резолвит СКРЫТЫЙ служебный проект-контейнер (settings_json.systemRole ===
 // COPILOT_LIBRARY_SYSTEM_ROLE, см. @shared/story-copilot.ts) через этот канал — без payload, как и
@@ -1564,6 +1580,34 @@ export const sendCopilotTurnResultSchema = z
     assistantMessage: messageDtoSchema,
     // Ф7a: см. кап 30 в copilotStreamEventSchema completed выше — та же причина.
     proposalIds: z.array(entityIdSchema).max(30),
+  })
+  .strict();
+
+// Остановка выполняющегося хода соавтора: реестр in-flight-ходов (по одному AbortController на
+// тред) обрывает активный ход — модель прекращает генерацию, ход помечается остановленным. Зеркалит
+// storyRuntime:cancelTurn. cancelled=false, если обрывать было нечего (ход уже завершился).
+export const cancelCopilotTurnInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema,
+  })
+  .strict();
+
+export const cancelCopilotTurnResultSchema = z
+  .object({
+    cancelled: z.boolean(),
+  })
+  .strict();
+
+// Ручной ретрай хода соавтора: перегенерация последнего хода НА МЕСТЕ. Переиспользует исходное
+// сообщение автора (предшествующее assistant-сообщению), сбрасывает assistant-сообщение и его
+// НЕпринятые предложения, гоняет пайплайн заново. Стриминговый канал (тот же поток событий, что и
+// sendTurn); выход — тот же sendCopilotTurnResultSchema.
+export const regenerateCopilotTurnInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    threadSessionId: entityIdSchema,
+    assistantMessageId: entityIdSchema,
   })
   .strict();
 
@@ -2993,6 +3037,10 @@ export const ipcContracts = {
     input: closeCopilotThreadInputSchema,
     output: copilotThreadDtoSchema,
   },
+  'copilot:deleteThread': {
+    input: deleteCopilotThreadInputSchema,
+    output: deleteCopilotThreadResultSchema,
+  },
   'copilot:createProposal': {
     input: createCopilotProposalInputSchema,
     output: copilotProposalDtoSchema,
@@ -3011,6 +3059,14 @@ export const ipcContracts = {
   },
   'copilot:sendTurn': {
     input: sendCopilotTurnInputSchema,
+    output: sendCopilotTurnResultSchema,
+  },
+  'copilot:cancelTurn': {
+    input: cancelCopilotTurnInputSchema,
+    output: cancelCopilotTurnResultSchema,
+  },
+  'copilot:regenerateTurn': {
+    input: regenerateCopilotTurnInputSchema,
     output: sendCopilotTurnResultSchema,
   },
   'messages:listRecent': {

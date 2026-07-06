@@ -7,7 +7,19 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, Check, Info, Loader2, LoaderCircle, Plus, Sparkles, X } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Info,
+  Loader2,
+  LoaderCircle,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import { STORY_COPILOT_DISPATCHER_CHAT_KEY, STORY_COPILOT_EXECUTOR_CHAT_KEY } from '@shared/story-stage-sampling';
 import {
@@ -66,6 +78,10 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [isCreatingThread, setIsCreatingThread] = useState(false);
   const [isClosingThread, setIsClosingThread] = useState(false);
+  const [isDeletingThread, setIsDeletingThread] = useState(false);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
   // Сообщения/предложения хранятся вместе с threadId, для которого они загружены — рендер сам
   // решает показывать их или пустой список (loadedThreadId !== activeThreadId), вместо того чтобы
   // эффект сбрасывал их отдельным setState на каждую смену активного треда.
@@ -104,6 +120,12 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     setTurnStateThreadId(activeThreadId);
     setTurnState(copilotTurnIdleState);
     setOrphanPollTick(0);
+    // Подтверждение удаления и in-flight-флаги ретрая/стопа привязаны к КОНКРЕТНОМУ треду — смена
+    // активного треда их сбрасывает. Иначе фоновый ретрай на треде A (regenerateTurn резолвится лишь
+    // по завершении хода) держал бы isRetrying=true и прятал кнопку «Повторить» на других idle-тредах.
+    setIsConfirmingDelete(false);
+    setIsRetrying(false);
+    setIsStopping(false);
   }
 
   const activeThread = threads.find((thread) => thread.id === activeThreadId) ?? null;
@@ -117,6 +139,27 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     turnState.phase !== 'running' &&
     messages.some((message) => message.role === 'assistant' && message.status === 'streaming');
   const isOrphanTurnActive = hasOrphanTurn && orphanPollTick < ORPHAN_TURN_POLL_LIMIT;
+
+  // Последнее завершённое assistant-сообщение — цель ретрая (перегенерации на месте). Ретрай
+  // доступен, только когда тред не занят (нет своего running-хода/сироты) и не архивирован.
+  const lastAssistantMessage = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+
+      if (message && message.role === 'assistant') {
+        return message;
+      }
+    }
+
+    return null;
+  }, [messages]);
+  const canRetryLastTurn =
+    lastAssistantMessage !== null &&
+    lastAssistantMessage.status !== 'streaming' &&
+    !isRunning &&
+    !isOrphanTurnActive &&
+    !isArchivedThread &&
+    !isRetrying;
 
   // reduceCopilotStreamEvent нужна текущая лента на момент события — ref держит её без пересоздания
   // подписки onStreamEvent при каждом изменении messages (иначе тред переподписывался бы на
@@ -462,6 +505,85 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     }
   }
 
+  async function handleDeleteThread(): Promise<void> {
+    if (activeThreadId === null) {
+      return;
+    }
+
+    const deletedThreadId = activeThreadId;
+    setIsDeletingThread(true);
+    setOperationError(null);
+
+    try {
+      await window.infinity.copilot.deleteThread({ projectId, threadSessionId: deletedThreadId });
+
+      const remaining = threads.filter((thread) => thread.id !== deletedThreadId);
+      setThreads(remaining);
+      // На место удалённого — первый активный тред (или любой оставшийся, или ничего).
+      setActiveThreadId(
+        remaining.find((thread) => thread.status === 'active')?.id ?? remaining[0]?.id ?? null,
+      );
+      setIsConfirmingDelete(false);
+    } catch {
+      setOperationError('Не удалось удалить тред — попробуйте ещё раз.');
+    } finally {
+      setIsDeletingThread(false);
+    }
+  }
+
+  // Ручной ретрай: перегенерация последнего хода на месте (тот же поток стрим-событий, что и
+  // sendTurn — редьюсер сам подхватит started/progress/completed по новому runId).
+  async function handleRetryLastTurn(): Promise<void> {
+    if (activeThreadId === null || lastAssistantMessage === null) {
+      return;
+    }
+
+    const threadId = activeThreadId;
+    setOperationError(null);
+    setIsRetrying(true);
+
+    try {
+      await window.infinity.copilot.regenerateTurn({
+        projectId,
+        threadSessionId: threadId,
+        assistantMessageId: lastAssistantMessage.id,
+      });
+
+      // Ретрай сносит НЕпринятые предложения прошлого прохода. Если новый ход — «reply» без
+      // предложений, событие `completed` не тянет refreshProposals (proposalIds пуст), и старые
+      // карточки зависли бы в UI. Перечитываем список безусловно.
+      const nextProposals = await window.infinity.copilot.listProposals({
+        projectId,
+        threadSessionId: threadId,
+      });
+      setThreadContent((current) =>
+        current.threadId === threadId ? { ...current, proposals: nextProposals } : current,
+      );
+    } catch {
+      setOperationError('Не удалось повторить ход соавтора.');
+    } finally {
+      setIsRetrying(false);
+    }
+  }
+
+  // Остановка выполняющегося хода: сервер обрывает LLM-вызов, ход завершается стрим-событием
+  // `completed` с сообщением «Ход остановлен.» (turnState вернётся в idle сам).
+  async function handleStopTurn(): Promise<void> {
+    if (activeThreadId === null) {
+      return;
+    }
+
+    setIsStopping(true);
+
+    try {
+      await window.infinity.copilot.cancelTurn({ projectId, threadSessionId: activeThreadId });
+    } catch {
+      // Best-effort: даже если запрос отмены не дошёл, ход завершится обычным событием потока.
+    } finally {
+      setIsStopping(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const content = draft.trim();
@@ -580,6 +702,16 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
                 {isClosingThread ? <Loader2 aria-hidden className={styles.progressStepActive} size={16} /> : <Check aria-hidden size={16} />}
               </IconButton>
             ) : null}
+            {activeThread !== null ? (
+              <IconButton
+                disabled={isDeletingThread}
+                label="Удалить тред"
+                onClick={() => setIsConfirmingDelete((current) => !current)}
+                tone="danger"
+              >
+                <Trash2 aria-hidden size={16} />
+              </IconButton>
+            ) : null}
             <IconButton label="Свернуть панель соавтора" onClick={onClose}>
               <X aria-hidden size={17} />
             </IconButton>
@@ -607,6 +739,36 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
           </StatusChip>
         ) : null}
       </header>
+
+      {isConfirmingDelete && activeThread !== null ? (
+        <div className={styles.deleteConfirm} role="alertdialog" aria-label="Удаление треда">
+          <p className={styles.deleteConfirmText}>
+            Удалить тред «{activeThread.title}»? Сообщения и предложения будут удалены безвозвратно.
+            Уже применённые к миру правки останутся.
+          </p>
+          <div className={styles.deleteConfirmActions}>
+            <IconButton
+              disabled={isDeletingThread}
+              label="Отмена"
+              onClick={() => setIsConfirmingDelete(false)}
+            >
+              <X aria-hidden size={15} />
+            </IconButton>
+            <IconButton
+              disabled={isDeletingThread}
+              label="Удалить безвозвратно"
+              onClick={() => void handleDeleteThread()}
+              tone="danger"
+            >
+              {isDeletingThread ? (
+                <Loader2 aria-hidden className={styles.progressStepActive} size={15} />
+              ) : (
+                <Trash2 aria-hidden size={15} />
+              )}
+            </IconButton>
+          </div>
+        </div>
+      ) : null}
 
       {isArchivedThread && activeThread?.closedSummary ? (
         <p className={styles.closedBanner}>
@@ -656,6 +818,18 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
           </div>
         ) : null}
 
+        {isRunning ? (
+          <button
+            className={`${styles.retryButton} ${styles.stopButton}`}
+            disabled={isStopping}
+            onClick={() => void handleStopTurn()}
+            type="button"
+          >
+            <Square aria-hidden size={14} />
+            {isStopping ? 'Останавливаю…' : 'Остановить ход'}
+          </button>
+        ) : null}
+
         {isOrphanTurnActive ? (
           <div className={styles.progressBlock} role="status">
             <span className={`${styles.progressStep} ${styles.progressStepActive}`}>
@@ -681,6 +855,18 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
           <StatusChip dotLabel="Ошибка" tone="danger">
             {operationError}
           </StatusChip>
+        ) : null}
+
+        {canRetryLastTurn ? (
+          <button
+            className={styles.retryButton}
+            disabled={isRetrying}
+            onClick={() => void handleRetryLastTurn()}
+            type="button"
+          >
+            <RotateCcw aria-hidden size={14} />
+            Повторить последний ход
+          </button>
         ) : null}
       </div>
 
