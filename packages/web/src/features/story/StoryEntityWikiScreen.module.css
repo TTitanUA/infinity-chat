@@ -142,6 +142,41 @@
   color: var(--color-text);
 }
 
+/* Пункт «Весь мир» — возврат в обзорный контекст мира (surface=world-wiki для соавтора). Стоит над
+   группами сущностей, визуально чуть заметнее обычного пункта; активен на самом экране обзора. */
+.tocWorld {
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 7px;
+  margin-bottom: 4px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.tocWorld:hover {
+  background: var(--color-surface-muted);
+}
+
+.tocWorld svg {
+  color: var(--color-text-subtle);
+  flex: 0 0 auto;
+}
+
+.tocWorldActive {
+  background: var(--color-accent-muted);
+}
+
+.tocWorldActive svg {
+  color: var(--color-accent);
+}
+
 .tocEmpty {
   color: var(--color-text-subtle);
   font-size: 12px;

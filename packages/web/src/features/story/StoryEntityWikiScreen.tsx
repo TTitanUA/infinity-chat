@@ -14,7 +14,9 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
 import { useUiStore } from '@app/state';
+import { projectStoryWorldWikiPath } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
@@ -1055,6 +1057,7 @@ export function StoryEntityWikiScreen({
           onCreateEntity={() => setCreateOpen(true)}
           onQueryChange={setTocQuery}
           onSelect={handleTocSelect}
+          projectId={projectId}
           query={tocQuery}
           toc={toc}
         />
@@ -1103,22 +1106,30 @@ export function StoryEntityWikiScreen({
 
 export function StoryCodexTocPanel({
   activeEntityId,
+  isWorldActive = false,
   onCreateEntity,
   onQueryChange,
   onSelect,
+  projectId,
   query,
   toc,
 }: {
   readonly activeEntityId: string;
+  // Активен ли пункт «Весь мир» (обзорный экран мира /story/world/wiki). На вики сущности — false, клик
+  // уводит на обзор: это единственный способ вернуться в «контекст мира» из карточки сущности (иначе с
+  // карточки можно только листать другие сущности). Соавтор, заведённый оттуда, получает surface=world-wiki.
+  readonly isWorldActive?: boolean;
   // Необязательный: если задан — «+ Создать» открывает kind-aware диалог вызывающей стороны (обзорный
   // экран мира умеет любой вид); иначе фолбэк на StoryCodexDrawer (только персонажи), как раньше.
   readonly onCreateEntity?: () => void;
   readonly onQueryChange: (value: string) => void;
   readonly onSelect: (entityId: string, kindId: string) => void;
+  readonly projectId: string;
   readonly query: string;
   readonly toc: ReturnType<typeof buildStoryCodexToc>;
 }): JSX.Element {
   const openOverlay = useUiStore((state) => state.openOverlay);
+  const navigate = useNavigate();
 
   return (
     <nav aria-label="Оглавление кодекса" className={styles.toc}>
@@ -1142,6 +1153,19 @@ export function StoryCodexTocPanel({
           <Plus aria-hidden="true" size={16} />
         </IconButton>
       </div>
+      <button
+        aria-current={isWorldActive ? 'page' : undefined}
+        className={isWorldActive ? `${styles.tocWorld} ${styles.tocWorldActive}` : styles.tocWorld}
+        onClick={() => {
+          if (!isWorldActive) {
+            void navigate({ to: projectStoryWorldWikiPath(projectId) });
+          }
+        }}
+        type="button"
+      >
+        <BookOpen aria-hidden="true" size={15} />
+        Весь мир
+      </button>
       {toc.length === 0 ? (
         <p className={styles.tocEmpty}>Ничего не найдено.</p>
       ) : (

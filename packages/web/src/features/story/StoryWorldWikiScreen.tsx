@@ -125,9 +125,11 @@ export function StoryWorldWikiScreen({
         <div className={styles.codex}>
           <StoryCodexTocPanel
             activeEntityId=""
+            isWorldActive
             onCreateEntity={handleCreateEntity}
             onQueryChange={setTocQuery}
             onSelect={handleTocSelect}
+            projectId={projectId}
             query={tocQuery}
             toc={toc}
           />
