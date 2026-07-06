@@ -4,6 +4,7 @@ import { Sparkles, X } from 'lucide-react';
 import { IconButton, StatusChip } from '@shared/ui';
 import type { IpcResponse } from '@shared/ipc';
 import { CopilotPanel } from './CopilotPanel';
+import { resolveCopilotThreadScopeFromMatches } from './copilot-scope-from-route';
 import { selectCopilotPanelOpen, useCopilotPanelController } from './copilot-panel-controller';
 import styles from './copilot-panel.module.css';
 
@@ -44,6 +45,12 @@ export function CopilotPanelHost(): JSX.Element | null {
   const matches = useMatches();
   const routeProjectId = resolveProjectIdFromMatches(matches);
   const isLibraryRoute = isLibraryRouteActive(matches);
+  // Контекст-осознанность соавтора: снимок текущего роута для НОВОГО треда (см.
+  // `resolveCopilotThreadScopeFromMatches` — единственное место, знающее маппинг путь→scope).
+  // Пересчитывается на каждый рендер хоста (дешёвая чистая функция от уже вычисленных matches),
+  // а не мемоизируется — «заморозка» происходит на стороне `CopilotPanel.createThread`, который
+  // читает это значение только в момент создания треда, а не подписывается на его историю.
+  const routeScope = resolveCopilotThreadScopeFromMatches(matches);
   const isOpen = useCopilotPanelController(selectCopilotPanelOpen);
   const openPanel = useCopilotPanelController((state) => state.open);
   const closePanel = useCopilotPanelController((state) => state.close);
@@ -233,7 +240,13 @@ export function CopilotPanelHost(): JSX.Element | null {
     return null;
   }
 
-  return <CopilotPanel onClose={() => handleToggle(false)} projectId={effectiveProjectId} />;
+  return (
+    <CopilotPanel
+      onClose={() => handleToggle(false)}
+      projectId={effectiveProjectId}
+      routeScope={routeScope}
+    />
+  );
 }
 
 function resolveProjectIdFromMatches(

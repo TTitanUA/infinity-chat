@@ -1,5 +1,9 @@
 import type { ProviderChatMessage } from '@main/providers/types';
-import { copilotDispatcherDecisionSchema, type CopilotDispatcherDecision } from '@shared/story-copilot';
+import {
+  copilotDispatcherDecisionSchema,
+  type CopilotDispatcherDecision,
+  type CopilotOperationKind,
+} from '@shared/story-copilot';
 import type { StoryStageCall } from './story-stage-model-selection';
 import type { CopilotRecallResult } from './copilot-recall';
 import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
@@ -92,6 +96,92 @@ export const COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT = [
   '  конкретного проекта истории (панель соавтора там же, что и обычно, — на экранах проекта).',
   '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
 ].join('\n');
+
+// Пер-операционные описания для динамического (контекст-осознанного) промпта диспетчера: когда тред
+// открыт на конкретном экране (surface ≠ project), диспетчер получает ТОЛЬКО разрешённые операции —
+// меньше выбора → надёжнее на локальной модели, а раннер деградирует остальное в reply (защита).
+const COPILOT_OPERATION_DESCRIPTIONS: Record<CopilotOperationKind, string> = {
+  'entity.patch':
+    '- "entity.patch" — изменить карточку СУЩЕСТВУЮЩЕЙ сущности (поля, описание, агент). targetEntityId — id из директории (можно опустить, если контекст задаёт открытую карточку).',
+  'entity.create':
+    '- "entity.create" — создать НОВУЮ сущность. kindId — вид: character (персонаж), location (локация), faction (группа/гильдия), item, quest, rule, species, magic-system.',
+  'audit.fill': '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
+  'scene.propose': '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
+  'draft.patch': '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
+  'draft.extract':
+    '- "draft.extract" — извлечь из черновика новые сущности (персонажей, локации, группы) в кодекс проекта.',
+  'beliefs.extract': '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
+  'relations.extract':
+    '- "relations.extract" — извлечь СВЯЗИ между уже существующими сущностями кодекса (не сами сущности).',
+  'parameters.patch': '- "parameters.patch" — изменить параметры истории (жанры, тон, темп, рейтинг, перспектива).',
+  'scene.patch':
+    '- "scene.patch" — изменить ПОДГОТОВКУ существующей сцены (участники, место, опенинг, цели актёров). targetEntityId — id/название сцены (можно опустить, если контекст задаёт открытую сцену).',
+  'profile-field.create': '- "profile-field.create" — предложить новое поле профиля вида сущности (kindId).',
+  'attribute-template.create': '- "attribute-template.create" — предложить новый шаблон в глобальную библиотеку атрибутов.',
+};
+
+export type CopilotDispatcherFocus = {
+  readonly entityLabel?: string;
+  readonly entityKindId?: string;
+  readonly sceneTitle?: string;
+};
+
+// Динамический системный промпт диспетчера для контекст-ограниченного экрана (surface ≠ project).
+// Перечисляет только `allowedOperations`; на просьбу вне списка велит вернуть reply-подсказку. Для
+// surface=project вызывающая сторона использует полный COPILOT_DISPATCHER_SYSTEM_PROMPT без изменений.
+export function buildCopilotDispatcherSystemPrompt(
+  allowedOperations: readonly CopilotOperationKind[],
+  focus?: CopilotDispatcherFocus,
+): string {
+  const focusLines: string[] = [];
+
+  if (focus?.entityLabel !== undefined) {
+    focusLines.push(
+      '',
+      `Контекст: открыта карточка сущности «${focus.entityLabel}»${
+        focus.entityKindId ? ` (вид ${focus.entityKindId})` : ''
+      }. Операции применяй К НЕЙ — targetEntityId/kindId можно не указывать, контекст подставит их автоматически.`,
+    );
+  } else if (focus?.sceneTitle !== undefined) {
+    focusLines.push(
+      '',
+      `Контекст: открыта сцена «${focus.sceneTitle}». scene.patch применяй к ней — targetEntityId можно не указывать.`,
+    );
+  }
+
+  if (allowedOperations.length === 0) {
+    return [
+      'Ты — диспетчер соавтора интерактивной истории. На этом экране типовых операций НЕТ.',
+      ...focusLines,
+      '',
+      'Всегда возвращай action "reply": совет, анализ, обсуждение или уточняющий вопрос. Если автор',
+      'просит изменить проект — вежливо подскажи, на каком экране это делается (создание сущностей — в',
+      'вики мира, параметры — на экране параметров, сцена — на её экране).',
+      '',
+      'Ответ — строго один JSON-объект без markdown: {"action":"reply","text":"..."}',
+    ].join('\n');
+  }
+
+  return [
+    'Ты — диспетчер соавтора интерактивной истории. По сообщению автора выбери РОВНО одно:',
+    '1) action "reply" — ответить текстом: совет, анализ, обсуждение, уточняющий вопрос;',
+    '2) action "operation" — запустить типовую операцию, когда автор просит ИЗМЕНИТЬ проект.',
+    ...focusLines,
+    '',
+    'На этом экране доступны ТОЛЬКО следующие операции:',
+    ...allowedOperations.map((operation) => COPILOT_OPERATION_DESCRIPTIONS[operation]),
+    '',
+    'Ответ — строго один JSON-объект без markdown:',
+    '{"action":"reply","text":"..."}',
+    '{"action":"operation","operation":"<одна из доступных выше>","instruction":"..."}',
+    '',
+    'Правила:',
+    '- instruction — подробная инструкция исполнителю по-русски: что сделать, с деталями из контекста (имена, id, факты).',
+    '- Если автор просит операцию, которой НЕТ в списке доступных выше, — верни action "reply" и подскажи, на каком экране проекта это делается. НЕ выбирай операцию не из списка.',
+    '- Черновик истории уже сохранён в проекте (блок [Черновик истории] в снапшоте) — операции draft.*/beliefs.extract/relations.extract читают его сами; никогда не проси автора прислать текст.',
+    '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
+  ].join('\n');
+}
 
 export function buildCopilotDispatcherMessages(input: {
   readonly systemPrompt?: string;

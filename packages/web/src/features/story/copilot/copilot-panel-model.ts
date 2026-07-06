@@ -1,5 +1,6 @@
 import { mergeMessage, sortMessagesForDisplay, type ChatMessage } from '@features/chat/chat-message-model';
 import {
+  COPILOT_SURFACE_LABELS,
   copilotAttributeTemplatePayloadSchema,
   copilotBeliefAuthorPayloadSchema,
   copilotDraftPatchPayloadSchema,
@@ -15,6 +16,7 @@ import type {
   CopilotProposalDto,
   CopilotProposalKind,
   CopilotThreadDto,
+  CopilotThreadScope,
 } from '@shared/story-copilot';
 import { STORY_ENTITY_KIND_LABELS, type StoryEntityKindId } from '@shared/story-codex';
 import type { CopilotStreamEvent } from '@shared/ipc';
@@ -93,6 +95,34 @@ export type CopilotThreadOption = {
   readonly status: CopilotThreadDto['status'];
   readonly closedSummary: string | null;
 };
+
+/**
+ * Человекочитаемая строка контекста треда для шапки панели («Контекст: Параметры истории»,
+ * «Контекст: карточка «Элидас»») — контекст ЗАМОРОЖЕН на сервере при создании треда (см.
+ * `@shared/story-copilot.ts`), здесь только читаем `scope` из DTO и подставляем лейбл. `null`
+ * (легаси-тред без scope) не рендерит строку вовсе — не показываем ложное «Контекст: Проект».
+ * Для `entity` при известном имени (из `entityLabelById`, наполняемого панелью по всем сущностям
+ * проекта) показываем его вместо голого лейбла экрана. Сцены в `entityLabelById` не живут (там только
+ * сущности кодекса), поэтому `scene` и прочие surface показывают лейбл экрана — имя сцены в заголовке
+ * можно добить отдельным follow-up (догрузка заголовков сессий), это чистая косметика.
+ */
+export function describeCopilotThreadScope(
+  scope: CopilotThreadScope | null,
+  entityLabelById: ReadonlyMap<string, string>,
+): string | null {
+  if (scope === null) {
+    return null;
+  }
+
+  const surfaceLabel = COPILOT_SURFACE_LABELS[scope.surface];
+
+  if (scope.surface === 'entity' && scope.entityId !== undefined) {
+    const entityLabel = entityLabelById.get(scope.entityId);
+    return entityLabel !== undefined ? `Карточка «${entityLabel}»` : surfaceLabel;
+  }
+
+  return surfaceLabel;
+}
 
 /**
  * Активные треды сверху (свежие первыми — порядок листинга сервера уже такой), затем архивные с

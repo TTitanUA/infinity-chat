@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCopilotThreadSettings,
+  COPILOT_SURFACE_OPERATIONS,
+  copilotThreadScopeInputSchema,
+  resolveAllowedCopilotOperations,
   copilotAttributeTemplatePayloadSchema,
   copilotBeliefAuthorPayloadSchema,
   copilotDispatcherDecisionSchema,
@@ -206,9 +209,10 @@ describe('buildCopilotThreadSettings', () => {
   });
 
   it('builds settings with a scope', () => {
-    expect(
-      buildCopilotThreadSettings({ scope: { type: 'project' } }),
-    ).toEqual({ kind: 'copilot-thread', scope: { type: 'project' } });
+    expect(buildCopilotThreadSettings({ scope: { surface: 'project' } })).toEqual({
+      kind: 'copilot-thread',
+      scope: { surface: 'project' },
+    });
   });
 
   it('builds settings with a closed summary', () => {
@@ -945,5 +949,70 @@ describe('copilotDispatcherDecisionSchema (Ф7c: scene.patch, profile-field.crea
         instruction: 'Предложи шаблон атрибута для боевого стиля.',
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('copilotThreadScopeInputSchema — нормализация легаси + каноническая форма', () => {
+  it('маппит легаси { type: "entity", id } → { surface: "entity", entityId }', () => {
+    expect(copilotThreadScopeInputSchema.parse({ type: 'entity', id: 'character-anna' })).toEqual({
+      surface: 'entity',
+      entityId: 'character-anna',
+    });
+  });
+
+  it('маппит легаси { type: "scene", id } → { surface: "scene", sceneId }', () => {
+    expect(copilotThreadScopeInputSchema.parse({ type: 'scene', id: 'scene-1' })).toEqual({
+      surface: 'scene',
+      sceneId: 'scene-1',
+    });
+  });
+
+  it('маппит легаси { type: "draft" } и { type: "project" } на surface', () => {
+    expect(copilotThreadScopeInputSchema.parse({ type: 'draft' })).toEqual({ surface: 'draft' });
+    expect(copilotThreadScopeInputSchema.parse({ type: 'project' })).toEqual({ surface: 'project' });
+  });
+
+  it('пропускает новую каноническую форму как есть', () => {
+    const scope = { surface: 'entity', entityId: 'character-anna', entityKindId: 'character' };
+
+    expect(copilotThreadScopeInputSchema.parse(scope)).toEqual(scope);
+  });
+
+  it('легаси-scope в настройках треда не роняет isCopilotThreadSession (тред не пропадает из списка)', () => {
+    const legacySettings = { kind: 'copilot-thread', scope: { type: 'entity', id: 'character-anna' } };
+
+    expect(isCopilotThreadSession(legacySettings)).toBe(true);
+    expect(copilotThreadSettingsSchema.parse(legacySettings).scope).toEqual({
+      surface: 'entity',
+      entityId: 'character-anna',
+    });
+  });
+});
+
+describe('resolveAllowedCopilotOperations — гейтинг операций по экрану', () => {
+  it('parameters → только parameters.patch', () => {
+    expect(resolveAllowedCopilotOperations({ surface: 'parameters' })).toEqual(['parameters.patch']);
+  });
+
+  it('entity-карточка → правки/убеждения/связи/аудит/поле, без entity.create и parameters.patch', () => {
+    const allowed = resolveAllowedCopilotOperations({ surface: 'entity' });
+
+    expect(allowed).toContain('entity.patch');
+    expect(allowed).toContain('beliefs.extract');
+    expect(allowed).not.toContain('entity.create');
+    expect(allowed).not.toContain('parameters.patch');
+  });
+
+  it('project / отсутствие scope → все операции (фолбэк, старое неограниченное поведение)', () => {
+    expect(resolveAllowedCopilotOperations({ surface: 'project' })).toEqual(
+      COPILOT_SURFACE_OPERATIONS.project,
+    );
+    expect(resolveAllowedCopilotOperations(null)).toEqual(COPILOT_SURFACE_OPERATIONS.project);
+    expect(resolveAllowedCopilotOperations(undefined)).toEqual(COPILOT_SURFACE_OPERATIONS.project);
+  });
+
+  it('memory / session → пусто (reply-only)', () => {
+    expect(resolveAllowedCopilotOperations({ surface: 'memory' })).toEqual([]);
+    expect(resolveAllowedCopilotOperations({ surface: 'session' })).toEqual([]);
   });
 });

@@ -461,7 +461,7 @@ export function StoryEntityWikiScreen({
     const name = document?.lead.name ?? DISCUSS_NOUN_BY_KIND[kindId];
 
     openCopilotPanel({
-      scope: { type: 'entity', id: entityId },
+      scope: { surface: 'entity', entityId, entityKindId: kindId },
       threadTitle: `Обсудить: ${name}`,
       prompt: `Обсудим ${DISCUSS_NOUN_BY_KIND[kindId]} «${name}».`,
     });

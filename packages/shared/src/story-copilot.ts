@@ -334,23 +334,118 @@ export const copilotProposalProvenanceSchema = z
 
 export type CopilotProposalProvenance = z.output<typeof copilotProposalProvenanceSchema>;
 
-export const copilotThreadScopeTypeSchema = z.enum(['project', 'entity', 'scene', 'draft']);
+// Контекст-осознанность соавтора: тред создаётся на конкретном экране (surface) и, если открыта
+// карточка сущности/сцены, помнит её id. Контекст ФИКСИРУЕТСЯ ПРИ СТАРТЕ треда (заморожен) и
+// определяет, какие операции доступны диспетчеру (COPILOT_SURFACE_OPERATIONS) + авто-таргет открытой
+// сущности/сцены (см. copilot-service.ts executeCopilotTurnPipeline).
+export const copilotSurfaceSchema = z.enum([
+  'project', // хаб/неизвестный экран — без ограничений (все операции); фолбэк для легаси-тредов
+  'parameters',
+  'draft',
+  'world-wiki',
+  'entity',
+  'profile-fields',
+  'scene',
+  'map',
+  'memory',
+  'session',
+  'library',
+]);
 
+export type CopilotSurface = z.output<typeof copilotSurfaceSchema>;
+
+// Каноническая (выходная) форма scope.
 export const copilotThreadScopeSchema = z
   .object({
-    type: copilotThreadScopeTypeSchema,
-    id: storyIdSchema.optional(),
+    surface: copilotSurfaceSchema.default('project'),
+    entityId: storyIdSchema.optional(),
+    entityKindId: storyEntityKindIdSchema.optional(),
+    sceneId: storyIdSchema.optional(),
   })
   .strict();
 
 export type CopilotThreadScope = z.output<typeof copilotThreadScopeSchema>;
+
+// Легаси-форма scope была { type: 'project'|'entity'|'scene'|'draft', id? } (до контекст-осознанности).
+// Старые треды в БД несут её в settings_json → без нормализации copilotThreadSettingsSchema.safeParse
+// упал бы, isCopilotThreadSession вернул бы false и тред ПРОПАЛ бы из списка (parseCopilotThreadSettings
+// бросает). Поэтому вход нормализуем: новую форму (есть surface) пропускаем как есть, легаси маппим на
+// surface (id → entityId/sceneId).
+export const copilotThreadScopeInputSchema = z.preprocess(
+  (value) => normalizeLegacyCopilotThreadScope(value),
+  copilotThreadScopeSchema,
+);
+
+function normalizeLegacyCopilotThreadScope(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return value;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  if ('surface' in record || !('type' in record)) {
+    return value;
+  }
+
+  const id = typeof record.id === 'string' ? record.id : undefined;
+
+  switch (record.type) {
+    case 'entity':
+      return id === undefined ? { surface: 'entity' } : { surface: 'entity', entityId: id };
+    case 'scene':
+      return id === undefined ? { surface: 'scene' } : { surface: 'scene', sceneId: id };
+    case 'draft':
+      return { surface: 'draft' };
+    default:
+      return { surface: 'project' };
+  }
+}
+
+// Карта «экран → доступные операции соавтора». project = все операции (фолбэк/хаб; сохраняет старое
+// неограниченное поведение). Диспетчер получает промпт только с разрешёнными операциями, а раннер
+// деградирует любую другую в reply (см. copilot-service.ts). Порядок операций в списках — как их
+// логично предлагать на экране.
+export const COPILOT_SURFACE_OPERATIONS: Record<CopilotSurface, readonly CopilotOperationKind[]> = {
+  project: copilotOperationKindSchema.options,
+  parameters: ['parameters.patch'],
+  draft: ['draft.patch', 'draft.extract'],
+  'world-wiki': ['entity.create', 'relations.extract', 'beliefs.extract'],
+  entity: ['entity.patch', 'beliefs.extract', 'relations.extract', 'audit.fill', 'profile-field.create'],
+  'profile-fields': ['profile-field.create', 'attribute-template.create'],
+  scene: ['scene.patch'],
+  map: ['scene.propose', 'relations.extract'],
+  memory: [],
+  session: [],
+  library: ['attribute-template.create'],
+};
+
+// Человекочитаемые лейблы экранов — для заголовка панели соавтора и подсказок «доступно на экране X».
+export const COPILOT_SURFACE_LABELS: Record<CopilotSurface, string> = {
+  project: 'Проект',
+  parameters: 'Параметры истории',
+  draft: 'Черновик',
+  'world-wiki': 'Вики мира',
+  entity: 'Карточка сущности',
+  'profile-fields': 'Поля профиля',
+  scene: 'Подготовка сцены',
+  map: 'Карта',
+  memory: 'Память',
+  session: 'Сессия',
+  library: 'Библиотека атрибутов',
+};
+
+export function resolveAllowedCopilotOperations(
+  scope: CopilotThreadScope | null | undefined,
+): readonly CopilotOperationKind[] {
+  return COPILOT_SURFACE_OPERATIONS[scope?.surface ?? 'project'];
+}
 
 // Форма session.settings_json для тредов соавтора; закрытие треда пишет ДЕТЕРМИНИРОВАННУЮ сводку
 // (никакого LLM в Ф4 — см. copilot-service.ts closeThread).
 export const copilotThreadSettingsSchema = z
   .object({
     kind: z.literal('copilot-thread'),
-    scope: copilotThreadScopeSchema.optional(),
+    scope: copilotThreadScopeInputSchema.optional(),
     closedSummary: trimmedStringSchema.max(5000).optional(),
   })
   .strict();

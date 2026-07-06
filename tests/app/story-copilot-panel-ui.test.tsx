@@ -415,7 +415,7 @@ describe('CopilotPanel', () => {
   it('prefill со scope создаёт новый тред с переданным заголовком/scope и кладёт prompt в композер', async () => {
     installInfinityMock({ threads: [thread()] });
     useCopilotPanelController.getState().open({
-      scope: { type: 'entity', id: 'char-1' },
+      scope: { surface: 'entity', entityId: 'char-1', entityKindId: 'character' },
       threadTitle: 'Обсудить: Тобиас',
       prompt: 'Обсудим персонажа «Тобиас».',
     });
@@ -426,7 +426,7 @@ describe('CopilotPanel', () => {
       expect(window.infinity.copilot.createThread).toHaveBeenCalledWith({
         projectId: 'project-1',
         title: 'Обсудить: Тобиас',
-        scope: { type: 'entity', id: 'char-1' },
+        scope: { surface: 'entity', entityId: 'char-1', entityKindId: 'character' },
       }),
     );
     await waitFor(() =>

@@ -10,6 +10,8 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import {
   buildCopilotProjectSnapshot,
   formatCopilotProjectSnapshot,
+  resolveCopilotEntityRef,
+  resolveCopilotSceneRef,
   type CopilotProjectSnapshot,
 } from '@main/story/copilot-project-snapshot';
 import { createCopilotRecall, type CopilotRecall, type CopilotRecallResult } from '@main/story/copilot-recall';
@@ -20,10 +22,12 @@ import {
 import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
 import {
   buildCopilotDispatcherMessages,
+  buildCopilotDispatcherSystemPrompt,
   COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT,
   COPILOT_THREAD_HISTORY_LIMIT,
   COPILOT_THREAD_MESSAGE_CHAR_LIMIT,
   CopilotDispatcherError,
+  type CopilotDispatcherFocus,
   runCopilotDispatcher,
 } from '@main/story/copilot-dispatcher';
 import {
@@ -79,13 +83,17 @@ import {
   copilotRelationCreatePayloadSchema,
   copilotScenePatchPayloadSchema,
   copilotSceneProposePayloadSchema,
+  copilotThreadSettingsSchema,
   isCopilotLibraryProjectSettings,
   isCopilotThreadSession,
+  resolveAllowedCopilotOperations,
+  COPILOT_SURFACE_LABELS,
   type CopilotDispatcherDecision,
   type CopilotEntityPatchAgentPayload,
   type CopilotOperationKind,
   type CopilotProposalDto,
   type CopilotThreadDto,
+  type CopilotThreadScope,
   type CopilotThreadSettings,
 } from '@shared/story-copilot';
 import {
@@ -575,6 +583,10 @@ type CopilotTurnDeps = {
 // Результат подготовки хода: скоуп/режим + разрешённая модель чата (fallback-вызов + сама выборка).
 type CopilotTurnSetup = {
   readonly isLibraryScope: boolean;
+  // Контекст-осознанность: замороженный при старте треда scope (экран/открытая карточка/сцена) и
+  // вычисленный из него набор разрешённых операций (гейтинг диспетчера + авто-таргет).
+  readonly threadScope: CopilotThreadScope | null;
+  readonly allowedOperations: readonly CopilotOperationKind[];
   readonly copilotTrustMode: boolean;
   readonly fallbackCall: StoryStageCall;
   readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
@@ -604,6 +616,12 @@ async function prepareCopilotTurn(
 ): Promise<CopilotTurnSetup> {
   const isLibraryScope = isCopilotLibraryProjectSettings(project.settings_json);
   const copilotTrustMode = readCopilotTrustMode(project.settings_json);
+  const threadScope = parseCopilotThreadSettings(thread).scope ?? null;
+  // Library-проект жёстко ограничен единственной операцией независимо от surface треда (совместимость
+  // со сносом пикера проектов); иначе — набор операций из контекста экрана, на котором создан тред.
+  const allowedOperations: readonly CopilotOperationKind[] = isLibraryScope
+    ? ['attribute-template.create']
+    : resolveAllowedCopilotOperations(threadScope);
 
   const modelSelection = await resolveRuntimeChatModel({
     repositories: deps.repositories,
@@ -623,7 +641,42 @@ async function prepareCopilotTurn(
     settings: decodeJson<JsonValue>(provider.settings_json),
   };
 
-  return { isLibraryScope, copilotTrustMode, fallbackCall, modelSelection };
+  return { isLibraryScope, threadScope, allowedOperations, copilotTrustMode, fallbackCall, modelSelection };
+}
+
+// Фокус диспетчера из контекста треда: имя открытой сущности / название открытой сцены для промпта
+// (сам авто-таргет id enforced ниже независимо от промпта).
+function resolveCopilotDispatcherFocus(
+  scope: CopilotThreadScope | null,
+  snapshot: CopilotProjectSnapshot,
+): CopilotDispatcherFocus | undefined {
+  if (scope?.surface === 'entity' && scope.entityId !== undefined) {
+    const entity = resolveCopilotEntityRef(snapshot.entityDirectory, scope.entityId);
+    const focus: CopilotDispatcherFocus = {
+      ...(entity?.label === undefined ? {} : { entityLabel: entity.label }),
+      ...(scope.entityKindId === undefined ? {} : { entityKindId: scope.entityKindId }),
+    };
+
+    return focus.entityLabel === undefined && focus.entityKindId === undefined ? undefined : focus;
+  }
+
+  if (scope?.surface === 'scene' && scope.sceneId !== undefined) {
+    const scene = resolveCopilotSceneRef(snapshot.sceneDirectory, scope.sceneId);
+
+    return scene?.title === undefined ? undefined : { sceneTitle: scene.title };
+  }
+
+  return undefined;
+}
+
+// Reply-подсказка, когда автор просит операцию вне набора текущего экрана (resolveAllowedCopilotOperations).
+function buildCopilotOutOfScopeReply(
+  operation: CopilotOperationKind,
+  scope: CopilotThreadScope | null,
+): string {
+  const surfaceLabel = COPILOT_SURFACE_LABELS[scope?.surface ?? 'project'];
+
+  return `Операцию «${operation}» на этом экране (${surfaceLabel}) запустить нельзя — здесь доступны другие инструменты. Откройте нужный экран проекта и начните тред соавтора там (создание сущностей — в вики мира, параметры истории — на экране параметров, подготовка сцены — на её экране).`;
 }
 
 // Ядро хода соавтора (recall → диспетчер → операция → предложения → трасса), общее для sendTurn и
@@ -639,7 +692,7 @@ async function executeCopilotTurnPipeline(
     deps;
   const { project, thread, setup, runId, userMessage, assistantStreaming, traceRecorder, content, emit, signal } =
     params;
-  const { isLibraryScope, copilotTrustMode, fallbackCall } = setup;
+  const { isLibraryScope, threadScope, allowedOperations, copilotTrustMode, fallbackCall } = setup;
   const { provider, chatModel } = setup.modelSelection;
   const assistantMessageId = assistantStreaming.id;
 
@@ -716,10 +769,22 @@ async function executeCopilotTurnPipeline(
         ? formatCopilotLibrarySnapshotBlock(await buildCopilotLibrarySnapshot(repositories))
         : formatCopilotProjectSnapshot(snapshot);
 
+      // Контекст-осознанность: library — свой промпт; surface=project/легаси — полный дефолтный промпт
+      // (без регресса старого поведения); прочие экраны — динамический промпт только с разрешёнными для
+      // экрана операциями + фокус на открытой сущности/сцене.
+      const dispatcherSystemPrompt = isLibraryScope
+        ? COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT
+        : threadScope === null || threadScope.surface === 'project'
+          ? undefined
+          : buildCopilotDispatcherSystemPrompt(
+              allowedOperations,
+              resolveCopilotDispatcherFocus(threadScope, snapshot),
+            );
+
       decision = await runCopilotDispatcher({
         call: dispatcherCall,
         messages: buildCopilotDispatcherMessages({
-          ...(isLibraryScope ? { systemPrompt: COPILOT_LIBRARY_DISPATCHER_SYSTEM_PROMPT } : {}),
+          ...(dispatcherSystemPrompt === undefined ? {} : { systemPrompt: dispatcherSystemPrompt }),
           snapshotBlock: dispatcherSnapshotBlock,
           ...(recallResult === undefined ? {} : { recall: recallResult }),
           threadHistory,
@@ -734,10 +799,14 @@ async function executeCopilotTurnPipeline(
       // допускает все 11 значений независимо от того, какой промпт получил диспетчер). Единственная
       // разрешённая в library-режиме операция — attribute-template.create; любая другая ЗДЕСЬ,
       // ДО запуска исполнителя, деградирует в вежливый reply (не ошибка хода).
-      if (isLibraryScope && decision.action === 'operation' && decision.operation !== 'attribute-template.create') {
+      // Защита в раннере: диспетчер (особенно локальная модель) может по инерции выбрать операцию вне
+      // разрешённого для экрана набора — деградируем её в вежливый reply ДО запуска исполнителя.
+      if (decision.action === 'operation' && !allowedOperations.includes(decision.operation)) {
         decision = {
           action: 'reply',
-          text: 'В библиотеке доступно только создание шаблонов атрибутов — сюжетные операции недоступны здесь. Откройте соавтора внутри нужного проекта истории.',
+          text: isLibraryScope
+            ? 'В библиотеке доступно только создание шаблонов атрибутов — сюжетные операции недоступны здесь. Откройте соавтора внутри нужного проекта истории.'
+            : buildCopilotOutOfScopeReply(decision.operation, threadScope),
         };
       }
     } catch (error) {
@@ -790,6 +859,17 @@ async function executeCopilotTurnPipeline(
       });
 
       const operationTraces: StoryStageTrace[] = [];
+      // Авто-таргет открытой карточки/сцены: если диспетчер не назвал цель явно, подставляем id из
+      // контекста треда (entity→targetEntityId, scene→targetEntityId как id сцены; entityKindId→kindId).
+      const scopeAutoTargetId =
+        threadScope?.surface === 'entity'
+          ? threadScope.entityId
+          : threadScope?.surface === 'scene'
+            ? threadScope.sceneId
+            : undefined;
+      const resolvedTargetEntityId = decision.targetEntityId ?? scopeAutoTargetId;
+      const resolvedKindId =
+        decision.kindId ?? (threadScope?.surface === 'entity' ? threadScope.entityKindId : undefined);
       const ctx: CopilotOperationContext = {
         call: executorCall,
         repositories,
@@ -800,8 +880,8 @@ async function executeCopilotTurnPipeline(
         // Сообщение автора как есть (draft.extract распознаёт по нему запрошенные виды, а не по
         // перефразу диспетчера в instruction — см. CopilotOperationContext.userMessage).
         userMessage: content,
-        ...(decision.targetEntityId === undefined ? {} : { targetEntityId: decision.targetEntityId }),
-        ...(decision.kindId === undefined ? {} : { kindId: decision.kindId }),
+        ...(resolvedTargetEntityId === undefined ? {} : { targetEntityId: resolvedTargetEntityId }),
+        ...(resolvedKindId === undefined ? {} : { kindId: resolvedKindId }),
         captureTrace: (trace) => operationTraces.push(trace),
         emitProgress: (label) =>
           emit({
@@ -1921,13 +2001,17 @@ function defaultThreadTitle(): string {
 }
 
 function parseCopilotThreadSettings(session: SessionRow): CopilotThreadSettings {
-  const settings = decodeJson<unknown>(session.settings_json);
+  // ВАЖНО: парсим через схему (а не только type-guard), чтобы легаси-scope { type, id } реально
+  // НОРМАЛИЗОВАЛСЯ в каноническую форму { surface, ... }. isCopilotThreadSession лишь сужает тип, не
+  // трансформируя значение, — тогда сырой легаси-scope утекал бы в гейтинг и в DTO (strict) и ронял бы
+  // copilot:listThreads для проекта со старым тредом.
+  const parsed = copilotThreadSettingsSchema.safeParse(decodeJson<unknown>(session.settings_json));
 
-  if (!isCopilotThreadSession(settings)) {
+  if (!parsed.success) {
     throw new RangeError(`Сессия не является тредом соавтора: ${session.id}.`);
   }
 
-  return settings;
+  return parsed.data;
 }
 
 function buildClosedThreadSummary(proposals: readonly CopilotProposalRow[]): string {
@@ -2016,8 +2100,10 @@ function describeProposalForSummary(proposal: CopilotProposalRow): string {
 }
 
 function mapCopilotThread(session: SessionRow, pendingProposalCount: number): CopilotThreadDto {
-  const settings = decodeJson<unknown>(session.settings_json);
-  const parsed = isCopilotThreadSession(settings) ? settings : null;
+  // safeParse (а не type-guard) — чтобы легаси-scope { type, id } нормализовался в канонический
+  // { surface, ... } перед выдачей в strict copilotThreadDtoSchema (иначе listThreads падает).
+  const parsedSettings = copilotThreadSettingsSchema.safeParse(decodeJson<unknown>(session.settings_json));
+  const parsed = parsedSettings.success ? parsedSettings.data : null;
 
   return {
     id: session.id,

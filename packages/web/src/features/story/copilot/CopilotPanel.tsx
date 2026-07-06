@@ -26,12 +26,14 @@ import {
   copilotAttributeTemplatePayloadSchema,
   type CopilotProposalDto,
   type CopilotThreadDto,
+  type CopilotThreadScope,
 } from '@shared/story-copilot';
 import { sortMessagesForDisplay } from '@features/chat/chat-message-model';
 import {
   buildCopilotThreadOptions,
   copilotTurnIdleState,
   describeCopilotProposal,
+  describeCopilotThreadScope,
   reduceCopilotStreamEvent,
   type ChatMessage,
   type CopilotProposalCardModel,
@@ -60,6 +62,13 @@ const EMPTY_PROPOSALS: readonly CopilotProposalDto[] = [];
 type CopilotPanelProps = {
   readonly projectId: string;
   readonly onClose: () => void;
+  // Контекст-осознанность соавтора: снимок текущего роута (surface + открытая сущность/сцена),
+  // посчитанный хостом (`CopilotPanelHost`, единственное место с доступом к `useMatches()`) —
+  // панель сама роутер не читает, чтобы не тащить router-контекст в юнит-тесты компонента.
+  // Новый тред без явного scope в prefill (см. createThread ниже) замораживает именно этот
+  // снимок. `undefined` (панель библиотеки/тесты без роута) равносилен фолбэку `{ surface:
+  // 'project' }` — без ограничений.
+  readonly routeScope?: CopilotThreadScope;
 };
 
 /**
@@ -68,7 +77,7 @@ type CopilotPanelProps = {
  * `CopilotPanelHost` — сама решает, какой тред активен, и слушает `copilot-panel-controller` для
  * точек входа с других экранов (создать/выбрать тред + положить текст в композер).
  */
-export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Element {
+export function CopilotPanel({ projectId, onClose, routeScope }: CopilotPanelProps): JSX.Element {
   const prefill = useCopilotPanelController(selectCopilotPanelPrefill);
   const consumePrefill = useCopilotPanelController((state) => state.consumePrefill);
 
@@ -385,11 +394,18 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
       setIsCreatingThread(true);
       setOperationError(null);
 
+      // Контекст-осознанность: явный scope точки входа (напр. «Обсудить с соавтором» карточки
+      // сущности) ПЕРЕКРЫВАЕТ вычисленный из текущего роута — иначе кнопка на вики персонажа не
+      // смогла бы завести тред со scope конкретной сущности, если бы роут почему-то не совпадал.
+      // Без явного override — снимок текущего роута (routeScope), иначе фолбэк на 'project' (без
+      // ограничений) — тот же дефолт, что и на сервере (copilotThreadScopeSchema).
+      const scope = input?.scope ?? routeScope;
+
       try {
         const created = await window.infinity.copilot.createThread({
           projectId,
           ...(input?.title ? { title: input.title } : {}),
-          ...(input?.scope ? { scope: input.scope } : {}),
+          ...(scope ? { scope } : {}),
         });
 
         setThreads((current) => [created, ...current]);
@@ -402,7 +418,7 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
         setIsCreatingThread(false);
       }
     },
-    [projectId],
+    [projectId, routeScope],
   );
 
   // Ф8: общий хвост отправки — тот же код, что использовал handleSubmit ниже, вынесен сюда, чтобы
@@ -717,6 +733,10 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
   }
 
   const threadOptions = useMemo(() => buildCopilotThreadOptions(threads), [threads]);
+  const activeThreadScopeLabel = useMemo(
+    () => describeCopilotThreadScope(activeThread?.scope ?? null, entityLabelById),
+    [activeThread, entityLabelById],
+  );
   // В секции живут ТОЛЬКО pending-предложения: с решёнными (принято/отклонено) делать больше
   // нечего, поэтому после действия карточка просто исчезает — история и так есть в ленте треда.
   const pendingCards = useMemo(
@@ -780,6 +800,9 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
             ))}
           </select>
         </div>
+        {activeThreadScopeLabel !== null ? (
+          <p className={styles.threadScope}>Контекст: {activeThreadScopeLabel}</p>
+        ) : null}
         {threadsLoadFailed ? (
           <StatusChip dotLabel="Ошибка соавтора" tone="danger">
             Не удалось загрузить треды соавтора.

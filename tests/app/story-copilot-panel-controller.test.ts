@@ -26,7 +26,7 @@ describe('copilot panel controller', () => {
 
   it('open(prefill) открывает панель и сохраняет scope/threadTitle/prompt точки входа', () => {
     useCopilotPanelController.getState().open({
-      scope: { type: 'entity', id: 'char-1' },
+      scope: { surface: 'entity', entityId: 'char-1', entityKindId: 'character' },
       threadTitle: 'Обсудить: Тобиас',
       prompt: 'Обсудим персонажа «Тобиас».',
     });
@@ -34,7 +34,7 @@ describe('copilot panel controller', () => {
     const state = useCopilotPanelController.getState();
     expect(state.isOpen).toBe(true);
     expect(state.prefill).toEqual({
-      scope: { type: 'entity', id: 'char-1' },
+      scope: { surface: 'entity', entityId: 'char-1', entityKindId: 'character' },
       threadTitle: 'Обсудить: Тобиас',
       prompt: 'Обсудим персонажа «Тобиас».',
     });

@@ -112,6 +112,13 @@
   font-size: 13px;
 }
 
+.threadScope {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .closedBanner {
   display: flex;
   align-items: start;

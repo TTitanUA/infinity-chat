@@ -83,7 +83,7 @@ import {
   copilotProposalKindSchema,
   copilotProposalStatusSchema,
   copilotThreadDtoSchema,
-  copilotThreadScopeSchema,
+  copilotThreadScopeInputSchema,
 } from '../story-copilot';
 import {
   storyAttributeLibraryCreateSchema,
@@ -1021,7 +1021,7 @@ export const createCopilotThreadInputSchema = z
   .object({
     projectId: entityIdSchema,
     title: nonEmptyTextSchema.max(300).optional(),
-    scope: copilotThreadScopeSchema.optional(),
+    scope: copilotThreadScopeInputSchema.optional(),
   })
   .strict();
 

@@ -868,7 +868,8 @@ describe('copilot service', () => {
       expect(thread).toMatchObject({
         title: 'Разобрать сюжетную дыру',
         status: 'active',
-        scope: { type: 'entity', id: 'character-anna' },
+        // Легаси-вход { type, id } нормализуется в каноническую форму { surface, entityId } (back-compat).
+        scope: { surface: 'entity', entityId: 'character-anna' },
         closedSummary: null,
         pendingProposalCount: 0,
       });
@@ -878,7 +879,7 @@ describe('copilot service', () => {
           title: 'Разобрать сюжетную дыру',
           settings: {
             kind: 'copilot-thread',
-            scope: { type: 'entity', id: 'character-anna' },
+            scope: { surface: 'entity', entityId: 'character-anna' },
           },
         }),
       );
@@ -916,6 +917,27 @@ describe('copilot service', () => {
 
       expect(threads).toHaveLength(1);
       expect(threads[0]).toMatchObject({ id: 'thread-1', pendingProposalCount: 1 });
+    });
+
+    it('normalizes a legacy { type, id } scope on an old thread row so listThreads does not crash on strict DTO (regression)', async () => {
+      const sessions = new Map<string, SessionRow>([
+        [
+          'thread-legacy',
+          threadSessionRow({
+            id: 'thread-legacy',
+            settings_json: { kind: 'copilot-thread', scope: { type: 'entity', id: 'character-anna' } },
+          }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions });
+      const service = createCopilotServiceForTest({ repositories });
+
+      const threads = await service.listThreads({ projectId: 'story-project-1' });
+
+      expect(threads).toHaveLength(1);
+      // Легаси-scope нормализован в каноническую форму { surface, entityId } → проходит strict
+      // copilotThreadDtoSchema (сырой { type, id } ронял валидацию выхода IPC для всего проекта).
+      expect(threads[0]?.scope).toEqual({ surface: 'entity', entityId: 'character-anna' });
     });
 
     it('rejects a request for a missing or non-story project', async () => {
@@ -2279,6 +2301,72 @@ describe('copilot service', () => {
         provenance: { source: 'copilot-thread', operation: 'entity.create' },
       });
       expect(events.some((event) => (event as { step?: string }).step === 'operation')).toBe(true);
+    });
+
+    it('gates operations by thread surface: on the parameters screen an entity.create request degrades to a reply with no proposal', async () => {
+      const sessions = new Map<string, SessionRow>([
+        [
+          'thread-1',
+          threadSessionRow({ settings_json: { kind: 'copilot-thread', scope: { surface: 'parameters' } } }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ sessions });
+      const { adapter, completeChat } = adapterReturning(
+        JSON.stringify({
+          action: 'operation',
+          operation: 'entity.create',
+          kindId: 'character',
+          instruction: 'Создай антагониста.',
+        }),
+      );
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай антагониста.' },
+        () => {},
+      );
+
+      // entity.create вне набора surface=parameters (только parameters.patch) → деградация в reply
+      // ДО запуска исполнителя: диспетчер вызван 1 раз, исполнитель — нет, предложений нет.
+      expect(result.proposalIds).toEqual([]);
+      expect(result.assistantMessage.content).toContain('Параметры истории');
+      expect(result.assistantMessage.content).toContain('запустить нельзя');
+      expect(completeChat).toHaveBeenCalledTimes(1);
+
+      const [proposal] = await repositories.copilotProposals.listByProject({ projectId: 'story-project-1' });
+      expect(proposal).toBeUndefined();
+    });
+
+    it('allows the surface-matched operation: on the world wiki an entity.create request runs and produces a proposal', async () => {
+      const entities = [storyEntityRow({ id: 'character-victor', label: 'Виктор' })];
+      const sessions = new Map<string, SessionRow>([
+        [
+          'thread-1',
+          threadSessionRow({ settings_json: { kind: 'copilot-thread', scope: { surface: 'world-wiki' } } }),
+        ],
+      ]);
+      const { repositories } = createRepositoriesMock({ entities, sessions });
+      const { adapter } = adapterReturning(
+        JSON.stringify({
+          action: 'operation',
+          operation: 'entity.create',
+          kindId: 'character',
+          instruction: 'Создай антагониста.',
+        }),
+        JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: { role: 'враг' } }),
+        JSON.stringify({ relations: [] }),
+      );
+      const service = createCopilotServiceForTest({ repositories, adapter });
+
+      const result = await service.sendTurn(
+        { projectId: 'story-project-1', threadSessionId: 'thread-1', content: 'Создай антагониста.' },
+        () => {},
+      );
+
+      // entity.create входит в набор surface=world-wiki → операция запускается штатно.
+      expect(result.proposalIds).toHaveLength(1);
+      const [proposal] = await service.listProposals({ projectId: 'story-project-1' });
+      expect(proposal).toMatchObject({ kind: 'entity.create' });
     });
 
     it('degrades to a fallback reply (no throw) when the dispatcher returns junk on all 3 attempts', async () => {

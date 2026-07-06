@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CopilotAttributeTemplatePayload } from '@shared/story-copilot';
+import type { CopilotAttributeTemplatePayload, CopilotThreadScope } from '@shared/story-copilot';
 
 /**
  * Мини-стор точек входа панели соавтора (Ф6): кнопки на любых story-экранах (вики персонажа,
@@ -12,7 +12,11 @@ import type { CopilotAttributeTemplatePayload } from '@shared/story-copilot';
  * быть открыт параллельно с любым overlay/экраном и не должен захлопываться при их переключении.
  */
 
-export type CopilotPanelPrefillScope = { readonly type: 'entity'; readonly id: string };
+// Каноническая форма (см. @shared/story-copilot.ts CopilotThreadScope) — точки входа с других
+// экранов (напр. «Обсудить с соавтором» в шапке вики сущности, StoryEntityWikiScreen) кладут её
+// сюда как override контекста: панель использует ЭТОТ scope вместо вычисленного из текущего
+// роута (см. createThread в CopilotPanel.tsx).
+export type CopilotPanelPrefillScope = CopilotThreadScope;
 
 // Черновик шаблона библиотеки атрибутов, уже полностью резолвнутый payload-схемой соавтора
 // (copilotAttributeTemplatePayloadSchema — дефолты применены). Направление «Принять заполняет
