@@ -1004,13 +1004,17 @@ describe('resolveAllowedCopilotOperations — гейтинг операций п
     expect(allowed).toContain('relations.extract');
   });
 
-  it('entity-карточка → правки/убеждения/связи/аудит/поле, без entity.create и parameters.patch', () => {
+  it('entity-карточка → правки открытой сущности + операции наполнения кодекса из черновика', () => {
     const allowed = resolveAllowedCopilotOperations({ surface: 'entity' });
 
     expect(allowed).toContain('entity.patch');
+    expect(allowed).toContain('profile-field.create');
+    // Извлечение из черновика (draft.extract и др.) — проектного уровня, доступно и с карточки сущности.
+    expect(allowed).toContain('draft.extract');
     expect(allowed).toContain('beliefs.extract');
-    expect(allowed).not.toContain('entity.create');
+    // Конфиг-операции чужих экранов сюда не попадают.
     expect(allowed).not.toContain('parameters.patch');
+    expect(allowed).not.toContain('scene.patch');
   });
 
   it('project / отсутствие scope → все операции (фолбэк, старое неограниченное поведение)', () => {

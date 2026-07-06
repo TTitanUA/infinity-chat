@@ -401,19 +401,32 @@ function normalizeLegacyCopilotThreadScope(value: unknown): unknown {
   }
 }
 
-// Карта «экран → доступные операции соавтора». project = все операции (фолбэк/хаб; сохраняет старое
-// неограниченное поведение). Диспетчер получает промпт только с разрешёнными операциями, а раннер
-// деградирует любую другую в reply (см. copilot-service.ts). Порядок операций в списках — как их
-// логично предлагать на экране.
+// Операции «наполнения кодекса из черновика» — читают ПРОЕКТНЫЙ черновик и/или работают с кодексом,
+// НЕ зависят от конкретной открытой карточки. Доступны на всех авторских экранах кодекса (черновик,
+// вики мира, карточка сущности, карта), чтобы «извлеки X из черновика» работало отовсюду, где автор
+// строит мир. Иначе диспетчер молча деградирует в ближайшую разрешённую операцию (напр. draft.extract
+// → одиночный entity.create), что и ловил пользователь на каждом экране по очереди.
+const COPILOT_DRAFT_EXTRACTION_OPERATIONS = [
+  'entity.create',
+  'draft.extract',
+  'beliefs.extract',
+  'relations.extract',
+] as const satisfies readonly CopilotOperationKind[];
+
+// Карта «экран → доступные операции соавтора». project = все операции (фолбэк/хаб). Диспетчер получает
+// промпт только с разрешёнными операциями, раннер деградирует прочее в reply-подсказку (см.
+// copilot-service.ts). Принцип: конфиг-экраны (параметры/поля/сцена/библиотека) — только свои операции;
+// авторские экраны кодекса делят общий набор наполнения из черновика + свою специфику; auto-target
+// открытой сущности/сцены — на entity/scene (см. executeCopilotTurnPipeline).
 export const COPILOT_SURFACE_OPERATIONS: Record<CopilotSurface, readonly CopilotOperationKind[]> = {
   project: copilotOperationKindSchema.options,
   parameters: ['parameters.patch'],
-  draft: ['draft.patch', 'draft.extract', 'beliefs.extract', 'relations.extract'],
-  'world-wiki': ['entity.create', 'draft.extract', 'beliefs.extract', 'relations.extract', 'audit.fill'],
-  entity: ['entity.patch', 'beliefs.extract', 'relations.extract', 'audit.fill', 'profile-field.create'],
+  draft: ['draft.patch', ...COPILOT_DRAFT_EXTRACTION_OPERATIONS],
+  'world-wiki': ['entity.patch', 'audit.fill', ...COPILOT_DRAFT_EXTRACTION_OPERATIONS],
+  entity: ['entity.patch', 'audit.fill', 'profile-field.create', ...COPILOT_DRAFT_EXTRACTION_OPERATIONS],
   'profile-fields': ['profile-field.create', 'attribute-template.create'],
-  scene: ['scene.patch'],
-  map: ['scene.propose', 'relations.extract'],
+  scene: ['scene.patch', 'scene.propose'],
+  map: ['scene.propose', ...COPILOT_DRAFT_EXTRACTION_OPERATIONS],
   memory: [],
   session: [],
   library: ['attribute-template.create'],
