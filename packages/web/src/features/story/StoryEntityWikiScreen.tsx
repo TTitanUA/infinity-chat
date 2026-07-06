@@ -85,13 +85,21 @@ import styles from './StoryEntityWikiScreen.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
-export type StoryWikiEntityKindId = 'character' | 'location' | 'faction' | 'item' | 'rule' | 'quest';
+export type StoryWikiEntityKindId =
+  | 'character'
+  | 'location'
+  | 'faction'
+  | 'item'
+  | 'rule'
+  | 'quest'
+  | 'species'
+  | 'magic-system';
 
-// rule/quest исключены из связей/перспектив по дизайну (тематические сущности кодекса — это
-// утверждения о сюжете, а не акторы; см. selectStoryNonThemeRelationRows,
-// story-relation-candidates.ts) — их вики не грузит и не рендерит эти секции, как и агента
-// (агент существует только у character). item — «объективный слой» наравне с
-// character/location/faction (STORY_THEME_ENTITY_KIND_IDS на сервере — только rule/quest).
+// rule/quest/species/magic-system исключены из связей/перспектив по дизайну (тематические сущности
+// кодекса — это утверждения о сюжете/сеттинге, а не акторы; см. selectStoryNonThemeRelationRows,
+// story-relation-candidates.ts) — их вики не грузит и не рендерит эти секции, как и агента (агент
+// существует только у character). item — «объективный слой» наравне с character/location/faction
+// (STORY_THEME_ENTITY_KIND_IDS на сервере — только rule/quest; species/magic-system абстрактны так же).
 const RELATIONAL_KIND_IDS: ReadonlySet<StoryWikiEntityKindId> = new Set([
   'character',
   'location',
@@ -104,8 +112,10 @@ const NOT_FOUND_MESSAGE_BY_KIND: Record<StoryWikiEntityKindId, string> = {
   faction: 'Группа не найдена.',
   item: 'Предмет не найден.',
   location: 'Локация не найдена.',
+  'magic-system': 'Магическая система не найдена.',
   quest: 'Линия не найдена.',
   rule: 'Факт канона не найден.',
+  species: 'Вид существ не найден.',
 };
 
 const DISCUSS_NOUN_BY_KIND: Record<StoryWikiEntityKindId, string> = {
@@ -113,8 +123,10 @@ const DISCUSS_NOUN_BY_KIND: Record<StoryWikiEntityKindId, string> = {
   faction: 'группу',
   item: 'предмет',
   location: 'локацию',
+  'magic-system': 'магическую систему',
   quest: 'линию истории',
   rule: 'факт канона',
+  species: 'вид существ',
 };
 
 type StoryEntityWikiScreenProps = {
@@ -137,8 +149,8 @@ type StoryEntityWikiScreenProps = {
  * `RelationDraftDialog` из StoryCodexDrawer; карточки перспектив (Ф-perspectives-crud) правятся и
  * удаляются инлайн по id состояния, создаются через диалог «+ Перспектива» (существующие каналы
  * authorRelationPerspective/authorCharacterBelief). TOC слева листает весь кодекс (все виды
- * сущностей) — вики есть для character/location/faction/item и тематических rule/quest; виды без
- * своего роута (species/magic-system) выбором из TOC пока никуда не ведут (onOpenEntity no-op).
+ * сущностей) — вики есть для всех 8 видов: character/location/faction/item несут связи+перспективы,
+ * тематические rule/quest/species/magic-system — только лид+профиль+«Прочее» (без связей/перспектив).
  */
 export function StoryEntityWikiScreen({
   entityId,
@@ -246,8 +258,8 @@ export function StoryEntityWikiScreen({
     const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields, loadedGroups] =
       await Promise.all([
         window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
-        // rule/quest исключены из связей по дизайну (RELATIONAL_KIND_IDS) — их вики не грузит
-        // и не рендерит секцию связей.
+        // rule/quest/species/magic-system исключены из связей по дизайну (RELATIONAL_KIND_IDS) —
+        // их вики не грузит и не рендерит секцию связей.
         isRelationalKind
           ? window.infinity.storyCodex.listRelations({ projectId })
           : Promise.resolve([]),
@@ -270,8 +282,8 @@ export function StoryEntityWikiScreen({
       return { kind: 'not-found', project: loadedProject, allEntities: loadedAllEntities };
     }
 
-    // Перспективы имеют смысл только для акторов сцены (rule/quest — тематические сущности,
-    // не акторы) — тот же RELATIONAL_KIND_IDS-гард, что и у связей выше.
+    // Перспективы имеют смысл только для акторов сцены (rule/quest/species/magic-system —
+    // тематические сущности, не акторы) — тот же RELATIONAL_KIND_IDS-гард, что и у связей выше.
     const loadedPerspectives = isRelationalKind
       ? await window.infinity.storyCodex.listEntityPerspectives({
           projectId,
@@ -1251,8 +1263,9 @@ export function StoryEntityWikiDocumentView({
   const { agent: documentAgent, kindId, lead, perspectives, relations, sections, stats } = document;
   const hiddenCount = stats.total - stats.filled;
   const isCharacter = kindId === 'character';
-  // Те же виды, что RELATIONAL_KIND_IDS несёт на уровне экрана (rule/quest — тематические
-  // сущности кодекса, не акторы; для них секции связей нет вовсе, документ.relations там всегда []).
+  // Те же виды, что RELATIONAL_KIND_IDS несёт на уровне экрана (rule/quest/species/magic-system —
+  // тематические сущности кодекса, не акторы; для них секции связей нет вовсе, документ.relations
+  // там всегда []).
   const isRelationalKind =
     kindId === 'character' || kindId === 'location' || kindId === 'faction' || kindId === 'item';
 

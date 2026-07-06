@@ -857,6 +857,132 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
   });
 });
 
+describe('buildStoryEntityWikiDocument (species)', () => {
+  it('builds the lead as name/summary only (no age/gender/importance) and groups fields core/traits/notes', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: speciesEntity({
+          name: 'Кицуне',
+          summary: 'Оборотни-лисы северных лесов.',
+          attributes: {
+            name: 'Кицуне',
+            description: 'Разумные лисы-оборотни.',
+            appearance: 'рыжий мех, несколько хвостов',
+            abilities: 'иллюзии; смена облика',
+          },
+        }),
+        groups: speciesFieldGroups(),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'species',
+            key: 'description',
+            label: 'Описание',
+            storagePath: 'attributes.description',
+            settings: { group: 'core' },
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'species',
+            key: 'appearance',
+            label: 'Облик',
+            storagePath: 'attributes.appearance',
+            settings: { group: 'traits' },
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'species',
+            key: 'abilities',
+            label: 'Способности',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.abilities',
+            settings: { separator: '; ', group: 'traits' },
+            sortOrder: 120,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.kindId).toBe('species');
+    expect(doc.lead).toEqual({
+      age: '',
+      gender: '',
+      importance: 0,
+      name: 'Кицуне',
+      summary: 'Оборотни-лисы северных лесов.',
+    });
+    expect(doc.sections.map((section) => section.groupKey)).toEqual(['core', 'traits']);
+    expect(doc.sections[0]?.label).toBe('Суть');
+    expect(doc.sections[1]?.label).toBe('Черты');
+    // species исключён из связей/перспектив по дизайну (как rule/quest) — оба блока пусты.
+    expect(doc.relations).toEqual([]);
+    expect(doc.perspectives.asTarget).toEqual([]);
+    expect(doc.agent).toBeNull();
+  });
+});
+
+describe('buildStoryEntityWikiDocument (magic-system)', () => {
+  it('builds the lead as name/summary only (no age/gender/importance) and groups fields core/rules/notes', () => {
+    const doc = buildStoryEntityWikiDocument(
+      baseInput({
+        entity: magicSystemEntity({
+          name: 'Кровавые печати',
+          summary: 'Магия крови, завязанная на жертву.',
+          attributes: {
+            name: 'Кровавые печати',
+            description: 'Сила через кровный ритуал.',
+            source: 'кровь и клятва',
+            rules: 'печать держится, пока жив автор',
+          },
+        }),
+        groups: magicSystemFieldGroups(),
+        profileFields: [
+          profileFieldSchema({
+            kindId: 'magic-system',
+            key: 'description',
+            label: 'Описание',
+            storagePath: 'attributes.description',
+            settings: { group: 'core' },
+            sortOrder: 100,
+          }),
+          profileFieldSchema({
+            kindId: 'magic-system',
+            key: 'source',
+            label: 'Источник',
+            storagePath: 'attributes.source',
+            settings: { group: 'core' },
+            sortOrder: 110,
+          }),
+          profileFieldSchema({
+            kindId: 'magic-system',
+            key: 'rules',
+            label: 'Правила',
+            fieldType: 'tag_list',
+            storagePath: 'attributes.rules',
+            settings: { separator: '; ', group: 'rules' },
+            sortOrder: 120,
+          }),
+        ],
+      }),
+    );
+
+    expect(doc.kindId).toBe('magic-system');
+    expect(doc.lead).toEqual({
+      age: '',
+      gender: '',
+      importance: 0,
+      name: 'Кровавые печати',
+      summary: 'Магия крови, завязанная на жертву.',
+    });
+    expect(doc.sections.map((section) => section.groupKey)).toEqual(['core', 'rules']);
+    expect(doc.sections[0]?.label).toBe('Суть');
+    expect(doc.sections[1]?.label).toBe('Правила');
+    // magic-system исключён из связей/перспектив по дизайну (как rule/quest) — оба блока пусты.
+    expect(doc.relations).toEqual([]);
+    expect(doc.perspectives.asTarget).toEqual([]);
+    expect(doc.agent).toBeNull();
+  });
+});
+
 describe('migrateStoryQuestLegacyAttributes', () => {
   it('migrates legacy keys to current keys when the current key is empty', () => {
     const migrated = migrateStoryQuestLegacyAttributes({
@@ -1564,6 +1690,22 @@ function questFieldGroups() {
   ];
 }
 
+function speciesFieldGroups() {
+  return [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'traits', label: 'Черты', sortOrder: 20 },
+    { key: 'notes', label: 'Заметки', sortOrder: 30 },
+  ];
+}
+
+function magicSystemFieldGroups() {
+  return [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'rules', label: 'Правила', sortOrder: 20 },
+    { key: 'notes', label: 'Заметки', sortOrder: 30 },
+  ];
+}
+
 function characterEntity(overrides: Partial<CharacterEntity>): CharacterEntity {
   return {
     id: 'character-1',
@@ -1615,6 +1757,26 @@ function questEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity 
     kindId: 'quest',
     label: 'QUEST_1',
     refSlug: 'QUEST_1',
+    ...overrides,
+  });
+}
+
+function speciesEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return characterEntity({
+    id: 'species-1',
+    kindId: 'species',
+    label: 'SPECIES_1',
+    refSlug: 'SPECIES_1',
+    ...overrides,
+  });
+}
+
+function magicSystemEntity(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return characterEntity({
+    id: 'magic-system-1',
+    kindId: 'magic-system',
+    label: 'MAGIC_SYSTEM_1',
+    refSlug: 'MAGIC_SYSTEM_1',
     ...overrides,
   });
 }

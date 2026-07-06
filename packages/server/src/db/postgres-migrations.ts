@@ -41,6 +41,7 @@ import storyProfileFieldGroupsSystemSql from '../../../../migrations/postgres/00
 import storyRelationsServiceTypeCleanupSql from '../../../../migrations/postgres/0040_story_relations_service_type_cleanup.sql?raw';
 import storyAttributeLibraryGroupsSql from '../../../../migrations/postgres/0041_story_attribute_library_groups.sql?raw';
 import storyItemProfileSeedsSql from '../../../../migrations/postgres/0042_story_item_profile_seeds.sql?raw';
+import storySpeciesMagicSystemProfileSeedsSql from '../../../../migrations/postgres/0043_story_species_magic_system_profile_seeds.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -252,5 +253,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0042_story_item_profile_seeds',
     name: 'story item wiki: backfill default field groups and seed profile fields for the item kind',
     sql: storyItemProfileSeedsSql,
+  },
+  {
+    id: '0043_story_species_magic_system_profile_seeds',
+    name: 'story species/magic-system wiki: backfill default field groups and seed profile fields',
+    sql: storySpeciesMagicSystemProfileSeedsSql,
   },
 ];

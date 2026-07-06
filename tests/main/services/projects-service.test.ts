@@ -58,6 +58,7 @@ function createStoryRepositoryFixture(
     last_opened_at: null,
   }));
   const upsertFields = vi.fn(async () => []);
+  const upsertGroups = vi.fn(async () => []);
   const repositories = {
     appSettings: {
       get: appSettingsGet,
@@ -75,9 +76,12 @@ function createStoryRepositoryFixture(
     storyProfileFields: {
       upsertFields,
     },
+    storyProfileFieldGroups: {
+      upsertGroups,
+    },
   } as unknown as Repositories;
 
-  return { appSettingsGet, createProject, repositories, upsertFields };
+  return { appSettingsGet, createProject, repositories, upsertFields, upsertGroups };
 }
 
 describe('projects service', () => {

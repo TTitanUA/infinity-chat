@@ -83,6 +83,14 @@ export function projectStoryCanonWikiPath(projectId: string, canonId: string): s
   return `/projects/${projectId}/story/canon/${canonId}/wiki`;
 }
 
+export function projectStorySpeciesWikiPath(projectId: string, speciesId: string): string {
+  return `/projects/${projectId}/story/species/${speciesId}/wiki`;
+}
+
+export function projectStoryMagicSystemWikiPath(projectId: string, magicSystemId: string): string {
+  return `/projects/${projectId}/story/magic-systems/${magicSystemId}/wiki`;
+}
+
 export function projectStoryScenePath(projectId: string, sceneId: string): string {
   return `/projects/${projectId}/story/scenes/${sceneId}`;
 }

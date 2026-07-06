@@ -16,12 +16,16 @@ import {
   createSliceOfLifeFactionProfileFields,
   createSliceOfLifeItemProfileFields,
   createSliceOfLifeLocationProfileFields,
+  createSliceOfLifeMagicSystemProfileFields,
+  createSliceOfLifeSpeciesProfileFields,
   createSliceOfLifeStorylineProfileFields,
   createStoryCanonSystemProfileFields,
   createStoryCharacterSystemProfileFields,
   createStoryFactionSystemProfileFields,
   createStoryItemSystemProfileFields,
   createStoryLocationSystemProfileFields,
+  createStoryMagicSystemSystemProfileFields,
+  createStorySpeciesSystemProfileFields,
   createStoryStorylineSystemProfileFields,
 } from '@main/story/story-profile-field-seeds';
 import {
@@ -199,6 +203,8 @@ export function createProjectsService(
           ...createSliceOfLifeItemProfileFields(),
           ...createSliceOfLifeCanonProfileFields(),
           ...createSliceOfLifeStorylineProfileFields(),
+          ...createSliceOfLifeSpeciesProfileFields(),
+          ...createSliceOfLifeMagicSystemProfileFields(),
         ],
       });
       // Категории вики сидируются ВСЕГДА при создании Story-проекта (не зависит от выбранного
@@ -246,6 +252,8 @@ export function createProjectsService(
                 ...createSliceOfLifeItemProfileFields(),
                 ...createSliceOfLifeCanonProfileFields(),
                 ...createSliceOfLifeStorylineProfileFields(),
+                ...createSliceOfLifeSpeciesProfileFields(),
+                ...createSliceOfLifeMagicSystemProfileFields(),
               ]
             : [
                 ...createStoryCharacterSystemProfileFields(),
@@ -254,6 +262,8 @@ export function createProjectsService(
                 ...createStoryItemSystemProfileFields(),
                 ...createStoryCanonSystemProfileFields(),
                 ...createStoryStorylineSystemProfileFields(),
+                ...createStorySpeciesSystemProfileFields(),
+                ...createStoryMagicSystemSystemProfileFields(),
               ],
       });
 
@@ -433,11 +443,11 @@ export function createProjectsService(
   };
 }
 
-/** Разворачивает дефолт-сиды категорий (5 видов × их группы) в плоский список для upsertGroups.
+/** Разворачивает дефолт-сиды категорий (8 видов × их группы) в плоский список для upsertGroups.
  * isSystem: true у ВСЕХ сидов — это ровно те дефолтные категории, которые миграция 0039 защищает от
  * переименования/удаления (see is_system backfill по (kind_id, key)). */
 function buildDefaultStoryProfileFieldGroupSeeds(): readonly {
-  readonly kindId: 'character' | 'location' | 'faction' | 'rule' | 'quest';
+  readonly kindId: keyof typeof STORY_DEFAULT_FIELD_GROUP_SEEDS;
   readonly key: string;
   readonly label: string;
   readonly sortOrder: number;
@@ -445,7 +455,7 @@ function buildDefaultStoryProfileFieldGroupSeeds(): readonly {
 }[] {
   return Object.entries(STORY_DEFAULT_FIELD_GROUP_SEEDS).flatMap(([kindId, seeds]) =>
     seeds.map((seed) => ({
-      kindId: kindId as 'character' | 'location' | 'faction' | 'rule' | 'quest',
+      kindId: kindId as keyof typeof STORY_DEFAULT_FIELD_GROUP_SEEDS,
       key: seed.key,
       label: seed.label,
       sortOrder: seed.sortOrder,

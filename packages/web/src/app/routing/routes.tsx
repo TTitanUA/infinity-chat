@@ -18,11 +18,13 @@ import {
   projectStoryGroupWikiPath,
   projectStoryItemWikiPath,
   projectStoryLocationWikiPath,
+  projectStoryMagicSystemWikiPath,
   projectStoryMapPath,
   projectStoryProfileFieldCreatePath,
   projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
   projectStoryRelationPath,
+  projectStorySpeciesWikiPath,
   projectStoryStorylineWikiPath,
   routePaths,
 } from '@app/routing/routePaths';
@@ -188,6 +190,18 @@ const projectStoryItemWikiRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/items/$itemId/wiki',
   component: ProjectStoryItemWikiRouteScreen,
+});
+
+const projectStorySpeciesWikiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/species/$speciesId/wiki',
+  component: ProjectStorySpeciesWikiRouteScreen,
+});
+
+const projectStoryMagicSystemWikiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/magic-systems/$magicSystemId/wiki',
+  component: ProjectStoryMagicSystemWikiRouteScreen,
 });
 
 const projectStorySceneRoute = createRoute({
@@ -511,11 +525,10 @@ function ProjectStoryProfileFieldEditRouteScreen(): JSX.Element {
   );
 }
 
-// Общая фабрика TOC-обработчика для всех вики-роутов (character/group/location/item/rule/quest):
-// выбор сущности в оглавлении кодекса ведёт на её вики — единственную поверхность редактирования
-// этих видов (Ф0 снесла классику character/location/faction, Ф3d — canon/storyline). kindId без
-// экрана вовсе (species/magic-system) — no-op, для них навигация ещё не построена нигде в
-// приложении.
+// Общая фабрика TOC-обработчика для всех вики-роутов (все 8 видов сущностей кодекса): выбор
+// сущности в оглавлении ведёт на её вики — единственную поверхность редактирования этих видов
+// (Ф0 снесла классику character/location/faction, Ф3d — canon/storyline, далее — item/species/
+// magic-system).
 function createCodexEntityNavigator(
   navigate: ReturnType<typeof useNavigate>,
   projectId: string,
@@ -548,6 +561,16 @@ function createCodexEntityNavigator(
 
     if (kindId === 'quest') {
       await navigate({ to: projectStoryStorylineWikiPath(projectId, entityId) });
+      return;
+    }
+
+    if (kindId === 'species') {
+      await navigate({ to: projectStorySpeciesWikiPath(projectId, entityId) });
+      return;
+    }
+
+    if (kindId === 'magic-system') {
+      await navigate({ to: projectStoryMagicSystemWikiPath(projectId, entityId) });
     }
   };
 }
@@ -796,6 +819,72 @@ function ProjectStoryCanonWikiRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStorySpeciesWikiRouteScreen(): JSX.Element {
+  const { projectId, speciesId } = projectStorySpeciesWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  // species не рендерит секцию связей (см. комментарий у ProjectStoryStorylineWikiRouteScreen) —
+  // тот же единообразный проп-проброс.
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStorySpeciesWikiPath(projectId, speciesId),
+  );
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'species') });
+  }
+
+  return (
+    <StoryEntityWikiScreen
+      entityId={speciesId}
+      kindId="species"
+      onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
+      onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryMagicSystemWikiRouteScreen(): JSX.Element {
+  const { magicSystemId, projectId } = projectStoryMagicSystemWikiRoute.useParams();
+  const navigate = useNavigate();
+  const handleOpenEntity = createCodexEntityNavigator(navigate, projectId);
+  // magic-system не рендерит секцию связей (см. комментарий у ProjectStoryStorylineWikiRouteScreen)
+  // — тот же единообразный проп-проброс.
+  const handleOpenRelation = createOpenRelationNavigator(
+    navigate,
+    projectId,
+    projectStoryMagicSystemWikiPath(projectId, magicSystemId),
+  );
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'magic-system') });
+  }
+
+  return (
+    <StoryEntityWikiScreen
+      entityId={magicSystemId}
+      kindId="magic-system"
+      onBackToProject={handleBackToProject}
+      onOpenEntity={handleOpenEntity}
+      onOpenProfileFields={handleOpenProfileFields}
+      onOpenRelation={handleOpenRelation}
+      projectId={projectId}
+    />
+  );
+}
+
 function ProjectStorySceneRouteScreen(): JSX.Element {
   const { projectId, sceneId } = projectStorySceneRoute.useParams();
   const navigate = useNavigate();
@@ -904,6 +993,8 @@ export const routeTree = rootRoute.addChildren([
   projectStoryStorylineWikiRoute,
   projectStoryCanonWikiRoute,
   projectStoryItemWikiRoute,
+  projectStorySpeciesWikiRoute,
+  projectStoryMagicSystemWikiRoute,
   projectStorySceneRoute,
   projectSessionRoute,
   projectSessionCompletionReviewRoute,

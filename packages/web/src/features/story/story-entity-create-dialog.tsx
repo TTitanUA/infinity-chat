@@ -21,9 +21,8 @@ export type StoryCreatedEntity = IpcResponse<'storyCodex:createEntity'>;
  * руками создать было негде — только через copilot draft.extract. Диалог с выбором вида закрывает
  * это на обзорном экране мира (StoryWorldWikiScreen).
  *
- * Только виды со СВОИМ вики-экраном: species/magic-system — абстрактные тематические сущности без
- * поверхности редактирования (createCodexEntityNavigator для них no-op), созданные вручную они
- * повисли бы в TOC без возможности открыть.
+ * Все 8 видов несут свой вики-экран (createCodexEntityNavigator знает маршрут для каждого) —
+ * созданная вручную сущность любого вида открывается в TOC без проблем.
  */
 const CREATABLE_KIND_IDS: readonly StoryEntityKindId[] = [
   'character',
@@ -32,6 +31,8 @@ const CREATABLE_KIND_IDS: readonly StoryEntityKindId[] = [
   'item',
   'rule',
   'quest',
+  'species',
+  'magic-system',
 ];
 const CREATABLE_KINDS = CREATABLE_KIND_IDS.map((id) => ({
   id,

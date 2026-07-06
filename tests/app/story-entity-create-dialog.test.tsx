@@ -36,7 +36,7 @@ describe('StoryEntityCreateDialog', () => {
     });
   });
 
-  it('offers the six wiki-capable kinds', () => {
+  it('offers all eight wiki-capable kinds', () => {
     render(
       <StoryEntityCreateDialog onCancel={vi.fn()} onCreated={vi.fn()} projectId="story-project-1" />,
     );
@@ -53,6 +53,8 @@ describe('StoryEntityCreateDialog', () => {
       'Предмет',
       'Факт канона',
       'Сюжетная линия',
+      'Вид существ',
+      'Магическая система',
     ]);
   });
 

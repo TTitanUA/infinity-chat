@@ -22,3 +22,11 @@ export {
   createSliceOfLifeStorylineProfileFields,
   createStoryStorylineSystemProfileFields,
 } from './story-profile-field-seeds-storyline';
+export {
+  createSliceOfLifeSpeciesProfileFields,
+  createStorySpeciesSystemProfileFields,
+} from './story-profile-field-seeds-species';
+export {
+  createSliceOfLifeMagicSystemProfileFields,
+  createStoryMagicSystemSystemProfileFields,
+} from './story-profile-field-seeds-magic-system';

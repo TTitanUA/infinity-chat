@@ -111,7 +111,14 @@ export type StoryProfileFieldGroupSeed = {
  */
 export const STORY_DEFAULT_FIELD_GROUP_SEEDS: Readonly<
   Record<
-    'character' | 'location' | 'faction' | 'item' | 'rule' | 'quest',
+    | 'character'
+    | 'location'
+    | 'faction'
+    | 'item'
+    | 'rule'
+    | 'quest'
+    | 'species'
+    | 'magic-system',
     readonly StoryProfileFieldGroupSeed[]
   >
 > = {
@@ -148,6 +155,16 @@ export const STORY_DEFAULT_FIELD_GROUP_SEEDS: Readonly<
     { key: 'core', label: 'Суть', sortOrder: 10 },
     { key: 'development', label: 'Развитие', sortOrder: 20 },
     { key: 'notes', label: 'Связи и заметки', sortOrder: 30 },
+  ],
+  species: [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'traits', label: 'Черты', sortOrder: 20 },
+    { key: 'notes', label: 'Заметки', sortOrder: 30 },
+  ],
+  'magic-system': [
+    { key: 'core', label: 'Суть', sortOrder: 10 },
+    { key: 'rules', label: 'Правила', sortOrder: 20 },
+    { key: 'notes', label: 'Заметки', sortOrder: 30 },
   ],
 };
 
@@ -221,6 +238,23 @@ export type DefaultQuestFieldGroupKey =
   | 'resolution_options'
   | 'related_entities'
   | 'extras';
+
+/** Ключи полей вида существ (species), покрытые дефолтным маппингом группы. */
+export type DefaultSpeciesFieldGroupKey =
+  | 'description'
+  | 'appearance'
+  | 'abilities'
+  | 'society'
+  | 'notes';
+
+/** Ключи полей магической системы (magic-system), покрытые дефолтным маппингом группы. */
+export type DefaultMagicSystemFieldGroupKey =
+  | 'description'
+  | 'source'
+  | 'rules'
+  | 'limits'
+  | 'cost'
+  | 'notes';
 
 /**
  * Дефолтный маппинг СИСТЕМНЫХ ключей полей персонажа (slice-of-life набор) на группы вики. Не
@@ -312,6 +346,29 @@ export const DEFAULT_QUEST_FIELD_GROUP_BY_KEY: Readonly<Record<DefaultQuestField
   resolution_options: 'development',
   related_entities: 'notes',
   extras: 'notes',
+};
+
+/** Дефолтный маппинг полей вида существ (species) на группы вики. */
+export const DEFAULT_SPECIES_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultSpeciesFieldGroupKey, string>
+> = {
+  description: 'core',
+  appearance: 'traits',
+  abilities: 'traits',
+  society: 'traits',
+  notes: 'notes',
+};
+
+/** Дефолтный маппинг полей магической системы (magic-system) на группы вики. */
+export const DEFAULT_MAGIC_SYSTEM_FIELD_GROUP_BY_KEY: Readonly<
+  Record<DefaultMagicSystemFieldGroupKey, string>
+> = {
+  description: 'core',
+  source: 'core',
+  rules: 'rules',
+  limits: 'rules',
+  cost: 'rules',
+  notes: 'notes',
 };
 
 /**
