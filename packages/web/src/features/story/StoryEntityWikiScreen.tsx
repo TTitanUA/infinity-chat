@@ -99,7 +99,7 @@ export type StoryWikiEntityKindId =
 // кодекса — это утверждения о сюжете/сеттинге, а не акторы; см. selectStoryNonThemeRelationRows,
 // story-relation-candidates.ts) — их вики не грузит и не рендерит эти секции, как и агента (агент
 // существует только у character). item — «объективный слой» наравне с character/location/faction
-// (STORY_THEME_ENTITY_KIND_IDS на сервере — только rule/quest; species/magic-system абстрактны так же).
+// (STORY_THEME_ENTITY_KIND_IDS на сервере — rule/quest/species/magic-system: все они тематические).
 const RELATIONAL_KIND_IDS: ReadonlySet<StoryWikiEntityKindId> = new Set([
   'character',
   'location',

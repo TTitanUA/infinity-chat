@@ -23,12 +23,24 @@ export type StoryRuntimeEntityRef = {
 };
 
 /**
- * Абстрактные «тематические» сущности кодекса (kind=`rule`/`quest`) — это утверждения о сюжете
- * («Артём проходит трансформацию…», «Финал зависит от воли Артёма»), а НЕ акторы/объекты. Они не
- * могут держать или быть целью субъективного состояния — иначе текут в субъективку как «бред»
- * (правило «чувствует» к персонажу). См. [[story-codex-rule-quest-leak]].
+ * Абстрактные «тематические» сущности кодекса — утверждения о сюжете/сеттинге, а НЕ акторы/объекты:
+ * - `rule` — правило мира («Артём проходит трансформацию…»);
+ * - `quest` — сюжетная задача/арка («Финал зависит от воли Артёма»);
+ * - `magic-system` — рулбук магии («Плетение»): фреймворк, полный аналог `rule`;
+ * - `species` — коллективная категория существ («Эльфы»), а не индивид: у неё нет одного разума.
+ *
+ * Ни одна из них не может держать/быть целью субъективного состояния и не может быть стороной
+ * объективной связи — иначе течёт как «бред» («правило чувствует к персонажу», «Плетение → Артём»).
+ * Коллективные связи (напр. «эльфы враждуют с орками») моделируются ФРАКЦИЕЙ (она relational), а не
+ * видом. Зеркалит фронтовый `RELATIONAL_KIND_IDS`-allowlist (character/location/faction/item) в
+ * рантайм. См. [[story-codex-rule-quest-leak]].
  */
-export const STORY_THEME_ENTITY_KIND_IDS: ReadonlySet<string> = new Set(['rule', 'quest']);
+export const STORY_THEME_ENTITY_KIND_IDS: ReadonlySet<string> = new Set([
+  'rule',
+  'quest',
+  'species',
+  'magic-system',
+]);
 
 export function isStoryThemeEntityKindId(kindId: string): boolean {
   return STORY_THEME_ENTITY_KIND_IDS.has(kindId);

@@ -256,21 +256,26 @@ describe('runStoryV2SubjectiveProposalExtractor', () => {
 });
 
 describe('selectStorySubjectiveEligibleRefs (theme-entity leak guard)', () => {
-  it('flags rule/quest kinds as theme entities, keeps actors/objects', () => {
+  it('flags rule/quest/species/magic-system kinds as theme entities, keeps actors/objects', () => {
     expect(isStoryThemeEntityKindId('rule')).toBe(true);
     expect(isStoryThemeEntityKindId('quest')).toBe(true);
+    expect(isStoryThemeEntityKindId('species')).toBe(true);
+    expect(isStoryThemeEntityKindId('magic-system')).toBe(true);
     expect(isStoryThemeEntityKindId('character')).toBe(false);
     expect(isStoryThemeEntityKindId('faction')).toBe(false);
     expect(isStoryThemeEntityKindId('location')).toBe(false);
+    expect(isStoryThemeEntityKindId('item')).toBe(false);
   });
 
-  it('drops rule/quest refs but keeps character/faction/location', () => {
+  it('drops rule/quest/species/magic-system refs but keeps character/faction/location', () => {
     const refs = [
       ...ENTITY_REFS,
       { id: 'faction-1', kindId: 'faction', label: 'Взрослые', refSlug: 'F1' } as never,
       { id: 'loc-1', kindId: 'location', label: 'База', refSlug: 'L1' } as never,
       { id: 'rule-1', kindId: 'rule', label: 'Артём проходит трансформацию', refSlug: 'CN_1' } as never,
       { id: 'quest-1', kindId: 'quest', label: 'Финал зависит от воли', refSlug: 'QU_1' } as never,
+      { id: 'species-1', kindId: 'species', label: 'Эльфы', refSlug: 'SP_1' } as never,
+      { id: 'magic-1', kindId: 'magic-system', label: 'Плетение', refSlug: 'MG_1' } as never,
     ];
 
     const eligible = selectStorySubjectiveEligibleRefs(refs).map((ref) => ref.id);
