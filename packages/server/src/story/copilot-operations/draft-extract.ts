@@ -673,6 +673,7 @@ function buildDraftExtractEntitiesSystemPrompt(
     '- Не переименовывай, не сокращай, не меняй пол, не подменяй имя прозвищем или уменьшительной формой.',
     'attributes — плоский объект ключ→строка, служебный ключ "description" — текстовое описание.',
     'Поля пиши compact tag-list через "; ", кроме description, где допустима короткая проза.',
+    'ЯЗЫК: все текстовые ЗНАЧЕНИЯ (name, summary, значения attributes) пиши на русском языке проекта, не на английском. Идентификаторы схемы — kindId и КЛЮЧИ attributes (role, type, appearance…) — оставляй как заданы (латиницей), не переводи.',
     ...(fieldKeysHint.length === 0
       ? []
       : [
@@ -689,6 +690,7 @@ function buildDraftExtractRelationsSystemPrompt(): string {
     'Верни строго JSON без markdown:',
     '{"relations":[{"sourceName":"имя новой сущности","targetEntityId":"<id ИЗ ДИРЕКТОРИИ>","relationType":"..."}]}',
     '0-20 связей суммарно. targetEntityId — ТОЛЬКО id из директории проекта, не выдумывай новые и не ссылайся на другие новые сущности.',
+    'relationType пиши на русском языке проекта. sourceName и targetEntityId оставляй как есть.',
   ].join('\n');
 }
 
