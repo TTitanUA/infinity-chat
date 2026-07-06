@@ -140,6 +140,22 @@ const kindLabels: Record<StoryEntityKindId, string> = {
   species: 'Виды',
 };
 
+// Порядок видов для переключателя вида на экране полей профиля (все 8 имеют сиды полей). Порядок как
+// в пикере создания сущности: сперва «объективный слой» (акторы/места/объекты), затем абстрактные.
+export const STORY_PROFILE_FIELDS_KIND_OPTIONS: readonly {
+  readonly id: StoryEntityKindId;
+  readonly label: string;
+}[] = [
+  { id: 'character', label: kindLabels.character },
+  { id: 'location', label: kindLabels.location },
+  { id: 'faction', label: kindLabels.faction },
+  { id: 'item', label: kindLabels.item },
+  { id: 'quest', label: kindLabels.quest },
+  { id: 'rule', label: kindLabels.rule },
+  { id: 'species', label: kindLabels.species },
+  { id: 'magic-system', label: kindLabels['magic-system'] },
+];
+
 const profileFieldKeyPattern = /^[a-z][a-z0-9_]*$/u;
 
 export function normalizeProfileFieldsKindId(value: string): StoryEntityKindId | null {

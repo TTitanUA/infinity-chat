@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { ArrowLeft, BookOpen, Map, Plus, Sparkles } from 'lucide-react';
+import { ArrowLeft, BookOpen, Map, Plus, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, IconButton } from '@shared/ui';
 import {
@@ -16,6 +16,7 @@ type StoryWorldWikiScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
   readonly onOpenEntity: (entityId: string, kindId: string) => Promise<void> | void;
   readonly onOpenMap: () => void;
+  readonly onOpenProfileFields: () => void;
   readonly projectId: string;
 };
 
@@ -36,6 +37,7 @@ export function StoryWorldWikiScreen({
   onBackToProject,
   onOpenEntity,
   onOpenMap,
+  onOpenProfileFields,
   projectId,
 }: StoryWorldWikiScreenProps): JSX.Element {
   const [tocQuery, setTocQuery] = useState('');
@@ -106,6 +108,10 @@ export function StoryWorldWikiScreen({
           <IconButton label="Назад к пульту" onClick={handleBack}>
             <ArrowLeft size={17} aria-hidden="true" />
           </IconButton>
+          <Button onClick={onOpenProfileFields}>
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            Настроить поля
+          </Button>
           <Button onClick={onOpenMap}>
             <Map size={16} aria-hidden="true" />
             Карта

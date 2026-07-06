@@ -440,11 +440,19 @@ function ProjectStoryWorldWikiRouteScreen(): JSX.Element {
     void navigate({ to: projectStoryMapPath(projectId) });
   }
 
+  // Настройка полей сущностей раньше открывалась только из вики существующей сущности — на пустом
+  // проекте (ни одной сущности) до неё было не добраться. Экран полей сам переключает вид, поэтому
+  // ведём на дефолтный (персонажи), а дальше автор выберет нужный вид на месте.
+  function handleOpenProfileFields(): void {
+    void navigate({ to: projectStoryProfileFieldsPath(projectId, 'character') });
+  }
+
   return (
     <StoryWorldWikiScreen
       onBackToProject={handleBackToProject}
       onOpenEntity={handleOpenEntity}
       onOpenMap={handleOpenMap}
+      onOpenProfileFields={handleOpenProfileFields}
       projectId={projectId}
     />
   );
@@ -477,12 +485,17 @@ function ProjectStoryProfileFieldsRouteScreen(): JSX.Element {
     await navigate({ to: projectStoryProfileFieldEditPath(projectId, kindId, fieldId) });
   }
 
+  async function handleSelectKind(nextKindId: string): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, nextKindId) });
+  }
+
   return (
     <StoryProfileFieldsScreen
       kindId={kindId}
       onBackToProject={handleBackToProject}
       onCreateField={handleCreateField}
       onEditField={handleEditField}
+      onSelectKind={handleSelectKind}
       projectId={projectId}
     />
   );

@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
+import type { StoryEntityKindId } from '@shared/story-codex';
 import {
   Button,
   IconButton,
@@ -34,6 +35,7 @@ import {
   normalizeProfileFieldsKindId,
   sortProfileFieldGroups,
   sortProfileFields,
+  STORY_PROFILE_FIELDS_KIND_OPTIONS,
   type StoryProfileField,
   type StoryProfileFieldGroup,
 } from './story-profile-fields-screen-model';
@@ -57,6 +59,7 @@ type StoryProfileFieldsScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
   readonly onCreateField: () => Promise<void> | void;
   readonly onEditField: (fieldId: string) => Promise<void> | void;
+  readonly onSelectKind: (kindId: StoryEntityKindId) => Promise<void> | void;
   readonly projectId: string;
 };
 
@@ -65,6 +68,7 @@ export function StoryProfileFieldsScreen({
   onBackToProject,
   onCreateField,
   onEditField,
+  onSelectKind,
   projectId,
 }: StoryProfileFieldsScreenProps): JSX.Element {
   const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
@@ -404,6 +408,28 @@ export function StoryProfileFieldsScreen({
           ) : null}
         </div>
       </header>
+
+      <nav aria-label="Вид сущности" className={styles.kindSwitcher}>
+        {STORY_PROFILE_FIELDS_KIND_OPTIONS.map((option) => (
+          <button
+            aria-current={option.id === normalizedKindId ? 'page' : undefined}
+            className={
+              option.id === normalizedKindId
+                ? `${styles.kindTab} ${styles.kindTabActive}`
+                : styles.kindTab
+            }
+            key={option.id}
+            onClick={() => {
+              if (option.id !== normalizedKindId) {
+                void onSelectKind(option.id);
+              }
+            }}
+            type="button"
+          >
+            {option.label}
+          </button>
+        ))}
+      </nav>
 
       {saveStatus === 'error' && saveErrorMessage.length > 0 ? (
         <p className={styles.saveError} role="alert">
