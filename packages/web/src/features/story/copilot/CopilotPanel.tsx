@@ -233,7 +233,12 @@ export function CopilotPanel({ projectId, onClose, routeScope }: CopilotPanelPro
         const entities = await window.infinity.storyCodex.listEntities({ projectId });
 
         if (!cancelled) {
-          setEntityLabelById(new Map(entities.map((entity) => [entity.id, entity.label])));
+          // Отображаемое имя — как в вики-карточке (story-entity-wiki-model): предпочитаем name
+          // («Элидас»), label — фолбэк (общий лейбл вроде «Протагонист»), чтобы «Контекст: Карточка
+          // «…»» и карточки предложений показывали то же имя, что и шапка карточки сущности.
+          setEntityLabelById(
+            new Map(entities.map((entity) => [entity.id, entity.name?.trim() || entity.label])),
+          );
         }
       } catch {
         // Карта — только для читаемости заголовков карточек, отсутствие данных не блокирует панель.
