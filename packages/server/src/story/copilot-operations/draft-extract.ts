@@ -34,6 +34,8 @@ const COPILOT_DRAFT_EXTRACT_ENTITIES_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
 const COPILOT_DRAFT_EXTRACT_RELATIONS_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
+const COPILOT_DRAFT_EXTRACT_CONSOLIDATION_RETRY_HINT =
+  'Прошлый ответ не распарсился. Верни строго валидный JSON {"groups":[{"keep":<номер>,"drop":[<номера>]}]} без markdown и пояснений.';
 // Кап на сущности В ОДНОМ куске (ответ модели на один чанк). Итоговый кап после дедупа по всем
 // кускам — COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL: свип по большому черновику должен уметь поднять
 // больше сущностей, чем помещалось в один обрезанный до 24k промпт (иначе покрытие хвоста бессмысленно).
@@ -80,6 +82,24 @@ const copilotDraftExtractRelationsDraftSchema = z
     relations: z.array(copilotDraftExtractRelationDraftSchema).max(
       COPILOT_DRAFT_EXTRACT_MAX_ENTITIES * COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY,
     ),
+  })
+  .strict();
+
+// Стадия-консолидатор: модель указывает группы дублей одного носителя ссылками на НОМЕРА входного
+// списка (1-based) — keep=каноничная запись, drop=варианты под снос. Индексы устойчивее к тому, что
+// локалка слегка перепишет имя в ответе, чем матч по строке имени.
+const copilotDraftExtractConsolidationGroupSchema = z
+  .object({
+    keep: z.number().int().min(1),
+    drop: z.array(z.number().int().min(1)).max(COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL),
+  })
+  .strict();
+
+const copilotDraftExtractConsolidationSchema = z
+  .object({
+    groups: z
+      .array(copilotDraftExtractConsolidationGroupSchema)
+      .max(COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL),
   })
   .strict();
 
@@ -165,13 +185,21 @@ export async function runDraftExtractOperation(
     throw new CopilotOperationError('Новых сущностей в черновике не нашлось.');
   }
 
+  // Финальная консолидация идентичности (как validate-стадия старых тулз): детерминированный дедуп
+  // выше схлопывает лишь СОВПАДАЮЩИЕ имена, но при свипе кусками одного носителя модель вводит под
+  // разными формами в разных кусках («Элидас» в одном, «Эл» в другом) — их имена не совпадают, дедуп
+  // по имени пропускает, а фаззи-мёрдж по префиксу опасен («Эл» ⊂ «Элиара»). Отдельный дешёвый LLM-
+  // проход по СПИСКУ извлечённого (не по всему черновику) глобально видит все имена сразу и схлопывает
+  // варианты одного носителя под каноничное имя. Fail-soft: провал прохода не роняет извлечение.
+  const consolidatedDrafts = await consolidateDraftExtractIdentities(ctx, dedupedDrafts);
+
   // Связи новых сущностей с уже существующими: без директории связывать не с чем — стадию пропускаем.
   const relationsBySourceName =
     ctx.snapshot.entityDirectory.length > 0
-      ? await collectDraftExtractRelations(ctx, chunking.chunks, dedupedDrafts)
+      ? await collectDraftExtractRelations(ctx, chunking.chunks, consolidatedDrafts)
       : new Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>();
 
-  const payloads = dedupedDrafts.map((draft) => {
+  const payloads = consolidatedDrafts.map((draft) => {
     const relations = relationsBySourceName.get(normalizeEntityName(draft.name)) ?? [];
     // Алиасы вольных LLM-ключей → активные поля своего вида (goal→goals), несовпавшие остаются
     // сиротами; всё извлечённое — private (см. extracted-attributes.ts, решение автора 2026-07-05).
@@ -197,12 +225,12 @@ export async function runDraftExtractOperation(
   });
 
   const [firstPayload, ...restPayloads] = payloads as [CopilotEntityCreatePayload, ...CopilotEntityCreatePayload[]];
-  const names = dedupedDrafts.map((draft) => draft.name).join(', ');
+  const names = consolidatedDrafts.map((draft) => draft.name).join(', ');
 
   return {
     kind: 'entity.create',
     payload: firstPayload,
-    summaryText: `Извлёк из черновика ${dedupedDrafts.length} сущностей: ${names}`,
+    summaryText: `Извлёк из черновика ${consolidatedDrafts.length} сущностей: ${names}`,
     ...(restPayloads.length === 0
       ? {}
       : { extraProposals: restPayloads.map((payload) => ({ kind: 'entity.create' as const, payload })) }),
@@ -406,6 +434,118 @@ function dedupeEntityDrafts(
   }
 
   return result;
+}
+
+// Финальная консолидация идентичности (аналог validate-стадии старых standalone-тулз извлечения,
+// удалённых в 944f007e). Детерминированный дедуп по имени схлопывает лишь СОВПАДЕНИЯ; при свипе
+// кусками один носитель приходит под разными формами из разных кусков («Элидас»/«Эл»), их имена не
+// совпадают, а фаззи-мёрдж по префиксу опасен («Эл» ⊂ «Элиара»). Один дешёвый LLM-проход по СПИСКУ
+// извлечённого (не по всему черновику) видит все имена сразу и глобально схлопывает варианты одного
+// носителя под каноничное имя. Fail-soft: провал прохода после ретраев возвращает исходный список —
+// консолидация необязательна, ронять уже извлечённые сущности из-за неё нельзя.
+async function consolidateDraftExtractIdentities(
+  ctx: CopilotOperationContext,
+  drafts: readonly CopilotDraftExtractResolvedEntityDraft[],
+): Promise<CopilotDraftExtractResolvedEntityDraft[]> {
+  // 0-1 сущность — пар для схлопывания нет.
+  if (drafts.length < 2) {
+    return [...drafts];
+  }
+
+  ctx.emitProgress?.('Сверка дублей извлечённого');
+
+  let parsed: z.output<typeof copilotDraftExtractConsolidationSchema>;
+  try {
+    parsed = await completeCopilotStageJson({
+      call: ctx.call,
+      messages: [
+        { role: 'system' as const, content: buildDraftExtractConsolidationSystemPrompt() },
+        {
+          role: 'user' as const,
+          content: [
+            'Извлечённые сущности (номер. имя | вид | описание):',
+            drafts
+              .map((draft, index) => `${index + 1}. ${draft.name} | ${draft.kindId} | ${draft.summary ?? ''}`)
+              .join('\n'),
+          ].join('\n'),
+        },
+      ],
+      schema: copilotDraftExtractConsolidationSchema,
+      sanitize: sanitizeCopilotDraftExtractConsolidation,
+      preprocessRaw: fixCopilotJsonSemicolons,
+      ...(ctx.captureTrace === undefined ? {} : { captureTrace: ctx.captureTrace }),
+      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      retryHint: COPILOT_DRAFT_EXTRACT_CONSOLIDATION_RETRY_HINT,
+    });
+  } catch (error) {
+    if (!(error instanceof CopilotOperationError)) {
+      throw error;
+    }
+    // Провал прохода после ретраев (или отмена — тогда это не CopilotOperationError и пробрасывается
+    // выше) не должен терять уже извлечённое: отдаём детерминированно-дедуплицированный список как есть.
+    return [...drafts];
+  }
+
+  // Собираем индексы-дубли под снос (1-based → 0-based). Жёстко валидируем ответ модели: keep НИКОГДА
+  // не дропаем, drop вне диапазона игнорируем, самоссылку keep=drop игнорируем.
+  const dropIndexes = new Set<number>();
+  for (const group of parsed.groups) {
+    const keepIndex = group.keep - 1;
+    for (const rawDrop of group.drop) {
+      const dropIndex = rawDrop - 1;
+
+      if (dropIndex === keepIndex || dropIndex < 0 || dropIndex >= drafts.length) {
+        continue;
+      }
+
+      dropIndexes.add(dropIndex);
+    }
+  }
+
+  if (dropIndexes.size === 0) {
+    return [...drafts];
+  }
+
+  const consolidated = drafts.filter((_, index) => !dropIndexes.has(index));
+
+  // Страховка от вырожденного ответа (модель предложила снести всё): пустой результат откатываем.
+  return consolidated.length > 0 ? consolidated : [...drafts];
+}
+
+function buildDraftExtractConsolidationSystemPrompt(): string {
+  return [
+    'Ты финальный проход-консолидатор операции «извлечь сущности из черновика».',
+    'На входе — пронумерованный список уже извлечённых сущностей (имя | вид | краткое описание).',
+    'Задача: найти записи, обозначающие ОДНОГО И ТОГО ЖЕ реального носителя под разными формами имени — полное имя и его краткую форму, сокращение, инициал, прозвище, титул или ранг (напр. «Элидас» и «Эл»; «Александр» и «Саша»; персонаж и запись его ранга/маски). Для каждой такой группы оставь КАНОНИЧНУЮ запись (обычно полное собственное имя) и перечисли остальные как дубли.',
+    'КОНСЕРВАТИВНО: объединяй ТОЛЬКО при явной уверенности по описаниям, что это один носитель. Разные носители с похожими или префиксными именами («Эл», «Элиара», «Элена») — НЕ дубли. Сомневаешься — НЕ объединяй.',
+    'Объединяй только записи ОДНОГО вида. Верни строго JSON без markdown:',
+    '{"groups":[{"keep":<номер каноничной записи>,"drop":[<номера дублей>]}]}',
+    'Номера — из входного списка (1-based). Если дублей нет — верни {"groups":[]}.',
+  ].join('\n');
+}
+
+// Санитайзер стадии консолидации: в ОТЛИЧИЕ от стадий сущностей/связей нераспознанную форму (не объект
+// / без groups-массива) трактуем как «дублей нет» (пустые группы), а НЕ гоняем ретраи. Консолидация
+// необязательна, и ложное «не сливать» безвредно (максимум дубль остаётся, как было до стадии) —
+// ретраить дорогой вызов на локалке ради необязательного улучшения незачем. Внутри — отбрасываем
+// группы без числового keep и нечисловые элементы drop.
+function sanitizeCopilotDraftExtractConsolidation(raw: unknown): unknown {
+  if (!isRecord(raw) || !Array.isArray(raw.groups)) {
+    return { groups: [] };
+  }
+
+  const isPositiveInt = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 1;
+
+  const groups = raw.groups
+    .filter(isRecord)
+    .filter((group) => isPositiveInt(group.keep))
+    .map((group) => ({
+      keep: group.keep,
+      drop: Array.isArray(group.drop) ? group.drop.filter(isPositiveInt) : [],
+    }));
+
+  return { groups };
 }
 
 // Свип стадии связей по всем кускам черновика. Каждая часть — свой LLM-вызов; провал ОДНОЙ части

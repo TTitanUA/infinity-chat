@@ -552,8 +552,53 @@ describe('runDraftExtractOperation', () => {
 
     // По одной сущности из каждого куска — обе попали в результат.
     expect(names).toEqual(['Алекс', 'Гавань']);
-    // Ровно 2 вызова (по куску); стадия связей пропущена — директория пуста.
-    expect(callCount(adapter)).toBe(2);
+    // 2 вызова по кускам (стадия сущностей) + 1 вызов стадии консолидации (≥2 сущности); стадия связей
+    // пропущена — директория пуста. Мок консолидации отдаёт '{}' → «дублей нет», список не меняется.
+    expect(callCount(adapter)).toBe(3);
+  });
+
+  // Стадия-консолидатор: детерминированный дедуп по имени НЕ схлопывает вариант одного носителя под
+  // разными формами («Элидас»/«Эл»), а финальный LLM-проход по списку — схлопывает под каноничное имя.
+  it('consolidates variant-name duplicates of one entity via the final pass', async () => {
+    const adapter = adapterReturning(
+      // Стадия сущностей: обе формы одного персонажа (имена не совпадают → детерминированный дедуп их
+      // не тронет).
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Элидас', summary: 'Бывший воин, ныне трактирщик.', attributes: {} },
+          { kindId: 'character', name: 'Эл', summary: 'Краткая форма имени Элидаса.', attributes: {} },
+        ],
+      }),
+      // Стадия консолидации: keep=1 (Элидас), drop=[2] (Эл — дубль).
+      JSON.stringify({ groups: [{ keep: 1, drop: [2] }] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) }),
+    );
+    const { names } = asMulti(result);
+
+    // Вариант «Эл» схлопнут в каноничного «Элидаса».
+    expect(names).toEqual(['Элидас']);
+  });
+
+  it('keeps entities intact when the consolidation pass reports no duplicates', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Элидас', attributes: {} },
+          { kindId: 'character', name: 'Сайра', attributes: {} },
+        ],
+      }),
+      JSON.stringify({ groups: [] }),
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) }),
+    );
+    const { names } = asMulti(result);
+
+    expect(names).toEqual(['Элидас', 'Сайра']);
   });
 
   it('dedupes across chunks an entity that appears in more than one part', async () => {
