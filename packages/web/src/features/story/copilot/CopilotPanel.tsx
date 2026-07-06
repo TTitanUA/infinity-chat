@@ -619,6 +619,40 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
     }));
   }
 
+  // Самолечение устаревшей карточки: действие (принять/отклонить) могло упасть, потому что
+  // предложения уже нет на сервере — перегенерация снесла непринятые предложения прошлого прохода,
+  // тред удалён в другой вкладке, БД пересобрана под живым UI. `listProposals` фильтрует по
+  // (projectId, threadId), поэтому показанное предложение по построению принадлежит текущему треду:
+  // единственная причина «не найдено» при действии — оно исчезло. Перечитываем список; если цели
+  // больше нет среди pending — она де-факто разрешена, тихо синхронизируем список (карточка уходит
+  // сама), без пугающей ошибки. Возвращаем true, если удалось так «залечить». false — цель всё ещё
+  // pending на сервере (реальная ошибка действия) или список не перечитался (сеть) → показать ошибку.
+  async function resolveStaleProposal(proposalId: string): Promise<boolean> {
+    const threadId = activeThreadId;
+
+    if (threadId === null) {
+      return false;
+    }
+
+    try {
+      const fresh = await window.infinity.copilot.listProposals({
+        projectId,
+        threadSessionId: threadId,
+      });
+
+      if (fresh.some((item) => item.id === proposalId && item.status === 'pending')) {
+        return false;
+      }
+
+      setThreadContent((current) =>
+        current.threadId === threadId ? { ...current, proposals: fresh } : current,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function handleApplyProposal(proposalId: string): Promise<void> {
     setProposalActionId(proposalId);
 
@@ -644,10 +678,12 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
         useCopilotPanelController.getState().notifyProposalApplied(proposal.kind);
       }
     } catch {
-      updateProposal(proposalId, (item) => ({
-        ...item,
-        error: 'Не удалось применить предложение.',
-      }));
+      if (!(await resolveStaleProposal(proposalId))) {
+        updateProposal(proposalId, (item) => ({
+          ...item,
+          error: 'Не удалось применить предложение.',
+        }));
+      }
     } finally {
       setProposalActionId(null);
     }
@@ -660,10 +696,12 @@ export function CopilotPanel({ projectId, onClose }: CopilotPanelProps): JSX.Ele
       const rejected = await window.infinity.copilot.rejectProposal({ projectId, proposalId });
       updateProposal(proposalId, () => rejected);
     } catch {
-      updateProposal(proposalId, (item) => ({
-        ...item,
-        error: 'Не удалось отклонить предложение.',
-      }));
+      if (!(await resolveStaleProposal(proposalId))) {
+        updateProposal(proposalId, (item) => ({
+          ...item,
+          error: 'Не удалось отклонить предложение.',
+        }));
+      }
     } finally {
       setProposalActionId(null);
     }

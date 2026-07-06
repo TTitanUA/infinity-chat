@@ -350,6 +350,43 @@ describe('CopilotPanel', () => {
     await waitFor(() => expect(screen.queryByText('Мастер Корвин')).not.toBeInTheDocument());
   });
 
+  it('отклонение исчезнувшего на сервере предложения тихо убирает карточку без ошибки', async () => {
+    installInfinityMock({ threads: [thread()], proposals: [proposal()] });
+    // reject падает — предложения уже нет на сервере (перегенерация снесла прошлый проход, тред удалён
+    // в другой вкладке, БД пересобрана под живым UI).
+    vi.mocked(window.infinity.copilot.rejectProposal).mockRejectedValue(
+      new Error('Предложение недоступно'),
+    );
+    // Пересинхронизация: начальная загрузка видит предложение, после падения reject — пустой список.
+    vi.mocked(window.infinity.copilot.listProposals)
+      .mockResolvedValueOnce([proposal()])
+      .mockResolvedValue([]);
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    await screen.findByText('Мастер Корвин');
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+
+    // Карточка уходит сама (предложение де-факто отклонено), пугающей ошибки нет.
+    await waitFor(() => expect(screen.queryByText('Мастер Корвин')).not.toBeInTheDocument());
+    expect(screen.queryByText('Не удалось отклонить предложение.')).not.toBeInTheDocument();
+  });
+
+  it('если предложение всё ещё pending на сервере, ошибка отклонения показывается', async () => {
+    installInfinityMock({ threads: [thread()], proposals: [proposal()] });
+    vi.mocked(window.infinity.copilot.rejectProposal).mockRejectedValue(new Error('boom'));
+    // Пересинхронизация видит предложение всё ещё pending → это реальная ошибка действия, не stale.
+    vi.mocked(window.infinity.copilot.listProposals).mockResolvedValue([proposal()]);
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    await screen.findByText('Мастер Корвин');
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
+
+    expect(await screen.findByText('Не удалось отклонить предложение.')).toBeInTheDocument();
+    expect(screen.getByText('Мастер Корвин')).toBeInTheDocument();
+  });
+
   it('архивный тред показывает closedSummary баннером и блокирует композер', async () => {
     installInfinityMock({
       threads: [thread({ id: 'thread-archived', status: 'archived', closedSummary: 'Итог треда.' })],
