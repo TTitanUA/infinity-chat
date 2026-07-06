@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
-import type { ProjectRow } from '@main/db/schema';
+import type { ProjectRow, StoryEntityProfileFieldRow } from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
 import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
 import { CopilotOperationError } from '@main/story/copilot-operations/types';
@@ -52,22 +52,62 @@ function projectRowWithDraft(draftMarkdown: string): ProjectRow {
   } as unknown as ProjectRow;
 }
 
+// Реалистичный небольшой набор полей профиля character для стадии заполнения (formatStoryProfile-
+// FieldPromptBlock нужна полная форма StoryEntityProfileFieldRow, а не просто ключ).
+function profileField(overrides: Partial<StoryEntityProfileFieldRow> = {}): StoryEntityProfileFieldRow {
+  return {
+    id: `field-${overrides.key ?? 'role'}`,
+    project_id: 'project-1',
+    kind_id: 'character',
+    key: 'role',
+    label: 'Роль',
+    description: '',
+    field_type: 'short_text',
+    value_format: 'free_text',
+    storage_path: 'role',
+    is_system: false,
+    is_enabled: true,
+    is_required: false,
+    include_in_context: true,
+    gender_scope: 'all',
+    default_visibility: 'public',
+    sort_order: 0,
+    prompt_hint: '',
+    settings_json: {},
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    ...overrides,
+  } as StoryEntityProfileFieldRow;
+}
+
+const CHARACTER_PROFILE_FIELDS: readonly StoryEntityProfileFieldRow[] = [
+  profileField({ id: 'field-name', key: 'name', label: 'Имя', sort_order: 0 }),
+  profileField({ id: 'field-age', key: 'age', label: 'Возраст', sort_order: 1 }),
+  profileField({ id: 'field-gender', key: 'gender', label: 'Пол', sort_order: 2 }),
+  profileField({
+    id: 'field-appearance',
+    key: 'appearance',
+    label: 'Внешность',
+    field_type: 'tag_list',
+    value_format: 'sd_visual_tags',
+    sort_order: 3,
+  }),
+  profileField({ id: 'field-personality', key: 'personality', label: 'Характер', sort_order: 4 }),
+  profileField({ id: 'field-role', key: 'role', label: 'Роль', is_required: true, sort_order: 5 }),
+];
+
 function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly draftMarkdown?: string;
   readonly snapshot?: CopilotProjectSnapshot;
-  readonly profileFieldKeysByKind?: Readonly<Record<string, readonly string[]>>;
+  readonly profileFieldsByKind?: Readonly<Record<string, readonly StoryEntityProfileFieldRow[]>>;
   readonly instruction?: string;
   readonly userMessage?: string;
 }): CopilotOperationContext {
-  // Операция читает у полей профиля только .key (подсказка ключей в промпте + алиас-перекладка) —
-  // мок отдаёт строки-ключи per-вид без остальной формы StoryEntityProfileFieldRow.
-  const fieldKeysByKind = input.profileFieldKeysByKind ?? {};
+  const fieldsByKind = input.profileFieldsByKind ?? { character: CHARACTER_PROFILE_FIELDS };
   const repositories = {
     storyProfileFields: {
-      listFields: vi.fn(async ({ kindId }: { kindId: string }) =>
-        (fieldKeysByKind[kindId] ?? []).map((key) => ({ key })),
-      ),
+      listFields: vi.fn(async ({ kindId }: { kindId: string }) => fieldsByKind[kindId] ?? []),
     },
   } as unknown as Repositories;
 
@@ -120,13 +160,14 @@ describe('runDraftExtractOperation', () => {
     ).rejects.toBeInstanceOf(CopilotOperationError);
   });
 
-  it('extracts a single new entity with no directory (relations stage skipped)', async () => {
+  it('extracts a single new entity and fills its profile via a separate per-entity call', async () => {
     const adapter = adapterReturning(
+      // Стадия 1: список (без атрибутов).
       JSON.stringify({
-        entities: [
-          { kindId: 'character', name: 'Макс', summary: 'Новый в городе.', attributes: { role: 'приезжий' } },
-        ],
+        entities: [{ kindId: 'character', name: 'Макс', summary: 'Новый в городе.' }],
       }),
+      // Стадия 3: заполнение профиля «Макс» отдельным вызовом.
+      JSON.stringify({ attributes: { role: 'приезжий', age: '27' } }),
     );
 
     const result = await runDraftExtractOperation(
@@ -134,28 +175,35 @@ describe('runDraftExtractOperation', () => {
     );
 
     expect(result.kind).toBe('entity.create');
-    expect(result.payload).toMatchObject({ kindId: 'character', name: 'Макс' });
+    expect(result.payload).toMatchObject({
+      kindId: 'character',
+      name: 'Макс',
+      attributes: { role: 'приезжий', age: '27' },
+      attributeVisibility: { role: 'private', age: 'private' },
+    });
     expect(result.extraProposals).toBeUndefined();
     expect(result.summaryText).toContain('Макс');
-    // Только 1 вызов адаптера — стадия связей пропускается, когда директория проекта пуста.
-    expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+    // 1 вызов списка (нет директории → консолидация с 1 сущностью пропущена) + 1 вызов заполнения.
+    expect(callCount(adapter)).toBe(2);
   });
 
   it('produces a multi-proposal result: first entity is main, rest are extraProposals', async () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Макс', attributes: {} },
-          { kindId: 'location', name: 'Площадь', attributes: {} },
+          { kindId: 'character', name: 'Макс' },
+          { kindId: 'location', name: 'Площадь' },
         ],
       }),
-      JSON.stringify({ relations: [] }),
+      JSON.stringify({ groups: [] }), // консолидация: без дублей (2 сущности → стадия вызывается)
+      JSON.stringify({ attributes: { role: 'торговец' } }), // заполнение «Макс»
+      JSON.stringify({ attributes: { description: 'старая площадь города' } }), // заполнение «Площадь»
     );
 
     const result = await runDraftExtractOperation(createContext({ adapter }));
 
     expect(result.kind).toBe('entity.create');
-    expect(result.payload).toMatchObject({ name: 'Макс' });
+    expect(result.payload).toMatchObject({ name: 'Макс', attributes: { role: 'торговец' } });
     expect(result.extraProposals).toHaveLength(1);
     expect(result.extraProposals?.[0]).toMatchObject({
       kind: 'entity.create',
@@ -171,11 +219,11 @@ describe('runDraftExtractOperation', () => {
       JSON.stringify({
         entities: [
           // "Анна" уже есть в директории (entity-anna) — должна быть отброшена дедупом.
-          { kindId: 'character', name: 'Анна', attributes: {} },
-          { kindId: 'character', name: 'Макс', attributes: {} },
+          { kindId: 'character', name: 'Анна' },
+          { kindId: 'character', name: 'Макс' },
         ],
       }),
-      JSON.stringify({ relations: [] }),
+      JSON.stringify({ attributes: {} }), // заполнение «Макс» (единственная выжившая сущность)
     );
 
     const result = await runDraftExtractOperation(createContext({ adapter }));
@@ -186,59 +234,20 @@ describe('runDraftExtractOperation', () => {
   });
 
   it('throws CopilotOperationError when every candidate entity is deduped away', async () => {
-    const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Анна', attributes: {} }] }),
-    );
+    const adapter = adapterReturning(JSON.stringify({ entities: [{ kindId: 'character', name: 'Анна' }] }));
 
     await expect(runDraftExtractOperation(createContext({ adapter }))).rejects.toBeInstanceOf(
       CopilotOperationError,
     );
   });
 
-  it('drops a relation pointing at a non-existent target entity', async () => {
-    const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
-      JSON.stringify({
-        relations: [
-          { sourceName: 'Макс', targetName: 'кто-то несуществующий', relationType: 'знает' },
-          { sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' },
-        ],
-      }),
-    );
-
-    const result = await runDraftExtractOperation(createContext({ adapter }));
-
-    expect(result.payload).toMatchObject({
-      relations: [{ targetEntityId: 'entity-anna', relationType: 'знает' }],
-    });
-  });
-
-  it('drops a relation whose target is another newly extracted entity (new-to-new unsupported)', async () => {
-    const adapter = adapterReturning(
-      JSON.stringify({
-        entities: [
-          { kindId: 'character', name: 'Макс', attributes: {} },
-          { kindId: 'location', name: 'Площадь', attributes: {} },
-        ],
-      }),
-      JSON.stringify({
-        relations: [
-          // targetName — имя ДРУГОЙ новой сущности, а не существующей из директории; резолвится в null.
-          { sourceName: 'Макс', targetName: 'Площадь', relationType: 'находится в' },
-        ],
-      }),
-    );
-
-    const result = await runDraftExtractOperation(createContext({ adapter }));
-
-    expect(result.payload).not.toHaveProperty('relations');
-  });
-
   // Live-гейт Ф7a: локалка разделяет пары объекта точкой с запятой («"age":"старик";"occupation":…»)
-  // — препроцессор fixCopilotJsonSemicolons чинит это ДО парсинга, без сжигания retry-попытки.
+  // — препроцессор fixCopilotJsonSemicolons чинит это ДО парсинга, без сжигания retry-попытки. Теперь
+  // это может проявиться и в стадии списка, и в стадии заполнения — проверяем стадию заполнения.
   it('repairs semicolon-separated JSON pairs from the first attempt (no retry burned)', async () => {
     const adapter = adapterReturning(
-      '{"entities":[{"kindId":"character","name":"Ансельм","attributes":{"age":"старик";"occupation":"смотритель маяка"}}]}',
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Ансельм' }] }),
+      '{"attributes":{"age":"старик";"role":"смотритель маяка"}}',
     );
 
     const result = await runDraftExtractOperation(
@@ -247,9 +256,9 @@ describe('runDraftExtractOperation', () => {
 
     expect(result.payload).toMatchObject({
       name: 'Ансельм',
-      attributes: { age: 'старик', occupation: 'смотритель маяка' },
+      attributes: { age: 'старик', role: 'смотритель маяка' },
     });
-    expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+    expect(callCount(adapter)).toBe(2);
   });
 
   // Не-JSON ответ НЕ должен маскироваться санитайзером в «валидное пусто» (ложное «сущностей не
@@ -260,29 +269,28 @@ describe('runDraftExtractOperation', () => {
     await expect(
       runDraftExtractOperation(createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) })),
     ).rejects.toThrow(/валидный JSON/u);
-    expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(3);
+    expect(callCount(adapter)).toBe(3);
   });
 
   // Политика извлечённых атрибутов (2026-07-05): вольные LLM-ключи перекладываются алиасами в
   // активные поля своего вида, и ВСЁ извлечённое помечается private в payload.attributeVisibility.
   it('remaps alias keys into active profile fields and marks every attribute private', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({
-        entities: [
-          {
-            kindId: 'character',
-            name: 'Ивга',
-            attributes: { goal: 'вернуть лавку', role: 'травница', abilities: 'знает яды' },
-          },
-        ],
-      }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Ивга' }] }),
+      JSON.stringify({ attributes: { goal: 'вернуть лавку', role: 'травница', abilities: 'знает яды' } }),
     );
 
     const result = await runDraftExtractOperation(
       createContext({
         adapter,
         snapshot: snapshot({ entityDirectory: [] }),
-        profileFieldKeysByKind: { character: ['name', 'role', 'goals'] },
+        profileFieldsByKind: {
+          character: [
+            profileField({ id: 'field-name', key: 'name', sort_order: 0 }),
+            profileField({ id: 'field-role', key: 'role', sort_order: 1 }),
+            profileField({ id: 'field-goals', key: 'goals', label: 'Цели', sort_order: 2 }),
+          ],
+        },
       }),
     );
 
@@ -299,22 +307,21 @@ describe('runDraftExtractOperation', () => {
   // поднимается в верхнеуровневый лейбл сущности, иначе он повис бы невидимым мёртвым грузом.
   it('lifts attributes.label into the entity label', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({
-        entities: [
-          {
-            kindId: 'character',
-            name: 'Тихон Верба',
-            attributes: { label: 'сторож', role: 'ночной сторож' },
-          },
-        ],
-      }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Тихон Верба' }] }),
+      JSON.stringify({ attributes: { label: 'сторож', role: 'ночной сторож' } }),
     );
 
     const result = await runDraftExtractOperation(
       createContext({
         adapter,
         snapshot: snapshot({ entityDirectory: [] }),
-        profileFieldKeysByKind: { character: ['name', 'label', 'role'] },
+        profileFieldsByKind: {
+          character: [
+            profileField({ id: 'field-name', key: 'name', sort_order: 0 }),
+            profileField({ id: 'field-label', key: 'label', sort_order: 1 }),
+            profileField({ id: 'field-role', key: 'role', sort_order: 2 }),
+          ],
+        },
       }),
     );
 
@@ -329,48 +336,47 @@ describe('runDraftExtractOperation', () => {
     );
   });
 
-  it('sends the active field keys hint to the entities stage and omits visibility for empty attributes', async () => {
+  it('omits attributeVisibility entirely when the fill stage returns no attributes', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс' }] }),
+      JSON.stringify({ attributes: {} }),
     );
 
     const result = await runDraftExtractOperation(
-      createContext({
-        adapter,
-        snapshot: snapshot({ entityDirectory: [] }),
-        profileFieldKeysByKind: { character: ['name', 'goals'], item: ['type'] },
-      }),
+      createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) }),
     );
 
-    const completeChat = adapter.completeChat as ReturnType<typeof vi.fn>;
-    const systemPrompt = (
-      completeChat.mock.calls[0]?.[0] as {
-        messages: readonly { role: string; content: string }[];
-      }
-    ).messages[0]?.content;
-
-    expect(systemPrompt).toContain('character: name, goals');
-    expect(systemPrompt).toContain('item: type');
     // Пустые attributes → карта видимости не кладётся вовсе (нечего помечать).
     expect(result.payload).not.toHaveProperty('attributeVisibility');
   });
 
-  // Полный провал стадии связей — НЕ повод терять извлечённые сущности: операция деградирует в
-  // «без связей».
-  it('degrades to no relations when the relations stage fails entirely', async () => {
+  // Пер-сущностная устойчивость новой стадии заполнения: провал ОДНОЙ сущности после ретраев не
+  // должен ронять всю операцию — она деградирует в «без атрибутов», другие сущности не затронуты.
+  it('degrades a single entity to empty attributes when its fill call fails to parse, others unaffected', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Макс' },
+          { kindId: 'location', name: 'Площадь' },
+        ],
+      }),
+      JSON.stringify({ groups: [] }), // консолидация: без дублей
+      'мусор', // заполнение «Макс» — все 3 попытки мусорные
       'мусор',
       'мусор',
-      'мусор',
+      JSON.stringify({ attributes: { description: 'старая площадь города' } }), // заполнение «Площадь» — ок
     );
 
     const result = await runDraftExtractOperation(createContext({ adapter }));
 
-    expect(result.payload).toMatchObject({ name: 'Макс' });
-    expect(result.payload).not.toHaveProperty('relations');
-    // 1 вызов стадии сущностей + 3 попытки стадии связей.
-    expect((adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls.length).toBe(4);
+    expect(result.payload).toMatchObject({ name: 'Макс', attributes: {} });
+    expect(result.payload).not.toHaveProperty('attributeVisibility');
+    expect(result.extraProposals).toHaveLength(1);
+    expect(result.extraProposals?.[0]).toMatchObject({
+      payload: { name: 'Площадь', attributes: { description: 'старая площадь города' } },
+    });
+    // 1 (список) + 1 (консолидация) + 3 (провальные попытки «Макс») + 1 (успешное «Площадь») = 6.
+    expect(callCount(adapter)).toBe(6);
   });
 
   // Инцидент «попросил персонажей — потащил всё»: инструкция с названием вида сужает извлечение,
@@ -379,11 +385,12 @@ describe('runDraftExtractOperation', () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Макс', attributes: {} },
-          { kindId: 'location', name: 'Площадь', attributes: {} },
-          { kindId: 'faction', name: 'Гильдия', attributes: {} },
+          { kindId: 'character', name: 'Макс' },
+          { kindId: 'location', name: 'Площадь' },
+          { kindId: 'faction', name: 'Гильдия' },
         ],
       }),
+      JSON.stringify({ attributes: {} }), // заполнение «Макс» (единственная выжившая сущность)
     );
 
     const result = await runDraftExtractOperation(
@@ -396,7 +403,7 @@ describe('runDraftExtractOperation', () => {
 
     expect(asMulti(result).names).toEqual(['Макс']);
     expect(result.extraProposals).toBeUndefined();
-    // Промпт стадии сущностей ограничен запрошенным видом.
+    // Промпт стадии списка ограничен запрошенным видом.
     const systemPrompt = (
       (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
         messages: readonly { role: string; content: string }[];
@@ -410,11 +417,14 @@ describe('runDraftExtractOperation', () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Макс', attributes: {} },
-          { kindId: 'location', name: 'Площадь', attributes: {} },
-          { kindId: 'faction', name: 'Гильдия', attributes: {} },
+          { kindId: 'character', name: 'Макс' },
+          { kindId: 'location', name: 'Площадь' },
+          { kindId: 'faction', name: 'Гильдия' },
         ],
       }),
+      JSON.stringify({ groups: [] }), // консолидация: 2 сущности выжили (character+location)
+      JSON.stringify({ attributes: {} }), // заполнение «Макс»
+      JSON.stringify({ attributes: {} }), // заполнение «Площадь»
     );
 
     const result = await runDraftExtractOperation(
@@ -432,7 +442,8 @@ describe('runDraftExtractOperation', () => {
   it('defaults a missing kindId to the sole requested kind, not character', async () => {
     const adapter = adapterReturning(
       // Модель забыла проставить kindId — при запросе локаций считаем это локацией.
-      JSON.stringify({ entities: [{ name: 'Портовый док', attributes: {} }] }),
+      JSON.stringify({ entities: [{ name: 'Портовый док' }] }),
+      JSON.stringify({ attributes: {} }),
     );
 
     const result = await runDraftExtractOperation(
@@ -452,10 +463,11 @@ describe('runDraftExtractOperation', () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'rule', name: 'Природа маны', attributes: {} },
-          { kindId: 'character', name: 'Эл', attributes: {} },
+          { kindId: 'rule', name: 'Природа маны' },
+          { kindId: 'character', name: 'Эл' },
         ],
       }),
+      JSON.stringify({ attributes: {} }), // заполнение «Природа маны» (единственная выжившая сущность)
     );
 
     const result = await runDraftExtractOperation(
@@ -473,11 +485,12 @@ describe('runDraftExtractOperation', () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Эл', attributes: {} },
-          { kindId: 'rule', name: 'Природа маны', attributes: {} },
-          { kindId: 'quest', name: 'Поиск истока', attributes: {} },
+          { kindId: 'character', name: 'Эл' },
+          { kindId: 'rule', name: 'Природа маны' },
+          { kindId: 'quest', name: 'Поиск истока' },
         ],
       }),
+      JSON.stringify({ attributes: {} }), // заполнение «Эл» (единственный выживший — рода/квесты отброшены)
     );
 
     // Дефолтная инструкция createContext нейтральна → набор по умолчанию (4 базовых вида).
@@ -495,11 +508,12 @@ describe('runDraftExtractOperation', () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'rule', name: 'Природа маны', attributes: {} },
-          { kindId: 'location', name: 'Люциум', attributes: {} },
-          { kindId: 'faction', name: 'Асуры', attributes: {} },
+          { kindId: 'rule', name: 'Природа маны' },
+          { kindId: 'location', name: 'Люциум' },
+          { kindId: 'faction', name: 'Асуры' },
         ],
       }),
+      JSON.stringify({ attributes: {} }), // заполнение «Природа маны»
     );
 
     const result = await runDraftExtractOperation(
@@ -519,7 +533,8 @@ describe('runDraftExtractOperation', () => {
 
   it('extracts species (a wiki-less kind) when explicitly requested', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'species', name: 'Магические звери', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'species', name: 'Магические звери' }] }),
+      JSON.stringify({ attributes: {} }),
     );
 
     const result = await runDraftExtractOperation(
@@ -533,12 +548,15 @@ describe('runDraftExtractOperation', () => {
     expect(result.payload).toMatchObject({ kindId: 'species', name: 'Магические звери' });
   });
 
-  // Свип: большой черновик режется на несколько кусков, стадия сущностей обходит КАЖДЫЙ — сущности
+  // Свип: большой черновик режется на несколько кусков, стадия списка обходит КАЖДЫЙ — сущности
   // из хвоста черновика больше не теряются (раньше всё за 24k молча обрезалось).
   it('sweeps entities across every chunk of a large draft and merges them', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс', attributes: {} }] }),
-      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс' }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань' }] }),
+      JSON.stringify({ groups: [] }), // консолидация: 2 сущности, без дублей
+      JSON.stringify({ attributes: {} }), // заполнение «Алекс»
+      JSON.stringify({ attributes: {} }), // заполнение «Гавань»
     );
 
     const result = await runDraftExtractOperation(
@@ -552,25 +570,26 @@ describe('runDraftExtractOperation', () => {
 
     // По одной сущности из каждого куска — обе попали в результат.
     expect(names).toEqual(['Алекс', 'Гавань']);
-    // 2 вызова по кускам (стадия сущностей) + 1 вызов стадии консолидации (≥2 сущности); стадия связей
-    // пропущена — директория пуста. Мок консолидации отдаёт '{}' → «дублей нет», список не меняется.
-    expect(callCount(adapter)).toBe(3);
+    // 2 вызова по кускам (стадия списка) + 1 консолидация (≥2 сущности) + 2 заполнения.
+    expect(callCount(adapter)).toBe(5);
   });
 
   // Стадия-консолидатор: детерминированный дедуп по имени НЕ схлопывает вариант одного носителя под
   // разными формами («Элидас»/«Эл»), а финальный LLM-проход по списку — схлопывает под каноничное имя.
   it('consolidates variant-name duplicates of one entity via the final pass', async () => {
     const adapter = adapterReturning(
-      // Стадия сущностей: обе формы одного персонажа (имена не совпадают → детерминированный дедуп их
+      // Стадия списка: обе формы одного персонажа (имена не совпадают → детерминированный дедуп их
       // не тронет).
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Элидас', summary: 'Бывший воин, ныне трактирщик.', attributes: {} },
-          { kindId: 'character', name: 'Эл', summary: 'Краткая форма имени Элидаса.', attributes: {} },
+          { kindId: 'character', name: 'Элидас', summary: 'Бывший воин, ныне трактирщик.' },
+          { kindId: 'character', name: 'Эл', summary: 'Краткая форма имени Элидаса.' },
         ],
       }),
       // Стадия консолидации: keep=1 (Элидас), drop=[2] (Эл — дубль).
       JSON.stringify({ groups: [{ keep: 1, drop: [2] }] }),
+      // Заполнение единственной выжившей сущности «Элидас».
+      JSON.stringify({ attributes: { role: 'трактирщик' } }),
     );
 
     const result = await runDraftExtractOperation(
@@ -580,17 +599,20 @@ describe('runDraftExtractOperation', () => {
 
     // Вариант «Эл» схлопнут в каноничного «Элидаса».
     expect(names).toEqual(['Элидас']);
+    expect(result.payload).toMatchObject({ attributes: { role: 'трактирщик' } });
   });
 
   it('keeps entities intact when the consolidation pass reports no duplicates', async () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Элидас', attributes: {} },
-          { kindId: 'character', name: 'Сайра', attributes: {} },
+          { kindId: 'character', name: 'Элидас' },
+          { kindId: 'character', name: 'Сайра' },
         ],
       }),
       JSON.stringify({ groups: [] }),
+      JSON.stringify({ attributes: {} }), // заполнение «Элидас»
+      JSON.stringify({ attributes: {} }), // заполнение «Сайра»
     );
 
     const result = await runDraftExtractOperation(
@@ -605,17 +627,21 @@ describe('runDraftExtractOperation', () => {
     const adapter = adapterReturning(
       JSON.stringify({
         entities: [
-          { kindId: 'character', name: 'Алекс', attributes: {} },
-          { kindId: 'character', name: 'Борис', attributes: {} },
+          { kindId: 'character', name: 'Алекс' },
+          { kindId: 'character', name: 'Борис' },
         ],
       }),
       JSON.stringify({
         entities: [
           // «Алекс» повторяется из соседнего куска — второе вхождение отбрасывается дедупом.
-          { kindId: 'character', name: 'Алекс', attributes: {} },
-          { kindId: 'character', name: 'Вера', attributes: {} },
+          { kindId: 'character', name: 'Алекс' },
+          { kindId: 'character', name: 'Вера' },
         ],
       }),
+      JSON.stringify({ groups: [] }), // консолидация: 3 сущности, без дублей
+      JSON.stringify({ attributes: {} }), // заполнение «Алекс»
+      JSON.stringify({ attributes: {} }), // заполнение «Борис»
+      JSON.stringify({ attributes: {} }), // заполнение «Вера»
     );
 
     const result = await runDraftExtractOperation(
@@ -631,9 +657,10 @@ describe('runDraftExtractOperation', () => {
 
   it('dedupes across chunks the same name spelled with ё vs е', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'location', name: 'Звёздный Скиталец', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Звёздный Скиталец' }] }),
       // Тот же топоним через «е» из соседнего куска — схлопывается нормализацией ё→е.
-      JSON.stringify({ entities: [{ kindId: 'location', name: 'Звездный Скиталец', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Звездный Скиталец' }] }),
+      JSON.stringify({ attributes: {} }), // заполнение единственной выжившей сущности
     );
 
     const result = await runDraftExtractOperation(
@@ -650,8 +677,11 @@ describe('runDraftExtractOperation', () => {
 
   it('feeds names found in earlier chunks into the next chunk prompt (anti-duplication)', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс', attributes: {} }] }),
-      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс' }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань' }] }),
+      JSON.stringify({ groups: [] }),
+      JSON.stringify({ attributes: {} }),
+      JSON.stringify({ attributes: {} }),
     );
 
     await runDraftExtractOperation(
@@ -676,14 +706,15 @@ describe('runDraftExtractOperation', () => {
     expect(secondUserPrompt).toContain('Алекс');
   });
 
-  // Пер-чанковая устойчивость стадии сущностей: провал ОДНОГО куска не роняет весь свип, если другие
+  // Пер-чанковая устойчивость стадии списка: провал ОДНОГО куска не роняет весь свип, если другие
   // куски дали сущности (fail-loud остаётся только когда провалились ВСЕ куски).
   it('keeps entities from successful chunks when one entities chunk fails to parse', async () => {
     const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс', attributes: {} }] }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс' }] }),
       'мусор',
       'мусор',
       'мусор',
+      JSON.stringify({ attributes: {} }), // заполнение единственной выжившей сущности «Алекс»
     );
 
     const result = await runDraftExtractOperation(
@@ -695,60 +726,45 @@ describe('runDraftExtractOperation', () => {
     );
 
     expect(asMulti(result).names).toEqual(['Алекс']);
-    // 1-й кусок (1 вызов) + 2-й кусок (3 провальные попытки); стадия связей пропущена (директория пуста).
-    expect(callCount(adapter)).toBe(4);
+    // 1-й кусок (1 вызов) + 2-й кусок (3 провальные попытки) + 1 заполнение «Алекс».
+    expect(callCount(adapter)).toBe(5);
   });
 
-  it('sweeps the relations stage across chunks and dedupes the same relation from multiple parts', async () => {
+  // Стадия заполнения выбирает контекст ПО ИМЕНИ сущности: кусок черновика, где встречается имя,
+  // должен уйти в промпт этого вызова заполнения.
+  it('focuses the fill-stage context on chunks mentioning the entity name', async () => {
+    const draftMarkdown = [
+      '## Первая часть',
+      'слово '.repeat(2600),
+      'Алекс — угрюмый капитан гавани.',
+      '',
+      '## Вторая часть',
+      'слово '.repeat(2600),
+      'Гавань полна старых кораблей.',
+    ].join('\n');
+
     const adapter = adapterReturning(
-      // Стадия сущностей по кускам: новая «Макс» в первой части, во второй — ничего нового.
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
-      JSON.stringify({ entities: [] }),
-      // Стадия связей по кускам: обе части предлагают одну и ту же связь Макс→Анна — дедуп цели.
-      JSON.stringify({
-        relations: [{ sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' }],
-      }),
-      JSON.stringify({
-        relations: [{ sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' }],
-      }),
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Алекс' }] }),
+      JSON.stringify({ entities: [{ kindId: 'location', name: 'Гавань' }] }),
+      JSON.stringify({ groups: [] }),
+      JSON.stringify({ attributes: {} }), // заполнение «Алекс»
+      JSON.stringify({ attributes: {} }), // заполнение «Гавань»
     );
 
-    const result = await runDraftExtractOperation(
-      createContext({ adapter, draftMarkdown: twoChunkDraft() }),
+    await runDraftExtractOperation(
+      createContext({ adapter, draftMarkdown, snapshot: snapshot({ entityDirectory: [] }) }),
     );
 
-    // Связь одна, не задублирована из двух кусков.
-    expect(result.payload).toMatchObject({
-      name: 'Макс',
-      relations: [{ targetEntityId: 'entity-anna', relationType: 'знает' }],
-    });
-    // 2 куска сущностей + 2 куска связей.
-    expect(callCount(adapter)).toBe(4);
-  });
+    const completeChat = adapter.completeChat as ReturnType<typeof vi.fn>;
+    // Вызовы 0-1 — стадия списка (по кускам), вызов 2 — консолидация, вызовы 3-4 — заполнение.
+    const alexFillPrompt = (
+      completeChat.mock.calls[3]?.[0] as { messages: readonly { role: string; content: string }[] }
+    ).messages[1]?.content;
+    const harborFillPrompt = (
+      completeChat.mock.calls[4]?.[0] as { messages: readonly { role: string; content: string }[] }
+    ).messages[1]?.content;
 
-  it('keeps one failed relations chunk from losing relations found in other chunks', async () => {
-    const adapter = adapterReturning(
-      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', attributes: {} }] }),
-      JSON.stringify({ entities: [] }),
-      // Первый кусок связей — мусор во всех 3 попытках (стадия этого куска падает и пропускается).
-      'мусор',
-      'мусор',
-      'мусор',
-      // Второй кусок связей отдаёт валидную связь — она должна выжить.
-      JSON.stringify({
-        relations: [{ sourceName: 'Макс', targetName: 'Анна', relationType: 'знает' }],
-      }),
-    );
-
-    const result = await runDraftExtractOperation(
-      createContext({ adapter, draftMarkdown: twoChunkDraft() }),
-    );
-
-    expect(result.payload).toMatchObject({
-      name: 'Макс',
-      relations: [{ targetEntityId: 'entity-anna', relationType: 'знает' }],
-    });
-    // 2 куска сущностей + (3 провальные попытки первого куска связей) + 1 успешный второй кусок.
-    expect(callCount(adapter)).toBe(6);
+    expect(alexFillPrompt).toContain('угрюмый капитан гавани');
+    expect(harborFillPrompt).toContain('полна старых кораблей');
   });
 });

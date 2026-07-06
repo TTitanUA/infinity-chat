@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { decodeJson } from '@main/db/json';
-import type { JsonValue } from '@main/db/schema';
+import type { JsonValue, StoryEntityProfileFieldRow } from '@main/db/schema';
 import { copilotEntityCreatePayloadSchema, type CopilotEntityCreatePayload } from '@shared/story-copilot';
 import {
   STORY_ENTITY_KIND_LABELS,
@@ -8,6 +8,10 @@ import {
   type StoryEntityKindId,
 } from '@shared/story-codex';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
+import {
+  formatStoryProfileFieldPromptBlock,
+  type StoryProfilePromptJsonValue,
+} from '@shared/story-profile-field-prompts';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import { chunkDraftMarkdown } from './draft-chunking';
 import {
@@ -23,16 +27,21 @@ import {
 } from './types';
 
 /**
- * Операция «извлечь сущности из черновика» (Ф7a): две LLM-стадии — сначала СУЩНОСТИ (по образцу
- * entity-create.ts card-стадии, но пачкой и с дедупом против директории проекта), затем СВЯЗИ новых
- * сущностей с уже существующими (связи новых-с-новыми в v1 не поддерживаются — цель должна
- * существовать на момент apply). Результат — мульти-proposal: первая сущность становится главным
- * CopilotOperationResult, остальные уходят в extraProposals (тот же kind entity.create).
+ * Операция «извлечь сущности из черновика» (Ф7a, реструктурирована 2026-07-06): ТРИ LLM-стадии.
+ * 1) СПИСОК сущностей (по образцу entity-create.ts card-стадии, но пачкой/по чанкам и с дедупом
+ *    против директории проекта) — только {kindId, name, summary}, БЕЗ атрибутов: локальная модель
+ *    заполняет профиль надёжнее, если её не просят одновременно перечислить сущности И раскрыть
+ *    каждую (см. ниже).
+ * 2) Консолидация идентичности — БЕЗ ИЗМЕНЕНИЙ (схлопывает варианты имени одного носителя).
+ * 3) Пер-сущностный проход ЗАПОЛНЕНИЯ профиля: короткий сфокусированный промпт на каждую
+ *    консолидированную сущность (локальная модель тянет короткие фокусированные промпты надёжнее
+ *    одного большого — см. entity-create.ts). Связи в draft.extract больше не извлекаются — это
+ *    отдельная операция relations.extract.
  */
 
 const COPILOT_DRAFT_EXTRACT_ENTITIES_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
-const COPILOT_DRAFT_EXTRACT_RELATIONS_RETRY_HINT =
+const COPILOT_DRAFT_EXTRACT_FILL_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений. Пары ключ-значение внутри объектов разделяй ЗАПЯТЫМИ, не точками с запятой.';
 const COPILOT_DRAFT_EXTRACT_CONSOLIDATION_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON {"groups":[{"keep":<номер>,"drop":[<номера>]}]} без markdown и пояснений.';
@@ -42,22 +51,19 @@ const COPILOT_DRAFT_EXTRACT_CONSOLIDATION_RETRY_HINT =
 const COPILOT_DRAFT_EXTRACT_MAX_ENTITIES = 12;
 // Итоговый кап (≤ 30 — потолок proposalIds в контракте sendTurn, с запасом на главный proposal).
 const COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL = 24;
-const COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY = 10;
-// Бюджет символов на один кусок черновика (стадия сущностей): чанкер режет черновик на куски этого
-// размера, стадия сущностей обходит все куски (см. draft-chunking.ts).
+// Бюджет символов на один кусок черновика (стадия списка): чанкер режет черновик на куски этого
+// размера, стадия списка обходит все куски (см. draft-chunking.ts).
 const COPILOT_DRAFT_EXTRACT_CHUNK_CHARS = 24_000;
-// Стадия связей намеренно получает МЕНЬШЕ контекста, чем стадия сущностей: её задача — сопоставить уже
-// извлечённые новые сущности с директорией, а не открывать новое, поэтому ей хватает головы каждого
-// куска. Держим прежний per-call бюджет 8k (не раздуваем контекст локальной модели): связи свипаются по
-// тем же кускам, что и сущности, но каждый вызов берёт лишь первые 8k своего куска.
-const COPILOT_DRAFT_EXTRACT_RELATIONS_CHUNK_CHARS = 8_000;
+// Бюджет символов контекста ОДНОЙ сущности на стадии заполнения: собираем только куски черновика, где
+// встречается имя сущности (см. selectDraftExtractFillContext), и режем на этот бюджет — фокус на
+// сущности важнее полноты, раздувать промпт локальной модели ей же и вредит.
+const COPILOT_DRAFT_EXTRACT_FILL_CONTEXT_CHARS = 16_000;
 
 const copilotDraftExtractEntityDraftSchema = z
   .object({
     kindId: z.string().trim().min(1).max(60).optional(),
     name: z.string().trim().min(1).max(300),
     summary: z.string().trim().max(500).optional(),
-    attributes: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 
@@ -69,21 +75,9 @@ const copilotDraftExtractEntitiesDraftSchema = z
   })
   .strict();
 
-const copilotDraftExtractRelationDraftSchema = z
+const copilotDraftExtractFillDraftSchema = z
   .object({
-    sourceName: z.string().trim().min(1).max(300),
-    // Цель — ПО ИМЕНИ существующей сущности, не по UUID: локальная модель id копировать не умеет
-    // (лепит один и тот же id на все связи). Имя резолвим в реальный id через resolveCopilotEntityRef.
-    targetName: z.string().trim().min(1).max(300),
-    relationType: z.string().trim().max(160).optional(),
-  })
-  .strict();
-
-const copilotDraftExtractRelationsDraftSchema = z
-  .object({
-    relations: z.array(copilotDraftExtractRelationDraftSchema).max(
-      COPILOT_DRAFT_EXTRACT_MAX_ENTITIES * COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY,
-    ),
+    attributes: z.record(z.string(), z.string()),
   })
   .strict();
 
@@ -125,7 +119,7 @@ export async function runDraftExtractOperation(
   }
 
   // Виды, которые просил автор («извлеки персонажей» → только character): сужают и промпт стадии
-  // сущностей, и детерминированный пост-фильтр в dedupeEntityDrafts. Без этого исполнитель хардкодом
+  // списка, и детерминированный пост-фильтр в dedupeEntityDrafts. Без этого исполнитель хардкодом
   // тащил все виды, игнорируя просьбу автора (инцидент «попросил персонажей — потащил всё»).
   // По сообщению АВТОРА, не по перефразу диспетчера: диспетчер разворачивает «извлеки канон» в
   // «локации/фракции/правила/магсистемы» и парсинг его instruction подтянул бы лишние виды.
@@ -137,7 +131,7 @@ export async function runDraftExtractOperation(
   // просил локации — модель забыла проставить вид — считаем это локацией, а не персонажем-по-умолчанию).
   const fallbackKind: StoryEntityKindId = requestedKinds.length === 1 ? requestedKinds[0]! : 'character';
 
-  const fieldKeysByKind = await loadDraftExtractProfileFieldKeys(ctx, requestedKinds);
+  const fieldsByKind = await loadDraftExtractProfileFields(ctx, requestedKinds);
 
   // Пер-чанковая устойчивость: один кусок, не отдавший валидный JSON после ретраев, НЕ должен ронять
   // весь свип (на 5-кусковом черновике слабая локалка легко спотыкается на одной части). Сохраняем
@@ -147,7 +141,7 @@ export async function runDraftExtractOperation(
   let entitiesStageError: CopilotOperationError | null = null;
   let succeededEntityChunks = 0;
   for (const [index, chunk] of chunking.chunks.entries()) {
-    ctx.emitProgress?.(formatChunkProgress('Стадия 1/2: сущности', index, chunking.chunks.length));
+    ctx.emitProgress?.(formatChunkProgress('Стадия 1/3: список сущностей', index, chunking.chunks.length));
     // Имена, уже извлечённые из предыдущих кусков, уходят в промпт следующего куска: каждый кусок иначе
     // «слеп» к остальным и заново вводит того же протагониста в другой форме («Элидас»/«Элидас (Эл)»).
     const alreadyExtractedNames = entityDrafts.map((draft) => draft.name);
@@ -157,7 +151,6 @@ export async function runDraftExtractOperation(
         ...(await runDraftExtractEntitiesStage(
           ctx,
           chunk,
-          fieldKeysByKind,
           alreadyExtractedNames,
           requestedKinds,
           restricted,
@@ -195,22 +188,40 @@ export async function runDraftExtractOperation(
   // варианты одного носителя под каноничное имя. Fail-soft: провал прохода не роняет извлечение.
   const consolidatedDrafts = await consolidateDraftExtractIdentities(ctx, dedupedDrafts);
 
-  // Связи новых сущностей с уже существующими: без директории связывать не с чем — стадию пропускаем.
-  const relationsBySourceName =
-    ctx.snapshot.entityDirectory.length > 0
-      ? await collectDraftExtractRelations(ctx, chunking.chunks, consolidatedDrafts)
-      : new Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>();
+  // Стадия 3/3: заполнение профиля КАЖДОЙ сущности отдельным сфокусированным вызовом (локальная
+  // модель тянет короткие фокусированные промпты надёжнее одного большого батча). Пер-сущностная
+  // устойчивость: провал ОДНОЙ сущности после ретраев не должен ронять всю операцию — она просто
+  // остаётся без атрибутов, остальные не затронуты.
+  const filledAttributesByIndex: Record<string, string>[] = [];
+  for (const [index, entity] of consolidatedDrafts.entries()) {
+    ctx.emitProgress?.(
+      formatChunkProgress(`Стадия 3/3: заполняю профиль «${entity.name}»`, index, consolidatedDrafts.length),
+    );
 
-  const payloads = consolidatedDrafts.map((draft) => {
-    const relations = relationsBySourceName.get(normalizeEntityName(draft.name)) ?? [];
+    try {
+      filledAttributesByIndex.push(
+        await runDraftExtractEntityFillStage(ctx, entity, fieldsByKind, chunking.chunks),
+      );
+    } catch (error) {
+      if (!(error instanceof CopilotOperationError)) {
+        throw error;
+      }
+      // Эта сущность не разобралась после ретраев — деградируем в «без атрибутов», прочие сущности
+      // не затрагиваем (та же пер-элементная устойчивость, что и у стадии списка/связей раньше).
+      filledAttributesByIndex.push({});
+    }
+  }
+
+  const payloads = consolidatedDrafts.map((draft, index) => {
+    const fieldKeys = new Set((fieldsByKind.get(draft.kindId) ?? []).map((field) => field.key));
     // Алиасы вольных LLM-ключей → активные поля своего вида (goal→goals), несовпавшие остаются
     // сиротами; всё извлечённое — private (см. extracted-attributes.ts, решение автора 2026-07-05).
     // label поднимаем из attributes в лейбл сущности: поле label хранится в entity.label, а не в
     // attributes.label — оставленный в attributes ключ был бы невидимым мёртвым грузом (схема
     // стадии верхнеуровневого label не имеет, модели больше некуда его положить).
     const { label: extractedLabel, ...attributes } = remapStoryExtractedAttributeKeys({
-      attributes: draft.attributes,
-      fieldKeys: new Set(fieldKeysByKind.get(draft.kindId) ?? []),
+      attributes: filledAttributesByIndex[index] ?? {},
+      fieldKeys,
     });
     const attributeVisibility = buildStoryExtractedAttributeVisibility(attributes);
     const label = extractedLabel?.trim().slice(0, 300) ?? '';
@@ -222,7 +233,6 @@ export async function runDraftExtractOperation(
       ...(draft.summary === undefined ? {} : { summary: draft.summary }),
       attributes,
       ...(Object.keys(attributeVisibility).length === 0 ? {} : { attributeVisibility }),
-      ...(relations.length === 0 ? {} : { relations }),
     });
   });
 
@@ -243,7 +253,6 @@ type CopilotDraftExtractResolvedEntityDraft = {
   readonly kindId: CopilotEntityCreatePayload['kindId'];
   readonly name: string;
   readonly summary?: string;
-  readonly attributes: Record<string, string>;
 };
 
 // Все виды кодекса, которые draft.extract умеет извлечь по ЯВНОМУ запросу автора (решение автора
@@ -304,13 +313,41 @@ function draftExtractKindPromptLabel(kindId: StoryEntityKindId): string {
   return `${kindId} (${STORY_ENTITY_KIND_LABELS[kindId].toLocaleLowerCase('ru')})`;
 }
 
-// Активные ключи полей per-вид: питают и подсказку ключей в промпте стадии сущностей, и
-// алиас-перекладку вольных LLM-ключей при сборке payload'ов (extracted-attributes.ts). Грузим только
-// запрошенные виды — незапрошенные всё равно отфильтруются, читать их поля незачем.
-async function loadDraftExtractProfileFieldKeys(
+function buildDraftExtractEntitiesSystemPrompt(
+  requestedKinds: readonly StoryEntityKindId[],
+  restricted: boolean,
+): string {
+  const kindsEnum = requestedKinds.join('|');
+  const kindsDescription = requestedKinds.map(draftExtractKindPromptLabel).join(', ');
+
+  return [
+    'Ты исполнитель операции «извлечь сущности из черновика» интерактивной истории.',
+    restricted
+      ? `Извлеки из черновика ТОЛЬКО сущности этих видов: ${kindsDescription}. Сущности прочих видов НЕ включай.`
+      : 'Извлеки из черновика ключевые СУЩНОСТИ, которых ещё нет в директории проекта.',
+    'Составь СПИСОК сущностей (имя, вид, 1-2 фразы summary) — БЕЗ подробных атрибутов, атрибуты соберём отдельным проходом по каждой.',
+    'Верни строго JSON без markdown:',
+    `{"entities":[{"kindId":"${kindsEnum}","name":"...","summary":"1-2 предложения"}]}`,
+    '0-12 сущностей. Не включай то, что уже есть в директории проекта ниже (по имени или по смыслу).',
+    `kindId — вид сущности: ${kindsDescription}.`,
+    'ИМЯ И ИДЕНТИЧНОСТЬ (не дроби одного носителя на несколько сущностей):',
+    '- Одна сущность = один конкретный носитель (человек, место, группа, предмет), а НЕ его роль, ранг, класс, титул, тип, функция, эпитет, прозвище или маска.',
+    '- Бери СОБСТВЕННОЕ ИМЯ из черновика. Родовое или ролевое обозначение («Протагонист», «Трактирщик», «Божество», «Стартовая локация», «Эльфийская фракция») ставь в name ТОЛЬКО когда собственного имени у носителя в черновике нет; иначе имя — в name, а роль/ранг/титул/тип опишет отдельный проход заполнения.',
+    '- Если у персонажа есть имя, то его ранг, класс, титул, скрытая роль или маска (напр. имя + ранг «Высший», «паладин», «оборотень», «трактирщик-под-прикрытием») — это НЕ отдельная сущность: это тот же персонаж.',
+    '- Один и тот же носитель под полным именем и его краткой формой, сокращением, инициалом или прозвищем — это ОДНА сущность под ПОЛНЫМ именем, а не две (не заводи отдельную запись на короткую форму уже названного).',
+    '- Не переименовывай, не сокращай, не меняй пол, не подменяй имя прозвищем или уменьшительной формой.',
+    'ЯЗЫК: все текстовые ЗНАЧЕНИЯ (name, summary) пиши на русском языке проекта, не на английском. Идентификатор схемы kindId оставляй как задан (латиницей), не переводи.',
+  ].join('\n');
+}
+
+// Полные строки полей профиля per-вид: питают и fieldsBlock стадии заполнения (formatStoryProfile-
+// FieldPromptBlock требует полную форму — описание/подсказку/обязательность), и набор ключей для
+// алиас-перекладки при сборке payload'ов (extracted-attributes.ts). Грузим только запрошенные виды —
+// незапрошенные всё равно отфильтруются, читать их поля незачем.
+async function loadDraftExtractProfileFields(
   ctx: CopilotOperationContext,
   kinds: readonly StoryEntityKindId[],
-): Promise<ReadonlyMap<string, readonly string[]>> {
+): Promise<ReadonlyMap<string, readonly StoryEntityProfileFieldRow[]>> {
   const entries = await Promise.all(
     kinds.map(async (kindId) => {
       const fields = await ctx.repositories.storyProfileFields.listFields({
@@ -318,7 +355,7 @@ async function loadDraftExtractProfileFieldKeys(
         kindId,
       });
 
-      return [kindId, fields.map((field) => field.key)] as const;
+      return [kindId, fields] as const;
     }),
   );
 
@@ -328,25 +365,14 @@ async function loadDraftExtractProfileFieldKeys(
 async function runDraftExtractEntitiesStage(
   ctx: CopilotOperationContext,
   chunk: string,
-  fieldKeysByKind: ReadonlyMap<string, readonly string[]>,
   alreadyExtractedNames: readonly string[],
   requestedKinds: readonly StoryEntityKindId[],
   restricted: boolean,
 ): Promise<readonly CopilotDraftExtractEntityDraft[]> {
-  // Подсказка ключей (атрибуты-сироты, 2026-07-05): модель пишет вольные ключи attributes, которых
-  // нет среди полей профиля — такие значения падают в «Прочее» вики приватными сиротами вместо
-  // нормальных полей. Список активных ключей per-вид в промпте мягко направляет извлечение в поля
-  // БЕЗ жёсткого фильтра (несовпавший ключ не выбрасывается — данные дороже чистоты). fieldKeysByKind
-  // уже содержит только запрошенные виды (loadDraftExtractProfileFieldKeys), фильтровать не нужно.
-  const fieldKeysHint = [...fieldKeysByKind.entries()]
-    .filter(([, keys]) => keys.length > 0)
-    .map(([kindId, keys]) => `${kindId}: ${keys.join(', ')}`)
-    .join('\n');
-
   const messages = [
     {
       role: 'system' as const,
-      content: buildDraftExtractEntitiesSystemPrompt(fieldKeysHint, requestedKinds, restricted),
+      content: buildDraftExtractEntitiesSystemPrompt(requestedKinds, restricted),
     },
     {
       role: 'user' as const,
@@ -427,7 +453,6 @@ function dedupeEntityDrafts(
       kindId,
       name: draft.name,
       ...(draft.summary === undefined ? {} : { summary: draft.summary }),
-      attributes: draft.attributes ?? {},
     });
 
     if (result.length >= options.maxEntities) {
@@ -526,8 +551,8 @@ function buildDraftExtractConsolidationSystemPrompt(): string {
   ].join('\n');
 }
 
-// Санитайзер стадии консолидации: в ОТЛИЧИЕ от стадий сущностей/связей нераспознанную форму (не объект
-// / без groups-массива) трактуем как «дублей нет» (пустые группы), а НЕ гоняем ретраи. Консолидация
+// Санитайзер стадии консолидации: в ОТЛИЧИЕ от стадии сущностей нераспознанную форму (не объект /
+// без groups-массива) трактуем как «дублей нет» (пустые группы), а НЕ гоняем ретраи. Консолидация
 // необязательна, и ложное «не сливать» безвредно (максимум дубль остаётся, как было до стадии) —
 // ретраить дорогой вызов на локалке ради необязательного улучшения незачем. Внутри — отбрасываем
 // группы без числового keep и нечисловые элементы drop.
@@ -550,149 +575,85 @@ function sanitizeCopilotDraftExtractConsolidation(raw: unknown): unknown {
   return { groups };
 }
 
-// Свип стадии связей по всем кускам черновика. Каждая часть — свой LLM-вызов; провал ОДНОЙ части
-// после ретраев не должен терять связи из успешных частей (пер-чанковый try/catch), а полный провал
-// всех частей операция и так переживает деградацией в «без связей» (см. вызывающую сторону: связи —
-// необязательное дополнение к извлечённым сущностям).
-async function collectDraftExtractRelations(
+// Стадия 3/3: заполнение профиля ОДНОЙ сущности отдельным LLM-вызовом. Короткий сфокусированный
+// промпт (имя + поля вида + контекст, где встречается ИМЕННО эта сущность) тянет глубже, чем один
+// большой батч на все сущности разом (см. entity-create.ts card-стадию — тот же принцип).
+async function runDraftExtractEntityFillStage(
   ctx: CopilotOperationContext,
+  entity: CopilotDraftExtractResolvedEntityDraft,
+  fieldsByKind: ReadonlyMap<string, readonly StoryEntityProfileFieldRow[]>,
   chunks: readonly string[],
-  entityDrafts: readonly CopilotDraftExtractResolvedEntityDraft[],
-): Promise<Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>> {
-  const rawRelations: z.output<typeof copilotDraftExtractRelationDraftSchema>[] = [];
+): Promise<Record<string, string>> {
+  const fields = fieldsByKind.get(entity.kindId) ?? [];
+  const fieldsBlock = formatStoryProfileFieldPromptBlock(
+    fields.map((field) => ({
+      key: field.key,
+      label: field.label,
+      description: field.description,
+      fieldType: field.field_type,
+      valueFormat: field.value_format,
+      promptHint: field.prompt_hint,
+      settings: decodeJson<StoryProfilePromptJsonValue>(field.settings_json),
+      genderScope: field.gender_scope,
+      defaultVisibility: field.default_visibility,
+      isRequired: field.is_required,
+      sortOrder: field.sort_order,
+    })),
+    { emptyText: 'Активных полей нет.', includeToolContext: true },
+  );
 
-  for (const [index, chunk] of chunks.entries()) {
-    ctx.emitProgress?.(formatChunkProgress('Стадия 2/2: связи', index, chunks.length));
+  const draftContext = selectDraftExtractFillContext(entity.name, chunks);
 
-    try {
-      const draft = await runDraftExtractRelationsChunkStage(ctx, chunk, entityDrafts);
-      rawRelations.push(...draft.relations);
-    } catch (error) {
-      if (!(error instanceof CopilotOperationError)) {
-        throw error;
-      }
-      // Эта часть провалила стадию связей после всех ретраев — пропускаем её, попытки уже в трассе.
-    }
-  }
-
-  return mergeDraftExtractRelations(rawRelations, ctx.snapshot.entityDirectory);
-}
-
-async function runDraftExtractRelationsChunkStage(
-  ctx: CopilotOperationContext,
-  chunk: string,
-  entityDrafts: readonly CopilotDraftExtractResolvedEntityDraft[],
-): Promise<z.output<typeof copilotDraftExtractRelationsDraftSchema>> {
   const messages = [
-    { role: 'system' as const, content: buildDraftExtractRelationsSystemPrompt() },
+    {
+      role: 'system' as const,
+      content: buildDraftExtractFillSystemPrompt(entity, fieldsBlock),
+    },
     {
       role: 'user' as const,
-      content: [
-        'Новые сущности (ещё не в директории):',
-        formatNewEntitiesForPrompt(entityDrafts),
-        '',
-        'Директория проекта (targetName бери ТОЛЬКО из первого столбца — имя):',
-        formatDirectoryForPrompt(ctx.snapshot.entityDirectory),
-        '',
-        'Черновик истории (фрагмент):',
-        chunk.slice(0, COPILOT_DRAFT_EXTRACT_RELATIONS_CHUNK_CHARS),
-      ].join('\n'),
+      content: ['Черновик истории (фрагменты про эту сущность):', draftContext].join('\n'),
     },
   ];
 
-  return completeCopilotStageJson({
+  const draft = await completeCopilotStageJson({
     call: ctx.call,
     messages,
-    schema: copilotDraftExtractRelationsDraftSchema,
-    sanitize: sanitizeCopilotDraftExtractRelationsDraft,
+    schema: copilotDraftExtractFillDraftSchema,
+    sanitize: sanitizeCopilotDraftExtractFillDraft,
     preprocessRaw: fixCopilotJsonSemicolons,
     ...(ctx.captureTrace === undefined ? {} : { captureTrace: ctx.captureTrace }),
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    retryHint: COPILOT_DRAFT_EXTRACT_RELATIONS_RETRY_HINT,
+    retryHint: COPILOT_DRAFT_EXTRACT_FILL_RETRY_HINT,
   });
+
+  return draft.attributes;
 }
 
-function mergeDraftExtractRelations(
-  rawRelations: readonly z.output<typeof copilotDraftExtractRelationDraftSchema>[],
-  directory: readonly CopilotDirectoryEntry[],
-): Map<string, { readonly targetEntityId: string; readonly relationType: string }[]> {
-  const bySourceName = new Map<string, { readonly targetEntityId: string; readonly relationType: string }[]>();
+// Контекст стадии заполнения: вместо всего черновика — только куски, где встречается имя сущности
+// (нормализация ё→е + регистронезависимо, как в normalizeEntityName), склеенные и урезанные до
+// бюджета. Это фокусирует промпт локальной модели на нужной сущности вместо всего черновика разом.
+// Если имя нигде не встречается буквально (модель могла обобщить или переформулировать имя на
+// стадии списка) — отдаём голову первого куска, чтобы вызов не остался вовсе без контекста.
+function selectDraftExtractFillContext(entityName: string, chunks: readonly string[]): string {
+  const needle = normalizeEntityName(entityName);
+  const matchingChunks = chunks.filter((chunk) => normalizeEntityName(chunk).includes(needle));
+  const source = matchingChunks.length > 0 ? matchingChunks : chunks.slice(0, 1);
 
-  for (const relation of rawRelations) {
-    // Нерезолвнутая цель ИЛИ цель среди только что извлечённых новых сущностей — отбрасываем: связи
-    // новых-с-новыми в v1 не поддерживаются (targetEntityId должен существовать на момент apply,
-    // а новая сущность ещё не создана и своего id не имеет).
-    const target = resolveCopilotEntityRef(directory, relation.targetName);
-
-    if (target === null) {
-      continue;
-    }
-
-    const normalizedSource = normalizeEntityName(relation.sourceName);
-    const existing = bySourceName.get(normalizedSource) ?? [];
-
-    if (existing.length >= COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY) {
-      continue;
-    }
-
-    // Дедуп цели внутри источника: при свипе одна и та же связь легко приходит из нескольких кусков.
-    if (existing.some((entry) => entry.targetEntityId === target.id)) {
-      continue;
-    }
-
-    existing.push({
-      targetEntityId: target.id,
-      relationType: relation.relationType && relation.relationType.length > 0 ? relation.relationType : 'связан с',
-    });
-    bySourceName.set(normalizedSource, existing);
-  }
-
-  return bySourceName;
+  return source.join('\n\n').slice(0, COPILOT_DRAFT_EXTRACT_FILL_CONTEXT_CHARS);
 }
 
-function buildDraftExtractEntitiesSystemPrompt(
-  fieldKeysHint: string,
-  requestedKinds: readonly StoryEntityKindId[],
-  restricted: boolean,
+function buildDraftExtractFillSystemPrompt(
+  entity: CopilotDraftExtractResolvedEntityDraft,
+  fieldsBlock: string,
 ): string {
-  const kindsEnum = requestedKinds.join('|');
-  const kindsDescription = requestedKinds.map(draftExtractKindPromptLabel).join(', ');
-
   return [
-    'Ты исполнитель операции «извлечь сущности из черновика» интерактивной истории.',
-    restricted
-      ? `Извлеки из черновика ТОЛЬКО сущности этих видов: ${kindsDescription}. Сущности прочих видов НЕ включай.`
-      : 'Извлеки из черновика ключевые СУЩНОСТИ, которых ещё нет в директории проекта.',
-    'Верни строго JSON без markdown:',
-    `{"entities":[{"kindId":"${kindsEnum}","name":"...","summary":"1-2 предложения","attributes":{"description":"...", ...}}]}`,
-    '0-12 сущностей. Не включай то, что уже есть в директории проекта ниже (по имени или по смыслу).',
-    `kindId — вид сущности: ${kindsDescription}.`,
-    'ИМЯ И ИДЕНТИЧНОСТЬ (не дроби одного носителя на несколько сущностей):',
-    '- Одна сущность = один конкретный носитель (человек, место, группа, предмет), а НЕ его роль, ранг, класс, титул, тип, функция, эпитет, прозвище или маска.',
-    '- Бери СОБСТВЕННОЕ ИМЯ из черновика. Родовое или ролевое обозначение («Протагонист», «Трактирщик», «Божество», «Стартовая локация», «Эльфийская фракция») ставь в name ТОЛЬКО когда собственного имени у носителя в черновике нет; иначе имя — в name, а роль/ранг/титул/тип — в attributes (role/type/description).',
-    '- Если у персонажа есть имя, то его ранг, класс, титул, скрытая роль или маска (напр. имя + ранг «Высший», «паладин», «оборотень», «трактирщик-под-прикрытием») — это НЕ отдельная сущность: это тот же персонаж, опиши ранг/маску в attributes.',
-    '- Один и тот же носитель под полным именем и его краткой формой, сокращением, инициалом или прозвищем — это ОДНА сущность под ПОЛНЫМ именем, а не две (не заводи отдельную запись на короткую форму уже названного).',
-    '- Не переименовывай, не сокращай, не меняй пол, не подменяй имя прозвищем или уменьшительной формой.',
-    'attributes — плоский объект ключ→строка, служебный ключ "description" — текстовое описание.',
+    `Ты собираешь ВСЮ информацию о ОДНОЙ сущности из черновика интерактивной истории. Сущность: «${entity.name}» (${entity.kindId}).`,
+    'Заполни поля профиля по описаниям/подсказкам ниже. Заполняй КАЖДОЕ поле, для которого в черновике есть данные ИЛИ которое ОДНОЗНАЧНО выводится (напр. пол — по внешности/имени). Пустым оставляй ТОЛЬКО отсутствующее — факты не выдумывай.',
+    'Все значения на русском; ключи attributes оставляй как в списке полей (латиницей).',
     'Поля пиши compact tag-list через "; ", кроме description, где допустима короткая проза.',
-    'ЯЗЫК: все текстовые ЗНАЧЕНИЯ (name, summary, значения attributes) пиши на русском языке проекта, не на английском. Идентификаторы схемы — kindId и КЛЮЧИ attributes (role, type, appearance…) — оставляй как заданы (латиницей), не переводи.',
-    ...(fieldKeysHint.length === 0
-      ? []
-      : [
-          'Предпочитай для attributes ключи активных полей своего вида (иные ключи допустимы, но станут приватными заметками вне профиля):',
-          fieldKeysHint,
-        ]),
-  ].join('\n');
-}
-
-function buildDraftExtractRelationsSystemPrompt(): string {
-  return [
-    'Ты исполнитель второй стадии операции «извлечь сущности из черновика» — связи.',
-    'Для каждой новой сущности предложи связи с СУЩЕСТВУЮЩИМИ сущностями директории проекта.',
-    'Верни строго JSON без markdown:',
-    '{"relations":[{"sourceName":"имя новой сущности","targetName":"ТОЧНОЕ имя из директории","relationType":"..."}]}',
-    '0-20 связей суммарно. targetName — ТОЧНОЕ имя существующей сущности из директории проекта (первый столбец). Не пиши id/UUID, не выдумывай, не ссылайся на другие новые сущности.',
-    'relationType пиши на русском языке проекта. sourceName — имя новой сущности как есть.',
+    'Верни строго JSON без markdown: {"attributes":{"<ключ поля>":"..."}}.',
+    'Активные поля профиля и правила заполнения:',
+    fieldsBlock,
   ].join('\n');
 }
 
@@ -701,15 +662,11 @@ function formatDirectoryForPrompt(directory: readonly CopilotDirectoryEntry[]): 
     return 'Сущностей пока нет.';
   }
 
-  // Имя-первым, БЕЗ UUID: и для дедупа (стадия сущностей), и как ключ ссылки (стадия связей) модели
-  // нужно имя, а не id, который локальная модель копировать не умеет.
+  // Имя-первым, БЕЗ UUID: дедупу (стадия сущностей) нужно имя, а не id, который локальная модель
+  // копировать не умеет.
   return directory
     .map((entry) => `${entry.label} | ${entry.kindId} | ${entry.summary}`)
     .join('\n');
-}
-
-function formatNewEntitiesForPrompt(entities: readonly CopilotDraftExtractResolvedEntityDraft[]): string {
-  return entities.map((entity) => `${entity.name} | ${entity.kindId} | ${entity.summary ?? ''}`).join('\n');
 }
 
 function normalizeKindId(
@@ -736,11 +693,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// Санитайзер стадии 1: entities не-массив → []; каждый элемент — kindId вне enum остаётся как есть
-// (нормализация в конкретный kindId происходит позже, в normalizeKindId, ПОСЛЕ дедупа — здесь схема
-// проверяет только форму строки); name обязателен (без name — отбрасываем); attributes — примитивы
-// в строки, как у entity-create.ts. Кап на длину массива режем сами (см. entity-create.ts — иначе
-// схема .max() забраковала бы ВЕСЬ ответ из-за одной лишней сущности и сожгла бы retry).
+// Санитайзер стадии 1: entities не-массив → как есть (см. ниже); каждый элемент — kindId вне enum
+// остаётся как есть (нормализация в конкретный kindId происходит позже, в normalizeKindId, ПОСЛЕ
+// дедупа — здесь схема проверяет только форму строки); name обязателен (без name — отбрасываем). Кап
+// на длину массива режем сами (см. entity-create.ts — иначе схема .max() забраковала бы ВЕСЬ ответ
+// из-за одной лишней сущности и сожгла бы retry).
 function sanitizeCopilotDraftExtractEntitiesDraft(raw: unknown): unknown {
   // Мусорный вход (JSON не распарсился → null, или форма без entities-массива) НЕ маскируем в
   // «валидное пусто» — возвращаем как есть, чтобы safeParse провалился и стадия ушла в retry.
@@ -756,11 +713,24 @@ function sanitizeCopilotDraftExtractEntitiesDraft(raw: unknown): unknown {
       ...(typeof entity.kindId === 'string' ? { kindId: entity.kindId } : {}),
       name: entity.name,
       ...(typeof entity.summary === 'string' ? { summary: entity.summary } : {}),
-      attributes: sanitizeAttributesRecord(entity.attributes),
     }))
     .slice(0, COPILOT_DRAFT_EXTRACT_MAX_ENTITIES);
 
   return { entities };
+}
+
+// Санитайзер стадии заполнения: мусорный вход (не объект / без attributes-объекта) НЕ маскируем в
+// «валидное пусто» — стадия уходит в retry (тот же принцип, что у стадии списка). Внутри — примитивы
+// в строки, вложенные объекты/массивы отбрасываются, ключ name удаляем (имя верхнеуровневое, а не
+// атрибут — см. entity-create.ts sanitizeCopilotEntityCreateCardDraft). Свободные ключи вне активных
+// полей НЕ фильтруем здесь — они станут приватными сиротами «Прочего» при сборке payload'а
+// (remapStoryExtractedAttributeKeys), это осознанное поведение, а не утечка.
+function sanitizeCopilotDraftExtractFillDraft(raw: unknown): unknown {
+  if (!isRecord(raw) || !isRecord(raw.attributes)) {
+    return raw;
+  }
+
+  return { attributes: sanitizeAttributesRecord(raw.attributes) };
 }
 
 function sanitizeAttributesRecord(value: unknown): Record<string, string> {
@@ -779,26 +749,6 @@ function sanitizeAttributesRecord(value: unknown): Record<string, string> {
   }
 
   return result;
-}
-
-function sanitizeCopilotDraftExtractRelationsDraft(raw: unknown): unknown {
-  // Тот же принцип, что у стадии сущностей: мусор → retry, а не тихое «связей нет». Полный провал
-  // стадии связей операция переживает деградацией (см. try/catch в runDraftExtractOperation).
-  if (!isRecord(raw) || !Array.isArray(raw.relations)) {
-    return raw;
-  }
-
-  const relations = raw.relations
-    .filter(isRecord)
-    .filter((relation) => typeof relation.sourceName === 'string' && typeof relation.targetName === 'string')
-    .map((relation) => ({
-      sourceName: relation.sourceName,
-      targetName: relation.targetName,
-      ...(typeof relation.relationType === 'string' ? { relationType: relation.relationType } : {}),
-    }))
-    .slice(0, COPILOT_DRAFT_EXTRACT_MAX_ENTITIES * COPILOT_DRAFT_EXTRACT_MAX_RELATIONS_PER_ENTITY);
-
-  return { relations };
 }
 
 // Копия узкого среза copilot-project-snapshot.ts readDraftMarkdown (см. draft-patch.ts — та же
