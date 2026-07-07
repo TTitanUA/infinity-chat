@@ -32,6 +32,7 @@ import {
 } from '@main/story/copilot-dispatcher';
 import {
   CopilotOperationError,
+  isCopilotOperationReplyResult,
   type CopilotOperationContext,
   type CopilotOperationResult,
 } from '@main/story/copilot-operations/types';
@@ -40,7 +41,10 @@ import { runEntityCreateOperation } from '@main/story/copilot-operations/entity-
 import { runAuditFillOperation } from '@main/story/copilot-operations/audit-fill';
 import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-propose';
 import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
-import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
+import {
+  runDraftExtractOperation,
+  runDraftPreviewOperation,
+} from '@main/story/copilot-operations/draft-extract';
 import { runBeliefsExtractOperation } from '@main/story/copilot-operations/beliefs-extract';
 import { runRelationsExtractOperation } from '@main/story/copilot-operations/relations-extract';
 import { runParametersPatchOperation } from '@main/story/copilot-operations/parameters-patch';
@@ -900,63 +904,71 @@ async function executeCopilotTurnPipeline(
 
       try {
         const result = await runCopilotOperation(decision.operation, ctx);
-        const proposal = await repositories.copilotProposals.create({
-          projectId: project.id,
-          threadSessionId: thread.id,
-          messageId: assistantStreaming.id,
-          kind: result.kind,
-          payload: result.payload,
-          provenance: { source: 'copilot-thread', operation: decision.operation },
-        });
 
-        // Ф7a: мульти-proposal операции (draft.extract, beliefs.extract) несут дополнительные
-        // предложения помимо главного — каждое создаётся тем же провенансом, ПОСЛЕДОВАТЕЛЬНО
-        // (не Promise.all — порядок id должен совпадать с порядком, в котором операция вернула
-        // сущности/убеждения, это упрощает ручную проверку в трассе хода).
-        const extraProposalIds: string[] = [];
-        const createdProposals: CopilotProposalRow[] = [proposal];
-
-        for (const extra of result.extraProposals ?? []) {
-          const extraProposal = await repositories.copilotProposals.create({
+        if (isCopilotOperationReplyResult(result)) {
+          // Операция-ОТВЕТ (A, draft.preview): исполнитель прогнал LLM-стадию, но предложений не
+          // порождает — только текст автору. Не создаём proposal, не трогаем trust-apply.
+          assistantText = result.reply;
+          operationInfo = { kind: decision.operation, traces: operationTraces };
+        } else {
+          const proposal = await repositories.copilotProposals.create({
             projectId: project.id,
             threadSessionId: thread.id,
             messageId: assistantStreaming.id,
-            kind: extra.kind,
-            payload: extra.payload,
+            kind: result.kind,
+            payload: result.payload,
             provenance: { source: 'copilot-thread', operation: decision.operation },
           });
 
-          extraProposalIds.push(extraProposal.id);
-          createdProposals.push(extraProposal);
-        }
+          // Ф7a: мульти-proposal операции (draft.extract, beliefs.extract) несут дополнительные
+          // предложения помимо главного — каждое создаётся тем же провенансом, ПОСЛЕДОВАТЕЛЬНО
+          // (не Promise.all — порядок id должен совпадать с порядком, в котором операция вернула
+          // сущности/убеждения, это упрощает ручную проверку в трассе хода).
+          const extraProposalIds: string[] = [];
+          const createdProposals: CopilotProposalRow[] = [proposal];
 
-        proposalIds = [proposal.id, ...extraProposalIds];
-        assistantText = result.summaryText;
-        operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
-
-        // Ф8: доверенный режим — КАЖДОЕ созданное предложение хода (главное + extras) сразу
-        // прогоняется через тот же аппликатор, что и ручной copilot:applyProposal,
-        // ПОСЛЕДОВАТЕЛЬНО (тот же порядок, что и их создание выше — не Promise.all). Провал
-        // применения одного предложения НЕ прерывает цикл и НЕ роняет ход — оно остаётся pending
-        // с error, автор увидит карточку.
-        if (copilotTrustMode) {
-          let allApplied = true;
-
-          for (const createdProposal of createdProposals) {
-            const applied = await tryAutoApplyProposal({
-              repositories,
-              storyCodex,
-              storyScenes,
-              storyLibrary,
-              projects,
-              row: createdProposal,
+          for (const extra of result.extraProposals ?? []) {
+            const extraProposal = await repositories.copilotProposals.create({
+              projectId: project.id,
+              threadSessionId: thread.id,
+              messageId: assistantStreaming.id,
+              kind: extra.kind,
+              payload: extra.payload,
+              provenance: { source: 'copilot-thread', operation: decision.operation },
             });
-            allApplied &&= applied;
+
+            extraProposalIds.push(extraProposal.id);
+            createdProposals.push(extraProposal);
           }
 
-          assistantText += allApplied
-            ? ' Применено автоматически (доверенный режим).'
-            : ' Часть предложений не применилась — посмотрите карточки.';
+          proposalIds = [proposal.id, ...extraProposalIds];
+          assistantText = result.summaryText;
+          operationInfo = { kind: decision.operation, traces: operationTraces, proposalId: proposal.id };
+
+          // Ф8: доверенный режим — КАЖДОЕ созданное предложение хода (главное + extras) сразу
+          // прогоняется через тот же аппликатор, что и ручной copilot:applyProposal,
+          // ПОСЛЕДОВАТЕЛЬНО (тот же порядок, что и их создание выше — не Promise.all). Провал
+          // применения одного предложения НЕ прерывает цикл и НЕ роняет ход — оно остаётся pending
+          // с error, автор увидит карточку.
+          if (copilotTrustMode) {
+            let allApplied = true;
+
+            for (const createdProposal of createdProposals) {
+              const applied = await tryAutoApplyProposal({
+                repositories,
+                storyCodex,
+                storyScenes,
+                storyLibrary,
+                projects,
+                row: createdProposal,
+              });
+              allApplied &&= applied;
+            }
+
+            assistantText += allApplied
+              ? ' Применено автоматически (доверенный режим).'
+              : ' Часть предложений не применилась — посмотрите карточки.';
+          }
         }
       } catch (error) {
         if (!(error instanceof CopilotOperationError)) {
@@ -1180,6 +1192,10 @@ async function runCopilotOperation(
 
   if (operation === 'draft.extract') {
     return runDraftExtractOperation(ctx);
+  }
+
+  if (operation === 'draft.preview') {
+    return runDraftPreviewOperation(ctx);
   }
 
   if (operation === 'beliefs.extract') {

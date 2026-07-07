@@ -305,6 +305,7 @@ export const copilotOperationKindSchema = z.enum([
   'scene.propose',
   'draft.patch',
   'draft.extract',
+  'draft.preview',
   'beliefs.extract',
   'relations.extract',
   'parameters.patch',
@@ -418,6 +419,7 @@ function normalizeLegacyCopilotThreadScope(value: unknown): unknown {
 const COPILOT_DRAFT_EXTRACTION_OPERATIONS = [
   'entity.create',
   'draft.extract',
+  'draft.preview',
   'beliefs.extract',
   'relations.extract',
 ] as const satisfies readonly CopilotOperationKind[];

@@ -254,6 +254,111 @@ export async function runDraftExtractOperation(
   };
 }
 
+/**
+ * Операция «превью извлекаемого» (A, draft.preview): детерминированный dry-run — прогоняет ТОЛЬКО
+ * стадии списка + консолидации draft.extract (БЕЗ пер-сущностного fill и БЕЗ создания предложений) и
+ * возвращает автору ТЕКСТОВЫЙ список того, что реально извлечётся (с дедупом против кодекса). Раньше
+ * «какие сущности можешь извлечь?» уходило в вольный reply диспетчера — список зависел от настроения
+ * модели и пропускал сущности; теперь это тот же список, что даст настоящее извлечение. Возвращает
+ * reply-результат (без proposal — см. CopilotOperationReplyResult).
+ */
+export async function runDraftPreviewOperation(
+  ctx: CopilotOperationContext,
+): Promise<CopilotOperationResult> {
+  const draftMarkdown = readDraftMarkdown(ctx.project.settings_json);
+
+  if (draftMarkdown.trim().length === 0) {
+    throw new CopilotOperationError('Черновик пуст — извлекать нечего.');
+  }
+
+  const chunking = chunkDraftMarkdown(draftMarkdown, { maxChars: COPILOT_DRAFT_EXTRACT_CHUNK_CHARS });
+  const { kinds: requestedKinds, restricted } = resolveDraftExtractKinds(ctx.userMessage ?? ctx.instruction);
+  const allowedKinds = new Set<string>(requestedKinds);
+  const fallbackKind: StoryEntityKindId = requestedKinds.length === 1 ? requestedKinds[0]! : 'character';
+
+  // Стадия списка по кускам (тот же помощник, что и у draft.extract) — пер-чанковая устойчивость.
+  const entityDrafts: CopilotDraftExtractEntityDraft[] = [];
+  let stageError: CopilotOperationError | null = null;
+  let succeededChunks = 0;
+  for (const [index, chunk] of chunking.chunks.entries()) {
+    ctx.emitProgress?.(formatChunkProgress('Список извлекаемого', index, chunking.chunks.length));
+    const alreadyExtractedNames = entityDrafts.map((draft) => draft.name);
+
+    try {
+      entityDrafts.push(
+        ...(await runDraftExtractEntitiesStage(ctx, chunk, alreadyExtractedNames, requestedKinds, restricted)),
+      );
+      succeededChunks += 1;
+    } catch (error) {
+      if (!(error instanceof CopilotOperationError)) {
+        throw error;
+      }
+      stageError = error;
+    }
+  }
+
+  if (succeededChunks === 0 && stageError !== null) {
+    throw stageError;
+  }
+
+  const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory, {
+    maxEntities: COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
+    allowedKinds,
+    fallbackKind,
+  });
+
+  if (dedupedDrafts.length === 0) {
+    return {
+      reply:
+        'В черновике не нашлось новых сущностей для извлечения — всё уже есть в кодексе (или запрошенного вида в черновике нет).',
+    };
+  }
+
+  const consolidatedDrafts = await consolidateDraftExtractIdentities(ctx, dedupedDrafts);
+
+  return { reply: formatDraftPreviewReply(consolidatedDrafts) };
+}
+
+// Группировка превью по видам с русскими лейблами + подсказка, как запустить извлечение. Существующие
+// в кодексе уже отсеяны дедупом (dedupeEntityDrafts), поэтому список — ровно то, что создаст извлечение.
+function formatDraftPreviewReply(
+  drafts: readonly CopilotDraftExtractResolvedEntityDraft[],
+): string {
+  const byKind = new Map<StoryEntityKindId, string[]>();
+  for (const draft of drafts) {
+    const list = byKind.get(draft.kindId) ?? [];
+    list.push(draft.name);
+    byKind.set(draft.kindId, list);
+  }
+
+  const lines = [...byKind.entries()].map(
+    ([kindId, names]) =>
+      `${STORY_ENTITY_KIND_LABELS[kindId]} (${names.length}): ${names.join(', ')}`,
+  );
+
+  return [
+    `Из черновика можно извлечь ${drafts.length} ${pluralizeEntities(drafts.length)} (существующие в кодексе не дублируются):`,
+    ...lines,
+    '',
+    'Скажи, например, «Извлеки всех персонажей из черновика» — я создам карточки. Добавь «придумай данные для отсутствующих атрибутов», чтобы я домыслил пустые поля; связи строятся отдельно: «Построй связи для персонажей».',
+  ].join('\n');
+}
+
+function pluralizeEntities(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+
+  if (mod10 === 1 && mod100 !== 11) {
+    return 'сущность';
+  }
+
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) {
+    return 'сущности';
+  }
+
+  return 'сущностей';
+}
+
 type CopilotDraftExtractResolvedEntityDraft = {
   readonly kindId: CopilotEntityCreatePayload['kindId'];
   readonly name: string;

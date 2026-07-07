@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import type { ProjectRow, StoryEntityProfileFieldRow } from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
-import { runDraftExtractOperation } from '@main/story/copilot-operations/draft-extract';
+import {
+  runDraftExtractOperation,
+  runDraftPreviewOperation,
+} from '@main/story/copilot-operations/draft-extract';
 import { CopilotOperationError } from '@main/story/copilot-operations/types';
 import type { CopilotOperationContext, CopilotOperationResult } from '@main/story/copilot-operations/types';
 import type { CopilotProjectSnapshot } from '@main/story/copilot-project-snapshot';
@@ -158,6 +161,41 @@ describe('runDraftExtractOperation', () => {
     await expect(
       runDraftExtractOperation(createContext({ adapter, draftMarkdown: '' })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+
+  // A (draft.preview): dry-run — только список + консолидация, БЕЗ fill и БЕЗ предложений. Возвращает
+  // reply-результат (текст автору), сгруппированный по видам; existing-сущности отсеяны дедупом.
+  it('A: draft.preview returns a grouped reply list and creates no proposal', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          { kindId: 'character', name: 'Кайра', summary: '' },
+          { kindId: 'location', name: 'Мёртвый Лес', summary: '' },
+        ],
+      }),
+      JSON.stringify({ groups: [] }), // консолидация: дублей нет
+    );
+
+    const result = await runDraftPreviewOperation(createContext({ adapter }));
+
+    expect(result).not.toHaveProperty('payload');
+    expect(result).not.toHaveProperty('kind');
+    const reply = (result as { reply: string }).reply;
+    expect(reply).toMatch(/можно извлечь/u);
+    expect(reply).toContain('Кайра');
+    expect(reply).toContain('Мёртвый Лес');
+  });
+
+  // A: existing-сущность (Анна есть в директории снапшота) отсеивается дедупом → «не нашлось».
+  it('A: draft.preview reports nothing new when every candidate already exists in the codex', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Анна', summary: '' }] }),
+    );
+
+    const result = await runDraftPreviewOperation(createContext({ adapter }));
+
+    expect(result).not.toHaveProperty('payload');
+    expect((result as { reply: string }).reply).toMatch(/не нашлось/u);
   });
 
   // B2: fill-стадия по умолчанию НЕ выдумывает; когда автор просит «придумай данные», промпт flips

@@ -58,7 +58,8 @@ export type CopilotOperationPayload =
   | CopilotProfileFieldCreatePayload
   | CopilotAttributeTemplatePayload;
 
-export type CopilotOperationResult = {
+// Операция, порождающая предложение(я) (обычный путь): главный proposal + опц. дополнительные.
+export type CopilotOperationProposalResult = {
   readonly kind: CopilotProposalKind;
   readonly payload: CopilotOperationPayload;
   readonly summaryText: string;
@@ -71,6 +72,22 @@ export type CopilotOperationResult = {
     readonly payload: CopilotOperationPayload;
   }[];
 };
+
+// Операция-ОТВЕТ без предложений (A, draft.preview): исполнитель прогоняет LLM-стадию (напр. список
+// извлекаемого из черновика), но НЕ создаёт proposal — только текст автору. Раннер пишет reply в
+// сообщение ассистента и не трогает copilotProposals.
+export type CopilotOperationReplyResult = {
+  readonly reply: string;
+};
+
+export type CopilotOperationResult = CopilotOperationProposalResult | CopilotOperationReplyResult;
+
+// Узкий guard для раннера: reply-результат не несёт proposal-полей.
+export function isCopilotOperationReplyResult(
+  result: CopilotOperationResult,
+): result is CopilotOperationReplyResult {
+  return 'reply' in result;
+}
 
 export class CopilotOperationError extends Error {
   constructor(message: string, options?: { readonly cause?: unknown }) {

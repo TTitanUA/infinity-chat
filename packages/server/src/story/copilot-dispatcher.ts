@@ -46,6 +46,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
   '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
   '- "draft.extract" — извлечь из черновика новые сущности (персонажей, локации, группы) в кодекс проекта.',
+  '- "draft.preview" — показать СПИСОК того, что можно извлечь из черновика, БЕЗ создания карточек (dry-run на вопрос «какие сущности можешь извлечь?»).',
   '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
   '- "relations.extract" — извлечь из черновика СВЯЗИ между уже существующими сущностями кодекса (запускать после того, как сущности уже добавлены).',
   '- "parameters.patch" — изменить параметры истории (жанры, тон, темп, рейтинг, перспектива).',
@@ -66,6 +67,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- Просят про черновик (написать/править/переписать/извлечь) — draft.patch (написать/поправить текст) или draft.extract/beliefs.extract (извлечь сущности/убеждения из уже написанного текста).',
   '- Черновик истории УЖЕ сохранён в проекте (см. блок [Черновик истории] в снапшоте) — операции draft.extract/draft.patch/beliefs.extract/relations.extract читают его сами. НИКОГДА не проси автора прислать/вставить текст черновика. Если черновик присутствует и автор просит извлечь из него персонажей/сущности — сразу operation draft.extract (или beliefs.extract для убеждений), НЕ reply.',
   '- Просят извлечь/построить/найти СВЯЗИ между сущностями (а не сами сущности) — relations.extract, не draft.extract: draft.extract относит НОВЫЕ сущности только к уже существующим, а relations.extract ищет связи между сущностями, которые уже есть в кодексе.',
+  '- Спрашивают, ЧТО/какие сущности можно извлечь из черновика, или просят СПИСОК/превью извлекаемого (без создания) — draft.preview, не draft.extract и не reply. Собственно создание карточек («извлеки …») — draft.extract.',
   '- Просят пожанровое/тон/темп/рейтинг — parameters.patch.',
   '- Просят новое поле профиля персонажа/сущности — profile-field.create (kindId — вид сущности).',
   '- Просят новый шаблон в библиотеку атрибутов — attribute-template.create.',
@@ -110,6 +112,8 @@ const COPILOT_OPERATION_DESCRIPTIONS: Record<CopilotOperationKind, string> = {
   'draft.patch': '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
   'draft.extract':
     '- "draft.extract" — извлечь из черновика новые сущности (персонажей, локации, группы) в кодекс проекта.',
+  'draft.preview':
+    '- "draft.preview" — показать СПИСОК извлекаемого из черновика БЕЗ создания карточек (на вопрос «что можешь извлечь?»).',
   'beliefs.extract': '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
   'relations.extract':
     '- "relations.extract" — извлечь СВЯЗИ между уже существующими сущностями кодекса (не сами сущности).',
@@ -179,8 +183,39 @@ export function buildCopilotDispatcherSystemPrompt(
     '- instruction — подробная инструкция исполнителю по-русски: что сделать, с деталями из контекста (имена, id, факты).',
     '- Если автор просит операцию, которой НЕТ в списке доступных выше, — верни action "reply" и подскажи, на каком экране проекта это делается. НЕ выбирай операцию не из списка.',
     '- Черновик истории уже сохранён в проекте (блок [Черновик истории] в снапшоте) — операции draft.*/beliefs.extract/relations.extract читают его сами; никогда не проси автора прислать текст.',
+    // Роутинг-подсказки по извлечению добавляем ТОЛЬКО когда операция в списке доступных — иначе на
+    // экране без неё правило звало бы недоступную операцию. Локальная модель по инерции отвечает на
+    // ВОПРОС текстом (reply) — явное правило разворачивает «что можно извлечь?» в draft.preview.
+    ...extractionRoutingRules(allowedOperations),
     '- Запрос неоднозначен или данных мало — action "reply" с уточняющим вопросом.',
   ].join('\n');
+}
+
+// Явные роутинг-правила извлечения для динамического промпта — каждое включается, только если его
+// операция среди разрешённых на экране. Без них локалка сваливает вопрос-о-извлечении в вольный reply.
+function extractionRoutingRules(allowedOperations: readonly CopilotOperationKind[]): string[] {
+  const allowed = new Set<CopilotOperationKind>(allowedOperations);
+  const rules: string[] = [];
+
+  if (allowed.has('draft.preview')) {
+    rules.push(
+      '- Вопрос «какие/что сущности можно извлечь из черновика», просьба показать СПИСОК/превью извлекаемого (без создания) — это operation "draft.preview", НЕ reply: сама операция и даёт список.',
+    );
+  }
+
+  if (allowed.has('draft.extract')) {
+    rules.push(
+      '- «Извлеки <вид> из черновика», «создай карточки из черновика» — operation "draft.extract" (создаёт сущности).',
+    );
+  }
+
+  if (allowed.has('relations.extract')) {
+    rules.push(
+      '- «Построй/извлеки связи …» — operation "relations.extract" (связи между уже существующими сущностями), НЕ draft.extract.',
+    );
+  }
+
+  return rules;
 }
 
 export function buildCopilotDispatcherMessages(input: {
@@ -291,6 +326,8 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   draft: 'draft.patch',
   extract: 'draft.extract',
   draft_extract: 'draft.extract',
+  preview: 'draft.preview',
+  draft_preview: 'draft.preview',
   beliefs: 'beliefs.extract',
   beliefs_extract: 'beliefs.extract',
   relations: 'relations.extract',
