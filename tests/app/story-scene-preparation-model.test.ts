@@ -220,8 +220,8 @@ describe('story scene preparation model', () => {
       locationEntityId: null,
       participants: ['player', 'mila'],
       actors: [
-        { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
-        { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
       ],
       openingSituation: 'Чайник свистит.',
       possibleDevelopments: ['разговор', 'звонок'],
@@ -281,10 +281,40 @@ describe('story scene preparation model', () => {
         entityId: 'player',
         goals: [],
         instructions: 'Игрок действует через персонажа.',
+        initiative: 'med',
+        voice: 'natural',
         roleLabel: 'Игрок',
       },
-      { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
-      { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'npc-cook', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
+    ]);
+  });
+
+  it('carries per-scene initiative/voice/boundaries from the draft onto the actor payload', () => {
+    const payload = buildStoryScenePreparationPayload(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кузня',
+        participantsText: 'CH_GRAMM_1',
+        openingSituation: 'Гудит горн.',
+        sceneInitiativeByEntityId: { gramm: 'high' },
+        sceneVoiceByEntityId: { gramm: 'terse' },
+        sceneBoundariesByEntityId: { gramm: 'не раскрывать тайну руны\nне ковать для недостойных' },
+      },
+      [storyEntity({ id: 'gramm', label: 'Грамм', refSlug: 'CH_GRAMM_1' })],
+    );
+
+    expect(payload.actors).toEqual([
+      {
+        controller: 'ai-personal',
+        entityId: 'gramm',
+        goals: [],
+        instructions: '',
+        initiative: 'high',
+        voice: 'terse',
+        boundaries: ['не раскрывать тайну руны', 'не ковать для недостойных'],
+        roleLabel: '',
+      },
     ]);
   });
 

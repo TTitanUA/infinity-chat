@@ -3,6 +3,8 @@ import {
   buildStoryScenePreparationPayload,
   collectStorySceneCastEntityIds,
   emptyStoryScenePreparationDraft,
+  toStoryInitiativeScale,
+  toStoryVoiceScale,
   validateStoryScenePreparationDraft,
   type StoryScenePreparationPositionDraft,
   type StoryScenePreparationValidationErrors,
@@ -335,6 +337,21 @@ export function StorySceneScreen({
               entityId,
               values.goalsText,
             ),
+            sceneBoundariesByEntityId: withSceneTextEntry(
+              current.sceneBoundariesByEntityId,
+              entityId,
+              values.boundariesText,
+            ),
+            sceneInitiativeByEntityId: withSceneTextEntry(
+              current.sceneInitiativeByEntityId,
+              entityId,
+              values.initiative,
+            ),
+            sceneVoiceByEntityId: withSceneTextEntry(
+              current.sceneVoiceByEntityId,
+              entityId,
+              values.voice,
+            ),
             scenePositionByEntityId: withScenePositionEntry(
               current.scenePositionByEntityId,
               entityId,
@@ -522,6 +539,9 @@ export function StorySceneScreen({
           character={configuringActor}
           conditionsText={form.sceneConditionsByEntityId[configuringActor.id] ?? ''}
           goalsText={form.sceneGoalsByEntityId[configuringActor.id] ?? ''}
+          boundariesText={form.sceneBoundariesByEntityId[configuringActor.id] ?? ''}
+          initiative={toStoryInitiativeScale(form.sceneInitiativeByEntityId[configuringActor.id])}
+          voice={toStoryVoiceScale(form.sceneVoiceByEntityId[configuringActor.id])}
           location={form.location}
           onClose={() => setConfiguringActorId(null)}
           onSave={(values) => handleActorSetupSave(configuringActor.id, values)}

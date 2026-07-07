@@ -61,12 +61,14 @@ describe('StorySceneScreen actor controllers', () => {
           location: 'Кухня',
           participants: ['player', 'mila'],
           actors: [
-            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
             {
               controller: 'player',
               entityId: 'mila',
               goals: [],
               instructions: 'Игрок действует через выбранного персонажа сцены.',
+              initiative: 'med',
+              voice: 'natural',
               roleLabel: 'Мила',
             },
           ],
@@ -112,12 +114,14 @@ describe('StorySceneScreen actor controllers', () => {
         preparation: expect.objectContaining({
           participants: ['player', 'mila'],
           actors: [
-            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
             {
               controller: 'player',
               entityId: 'mila',
               goals: [],
               instructions: 'Игрок действует через выбранного персонажа сцены.',
+              initiative: 'med',
+              voice: 'natural',
               roleLabel: 'Мила',
             },
           ],
@@ -138,8 +142,8 @@ describe('StorySceneScreen actor controllers', () => {
         sessionId: 'session-1',
         preparation: expect.objectContaining({
           actors: [
-            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
-            { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'mila', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
           ],
           playerRoleEntityId: null,
           playerRoleInstructions:
@@ -212,7 +216,7 @@ describe('StorySceneScreen actor controllers', () => {
         sessionId: 'session-1',
         preparation: expect.objectContaining({
           actors: [
-            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', initiative: 'med', voice: 'natural', roleLabel: '' },
           ],
           participants: ['player'],
           playerRoleEntityId: null,

@@ -205,6 +205,19 @@
   margin-top: 4px;
 }
 
+/* Пер-сценовые ручки актёра (инициатива/многословность) — две колонки в ряд, схлопываются на узком. */
+.actorSetupScales {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .actorSetupScales {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Zero-size fixed wrapper: establishes a stacking context above the modal backdrop (z-index 70) so
    the per-character assistant drawer (z-index 20 internally) paints over the open setup modal. */
 .actorSetupAssistantLayer {

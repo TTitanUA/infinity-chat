@@ -11,6 +11,7 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
+import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
 import type { StoryScenePreparationPositionDraft } from '@features/projects/story-scene-preparation-model';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
 import styles from './StoryCharacterScreen.module.css';
@@ -20,12 +21,30 @@ export type StorySceneActorSetupValues = {
   readonly conditionsText: string;
   readonly goalsText: string;
   readonly position: StoryScenePreparationPositionDraft;
+  readonly initiative: StoryInitiativeScale;
+  readonly voice: StoryVoiceScale;
+  readonly boundariesText: string;
 };
+
+const STORY_ACTOR_INITIATIVE_OPTIONS: readonly { readonly value: StoryInitiativeScale; readonly label: string }[] = [
+  { value: 'low', label: 'Пассивная' },
+  { value: 'med', label: 'Обычная' },
+  { value: 'high', label: 'Активная' },
+];
+
+const STORY_ACTOR_VOICE_OPTIONS: readonly { readonly value: StoryVoiceScale; readonly label: string }[] = [
+  { value: 'terse', label: 'Краткая' },
+  { value: 'natural', label: 'Обычная' },
+  { value: 'verbose', label: 'Развёрнутая' },
+];
 
 export type StorySceneActorSetupDialogProps = {
   readonly character: CharacterEntity;
   readonly conditionsText: string;
   readonly goalsText: string;
+  readonly initiative: StoryInitiativeScale;
+  readonly voice: StoryVoiceScale;
+  readonly boundariesText: string;
   readonly location: string;
   readonly onClose: () => void;
   readonly onSave: (values: StorySceneActorSetupValues) => void;
@@ -41,6 +60,9 @@ export function StorySceneActorSetupDialog({
   character,
   conditionsText,
   goalsText,
+  initiative: initiativeProp,
+  voice: voiceProp,
+  boundariesText,
   location,
   onClose,
   onSave,
@@ -51,6 +73,9 @@ export function StorySceneActorSetupDialog({
   const [goals, setGoals] = useState(goalsText);
   const [pose, setPose] = useState(position.pose);
   const [conditions, setConditions] = useState(conditionsText);
+  const [initiative, setInitiative] = useState<StoryInitiativeScale>(initiativeProp);
+  const [voice, setVoice] = useState<StoryVoiceScale>(voiceProp);
+  const [boundaries, setBoundaries] = useState(boundariesText);
 
   const formattedRef = formatStoryEntityRef(character);
 
@@ -77,6 +102,9 @@ export function StorySceneActorSetupDialog({
       conditionsText: conditions,
       goalsText: goals,
       position: { pose },
+      initiative,
+      voice,
+      boundariesText: boundaries,
     });
     onClose();
   }
@@ -111,6 +139,50 @@ export function StorySceneActorSetupDialog({
               placeholder="По одной цели на строку (напр.: разговорить героя)"
               rows={4}
               value={goals}
+            />
+          </label>
+
+          <div className={styles.actorSetupScales}>
+            <label className={styles.field}>
+              <span>Инициатива в сцене</span>
+              <select
+                aria-label={`Инициатива ${formattedRef}`}
+                onChange={(event) => setInitiative(event.currentTarget.value as StoryInitiativeScale)}
+                value={initiative}
+              >
+                {STORY_ACTOR_INITIATIVE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className={styles.field}>
+              <span>Многословность реплик</span>
+              <select
+                aria-label={`Многословность ${formattedRef}`}
+                onChange={(event) => setVoice(event.currentTarget.value as StoryVoiceScale)}
+                value={voice}
+              >
+                {STORY_ACTOR_VOICE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className={styles.field}>
+            <span>Границы на сцену</span>
+            <textarea
+              aria-label={`Границы на сцену ${formattedRef}`}
+              className={styles.descriptionArea}
+              onChange={(event) => setBoundaries(event.currentTarget.value)}
+              placeholder="По одному табу на строку (напр.: не раскрывать своё прошлое)"
+              rows={3}
+              value={boundaries}
             />
           </label>
 

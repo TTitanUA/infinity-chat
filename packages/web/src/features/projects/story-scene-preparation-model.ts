@@ -5,6 +5,26 @@ import {
   resolveStoryEntityReference,
   type StoryEntityRefLike,
 } from '@shared/story-entity-refs';
+import {
+  storyInitiativeScaleValues,
+  storyVoiceScaleValues,
+  type StoryInitiativeScale,
+  type StoryVoiceScale,
+} from '@shared/story-scene-settings';
+
+/** Приводит сырое значение из черновика к шкале инициативы (дефолт — обычная). */
+export function toStoryInitiativeScale(value: unknown): StoryInitiativeScale {
+  return typeof value === 'string' && (storyInitiativeScaleValues as readonly string[]).includes(value)
+    ? (value as StoryInitiativeScale)
+    : 'med';
+}
+
+/** Приводит сырое значение из черновика к шкале многословности (дефолт — обычная). */
+export function toStoryVoiceScale(value: unknown): StoryVoiceScale {
+  return typeof value === 'string' && (storyVoiceScaleValues as readonly string[]).includes(value)
+    ? (value as StoryVoiceScale)
+    : 'natural';
+}
 
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type PreparationPayload = IpcRequest<'storyScenes:updatePreparation'>['preparation'];
@@ -31,6 +51,13 @@ export type StoryScenePreparationDraft = {
   // Стартовые теги-состояния на персонажа: entityId → теги построчно (настроение/одежда/состояние).
   // Посеваются в наблюдаемый scene.conditions на старте; дальше эволюционируют 9a.
   readonly sceneConditionsByEntityId: Readonly<Record<string, string>>;
+  // Per-scene оркестрационные ручки актёра (переехали с удалённой карточки персонажа-агента):
+  // entityId → значение шкалы. initiative — активность взятия слова, voice — многословность реплик.
+  readonly sceneInitiativeByEntityId: Readonly<Record<string, string>>;
+  readonly sceneVoiceByEntityId: Readonly<Record<string, string>>;
+  // Границы/табу именно на эту сцену: entityId → границы построчно. Стоящие границы персонажа живут
+  // в атрибуте attributes.boundaries; здесь — сценовый слой.
+  readonly sceneBoundariesByEntityId: Readonly<Record<string, string>>;
 };
 
 export type StoryScenePreparationPositionDraft = {
@@ -77,6 +104,9 @@ export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   sceneGoalsByEntityId: {},
   scenePositionByEntityId: {},
   sceneConditionsByEntityId: {},
+  sceneInitiativeByEntityId: {},
+  sceneVoiceByEntityId: {},
+  sceneBoundariesByEntityId: {},
 };
 
 const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
@@ -116,6 +146,9 @@ export function deriveStoryScenePreparationDraft(
     sceneGoalsByEntityId: getActorGoalsText(setup.actors),
     scenePositionByEntityId: getActorPositions(setup.actors),
     sceneConditionsByEntityId: getActorConditionsText(setup.actors),
+    sceneInitiativeByEntityId: getActorScaleText(setup.actors, 'initiative'),
+    sceneVoiceByEntityId: getActorScaleText(setup.actors, 'voice'),
+    sceneBoundariesByEntityId: getActorBoundariesText(setup.actors),
   };
 }
 
@@ -302,6 +335,12 @@ export function buildStoryScenePreparationPayload(
         parseStorySceneTagList,
       ),
       goalsByEntityId: parseStorySceneListByEntityId(draft.sceneGoalsByEntityId, parseStorySceneLineList),
+      boundariesByEntityId: parseStorySceneListByEntityId(
+        draft.sceneBoundariesByEntityId,
+        parseStorySceneLineList,
+      ),
+      initiativeByEntityId: draft.sceneInitiativeByEntityId ?? {},
+      voiceByEntityId: draft.sceneVoiceByEntityId ?? {},
       participants,
       playerRoleEntityId,
       playerRoleInstructions,
@@ -351,6 +390,9 @@ export function collectStorySceneCastEntityIds(
 function buildStorySceneActors(input: {
   readonly conditionsByEntityId: Readonly<Record<string, readonly string[]>>;
   readonly goalsByEntityId: Readonly<Record<string, readonly string[]>>;
+  readonly boundariesByEntityId: Readonly<Record<string, readonly string[]>>;
+  readonly initiativeByEntityId: Readonly<Record<string, string>>;
+  readonly voiceByEntityId: Readonly<Record<string, string>>;
   readonly participants: readonly string[];
   readonly playerRoleEntityId: string | null;
   readonly playerRoleInstructions: string;
@@ -363,17 +405,24 @@ function buildStorySceneActors(input: {
   const conditionsOf = (entityId: string): string[] => [
     ...(input.conditionsByEntityId[entityId] ?? []),
   ];
+  const boundariesOf = (entityId: string): string[] => [
+    ...(input.boundariesByEntityId[entityId] ?? []),
+  ];
 
   for (const entityId of input.participants) {
     const isPlayer = input.playerRoleMode === 'character' && input.playerRoleEntityId === entityId;
     const position = buildStorySceneActorPosition(input.positionByEntityId[entityId]);
     const conditions = conditionsOf(entityId);
+    const boundaries = boundariesOf(entityId);
 
     actors.push({
       controller: isPlayer ? 'player' : 'ai-personal',
       entityId,
       goals: goalsOf(entityId),
       instructions: isPlayer ? input.playerRoleInstructions : '',
+      initiative: toStoryInitiativeScale(input.initiativeByEntityId[entityId]),
+      voice: toStoryVoiceScale(input.voiceByEntityId[entityId]),
+      ...(boundaries.length > 0 ? { boundaries } : {}),
       ...(conditions.length > 0 ? { conditions } : {}),
       ...(position === null ? {} : { position }),
       roleLabel: isPlayer ? input.playerRoleLabel : '',
@@ -564,6 +613,55 @@ function getActorConditionsText(value: unknown): Record<string, string> {
 
     if (conditions.length > 0) {
       result[item.entityId] = conditions.join(STORY_SCENE_TAG_SEPARATOR);
+    }
+  }
+
+  return result;
+}
+
+// Читает скалярную ручку актёра (initiative/voice) в карту entityId → значение. Кладём только явно
+// заданные не-дефолтные значения — дефолт диалог подставит сам (toStoryInitiative/VoiceScale).
+function getActorScaleText(value: unknown, key: 'initiative' | 'voice'): Record<string, string> {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+
+  const allowed = key === 'initiative' ? storyInitiativeScaleValues : storyVoiceScaleValues;
+  const result: Record<string, string> = {};
+
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.entityId !== 'string' || item.entityId.trim().length === 0) {
+      continue;
+    }
+
+    const raw = item[key];
+
+    if (typeof raw === 'string' && (allowed as readonly string[]).includes(raw)) {
+      result[item.entityId] = raw;
+    }
+  }
+
+  return result;
+}
+
+function getActorBoundariesText(value: unknown): Record<string, string> {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+
+  const result: Record<string, string> = {};
+
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.entityId !== 'string' || item.entityId.trim().length === 0) {
+      continue;
+    }
+
+    const boundaries = Array.isArray(item.boundaries)
+      ? item.boundaries.filter((entry): entry is string => typeof entry === 'string')
+      : [];
+
+    if (boundaries.length > 0) {
+      result[item.entityId] = boundaries.join('\n');
     }
   }
 
