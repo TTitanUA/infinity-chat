@@ -22,6 +22,8 @@ import {
   type ModelSettingsTab,
 } from '@features/settings/model-settings-model';
 import { describeMemoryType } from '@features/memory/memory-review-model';
+import { STORY_COPILOT_DISPATCHER_CHAT_KEY, STORY_COPILOT_EXECUTOR_CHAT_KEY } from '@shared/story-stage-sampling';
+import { loadChatModels } from '@features/story/story-assistant-model-settings';
 import styles from './ProjectSettingsOverlay.module.css';
 
 type ProjectSettingsTab = 'general' | 'provider' | 'model' | 'memory' | 'prompts';
@@ -34,6 +36,11 @@ type ProjectDetailsDraft = Pick<ProjectDetails, 'nsfw' | 'title'>;
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 type ProjectMemoryScope = ProjectConfiguration['memory']['scopes'][number];
 type ProjectMemoryType = ProjectConfiguration['memory']['types'][number];
+
+// Пер-стадийные модели соавтора (диспетчер/исполнитель): null-провайдер = наследование модели
+// проекта (см. resolveStoryStageCall — строка удаляется, а не пишется с providerId=null).
+type CopilotStageModel = { readonly providerId: string | null; readonly chatModelId: string | null };
+type CopilotModelsDraft = { readonly dispatcher: CopilotStageModel; readonly executor: CopilotStageModel };
 
 type ProjectSettingsOverlayProps = {
   readonly allowPromptTab?: boolean;
@@ -161,6 +168,11 @@ function ProjectSettingsOverlayBody({
     queryKey: ['project-settings', 'providers'],
     queryFn: () => window.infinity.providers.list(),
   });
+  const copilotRowsQuery = useQuery({
+    queryKey: ['project-settings', projectId, 'copilot-chats'],
+    queryFn: () => window.infinity.projectAiChats.listSettings({ projectId }),
+  });
+  const [copilotDraft, setCopilotDraft] = useState<CopilotModelsDraft | null>(null);
   const currentDraft = draft ?? configurationQuery.data ?? null;
   const selectedProviderId = currentDraft?.providerId ?? null;
   const providerSelectionsQuery = useQuery({
@@ -190,6 +202,51 @@ function ProjectSettingsOverlayBody({
     onSuccess: () => {
       onDeleted?.();
       onClose();
+    },
+  });
+  const saveCopilotMutation = useMutation({
+    mutationFn: async ({
+      baseline,
+      draft: copilotSaveDraft,
+    }: {
+      readonly baseline: CopilotModelsDraft;
+      readonly draft: CopilotModelsDraft;
+    }): Promise<void> => {
+      const persist = async (
+        chatKey: string,
+        prev: CopilotStageModel,
+        next: CopilotStageModel,
+      ): Promise<void> => {
+        if (prev.providerId === next.providerId && prev.chatModelId === next.chatModelId) return;
+
+        if (next.providerId === null) {
+          await window.infinity.projectAiChats.deleteSettings({ projectId, chatKey });
+          return;
+        }
+
+        const row = copilotRows.find((candidate) => candidate.chatKey === chatKey);
+
+        await window.infinity.projectAiChats.updateSettings({
+          projectId,
+          chatKey,
+          providerId: next.providerId,
+          chatModelId: next.chatModelId,
+          temperature: row?.temperature ?? 0.7,
+          topP: row?.topP ?? 1,
+          settings: row?.settings ?? {},
+        });
+      };
+
+      await persist(
+        STORY_COPILOT_DISPATCHER_CHAT_KEY,
+        baseline.dispatcher,
+        copilotSaveDraft.dispatcher,
+      );
+      await persist(STORY_COPILOT_EXECUTOR_CHAT_KEY, baseline.executor, copilotSaveDraft.executor);
+    },
+    onSuccess: () => {
+      setCopilotDraft(null);
+      void queryClient.invalidateQueries({ queryKey: ['project-settings', projectId, 'copilot-chats'] });
     },
   });
   const closeConfirmation = useCallback((): void => {
@@ -231,11 +288,30 @@ function ProjectSettingsOverlayBody({
       allowPromptTab ? projectSettingsTabs : projectSettingsTabs.filter((tab) => tab !== 'prompts'),
     [allowPromptTab],
   );
+  const copilotRows = copilotRowsQuery.data ?? [];
+  const copilotBaseline = useMemo<CopilotModelsDraft | null>(() => {
+    if (copilotRowsQuery.data === undefined) return null;
+
+    const stage = (chatKey: string): CopilotStageModel => {
+      const row = copilotRowsQuery.data?.find((candidate) => candidate.chatKey === chatKey);
+
+      return { providerId: row?.providerId ?? null, chatModelId: row?.chatModelId ?? null };
+    };
+
+    return {
+      dispatcher: stage(STORY_COPILOT_DISPATCHER_CHAT_KEY),
+      executor: stage(STORY_COPILOT_EXECUTOR_CHAT_KEY),
+    };
+  }, [copilotRowsQuery.data]);
+  const currentCopilot = copilotDraft ?? copilotBaseline;
   const selectedModels = providerSelectionsQuery.data?.selectedModels ?? [];
   const currentProject = detailsQuery.data ?? null;
   const currentProjectDraft =
     projectDraft ?? (currentProject ? toProjectDetailsDraft(currentProject) : null);
-  const isSaving = updateDetailsMutation.isPending || updateConfigurationMutation.isPending;
+  const isSaving =
+    updateDetailsMutation.isPending ||
+    updateConfigurationMutation.isPending ||
+    saveCopilotMutation.isPending;
   const isMutatingDestructive = updateDetailsMutation.isPending || deleteMutation.isPending;
 
   function updateDraft(next: ProjectConfiguration): void {
@@ -335,6 +411,18 @@ function ProjectSettingsOverlayBody({
         await updateConfigurationMutation.mutateAsync(configurationInput);
       }
 
+      if (copilotDraft && copilotBaseline) {
+        const dirty =
+          copilotDraft.dispatcher.providerId !== copilotBaseline.dispatcher.providerId ||
+          copilotDraft.dispatcher.chatModelId !== copilotBaseline.dispatcher.chatModelId ||
+          copilotDraft.executor.providerId !== copilotBaseline.executor.providerId ||
+          copilotDraft.executor.chatModelId !== copilotBaseline.executor.chatModelId;
+
+        if (dirty) {
+          await saveCopilotMutation.mutateAsync({ baseline: copilotBaseline, draft: copilotDraft });
+        }
+      }
+
       onClose();
     } catch {
       // Mutation state renders the shared warning chip below.
@@ -363,13 +451,15 @@ function ProjectSettingsOverlayBody({
     detailsQuery.isLoading ||
     configurationQuery.isLoading ||
     providersQuery.isLoading ||
+    copilotRowsQuery.isLoading ||
     currentDraft === null ||
     (!isProjectMissing && currentProjectDraft === null);
   const isError =
     detailsQuery.isError ||
     isProjectMissing ||
     configurationQuery.isError ||
-    providersQuery.isError;
+    providersQuery.isError ||
+    copilotRowsQuery.isError;
   const isPromptEditorOpen = editorDraft !== null && currentDraft !== null;
 
   return (
@@ -443,9 +533,11 @@ function ProjectSettingsOverlayBody({
                 {!isLoading && !isError && currentDraft && currentProject && currentProjectDraft ? (
                   <ProjectSettingsPanel
                     activeTab={activeTab}
+                    copilotValue={currentCopilot}
                     draft={currentDraft}
                     enabledProviders={enabledProviders}
                     modelLoading={providerSelectionsQuery.isLoading}
+                    onCopilotChange={setCopilotDraft}
                     onEditPrompt={() => setEditorDraft(currentDraft.prompts.systemPrompt)}
                     onProjectArchive={() => openConfirmation('archive')}
                     onProjectDelete={() => openConfirmation('delete')}
@@ -472,7 +564,8 @@ function ProjectSettingsOverlayBody({
               <ModalFooter>
                 {updateDetailsMutation.isError ||
                 updateConfigurationMutation.isError ||
-                deleteMutation.isError ? (
+                deleteMutation.isError ||
+                saveCopilotMutation.isError ? (
                   <StatusChip dotLabel={t('projectSettings.saveError')} tone="warning">
                     {t('projectSettings.saveError')}
                   </StatusChip>
@@ -502,9 +595,11 @@ function ProjectSettingsOverlayBody({
 
 function ProjectSettingsPanel({
   activeTab,
+  copilotValue,
   draft,
   enabledProviders,
   modelLoading,
+  onCopilotChange,
   onEditPrompt,
   onProjectArchive,
   onProjectDelete,
@@ -519,9 +614,11 @@ function ProjectSettingsPanel({
   selectedModels,
 }: {
   readonly activeTab: ProjectSettingsTab;
+  readonly copilotValue: CopilotModelsDraft | null;
   readonly draft: ProjectConfiguration;
   readonly enabledProviders: readonly Provider[];
   readonly modelLoading: boolean;
+  readonly onCopilotChange: (next: CopilotModelsDraft) => void;
   readonly onEditPrompt: () => void;
   readonly onProjectArchive: () => void;
   readonly onProjectDelete: () => void;
@@ -575,8 +672,11 @@ function ProjectSettingsPanel({
   if (activeTab === 'model') {
     return (
       <ModelPanel
+        copilotValue={copilotValue}
         draft={draft}
+        enabledProviders={enabledProviders}
         isLoading={modelLoading}
+        onCopilotChange={onCopilotChange}
         onModelChange={onModelChange}
         selectedModels={selectedModels}
       />
@@ -665,13 +765,19 @@ function GeneralPanel({
 }
 
 function ModelPanel({
+  copilotValue,
   draft,
+  enabledProviders,
   isLoading,
+  onCopilotChange,
   onModelChange,
   selectedModels,
 }: {
+  readonly copilotValue: CopilotModelsDraft | null;
   readonly draft: ProjectConfiguration;
+  readonly enabledProviders: readonly Provider[];
   readonly isLoading: boolean;
+  readonly onCopilotChange: (next: CopilotModelsDraft) => void;
   readonly onModelChange: (modelType: ModelSettingsTab, modelId: string) => void;
   readonly selectedModels: readonly ProviderModel[];
 }): JSX.Element {
@@ -716,7 +822,155 @@ function ModelPanel({
           </Field>
         );
       })}
+      {copilotValue ? (
+        <CopilotModelsSection
+          onChange={onCopilotChange}
+          providers={enabledProviders}
+          value={copilotValue}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function CopilotModelsSection({
+  providers,
+  value,
+  onChange,
+}: {
+  readonly providers: readonly Provider[];
+  readonly value: CopilotModelsDraft;
+  readonly onChange: (next: CopilotModelsDraft) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <section aria-label={t('projectSettings.models.copilotSectionTitle')} className={styles.copilotSection}>
+      <h3 className={styles.copilotSectionTitle}>{t('projectSettings.models.copilotSectionTitle')}</h3>
+      <p className={styles.description}>{t('projectSettings.models.copilotSectionHelp')}</p>
+      <CopilotStageModelField
+        label={t('projectSettings.models.copilotDispatcher')}
+        onChange={(next) => onChange({ ...value, dispatcher: next })}
+        providers={providers}
+        value={value.dispatcher}
+      />
+      <CopilotStageModelField
+        label={t('projectSettings.models.copilotExecutor')}
+        onChange={(next) => onChange({ ...value, executor: next })}
+        providers={providers}
+        value={value.executor}
+      />
+    </section>
+  );
+}
+
+function CopilotStageModelField({
+  label,
+  providers,
+  value,
+  onChange,
+}: {
+  readonly label: string;
+  readonly providers: readonly Provider[];
+  readonly value: CopilotStageModel;
+  readonly onChange: (next: CopilotStageModel) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const [models, setModels] = useState<readonly ProviderModel[]>([]);
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
+
+  // Модели соавтора грузятся под конкретный провайдер пер-ручке, а не из общего
+  // providerSelectionsQuery проекта — стадии могут смотреть на другого провайдера, чем проект.
+  // setState вынесен в именованную вложенную async-функцию (конвенция репозитория, см.
+  // StoryMemoryScreen.tsx loadMemory) — прямой синхронный setState в теле эффекта ловит
+  // react-hooks/set-state-in-effect. Пустой список для providerId===null — через effectiveModels.
+  useEffect(() => {
+    const providerId = value.providerId;
+
+    if (providerId === null) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    async function loadModelsForProvider(currentProviderId: string): Promise<void> {
+      setIsLoadingModels(true);
+
+      try {
+        const loaded = await loadChatModels(currentProviderId);
+
+        if (!cancelled) setModels(loaded);
+      } catch {
+        if (!cancelled) setModels([]);
+      } finally {
+        if (!cancelled) setIsLoadingModels(false);
+      }
+    }
+
+    void loadModelsForProvider(providerId);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [value.providerId]);
+
+  const effectiveModels = value.providerId === null ? [] : models;
+
+  async function handleProviderChange(providerId: string): Promise<void> {
+    if (providerId.length === 0) {
+      onChange({ providerId: null, chatModelId: null });
+      return;
+    }
+
+    try {
+      const loaded = await loadChatModels(providerId);
+      const chatModelId = loaded.find((model) => model.id === value.chatModelId)?.id ?? loaded[0]?.id ?? null;
+
+      setModels(loaded);
+      onChange({ providerId, chatModelId });
+    } catch {
+      setModels([]);
+      onChange({ providerId, chatModelId: null });
+    }
+  }
+
+  return (
+    <Field label={label}>
+      <div className={styles.copilotStageGrid}>
+        <select
+          aria-label={`${label} — ${t('projectSettings.models.copilotProvider')}`}
+          className={styles.select}
+          onChange={(event) => void handleProviderChange(event.target.value)}
+          value={value.providerId ?? ''}
+        >
+          <option value="">{t('projectSettings.models.copilotInherit')}</option>
+          {providers.map((provider) => (
+            <option key={provider.id} value={provider.id}>
+              {provider.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={`${label} — ${t('projectSettings.models.copilotModel')}`}
+          className={styles.select}
+          disabled={value.providerId === null || isLoadingModels}
+          onChange={(event) =>
+            onChange({
+              ...value,
+              chatModelId: event.target.value.length === 0 ? null : event.target.value,
+            })
+          }
+          value={value.chatModelId ?? ''}
+        >
+          <option value="">{t('projectSettings.modelsNone')}</option>
+          {effectiveModels.map((model) => (
+            <option key={model.id} value={model.id}>
+              {model.displayName}
+            </option>
+          ))}
+        </select>
+      </div>
+    </Field>
   );
 }
 

@@ -121,6 +121,7 @@ function installInfinityMock(options: {
   readonly entities?: readonly StoryCodexEntity[];
   readonly sendTurn?: () => Promise<IpcResponse<'copilot:sendTurn'>>;
   readonly applyProposal?: () => Promise<IpcResponse<'copilot:applyProposal'>>;
+  readonly copilotRows?: readonly ProjectAiChatSettings[];
 }): void {
   listeners.clear();
 
@@ -184,6 +185,9 @@ function installInfinityMock(options: {
         getSettings: vi.fn(async (input: IpcRequest<'projectAiChats:getSettings'>) =>
           aiChatSettings({ chatKey: input.chatKey }),
         ),
+        // Футер модели соавтора читает listSettings (не-мутирующий путь) — getSettings оставлен
+        // для совместимости с другими сценариями, но пин-баг (task 2) чинится именно тут.
+        listSettings: vi.fn(async () => options.copilotRows ?? []),
       },
       models: {
         getProviderSelections: vi.fn(async () => providerSelections()),
@@ -583,6 +587,49 @@ describe('CopilotPanel', () => {
     expect(
       await screen.findByText('Диспетчер: модель по умолчанию · Исполнитель: модель по умолчанию'),
     ).toBeInTheDocument();
+  });
+
+  it('футер показывает выбранную модель диспетчера через listSettings (без авто-создания строки getSettings)', async () => {
+    installInfinityMock({
+      threads: [thread()],
+      copilotRows: [
+        aiChatSettings({
+          chatKey: 'copilot-dispatcher',
+          providerId: 'provider-1',
+          chatModelId: 'model-1',
+        }),
+      ],
+    });
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValue(
+      providerSelections({
+        selectedModels: [
+          {
+            id: 'model-1',
+            providerId: 'provider-1',
+            providerModelId: 'model-1-remote',
+            name: 'Model One',
+            displayName: 'Локальная модель раз',
+            modelType: 'chat',
+            supportsStreaming: true,
+            supportsVision: false,
+            supportsEmbeddings: false,
+            contextWindow: 8192,
+            tokenizerProfile: { kind: 'estimated' },
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+        ],
+      }),
+    );
+
+    render(<CopilotPanel onClose={vi.fn()} projectId="project-1" />);
+
+    expect(
+      await screen.findByText('Диспетчер: Локальная модель раз · Исполнитель: модель по умолчанию'),
+    ).toBeInTheDocument();
+    expect(window.infinity.projectAiChats.listSettings).toHaveBeenCalledWith({
+      projectId: 'project-1',
+    });
   });
 });
 

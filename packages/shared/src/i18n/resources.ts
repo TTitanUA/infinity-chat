@@ -666,6 +666,14 @@ export const resources = {
           chat: 'Chat-модель проекта',
           embedding: 'Embedding-модель проекта',
           reranker: 'Reranker-модель проекта',
+          copilotSectionTitle: 'Модели соавтора',
+          copilotSectionHelp:
+            'Соавтор помогает автору вне сцены. По умолчанию использует модель проекта — можно назначить отдельные модели диспетчеру (выбор действия) и исполнителю (выполнение операции).',
+          copilotDispatcher: 'Диспетчер',
+          copilotExecutor: 'Исполнитель',
+          copilotProvider: 'Провайдер',
+          copilotModel: 'Модель',
+          copilotInherit: 'Модель проекта (по умолчанию)',
         },
       },
       sessionSettings: {

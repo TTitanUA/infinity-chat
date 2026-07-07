@@ -483,6 +483,8 @@ async function renderProjectRoute({
   projectAiChatSettingsValue = projectAiChatSettings(),
   projectAiChatsGetSettings: projectAiChatsGetSettingsOverride,
   projectAiChatsUpdateSettings: projectAiChatsUpdateSettingsOverride,
+  projectAiChatsListSettings: projectAiChatsListSettingsOverride,
+  projectAiChatsDeleteSettings: projectAiChatsDeleteSettingsOverride,
   providerModelsValue = [providerModel()],
   providersValue = [provider()],
   sessionsValue = [
@@ -652,6 +654,12 @@ async function renderProjectRoute({
   readonly projectAiChatsUpdateSettings?: (
     input: IpcRequest<'projectAiChats:updateSettings'>,
   ) => Promise<IpcResponse<'projectAiChats:updateSettings'>>;
+  readonly projectAiChatsListSettings?: (
+    input: IpcRequest<'projectAiChats:listSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:listSettings'>>;
+  readonly projectAiChatsDeleteSettings?: (
+    input: IpcRequest<'projectAiChats:deleteSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:deleteSettings'>>;
   readonly providerModelsValue?: readonly ProviderModel[];
   readonly providersValue?: readonly Provider[];
   readonly sessionsValue?: readonly Session[];
@@ -857,6 +865,10 @@ async function renderProjectRoute({
 
         return currentProjectAiChatSettings;
       }),
+  );
+  const projectAiChatsListSettings = vi.fn(projectAiChatsListSettingsOverride ?? (async () => []));
+  const projectAiChatsDeleteSettings = vi.fn(
+    projectAiChatsDeleteSettingsOverride ?? (async () => ({ deleted: true })),
   );
   const chatRuntimeSendMessage = vi.fn(
     chatRuntimeSendMessageOverride ??
@@ -1213,6 +1225,8 @@ async function renderProjectRoute({
       projectAiChats: {
         getSettings: projectAiChatsGetSettings,
         updateSettings: projectAiChatsUpdateSettings,
+        listSettings: projectAiChatsListSettings,
+        deleteSettings: projectAiChatsDeleteSettings,
       },
       projects: {
         delete: projectsDelete,
@@ -1361,6 +1375,8 @@ async function renderProjectRoute({
     projectsSelectStoryTemplate,
     projectAiChatsGetSettings,
     projectAiChatsUpdateSettings,
+    projectAiChatsListSettings,
+    projectAiChatsDeleteSettings,
     projectsUpdateDetails,
     projectsUpdateStoryCanvasLayout,
     projectsUpdateStoryDraft,
@@ -1426,6 +1442,11 @@ function renderProjectSettingsOverlay({
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
         ),
+      },
+      // Модели соавтора грузятся безусловно (не только на вкладке «Модель»), поэтому даже
+      // тесты общего/архивного флоу нуждаются в этой заглушке — иначе overlay падает в isError.
+      projectAiChats: {
+        listSettings: vi.fn(async () => []),
       },
       models: {
         getProviderSelections: vi.fn(async (input: { readonly providerId: string }) => ({
@@ -1504,6 +1525,84 @@ describe('ProjectScreen', () => {
       'Личный ассистент',
     );
     expect(within(dialog).getByRole('checkbox', { name: 'NSFW' })).not.toBeChecked();
+  });
+
+  it('shows copilot dispatcher/executor model selects on the «Модель» tab, defaulting to inherit', async () => {
+    await renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Модель' }));
+
+    const dispatcherProvider = await screen.findByRole('combobox', {
+      name: 'Диспетчер — Провайдер',
+    });
+    const executorProvider = screen.getByRole('combobox', { name: 'Исполнитель — Провайдер' });
+
+    expect(dispatcherProvider).toHaveValue('');
+    expect(executorProvider).toHaveValue('');
+  });
+
+  it('saves the copilot dispatcher model via projectAiChats.updateSettings on Save', async () => {
+    const { projectAiChatsUpdateSettings } = await renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Модель' }));
+
+    const dispatcherProvider = await screen.findByRole('combobox', {
+      name: 'Диспетчер — Провайдер',
+    });
+
+    fireEvent.change(dispatcherProvider, { target: { value: 'provider-local' } });
+
+    const dispatcherModel = await screen.findByRole('combobox', { name: 'Диспетчер — Модель' });
+
+    await waitFor(() => expect(dispatcherModel).toHaveValue('model-chat'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsUpdateSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'copilot-dispatcher',
+        providerId: 'provider-local',
+        chatModelId: 'model-chat',
+        temperature: 0.7,
+        topP: 1,
+        settings: {},
+      });
+    });
+  });
+
+  it('deletes the copilot dispatcher row via projectAiChats.deleteSettings when switched back to inherit', async () => {
+    const dispatcherRow = projectAiChatSettings({
+      id: 'copilot-dispatcher-row',
+      chatKey: 'copilot-dispatcher',
+      providerId: 'provider-local',
+      chatModelId: 'model-chat',
+    });
+    const { projectAiChatsDeleteSettings } = await renderProjectRoute({
+      projectAiChatsListSettings: async () => [dispatcherRow],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Модель' }));
+
+    const dispatcherProvider = await screen.findByRole('combobox', {
+      name: 'Диспетчер — Провайдер',
+    });
+
+    await waitFor(() => expect(dispatcherProvider).toHaveValue('provider-local'));
+
+    fireEvent.change(dispatcherProvider, { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsDeleteSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'copilot-dispatcher',
+      });
+    });
   });
 
   it('renames a project and updates the NSFW flag from the general tab', async () => {

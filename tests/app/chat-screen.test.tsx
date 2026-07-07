@@ -445,6 +445,11 @@ function installInfinityMock(options: {
           ],
         })),
       },
+      // ProjectSettingsOverlay безусловно грузит модели соавтора (copilotRowsQuery) — заглушка
+      // нужна, даже если этот экран не открывает вкладку «Модель» соавтора.
+      projectAiChats: {
+        listSettings: vi.fn(async () => []),
+      },
       projects: {
         delete: vi.fn(async (input: IpcRequest<'projects:delete'>) => ({ id: input.id })),
         get: vi.fn(async () => options.project ?? project()),

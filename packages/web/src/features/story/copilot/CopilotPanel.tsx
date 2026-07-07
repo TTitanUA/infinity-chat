@@ -1053,9 +1053,13 @@ async function resolveCopilotChatModelLabel(
   chatKey: 'copilot-dispatcher' | 'copilot-executor',
 ): Promise<string> {
   try {
-    const settings = await window.infinity.projectAiChats.getSettings({ projectId, chatKey });
+    // listSettings — НЕ мутирующее чтение (в отличие от getSettings, чей сервисный слой
+    // auto-создаёт персистентную строку, засеянную моделью проекта, и тем самым пиннит стадию
+    // соавтора мимо воли автора). Футер должен только читать, не создавать привязку.
+    const rows = await window.infinity.projectAiChats.listSettings({ projectId });
+    const settings = rows.find((row) => row.chatKey === chatKey) ?? null;
 
-    if (settings.providerId === null || settings.chatModelId === null) {
+    if (settings === null || settings.providerId === null || settings.chatModelId === null) {
       return 'модель по умолчанию';
     }
 
