@@ -79,8 +79,10 @@ export async function runBeliefsExtractOperation(
 
   // Скоуп на ОТКРЫТУЮ карточку (#5): авто-таргет ставит ctx.targetEntityId → извлекаем перспективы, где
   // участвует ИМЕННО эта сущность (как holder — «как он видит», или как target — «как его видят»).
+  // Резолвим по ПОЛНОМУ пулу персонажей (characterPool), а не по capped roster — иначе фокусная
+  // сущность, вытесненная из промпт-ростера, «не находится».
   const focusEntity =
-    ctx.targetEntityId === undefined ? null : resolveCopilotEntityRef(roster, ctx.targetEntityId);
+    ctx.targetEntityId === undefined ? null : resolveCopilotEntityRef(characterPool, ctx.targetEntityId);
 
   // Свип по всему черновику вместо обрезки на 24k. Единственная стадия — fail-loud (провал куска
   // после ретраев роняет операцию, как и на одном вызове раньше): ложное «убеждений не нашлось» на
@@ -117,7 +119,9 @@ export async function runBeliefsExtractOperation(
     throw beliefsStageError;
   }
 
-  const payloadsAll = resolveBeliefPayloads(beliefDrafts, roster);
+  // Резолв/дедуп holder/target — тоже по ПОЛНОМУ пулу персонажей, не по capped roster (иначе
+  // существующий персонаж вне capped-топа не резолвится как holder/target и убеждение теряется).
+  const payloadsAll = resolveBeliefPayloads(beliefDrafts, characterPool);
 
   // Скоуп на карточку (#5): оставляем перспективы, где участвует открытая сущность (любой стороной).
   const payloads =

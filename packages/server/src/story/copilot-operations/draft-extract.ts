@@ -175,11 +175,18 @@ export async function runDraftExtractOperation(
     throw entitiesStageError;
   }
 
-  const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory, {
-    maxEntities: COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
-    allowedKinds,
-    fallbackKind,
-  });
+  // Дедуп НОВЫХ извлечённых сущностей против СУЩЕСТВУЮЩИХ — по ПОЛНОМУ пулу (fullEntityDirectory), а
+  // не capped entityDirectory: иначе существующая, но вытесненная из капа сущность (низкая importance)
+  // не матчится и создаётся дубль.
+  const dedupedDrafts = dedupeEntityDrafts(
+    entityDrafts,
+    ctx.snapshot.fullEntityDirectory ?? ctx.snapshot.entityDirectory,
+    {
+      maxEntities: COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
+      allowedKinds,
+      fallbackKind,
+    },
+  );
 
   if (dedupedDrafts.length === 0) {
     throw new CopilotOperationError('Новых сущностей в черновике не нашлось.');
@@ -301,11 +308,18 @@ export async function runDraftPreviewOperation(
     throw stageError;
   }
 
-  const dedupedDrafts = dedupeEntityDrafts(entityDrafts, ctx.snapshot.entityDirectory, {
-    maxEntities: COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
-    allowedKinds,
-    fallbackKind,
-  });
+  // Дедуп НОВЫХ извлечённых сущностей против СУЩЕСТВУЮЩИХ — по ПОЛНОМУ пулу (fullEntityDirectory), а
+  // не capped entityDirectory: иначе существующая, но вытесненная из капа сущность (низкая importance)
+  // не матчится и создаётся дубль.
+  const dedupedDrafts = dedupeEntityDrafts(
+    entityDrafts,
+    ctx.snapshot.fullEntityDirectory ?? ctx.snapshot.entityDirectory,
+    {
+      maxEntities: COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL,
+      allowedKinds,
+      fallbackKind,
+    },
+  );
 
   if (dedupedDrafts.length === 0) {
     return {

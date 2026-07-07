@@ -453,6 +453,24 @@ export function resolveCopilotEntityRef(
   return byName ?? null;
 }
 
+// Директория для РЕЗОЛВА (не для промпта): полный несжатый список сущностей, чтобы target/focus/имена
+// резолвились и на большом проекте, где низко-importance виды вытеснены из capped entityDirectory.
+// Промпт по-прежнему показывает capped entityDirectory (размер); резолв — по этому полному пулу.
+export function copilotResolutionDirectory(
+  snapshot: Pick<CopilotProjectSnapshot, 'entityDirectory' | 'fullEntityDirectory'>,
+): readonly CopilotDirectoryEntry[] {
+  return snapshot.fullEntityDirectory ?? snapshot.entityDirectory;
+}
+
+// Резолв открытой/целевой сущности (ctx.targetEntityId) по ПОЛНОМУ пулу — для операций, где target
+// это просто «какую сущность трогаем» (любой вид).
+export function resolveCopilotTargetEntity(
+  snapshot: Pick<CopilotProjectSnapshot, 'entityDirectory' | 'fullEntityDirectory'>,
+  ref: string,
+): CopilotDirectoryEntry | null {
+  return resolveCopilotEntityRef(copilotResolutionDirectory(snapshot), ref);
+}
+
 // --- ниже — копии узких срезов story-readiness-service.ts (не инжектим весь сервис в снапшот) ---
 
 function readDraftMarkdown(settingsJson: JsonValue): string {

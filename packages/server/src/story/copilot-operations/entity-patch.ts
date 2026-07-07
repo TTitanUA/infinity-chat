@@ -9,7 +9,7 @@ import {
   formatStoryProfileFieldPromptBlock,
   type StoryProfilePromptJsonValue,
 } from '@shared/story-profile-field-prompts';
-import { resolveCopilotEntityRef } from '../copilot-project-snapshot';
+import { resolveCopilotTargetEntity } from '../copilot-project-snapshot';
 import {
   completeCopilotStageJson,
   CopilotOperationError,
@@ -56,7 +56,9 @@ export async function runEntityPatchOperation(
   }
 
   // targetEntityId может прийти как id, refSlug или имя (локалка сама id почти никогда не знает).
-  const resolved = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, targetRef);
+  // Резолвим по ПОЛНОМУ пулу (fullEntityDirectory ?? entityDirectory) — иначе на большом проекте
+  // низко-importance сущность, вытесненная из capped entityDirectory, «не находится».
+  const resolved = resolveCopilotTargetEntity(ctx.snapshot, targetRef);
 
   if (resolved === null) {
     throw new CopilotOperationError(`Не удалось найти сущность «${targetRef}» в проекте.`);

@@ -1,7 +1,7 @@
 import { decodeJson } from '@main/db/json';
 import type { StoryEntityRow } from '@main/db/schema';
 import { copilotEntityPatchPayloadSchema } from '@shared/story-copilot';
-import { resolveCopilotEntityRef } from '../copilot-project-snapshot';
+import { resolveCopilotTargetEntity } from '../copilot-project-snapshot';
 import { chunkDraftMarkdown } from './draft-chunking';
 import {
   COPILOT_DRAFT_EXTRACT_CHUNK_CHARS,
@@ -116,7 +116,9 @@ async function resolveTargetEntity(ctx: CopilotOperationContext): Promise<StoryE
     throw new CopilotOperationError('Не указана сущность — открой карточку и повтори.');
   }
 
-  const resolved = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, targetRef);
+  // Резолвим по ПОЛНОМУ пулу — иначе на большом проекте вытесненная из capped entityDirectory
+  // сущность «не находится», хотя карточка открыта.
+  const resolved = resolveCopilotTargetEntity(ctx.snapshot, targetRef);
 
   if (resolved === null) {
     throw new CopilotOperationError(`Не удалось найти сущность «${targetRef}» в проекте.`);

@@ -90,14 +90,20 @@ export async function runRelationsExtractOperation(
   const nonThemeDirectory = ctx.snapshot.entityDirectory.filter(
     (entry) => !isStoryThemeEntityKindId(entry.kindId),
   );
+  // Полнопулный аналог nonThemeDirectory — ТОЛЬКО для резолва фокуса: capped nonThemeDirectory может
+  // не содержать открытую сущность, если её вытеснил importance-кап (низко-importance локация и т.п.).
+  const resolutionNonTheme = (ctx.snapshot.fullEntityDirectory ?? ctx.snapshot.entityDirectory).filter(
+    (entry) => !isStoryThemeEntityKindId(entry.kindId),
+  );
 
   // Скоуп на ОТКРЫТУЮ карточку (#3): на surface entity авто-таргет ставит ctx.targetEntityId → извлекаем
   // связи, где участвует ИМЕННО эта сущность (любой из сторон). Без открытой карточки (surface world/
-  // draft) — общий режим. Резолвим против не-тематического пула (сама сущность не должна быть темой).
+  // draft) — общий режим. Резолвим против ПОЛНОГО не-тематического пула (сама сущность не должна быть
+  // темой) — иначе фокус, вытесненный из capped-директории, не резолвится.
   const focusEntity =
     ctx.targetEntityId === undefined
       ? null
-      : resolveCopilotEntityRef(nonThemeDirectory, ctx.targetEntityId);
+      : resolveCopilotEntityRef(resolutionNonTheme, ctx.targetEntityId);
 
   // Фильтр по ЯВНО запрошенному виду (C1): «построй связи для персонажей» → только character↔character,
   // иначе в пул лезли связи любых видов (у автора влезала связь локаций, когда он просил персонажей).
@@ -112,12 +118,17 @@ export async function runRelationsExtractOperation(
   // (репорт автора: «у нас 17 локаций»). Пул своего вида режем тем же капом уже среди отфильтрованных.
   // Фолбэк на entityDirectory — для тест-моков без fullEntityDirectory (в проде builder его заполняет).
   const kindPool = ctx.snapshot.fullEntityDirectory ?? ctx.snapshot.entityDirectory;
+  // В режиме фокуса (#3) модель ДОЛЖНА увидеть саму фокус-сущность в eligibleDirectory, иначе не
+  // сможет назвать её стороной связи — если фокус вытеснен из capped nonThemeDirectory (низкая
+  // importance), добавляем его первым явно, не полагаясь на кап.
   const eligibleDirectory =
     restrictedKinds.size > 0 && focusEntity === null
       ? kindPool
           .filter((entry) => restrictedKinds.has(entry.kindId) && !isStoryThemeEntityKindId(entry.kindId))
           .slice(0, COPILOT_DIRECTORY_LIMIT)
-      : nonThemeDirectory;
+      : focusEntity !== null && !nonThemeDirectory.some((entry) => entry.id === focusEntity.id)
+        ? [focusEntity, ...nonThemeDirectory]
+        : nonThemeDirectory;
 
   if (eligibleDirectory.length < 2) {
     throw new CopilotOperationError(

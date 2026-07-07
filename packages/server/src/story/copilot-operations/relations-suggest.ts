@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { decodeJson } from '@main/db/json';
 import { copilotRelationCreatePayloadSchema, type CopilotRelationCreatePayload } from '@shared/story-copilot';
-import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import {
+  COPILOT_DIRECTORY_LIMIT,
+  copilotResolutionDirectory,
+  resolveCopilotEntityRef,
+  type CopilotDirectoryEntry,
+} from '../copilot-project-snapshot';
 import { isStoryThemeEntityKindId } from '../story-runtime-context';
 import { indexExistingRelationTriples, resolveAndDedupeRelations } from './relations-extract';
 import {
@@ -43,22 +48,25 @@ const copilotRelationsSuggestDraftSchema = z
 export async function runRelationsSuggestOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
-  const nonThemeDirectory = ctx.snapshot.entityDirectory.filter(
+  // resolutionDirectory — ПОЛНЫЙ пул (для фокуса/«других»/дедупа); promptDirectory — capped срез
+  // только для промпта, чтобы не раздувать его на большом проекте.
+  const resolutionDirectory = copilotResolutionDirectory(ctx.snapshot).filter(
     (entry) => !isStoryThemeEntityKindId(entry.kindId),
   );
+  const promptDirectory = resolutionDirectory.slice(0, COPILOT_DIRECTORY_LIMIT);
 
   const targetRef = ctx.targetEntityId;
   if (targetRef === undefined) {
     throw new CopilotOperationError('Не указана сущность — открой карточку и повтори.');
   }
 
-  const focusEntity = resolveCopilotEntityRef(nonThemeDirectory, targetRef);
+  const focusEntity = resolveCopilotEntityRef(resolutionDirectory, targetRef);
   if (focusEntity === null) {
     throw new CopilotOperationError(`Не удалось найти сущность «${targetRef}» в проекте.`);
   }
 
   // Нужен хотя бы один КОНТРАГЕНТ помимо самой сущности — иначе связывать не с кем.
-  if (nonThemeDirectory.filter((entry) => entry.id !== focusEntity.id).length === 0) {
+  if (resolutionDirectory.filter((entry) => entry.id !== focusEntity.id).length === 0) {
     throw new CopilotOperationError(
       'В кодексе нет других сущностей, с которыми можно связать эту — сначала добавь их.',
     );
@@ -77,7 +85,7 @@ export async function runRelationsSuggestOperation(
         role: 'user' as const,
         content: [
           'Сущности кодекса (по имени):',
-          formatDirectoryForPrompt(nonThemeDirectory),
+          formatDirectoryForPrompt(promptDirectory),
           '',
           `Карточка «${focusEntity.label}»:`,
           focusCard,
@@ -100,7 +108,7 @@ export async function runRelationsSuggestOperation(
 
   // Переиспускаем резолв/дедуп relations.extract (имена→id, самосвязи/темы/дубли отброшены), затем —
   // как в #3 — оставляем ТОЛЬКО связи с участием открытой сущности.
-  const resolved = resolveAndDedupeRelations(draft.relations, nonThemeDirectory, existingTriples).filter(
+  const resolved = resolveAndDedupeRelations(draft.relations, resolutionDirectory, existingTriples).filter(
     (relation) => relation.source.id === focusEntity.id || relation.target.id === focusEntity.id,
   );
 

@@ -424,6 +424,49 @@ describe('runRelationsExtractOperation', () => {
     expect(multi.relations[0]).toMatchObject({ sourceEntityId: 'entity-anna', targetEntityId: 'entity-boris' });
   });
 
+  // #3 + crowd-out: фокус (targetEntityId) вытеснен из capped entityDirectory (низкая importance),
+  // но остаётся в fullEntityDirectory — резолв фокуса идёт по ПОЛНОМУ пулу, и сама фокус-сущность
+  // прицепляется в eligibleDirectory первой, иначе модель не смогла бы назвать её стороной связи.
+  it('scopes to the open card when the focus entity is crowded out of the capped entityDirectory', async () => {
+    const fillerCharacters = Array.from({ length: 39 }, (_, index) => ({
+      id: `filler-${index}`,
+      refSlug: `filler-${index}`,
+      label: `Наполнитель ${index}`,
+      name: `Наполнитель ${index}`,
+      kindId: 'character' as const,
+      importance: 10,
+      summary: '',
+    }));
+    const boris = { id: 'entity-boris', refSlug: 'boris', label: 'Борис', name: 'Борис', kindId: 'character' as const, importance: 5, summary: '' };
+    // Анна — фокус (targetEntityId), но importance 0 → вытеснена из capped entityDirectory (39 filler + Борис = 40).
+    const anna = { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character' as const, importance: 0, summary: '' };
+    const cappedDirectory = [boris, ...fillerCharacters];
+
+    const adapter = adapterReturning(
+      JSON.stringify({
+        relations: [{ sourceName: 'Анна', targetName: 'Борис', relationType: 'подруга' }],
+      }),
+      '{"summary":"Давние подруги."}',
+    );
+
+    const result = await runRelationsExtractOperation(
+      createContext({
+        adapter,
+        targetEntityId: 'entity-anna',
+        instruction: 'Заполни связи из черновика.',
+        snapshot: snapshot({
+          entityDirectory: cappedDirectory,
+          entityDirectoryTruncated: true,
+          fullEntityDirectory: [...cappedDirectory, anna],
+        }),
+      }),
+    );
+
+    const multi = asMulti(result);
+    expect(multi.relations).toHaveLength(1);
+    expect(multi.relations[0]).toMatchObject({ sourceEntityId: 'entity-anna', targetEntityId: 'entity-boris' });
+  });
+
   it('repairs semicolon-separated JSON pairs from the first attempt (no retry burned)', async () => {
     const adapter = adapterReturning(
       '{"relations":[{"sourceName":"Анна","targetName":"Борис";"relationType":"подруга"}]}',

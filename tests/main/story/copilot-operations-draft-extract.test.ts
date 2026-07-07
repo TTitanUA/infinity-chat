@@ -306,6 +306,49 @@ describe('runDraftExtractOperation', () => {
     expect(result.extraProposals).toBeUndefined();
   });
 
+  // Кроудаут: Анна вытеснена из capped entityDirectory (importance-кап на большом проекте), но
+  // остаётся в fullEntityDirectory — дедуп НОВЫХ извлечённых сущностей против СУЩЕСТВУЮЩИХ обязан
+  // матчить и её, иначе на большом проекте вместо дедупа создаётся дубль-сущность.
+  it('dedupes an extracted entity that is crowded out of the capped entityDirectory but present in fullEntityDirectory', async () => {
+    const filler = {
+      id: 'filler',
+      refSlug: 'filler',
+      label: 'Наполнитель',
+      name: 'Наполнитель',
+      kindId: 'character',
+      importance: 99,
+      summary: '',
+    };
+    const adapter = adapterReturning(
+      JSON.stringify({
+        entities: [
+          // "Анна" уже есть в кодексе (fullEntityDirectory), но не в capped entityDirectory — должна
+          // быть отброшена дедупом, а не создана заново.
+          { kindId: 'character', name: 'Анна' },
+          { kindId: 'character', name: 'Макс' },
+        ],
+      }),
+      JSON.stringify({ attributes: {} }), // заполнение «Макс» (единственная выжившая сущность)
+    );
+
+    const result = await runDraftExtractOperation(
+      createContext({
+        adapter,
+        snapshot: snapshot({
+          entityDirectory: [filler],
+          fullEntityDirectory: [
+            filler,
+            { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 0, summary: '' },
+          ],
+        }),
+      }),
+    );
+    const { names } = asMulti(result);
+
+    expect(names).toEqual(['Макс']);
+    expect(result.extraProposals).toBeUndefined();
+  });
+
   it('throws CopilotOperationError when every candidate entity is deduped away', async () => {
     const adapter = adapterReturning(JSON.stringify({ entities: [{ kindId: 'character', name: 'Анна' }] }));
 

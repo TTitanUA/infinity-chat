@@ -163,4 +163,26 @@ describe('runAuditFillOperation', () => {
       runAuditFillOperation(createContext({ adapter, targetEntityId: 'кто-то ещё' })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
   });
+
+  it('resolves targetEntityId from fullEntityDirectory when the entity is crowded out of the capped entityDirectory', async () => {
+    const adapter = adapterReturning(JSON.stringify({ attributes: { role: 'соседка' } }));
+
+    // entityDirectory (промпт) содержит только «наполнителя» — сама Анна вытеснена importance-капом
+    // на большом проекте, но остаётся в fullEntityDirectory.
+    const crowdedSnapshot = snapshot({
+      entityDirectory: [
+        { id: 'filler', refSlug: 'filler', label: 'Наполнитель', name: 'Наполнитель', kindId: 'character', importance: 99, summary: '' },
+      ],
+      fullEntityDirectory: [
+        { id: 'filler', refSlug: 'filler', label: 'Наполнитель', name: 'Наполнитель', kindId: 'character', importance: 99, summary: '' },
+        { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 0, summary: '' },
+      ],
+    });
+
+    const result = await runAuditFillOperation(
+      createContext({ adapter, targetEntityId: 'anna', snapshot: crowdedSnapshot }),
+    );
+
+    expect(result.payload).toMatchObject({ entityId: 'entity-anna' });
+  });
 });

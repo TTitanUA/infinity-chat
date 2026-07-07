@@ -80,17 +80,37 @@ function createContext(input: {
   readonly draftMarkdown?: string;
   readonly instruction?: string;
   readonly targetEntityId?: string | null;
+  // Кроудаут-режим (crowd-out): целевая сущность отсутствует в capped entityDirectory (её вытеснил
+  // importance-кап на большом проекте) и есть только в fullEntityDirectory.
+  readonly crowdOutTarget?: boolean;
 }): CopilotOperationContext {
   const entity = input.entity ?? entityRow();
   const repositories = {
     storyProfileFields: { listFields: vi.fn(async () => FIELDS) },
     storyCodex: { listEntities: vi.fn(async () => [entity]) },
   } as unknown as Repositories;
+  const targetEntry = {
+    id: entity.id,
+    refSlug: entity.ref_slug,
+    label: entity.label,
+    name: 'Грамм',
+    kindId: 'character',
+    importance: 3,
+    summary: '',
+  };
+  const fillerEntry = {
+    id: 'filler',
+    refSlug: 'filler',
+    label: 'Наполнитель',
+    name: 'Наполнитель',
+    kindId: 'character',
+    importance: 99,
+    summary: '',
+  };
   const snapshot: CopilotProjectSnapshot = {
     storySettingsBlock: '',
-    entityDirectory: [
-      { id: entity.id, refSlug: entity.ref_slug, label: entity.label, name: 'Грамм', kindId: 'character', importance: 3, summary: '' },
-    ],
+    entityDirectory: input.crowdOutTarget === true ? [fillerEntry] : [targetEntry],
+    ...(input.crowdOutTarget === true ? { fullEntityDirectory: [fillerEntry, targetEntry] } : {}),
     entityDirectoryTruncated: false,
     checklist: [],
     threadDigest: [],
@@ -135,6 +155,17 @@ describe('runEntityFieldsPreviewOperation (#1)', () => {
       runEntityFieldsPreviewOperation(createContext({ adapter: adapterReturning(), targetEntityId: null })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
   });
+
+  it('resolves the target from fullEntityDirectory when it is crowded out of the capped entityDirectory', async () => {
+    const entity = entityRow({ attributes_json: { name: 'Грамм', role: 'бог гномов' } });
+    const result = await runEntityFieldsPreviewOperation(
+      createContext({ adapter: adapterReturning(), entity, crowdOutTarget: true }),
+    );
+
+    expect(result).not.toHaveProperty('payload');
+    const reply = (result as { reply: string }).reply;
+    expect(reply).toContain('Роль');
+  });
 });
 
 describe('runEntityFillFromDraftOperation (#2)', () => {
@@ -169,5 +200,20 @@ describe('runEntityFillFromDraftOperation (#2)', () => {
     await expect(
       runEntityFillFromDraftOperation(createContext({ adapter: adapterReturning(), draftMarkdown: '' })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+
+  it('resolves the target from fullEntityDirectory when it is crowded out of the capped entityDirectory', async () => {
+    const entity = entityRow({ attributes_json: { name: 'Грамм', role: 'бог гномов' } });
+    const adapter = adapterReturning(
+      JSON.stringify({ attributes: { role: 'НЕ ТРОГАЙ', personality: 'суровый; замкнутый', fears: 'забвение' } }),
+    );
+
+    const result = await runEntityFillFromDraftOperation(
+      createContext({ adapter, entity, crowdOutTarget: true }),
+    );
+
+    expect(result.kind).toBe('entity.patch');
+    const payload = result.payload as { entityId: string };
+    expect(payload.entityId).toBe('entity-gramm');
   });
 });

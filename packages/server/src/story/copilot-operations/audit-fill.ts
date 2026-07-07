@@ -1,5 +1,5 @@
 import type { StoryReadinessChecklistItem } from '@main/story/story-readiness-checklist';
-import { resolveCopilotEntityRef } from '../copilot-project-snapshot';
+import { resolveCopilotTargetEntity } from '../copilot-project-snapshot';
 import {
   describeCopilotEntityPatchKeys,
   generateCopilotEntityPatchDraft,
@@ -63,7 +63,9 @@ function filterByTargetEntity(
     return candidates;
   }
 
-  const resolved = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, ctx.targetEntityId);
+  // Резолвим по ПОЛНОМУ пулу — иначе на большом проекте вытесненная из capped entityDirectory
+  // сущность не фильтрует пункты чек-листа (ложное «нет пропусков»).
+  const resolved = resolveCopilotTargetEntity(ctx.snapshot, ctx.targetEntityId);
 
   if (resolved === null) {
     return [];

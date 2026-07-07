@@ -40,6 +40,8 @@ function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly targetEntityId?: string | null;
   readonly directory?: CopilotProjectSnapshot['entityDirectory'];
+  // Кроудаут-режим: entityDirectory (промпт) — capped, fullEntityDirectory — полный пул для резолва.
+  readonly fullEntityDirectory?: CopilotProjectSnapshot['entityDirectory'];
   readonly existingRelations?: readonly StoryRelationRow[];
 }): CopilotOperationContext {
   const directory =
@@ -48,9 +50,10 @@ function createContext(input: {
       { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
       { id: 'entity-boris', refSlug: 'boris', label: 'Борис', name: 'Борис', kindId: 'character', importance: 4, summary: '' },
     ] as CopilotProjectSnapshot['entityDirectory']);
+  const allEntities = input.fullEntityDirectory ?? directory;
   const repositories = {
     storyCodex: {
-      listEntities: vi.fn(async () => directory.map((entry) => entityRow(entry.id, entry.label))),
+      listEntities: vi.fn(async () => allEntities.map((entry) => entityRow(entry.id, entry.label))),
       listRelations: vi.fn(async () => input.existingRelations ?? []),
     },
   } as unknown as Repositories;
@@ -62,6 +65,7 @@ function createContext(input: {
     snapshot: {
       storySettingsBlock: '',
       entityDirectory: directory,
+      ...(input.fullEntityDirectory === undefined ? {} : { fullEntityDirectory: input.fullEntityDirectory }),
       entityDirectoryTruncated: false,
       checklist: [],
       threadDigest: [],
@@ -135,5 +139,35 @@ describe('runRelationsSuggestOperation (#4)', () => {
     await expect(
       runRelationsSuggestOperation(createContext({ adapter: adapterReturning(), targetEntityId: null })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+
+  it('resolves the focus entity from fullEntityDirectory when crowded out of the capped entityDirectory', async () => {
+    // entityDirectory (промпт) — 40 наполнителей БЕЗ Анны; Анна и Борис — только в fullEntityDirectory
+    // (фокус вытеснен importance-капом на большом проекте).
+    const fillers = Array.from({ length: 40 }, (_, index) => ({
+      id: `filler-${index}`,
+      refSlug: `filler-${index}`,
+      label: `Наполнитель ${index}`,
+      name: `Наполнитель ${index}`,
+      kindId: 'character',
+      importance: 10,
+      summary: '',
+    })) as CopilotProjectSnapshot['entityDirectory'];
+    const anna = { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 0, summary: '' };
+    const boris = { id: 'entity-boris', refSlug: 'boris', label: 'Борис', name: 'Борис', kindId: 'character', importance: 0, summary: '' };
+    const fullEntityDirectory = [...fillers, anna, boris] as CopilotProjectSnapshot['entityDirectory'];
+
+    const adapter = adapterReturning(
+      JSON.stringify({
+        relations: [{ sourceName: 'Анна', targetName: 'Борис', relationType: 'союзник', summary: 'Давние союзники.' }],
+      }),
+    );
+
+    const result = await runRelationsSuggestOperation(
+      createContext({ adapter, directory: fillers, fullEntityDirectory, targetEntityId: 'entity-anna' }),
+    );
+
+    expect(result.kind).toBe('relation.create');
+    expect(result.payload).toMatchObject({ sourceEntityId: 'entity-anna', targetEntityId: 'entity-boris' });
   });
 });

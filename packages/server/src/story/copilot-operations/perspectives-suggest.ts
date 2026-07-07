@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { decodeJson } from '@main/db/json';
 import type { CopilotBeliefAuthorPayload } from '@shared/story-copilot';
-import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import {
+  COPILOT_DIRECTORY_LIMIT,
+  copilotResolutionDirectory,
+  resolveCopilotEntityRef,
+  type CopilotDirectoryEntry,
+} from '../copilot-project-snapshot';
 import { resolveBeliefPayloads } from './beliefs-extract';
 import {
   completeCopilotStageJson,
@@ -43,21 +48,26 @@ const copilotPerspectivesSuggestDraftSchema = z
 export async function runPerspectivesSuggestOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
-  const roster = ctx.snapshot.entityDirectory.filter((entry) => entry.kindId === 'character');
+  // resolutionRoster — ПОЛНЫЙ пул персонажей (для фокуса/«других»/дедупа); promptRoster — capped
+  // срез только для промпта, чтобы не раздувать его на большом проекте.
+  const resolutionRoster = copilotResolutionDirectory(ctx.snapshot).filter(
+    (entry) => entry.kindId === 'character',
+  );
+  const promptRoster = resolutionRoster.slice(0, COPILOT_DIRECTORY_LIMIT);
 
   const targetRef = ctx.targetEntityId;
   if (targetRef === undefined) {
     throw new CopilotOperationError('Не указана сущность — открой карточку и повтори.');
   }
 
-  const focusEntity = resolveCopilotEntityRef(roster, targetRef);
+  const focusEntity = resolveCopilotEntityRef(resolutionRoster, targetRef);
   if (focusEntity === null) {
     throw new CopilotOperationError(
       `Перспективы выводятся только для персонажей — «${targetRef}» не подходит.`,
     );
   }
 
-  if (roster.filter((entry) => entry.id !== focusEntity.id).length === 0) {
+  if (resolutionRoster.filter((entry) => entry.id !== focusEntity.id).length === 0) {
     throw new CopilotOperationError(
       'В кодексе нет других персонажей, к которым можно вывести перспективы этой сущности.',
     );
@@ -76,7 +86,7 @@ export async function runPerspectivesSuggestOperation(
         role: 'user' as const,
         content: [
           'Персонажи проекта (holder и target строго отсюда, по имени):',
-          formatRosterForPrompt(roster),
+          formatRosterForPrompt(promptRoster),
           '',
           `Карточка «${focusEntity.label}»:`,
           focusCard,
@@ -96,7 +106,7 @@ export async function runPerspectivesSuggestOperation(
 
   // Резолв/дедуп общий с beliefs.extract; затем оставляем ТОЛЬКО перспективы с участием открытой
   // сущности (как holder или target).
-  const payloads = resolveBeliefPayloads(draft.beliefs, roster).filter(
+  const payloads = resolveBeliefPayloads(draft.beliefs, resolutionRoster).filter(
     (payload) => payload.holderEntityId === focusEntity.id || payload.targetEntityId === focusEntity.id,
   );
 

@@ -40,6 +40,8 @@ function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly targetEntityId?: string | null;
   readonly directory?: CopilotProjectSnapshot['entityDirectory'];
+  // Кроудаут-режим: entityDirectory (промпт) — capped, fullEntityDirectory — полный пул для резолва.
+  readonly fullEntityDirectory?: CopilotProjectSnapshot['entityDirectory'];
 }): CopilotOperationContext {
   const directory =
     input.directory ??
@@ -47,8 +49,9 @@ function createContext(input: {
       { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
       { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character', importance: 4, summary: '' },
     ] as CopilotProjectSnapshot['entityDirectory']);
+  const allEntities = input.fullEntityDirectory ?? directory;
   const repositories = {
-    storyCodex: { listEntities: vi.fn(async () => directory.map((entry) => entityRow(entry.id, entry.label))) },
+    storyCodex: { listEntities: vi.fn(async () => allEntities.map((entry) => entityRow(entry.id, entry.label))) },
   } as unknown as Repositories;
 
   return {
@@ -58,6 +61,7 @@ function createContext(input: {
     snapshot: {
       storySettingsBlock: '',
       entityDirectory: directory,
+      ...(input.fullEntityDirectory === undefined ? {} : { fullEntityDirectory: input.fullEntityDirectory }),
       entityDirectoryTruncated: false,
       checklist: [],
       threadDigest: [],
@@ -131,5 +135,35 @@ describe('runPerspectivesSuggestOperation (#6)', () => {
     await expect(
       runPerspectivesSuggestOperation(createContext({ adapter: adapterReturning(), targetEntityId: null })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+
+  it('resolves the focus character from fullEntityDirectory when crowded out of the capped entityDirectory', async () => {
+    // entityDirectory (промпт) — 40 персонажей-«наполнителей» БЕЗ Анны; сама Анна и Макс — только
+    // в fullEntityDirectory (fokус вытеснен importance-капом на большом проекте).
+    const fillers = Array.from({ length: 40 }, (_, index) => ({
+      id: `filler-${index}`,
+      refSlug: `filler-${index}`,
+      label: `Наполнитель ${index}`,
+      name: `Наполнитель ${index}`,
+      kindId: 'character',
+      importance: 10,
+      summary: '',
+    })) as CopilotProjectSnapshot['entityDirectory'];
+    const anna = { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 0, summary: '' };
+    const max = { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character', importance: 0, summary: '' };
+    const fullEntityDirectory = [...fillers, anna, max] as CopilotProjectSnapshot['entityDirectory'];
+
+    const adapter = adapterReturning(
+      JSON.stringify({
+        beliefs: [{ holder: 'Анна', target: 'Макс', belief: 'Анна считает Макса ненадёжным.', confidence: 0.6 }],
+      }),
+    );
+
+    const result = await runPerspectivesSuggestOperation(
+      createContext({ adapter, directory: fillers, fullEntityDirectory, targetEntityId: 'entity-anna' }),
+    );
+
+    expect(result.kind).toBe('belief.author');
+    expect(result.payload).toMatchObject({ holderEntityId: 'entity-anna', targetEntityId: 'entity-max' });
   });
 });

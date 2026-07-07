@@ -174,6 +174,41 @@ describe('runBeliefsExtractOperation', () => {
     expect(result.payload).toMatchObject({ holderEntityId: 'entity-anna', targetEntityId: 'entity-max' });
   });
 
+  // Тот же класс, что и «counts characters from fullEntityDirectory» выше, но для ФОКУСА (#5):
+  // Анна вытеснена не только из entityDirectory, но и из capped ПЕРСОНАЖНОГО ростера (top-40 из
+  // characterPool) — резолв фокуса обязан идти по ПОЛНОМУ characterPool, а не по roster.
+  it('resolves the focus character from fullEntityDirectory when crowded out of the capped character roster', async () => {
+    const fillerCharacters = Array.from({ length: 40 }, (_, index) => ({
+      id: `filler-${index}`,
+      refSlug: `filler-${index}`,
+      label: `Наполнитель ${index}`,
+      name: `Наполнитель ${index}`,
+      kindId: 'character' as const,
+      importance: 10,
+      summary: '',
+    }));
+    const anna = { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character' as const, importance: 0, summary: '' };
+    const max = { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character' as const, importance: 0, summary: '' };
+    const adapter = adapterReturning(
+      JSON.stringify({ beliefs: [{ holder: 'Анна', target: 'Макс', belief: 'Анна не доверяет Максу.', confidence: 0.7 }] }),
+    );
+
+    const result = await runBeliefsExtractOperation(
+      createContext({
+        adapter,
+        targetEntityId: 'entity-anna',
+        snapshot: snapshot({
+          entityDirectory: fillerCharacters,
+          entityDirectoryTruncated: true,
+          fullEntityDirectory: [...fillerCharacters, anna, max],
+        }),
+      }),
+    );
+
+    expect(result.kind).toBe('belief.author');
+    expect(result.payload).toMatchObject({ holderEntityId: 'entity-anna', targetEntityId: 'entity-max' });
+  });
+
   it('produces a single belief.author proposal (happy path)', async () => {
     const adapter = adapterReturning(
       JSON.stringify({
