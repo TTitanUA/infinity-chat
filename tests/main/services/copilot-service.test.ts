@@ -2270,7 +2270,7 @@ describe('copilot service', () => {
       expect(graph.nodes.some((node) => node.kind === 'copilotDispatcher')).toBe(true);
     });
 
-    it('operation path: dispatcher routes to entity.create — card+relations stages produce a proposal', async () => {
+    it('operation path: dispatcher routes to entity.create — single card stage produces a proposal', async () => {
       const entities = [storyEntityRow({ id: 'character-victor', label: 'Виктор' })];
       const { repositories } = createRepositoriesMock({ entities });
       const { adapter } = adapterReturning(
@@ -2281,7 +2281,6 @@ describe('copilot service', () => {
           instruction: 'Создай антагониста истории.',
         }),
         JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: { role: 'враг' } }),
-        JSON.stringify({ relations: [] }),
       );
       const service = createCopilotServiceForTest({ repositories, adapter });
       const events: unknown[] = [];
@@ -2354,7 +2353,6 @@ describe('copilot service', () => {
           instruction: 'Создай антагониста.',
         }),
         JSON.stringify({ name: 'Марк', summary: 'Антагонист.', attributes: { role: 'враг' } }),
-        JSON.stringify({ relations: [] }),
       );
       const service = createCopilotServiceForTest({ repositories, adapter });
 

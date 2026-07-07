@@ -6,7 +6,7 @@ import {
   type StoryProfilePromptJsonValue,
 } from '@shared/story-profile-field-prompts';
 import { decodeJson } from '@main/db/json';
-import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import type { CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import {
   buildStoryExtractedAttributeVisibility,
   remapStoryExtractedAttributeKeys,
@@ -18,16 +18,15 @@ import {
 } from './types';
 
 /**
- * Операция «создать сущность» (Ф5). Две LLM-стадии, каждая — своя мини-задача (локальная модель
- * тянет короткие фокусированные промпты надёжнее одного большого): сначала карточка (имя + поля
- * вида), затем связи с существующими сущностями (пропускается, если директория проекта пуста).
+ * Операция «создать сущность» (Ф5). ОДНА LLM-стадия — карточка (имя + поля вида). Связи с
+ * существующими сущностями здесь БОЛЬШЕ НЕ извлекаются (решение автора 2026-07-07): извлечение
+ * связей — отдельная операция relations.extract, которую автор запускает вторым шагом (и только к
+ * уже существующим в кодексе сущностям). Создание сущности не должно молча тянуть за собой связи —
+ * это путало «извлеки персонажа» с «извлеки персонажа и все его связи разом».
  */
 
 const COPILOT_ENTITY_CREATE_CARD_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
-const COPILOT_ENTITY_CREATE_RELATIONS_RETRY_HINT =
-  'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
-const COPILOT_ENTITY_CREATE_MAX_RELATIONS = 10;
 
 const copilotEntityCreateCardDraftSchema = z
   .object({
@@ -40,31 +39,12 @@ const copilotEntityCreateCardDraftSchema = z
 
 type CopilotEntityCreateCardDraft = z.output<typeof copilotEntityCreateCardDraftSchema>;
 
-const copilotEntityCreateRelationDraftSchema = z
-  .object({
-    // Локальная модель ссылается на цель ПО ИМЕНИ, не по UUID (id она копировать не умеет — плодит
-    // один и тот же id на все связи). Резолвим имя в реальный id через resolveCopilotEntityRef.
-    targetName: z.string().trim().min(1).max(300),
-    relationType: z.string().trim().max(160).optional(),
-  })
-  .strict();
-
-const copilotEntityCreateRelationsDraftSchema = z
-  .object({
-    relations: z.array(copilotEntityCreateRelationDraftSchema).max(COPILOT_ENTITY_CREATE_MAX_RELATIONS),
-  })
-  .strict();
-
 export async function runEntityCreateOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
   const kindId = ctx.kindId ?? 'character';
 
   const cardDraft = await runEntityCreateCardStage(ctx, kindId);
-  const relations =
-    ctx.snapshot.entityDirectory.length === 0
-      ? []
-      : await runEntityCreateRelationsStage(ctx, cardDraft);
 
   // Всё извлечённое моделью — private (см. extracted-attributes.ts, решение автора 2026-07-05):
   // атрибут видит своя сущность, остальные узнают через фантомов.
@@ -76,13 +56,12 @@ export async function runEntityCreateOperation(
     ...(cardDraft.summary === undefined ? {} : { summary: cardDraft.summary }),
     attributes: cardDraft.attributes,
     ...(Object.keys(attributeVisibility).length === 0 ? {} : { attributeVisibility }),
-    ...(relations.length === 0 ? {} : { relations }),
   });
 
   return {
     kind: 'entity.create',
     payload,
-    summaryText: `Предлагаю создать ${kindId} «${cardDraft.name}»${relations.length > 0 ? `, связи: ${relations.length}` : ''}`,
+    summaryText: `Предлагаю создать ${kindId} «${cardDraft.name}»`,
   };
 }
 
@@ -131,7 +110,7 @@ async function runEntityCreateCardStage(
     },
   ];
 
-  ctx.emitProgress?.('Стадия 1/2: карточка');
+  ctx.emitProgress?.('Собираю карточку');
 
   return completeCopilotStageJson({
     call: ctx.call,
@@ -142,74 +121,6 @@ async function runEntityCreateCardStage(
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     retryHint: COPILOT_ENTITY_CREATE_CARD_RETRY_HINT,
   });
-}
-
-type CopilotEntityCreateRelation = { readonly targetEntityId: string; readonly relationType: string };
-
-async function runEntityCreateRelationsStage(
-  ctx: CopilotOperationContext,
-  cardDraft: CopilotEntityCreateCardDraft,
-): Promise<CopilotEntityCreateRelation[]> {
-  const messages = [
-    {
-      role: 'system' as const,
-      content: [
-        'Ты исполнитель второй стадии операции «создать сущность» интерактивной истории.',
-        'Выбери связи новой сущности с существующими. Верни строго JSON без markdown:',
-        '{"relations":[{"targetName":"ТОЧНОЕ имя из директории","relationType":"..."}]}',
-        '0-10 связей, пустой массив если связей нет.',
-        'targetName — ТОЧНОЕ имя существующей сущности из директории ниже (первый столбец). Не выдумывай, не пиши id/UUID, не ссылайся на несуществующее.',
-        'relationType пиши на русском языке проекта.',
-      ].join('\n'),
-    },
-    {
-      role: 'user' as const,
-      content: [
-        'Новая сущность (черновик):',
-        JSON.stringify(cardDraft, null, 2),
-        '',
-        'Директория проекта:',
-        formatDirectoryForPrompt(ctx.snapshot.entityDirectory),
-        '',
-        '[Инструкция]',
-        ctx.instruction,
-      ].join('\n'),
-    },
-  ];
-
-  ctx.emitProgress?.('Стадия 2/2: связи');
-
-  const draft = await completeCopilotStageJson({
-    call: ctx.call,
-    messages,
-    schema: copilotEntityCreateRelationsDraftSchema,
-    sanitize: sanitizeCopilotEntityCreateRelationsDraft,
-    ...(ctx.captureTrace === undefined ? {} : { captureTrace: ctx.captureTrace }),
-    ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    retryHint: COPILOT_ENTITY_CREATE_RELATIONS_RETRY_HINT,
-  });
-
-  const resolved: { targetEntityId: string; relationType: string }[] = [];
-
-  for (const relation of draft.relations) {
-    const target = resolveCopilotEntityRef(ctx.snapshot.entityDirectory, relation.targetName);
-
-    if (target === null) {
-      // Нерезолвнутая связь выбрасывается молча — не retry: связи необязательны, важнее не сорвать
-      // всю операцию из-за одной неверной ссылки на несуществующую сущность.
-      continue;
-    }
-
-    resolved.push({
-      targetEntityId: target.id,
-      relationType: relation.relationType && relation.relationType.length > 0 ? relation.relationType : 'связан с',
-    });
-  }
-
-  // Самоссылка невозможна структурно: новая сущность ещё не существует на момент этой стадии
-  // (id появится только при applyEntityCreateProposal), поэтому среди резолвнутых директорийных
-  // id её не может быть — отдельный фильтр не нужен.
-  return resolved;
 }
 
 function buildEntityCreateCardSystemPrompt(kindId: string, fieldsBlock: string): string {
@@ -310,23 +221,4 @@ function sanitizeCopilotEntityCreateCardDraft(raw: unknown, allowedKeys: Readonl
     ...(typeof raw.summary === 'string' ? { summary: raw.summary } : {}),
     attributes: bodyAttributes,
   };
-}
-
-function sanitizeCopilotEntityCreateRelationsDraft(raw: unknown): unknown {
-  if (!isRecord(raw) || !Array.isArray(raw.relations)) {
-    return { relations: [] };
-  }
-
-  const relations = raw.relations
-    .filter(isRecord)
-    .filter((relation) => typeof relation.targetName === 'string')
-    .map((relation) => ({
-      targetName: relation.targetName,
-      ...(typeof relation.relationType === 'string' ? { relationType: relation.relationType } : {}),
-    }))
-    // Излишек связей срезаем до капа сами: иначе .max(10) схемы отбраковал бы ВЕСЬ ответ и сжёг
-    // попытку retry из-за одной лишней связи.
-    .slice(0, COPILOT_ENTITY_CREATE_MAX_RELATIONS);
-
-  return { relations };
 }

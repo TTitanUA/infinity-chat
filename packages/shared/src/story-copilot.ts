@@ -88,6 +88,11 @@ export const copilotEntityCreatePayloadSchema = z
     // кладут сюда «всё извлечённое приватно» (см. copilot-operations/extracted-attributes.ts),
     // apply пробрасывает в storyCodex:createEntity ПОВЕРХ default_visibility полей.
     attributeVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
+    // Связи новой сущности с существующими. Соавтор их БОЛЬШЕ НЕ генерирует автоматически (решение
+    // автора 2026-07-07 — извлечение связей вынесено в отдельную операцию relations.extract): поле
+    // остаётся optional только для back-compat с уже сохранёнными в БД предложениями (copilot_
+    // proposals.payload_json) и как канал для ручного применения. apply-путь (applyEntityCreate-
+    // Proposal) по-прежнему их обрабатывает, если поле присутствует.
     relations: z.array(copilotEntityCreateRelationSchema).max(10).optional(),
   })
   .strict();

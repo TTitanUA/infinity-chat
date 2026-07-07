@@ -92,49 +92,44 @@ function createContext(input: {
 }
 
 describe('runEntityCreateOperation', () => {
-  it('runs both stages (card, then relations) and produces a valid payload', async () => {
+  // Связи из entity.create вынесены в отдельную операцию relations.extract (решение автора
+  // 2026-07-07): операция теперь одностадийная (только карточка) и НИКОГДА не тянет связи в payload.
+  it('runs a single card stage and never bundles relations into the payload', async () => {
     const { adapter, completeChat } = adapterReturning(
       JSON.stringify({ name: 'Ольга', summary: 'Новая соседка.', attributes: { role: 'соседка' } }),
-      JSON.stringify({ relations: [{ targetName: 'Анна', relationType: 'соседка' }] }),
     );
 
     const result = await runEntityCreateOperation(createContext({ adapter, kindId: 'character' }));
 
-    expect(completeChat).toHaveBeenCalledTimes(2);
+    expect(completeChat).toHaveBeenCalledTimes(1);
     expect(result.kind).toBe('entity.create');
     expect(result.payload).toMatchObject({
       kindId: 'character',
       name: 'Ольга',
       summary: 'Новая соседка.',
       attributes: { role: 'соседка' },
-      relations: [{ targetEntityId: 'entity-anna', relationType: 'соседка' }],
     });
+    expect(result.payload).not.toHaveProperty('relations');
     expect(result.summaryText).toContain('Ольга');
-    expect(result.summaryText).toContain('связи');
+    expect(result.summaryText).not.toContain('связи');
   });
 
-  it('drops relations with an unresolvable targetName', async () => {
-    const { adapter } = adapterReturning(
-      JSON.stringify({ name: 'Ольга', attributes: {} }),
-      JSON.stringify({
-        relations: [
-          { targetName: 'Анна', relationType: 'соседка' },
-          { targetName: 'кто-то несуществующий', relationType: 'знакомая' },
-        ],
-      }),
+  // Даже при непустой директории проекта вторая (связевая) стадия больше не вызывается — ровно один
+  // вызов модели, никаких связей в payload.
+  it('does not call the model a second time for relations even when the directory is non-empty', async () => {
+    const { adapter, completeChat } = adapterReturning(
+      JSON.stringify({ name: 'Ольга', attributes: { role: 'соседка' } }),
     );
 
-    const result = await runEntityCreateOperation(createContext({ adapter }));
+    const result = await runEntityCreateOperation(createContext({ adapter, kindId: 'character' }));
 
-    expect((result.payload as { relations?: unknown[] }).relations).toEqual([
-      { targetEntityId: 'entity-anna', relationType: 'соседка' },
-    ]);
+    expect(completeChat).toHaveBeenCalledTimes(1);
+    expect(result.payload).not.toHaveProperty('relations');
   });
 
   it('removes attributes.name from the sanitized card draft (name stays top-level)', async () => {
     const { adapter } = adapterReturning(
       JSON.stringify({ name: 'Ольга', attributes: { name: 'дубликат-имени', role: 'соседка' } }),
-      JSON.stringify({ relations: [] }),
     );
 
     const result = await runEntityCreateOperation(createContext({ adapter }));
@@ -143,21 +138,8 @@ describe('runEntityCreateOperation', () => {
     expect((result.payload as { attributes: Record<string, string> }).attributes).not.toHaveProperty('name');
   });
 
-  it('skips the relations stage entirely when the directory is empty', async () => {
-    const { adapter, completeChat } = adapterReturning(
-      JSON.stringify({ name: 'Ольга', attributes: {} }),
-    );
-
-    const result = await runEntityCreateOperation(
-      createContext({ adapter, snapshot: snapshot({ entityDirectory: [] }) }),
-    );
-
-    expect(completeChat).toHaveBeenCalledTimes(1);
-    expect(result.payload).not.toHaveProperty('relations');
-  });
-
   it('defaults kindId to character when the dispatcher did not provide one', async () => {
-    const { adapter } = adapterReturning(JSON.stringify({ name: 'Ольга', attributes: {} }), JSON.stringify({ relations: [] }));
+    const { adapter } = adapterReturning(JSON.stringify({ name: 'Ольга', attributes: {} }));
 
     const result = await runEntityCreateOperation(createContext({ adapter }));
 
@@ -173,7 +155,6 @@ describe('runEntityCreateOperation', () => {
         name: 'Ольга',
         attributes: { goal: 'вернуть лавку', role: 'соседка', invented_key: 'мимо полей' },
       }),
-      JSON.stringify({ relations: [] }),
     );
 
     const result = await runEntityCreateOperation(
@@ -194,7 +175,6 @@ describe('runEntityCreateOperation', () => {
   it('lifts attributes.label into the top-level label unless the model already set one', async () => {
     const { adapter } = adapterReturning(
       JSON.stringify({ name: 'Ольга', attributes: { label: 'соседка снизу', role: 'соседка' } }),
-      JSON.stringify({ relations: [] }),
     );
 
     const result = await runEntityCreateOperation(
@@ -217,7 +197,6 @@ describe('runEntityCreateOperation', () => {
         label: 'Ольга с пятого',
         attributes: { label: 'соседка снизу', role: 'соседка' },
       }),
-      JSON.stringify({ relations: [] }),
     );
 
     const result = await runEntityCreateOperation(
@@ -228,10 +207,7 @@ describe('runEntityCreateOperation', () => {
   });
 
   it('omits attributeVisibility when the sanitized card has no attributes', async () => {
-    const { adapter } = adapterReturning(
-      JSON.stringify({ name: 'Ольга', attributes: {} }),
-      JSON.stringify({ relations: [] }),
-    );
+    const { adapter } = adapterReturning(JSON.stringify({ name: 'Ольга', attributes: {} }));
 
     const result = await runEntityCreateOperation(createContext({ adapter }));
 
