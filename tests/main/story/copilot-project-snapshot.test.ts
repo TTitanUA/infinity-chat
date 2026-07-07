@@ -214,6 +214,9 @@ describe('buildCopilotProjectSnapshot', () => {
 
     expect(snapshot.entityDirectory).toHaveLength(40);
     expect(snapshot.entityDirectoryTruncated).toBe(true);
+    // fullEntityDirectory сохраняет ВСЕ сущности (несжатый пул для операций по конкретному виду —
+    // напр. relations.extract «связи локаций»: иначе низко-importance вид вытесняется из капа).
+    expect(snapshot.fullEntityDirectory).toHaveLength(45);
     expect(snapshot.entityDirectory[0]?.summary.length).toBeLessThan(longSummary.length);
     expect(snapshot.entityDirectory[0]?.summary.endsWith('…')).toBe(true);
   });

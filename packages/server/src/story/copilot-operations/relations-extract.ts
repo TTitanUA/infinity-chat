@@ -3,7 +3,11 @@ import { decodeJson } from '@main/db/json';
 import type { JsonValue, StoryRelationRow } from '@main/db/schema';
 import { copilotRelationCreatePayloadSchema, type CopilotRelationCreatePayload } from '@shared/story-copilot';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
-import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import {
+  COPILOT_DIRECTORY_LIMIT,
+  resolveCopilotEntityRef,
+  type CopilotDirectoryEntry,
+} from '../copilot-project-snapshot';
 import { isStoryThemeEntityKindId } from '../story-runtime-context';
 import { chunkDraftMarkdown } from './draft-chunking';
 import { matchRequestedStoryKinds } from './requested-kinds';
@@ -101,9 +105,18 @@ export async function runRelationsExtractOperation(
   // может относиться к кому угодно; фокус даёт пост-фильтр ниже.
   const requestedKinds = matchRequestedStoryKinds(ctx.userMessage ?? ctx.instruction);
   const restrictedKinds = new Set<string>(requestedKinds);
+  // При запросе КОНКРЕТНОГО вида (и без фокус-карточки) пул этого вида берём из ПОЛНОГО кодекса
+  // (snapshot.fullEntityDirectory), а не из nonThemeDirectory (та строится из entityDirectory — top-40
+  // по importance): иначе низко-importance виды (локации обычно importance 0) вытесняются из капа
+  // персонажами, и операция ложно отказывала «слишком мало сущностей вида», хотя их в кодексе десятки
+  // (репорт автора: «у нас 17 локаций»). Пул своего вида режем тем же капом уже среди отфильтрованных.
+  // Фолбэк на entityDirectory — для тест-моков без fullEntityDirectory (в проде builder его заполняет).
+  const kindPool = ctx.snapshot.fullEntityDirectory ?? ctx.snapshot.entityDirectory;
   const eligibleDirectory =
     restrictedKinds.size > 0 && focusEntity === null
-      ? nonThemeDirectory.filter((entry) => restrictedKinds.has(entry.kindId))
+      ? kindPool
+          .filter((entry) => restrictedKinds.has(entry.kindId) && !isStoryThemeEntityKindId(entry.kindId))
+          .slice(0, COPILOT_DIRECTORY_LIMIT)
       : nonThemeDirectory;
 
   if (eligibleDirectory.length < 2) {

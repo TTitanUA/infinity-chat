@@ -66,6 +66,12 @@ export type CopilotProjectSnapshot = {
   // Директория отрезана капом COPILOT_DIRECTORY_LIMIT — форматтер должен это упомянуть в промпте,
   // иначе модель решит, что в проекте больше ничего нет.
   readonly entityDirectoryTruncated: boolean;
+  // Полный (несжатый) список сущностей кодекса — для операций, целящих КОНКРЕТНЫЙ вид (напр.
+  // relations.extract «связи локаций»): entityDirectory обрезан глобальным importance-капом, из-за
+  // чего низко-importance виды (локации обычно importance 0) вытесняются из топа персонажами, и
+  // операция ложно видела бы «слишком мало сущностей вида». Оператор берёт пул своего вида отсюда.
+  // Опционально ради тест-моков; в проде builder всегда заполняет.
+  readonly fullEntityDirectory?: readonly CopilotDirectoryEntry[];
   // Ф7c: список сцен проекта — нужен диспетчеру (резолв цели scene.patch по названию/id) и самой
   // операции scene.patch (тот же резолвер). Черновики первыми: обычно именно черновик — то, что
   // автор просит доработать, а не завершённая/играющаяся сцена.
@@ -178,7 +184,7 @@ function buildStorySettingsBlock(settingsJson: JsonValue): string {
 
 function buildCopilotEntityDirectory(
   entityRows: readonly Parameters<typeof mapStoryCodexEntity>[0][],
-): Pick<CopilotProjectSnapshot, 'entityDirectory' | 'entityDirectoryTruncated'> {
+): Pick<CopilotProjectSnapshot, 'entityDirectory' | 'entityDirectoryTruncated' | 'fullEntityDirectory'> {
   const entries = entityRows
     .map(mapStoryCodexEntity)
     .filter((entity) => entity.status === 'active')
@@ -198,17 +204,35 @@ function buildCopilotEntityDirectory(
         Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
     );
 
+  const fullEntityDirectory = entries.map(toCopilotDirectoryEntry);
+
   return {
-    entityDirectory: entries.slice(0, COPILOT_DIRECTORY_LIMIT).map((entry) => ({
-      id: entry.id,
-      refSlug: entry.refSlug,
-      label: entry.label,
-      name: entry.name,
-      kindId: entry.kindId,
-      importance: entry.importance,
-      summary: entry.summary,
-    })),
+    // Директория промпта диспетчера — top-N по importance/updatedAt; fullEntityDirectory — всё (для
+    // операций, целящих конкретный вид, чтобы низко-importance виды не вытеснялись из капа).
+    entityDirectory: fullEntityDirectory.slice(0, COPILOT_DIRECTORY_LIMIT),
     entityDirectoryTruncated: entries.length > COPILOT_DIRECTORY_LIMIT,
+    fullEntityDirectory,
+  };
+}
+
+// Проекция отсортированной записи (с updatedAt для сортировки) в публичную CopilotDirectoryEntry.
+function toCopilotDirectoryEntry(entry: {
+  readonly id: string;
+  readonly refSlug: string;
+  readonly label: string;
+  readonly name: string;
+  readonly kindId: CopilotDirectoryEntry['kindId'];
+  readonly importance: number;
+  readonly summary: string;
+}): CopilotDirectoryEntry {
+  return {
+    id: entry.id,
+    refSlug: entry.refSlug,
+    label: entry.label,
+    name: entry.name,
+    kindId: entry.kindId,
+    importance: entry.importance,
+    summary: entry.summary,
   };
 }
 

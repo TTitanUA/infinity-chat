@@ -334,6 +334,74 @@ describe('runRelationsExtractOperation', () => {
     expect(multi.relations.some((r) => r.targetEntityId === 'entity-square')).toBe(false);
   });
 
+  // Баг «у нас 17 локаций»: entityDirectory (top-40 по importance) вытеснил локации персонажами, но в
+  // кодексе их десятки — операция «связи локаций» должна брать пул вида из fullEntityDirectory, а не
+  // ложно падать «слишком мало сущностей вида».
+  it('sources the requested kind from fullEntityDirectory, not the importance-capped entityDirectory', async () => {
+    const capped = Array.from({ length: 40 }, (_, index) => ({
+      id: `char-${index}`,
+      refSlug: `char-${index}`,
+      label: `Персонаж ${index}`,
+      name: `Персонаж ${index}`,
+      kindId: 'character' as const,
+      importance: 5,
+      summary: '',
+    }));
+    const locations = [
+      { id: 'loc-forest', refSlug: 'forest', label: 'Лес', name: 'Лес', kindId: 'location' as const, importance: 0, summary: '' },
+      { id: 'loc-city', refSlug: 'city', label: 'Город', name: 'Город', kindId: 'location' as const, importance: 0, summary: '' },
+    ];
+    const adapter = adapterReturning(
+      JSON.stringify({ relations: [{ sourceName: 'Лес', targetName: 'Город', relationType: 'граничит с' }] }),
+      '{"summary":"Соседние земли."}',
+    );
+
+    const result = await runRelationsExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки связи локаций из черновика.',
+        draftMarkdown: '# Карта мира\n\nЛес граничит с Городом у широкой реки.',
+        snapshot: snapshot({
+          entityDirectory: capped, // все 40 слотов — персонажи, ни одной локации
+          entityDirectoryTruncated: true,
+          fullEntityDirectory: [...capped, ...locations],
+        }),
+      }),
+    );
+
+    expect(result.kind).toBe('relation.create');
+    expect(result.payload).toMatchObject({
+      sourceEntityId: 'loc-forest',
+      targetEntityId: 'loc-city',
+      relationType: 'граничит с',
+    });
+  });
+
+  // Регресс-страховка фолбэка: без fullEntityDirectory (старые снапшот-моки) пул вида берётся из
+  // entityDirectory — операция «связи локаций» всё ещё работает, если локации в директории есть.
+  it('falls back to entityDirectory for the requested kind when fullEntityDirectory is absent', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ relations: [{ sourceName: 'Площадь', targetName: 'Парк', relationType: 'рядом с' }] }),
+      '{"summary":"По соседству."}',
+    );
+
+    const result = await runRelationsExtractOperation(
+      createContext({
+        adapter,
+        instruction: 'Извлеки связи локаций из черновика.',
+        draftMarkdown: '# Город\n\nПлощадь рядом с Парком.',
+        snapshot: snapshot({
+          entityDirectory: [
+            { id: 'entity-square', refSlug: 'square', label: 'Площадь', name: 'Площадь', kindId: 'location', importance: 3, summary: '' },
+            { id: 'entity-park', refSlug: 'park', label: 'Парк', name: 'Парк', kindId: 'location', importance: 2, summary: '' },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.payload).toMatchObject({ sourceEntityId: 'entity-square', targetEntityId: 'entity-park' });
+  });
+
   // #3: на открытой карточке (targetEntityId авто-таргетом) извлекаются ТОЛЬКО связи, где участвует
   // эта сущность — связь, не касающаяся её, отсеивается.
   it('scopes to the open card: with targetEntityId only relations touching that entity survive', async () => {
