@@ -1313,6 +1313,51 @@ describe('copilot service', () => {
       });
     });
 
+    it('applies an agent-only patch (no card fields) without calling updateEntity — regression for empty-update apply failure', async () => {
+      // #7 entity.fill-agent-from-draft / #8 entity.fill-agent шлют патч БЕЗ карточных полей —
+      // только { entityId, agent }. Раньше applyEntityPatchProposal всё равно звал storyCodex
+      // .updateEntity с пустым патчем → refine «At least one story entity field must be updated»
+      // ронял apply, агент не применялся («Не удалось применить предложение»).
+      const entities = [storyEntityRow({ attributes_json: { role: 'соседка' } })];
+      const proposals = new Map<string, CopilotProposalRow>([
+        [
+          'proposal-1',
+          proposalRow({
+            kind: 'entity.patch',
+            payload_json: {
+              entityId: 'character-anna',
+              agent: { goals: ['узнать правду'], boundaries: ['не лгать'], initiative: 'med', voice: 'natural' },
+            },
+          }),
+        ],
+      ]);
+      const { repositories, upsertAgentConfig } = createRepositoriesMock({ entities, proposals, agents: [] });
+      const storyCodex = createStoryCodexServiceMock(entities);
+      const service = createCopilotServiceForTest({ repositories, storyCodex });
+
+      const result = await service.applyProposal({
+        projectId: 'story-project-1',
+        proposalId: 'proposal-1',
+      });
+
+      expect(result.proposal.status).toBe('accepted');
+      expect(result.result).toEqual({ entityId: 'character-anna' });
+      // Карточных полей нет → updateEntity НЕ вызывается; агент-секция всё равно применена.
+      expect(storyCodex.updateEntity).not.toHaveBeenCalled();
+      expect(upsertAgentConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'story-project-1',
+          entityId: 'character-anna',
+          config: expect.objectContaining({
+            goals: ['узнать правду'],
+            boundaries: ['не лгать'],
+            initiative: 'med',
+            voice: 'natural',
+          }),
+        }),
+      );
+    });
+
     it('rejects an agent section applied to a non-character entity, writing nothing', async () => {
       const entities = [
         storyEntityRow({ id: 'location-square', kind_id: 'location', attributes_json: {} }),

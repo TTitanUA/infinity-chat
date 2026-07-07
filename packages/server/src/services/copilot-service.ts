@@ -1501,13 +1501,27 @@ async function applyEntityPatchProposal(
       ? undefined
       : { ...currentVisibility, ...patch.attributeVisibility };
 
-  const updated = await storyCodex.updateEntity({
-    projectId,
-    id: patch.entityId,
-    ...(patch.summary === undefined ? {} : { summary: patch.summary }),
-    ...(mergedAttributes === undefined ? {} : { attributes: mergedAttributes }),
-    ...(mergedVisibility === undefined ? {} : { attributeVisibility: mergedVisibility }),
-  });
+  // Карточный патч (summary/attributes/visibility) пишем ТОЛЬКО когда есть что менять: storyCodex
+  // .updateEntity требует хотя бы одно поле (refine «At least one story entity field must be
+  // updated»), а agent-only патч (#7 entity.fill-agent-from-draft / #8 entity.fill-agent) карточных
+  // полей не несёт — холостой вызов упал бы на валидации и рушил apply (агент так и не применялся).
+  const hasCardPatch =
+    patch.summary !== undefined || mergedAttributes !== undefined || mergedVisibility !== undefined;
+
+  // Совсем пустой патч (ни карточки, ни агента) — ошибка запроса, а не молчаливый no-op apply.
+  if (!hasCardPatch && patch.agent === undefined) {
+    throw new RangeError('Пустой патч сущности: нечего применять.');
+  }
+
+  if (hasCardPatch) {
+    await storyCodex.updateEntity({
+      projectId,
+      id: patch.entityId,
+      ...(patch.summary === undefined ? {} : { summary: patch.summary }),
+      ...(mergedAttributes === undefined ? {} : { attributes: mergedAttributes }),
+      ...(mergedVisibility === undefined ? {} : { attributeVisibility: mergedVisibility }),
+    });
+  }
 
   // Ф5-B: секция agent патча применяется ПОСЛЕ карточки — правка карточки главнее. Если применение
   // агент-секции упадёт здесь (напр. запись в story_character_agents недоступна), карточка уже
@@ -1517,7 +1531,7 @@ async function applyEntityPatchProposal(
     await applyCopilotEntityPatchAgent(repositories, projectId, patch.entityId, patch.agent);
   }
 
-  return updated.id;
+  return patch.entityId;
 }
 
 // Секция `agent` патча — частичная (только заданные поля меняются). upsertConfig репозитория
