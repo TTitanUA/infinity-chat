@@ -63,6 +63,11 @@ export async function runBeliefsExtractOperation(
     throw new CopilotOperationError('Мало персонажей для убеждений.');
   }
 
+  // Скоуп на ОТКРЫТУЮ карточку (#5): авто-таргет ставит ctx.targetEntityId → извлекаем перспективы, где
+  // участвует ИМЕННО эта сущность (как holder — «как он видит», или как target — «как его видят»).
+  const focusEntity =
+    ctx.targetEntityId === undefined ? null : resolveCopilotEntityRef(roster, ctx.targetEntityId);
+
   // Свип по всему черновику вместо обрезки на 24k. Единственная стадия — fail-loud (провал куска
   // после ретраев роняет операцию, как и на одном вызове раньше): ложное «убеждений не нашлось» на
   // живом черновике хуже честной ошибки парсинга. Дедуп между кусками — в resolveBeliefPayloads.
@@ -84,7 +89,7 @@ export async function runBeliefsExtractOperation(
     ctx.emitProgress?.(formatChunkProgress('Стадия 1/1: убеждения', index, chunking.chunks.length));
 
     try {
-      beliefDrafts.push(...(await runBeliefsExtractChunkStage(ctx, chunk, roster)).beliefs);
+      beliefDrafts.push(...(await runBeliefsExtractChunkStage(ctx, chunk, roster, focusEntity)).beliefs);
       succeededBeliefChunks += 1;
     } catch (error) {
       if (!(error instanceof CopilotOperationError)) {
@@ -98,10 +103,22 @@ export async function runBeliefsExtractOperation(
     throw beliefsStageError;
   }
 
-  const payloads = resolveBeliefPayloads(beliefDrafts, roster);
+  const payloadsAll = resolveBeliefPayloads(beliefDrafts, roster);
+
+  // Скоуп на карточку (#5): оставляем перспективы, где участвует открытая сущность (любой стороной).
+  const payloads =
+    focusEntity === null
+      ? payloadsAll
+      : payloadsAll.filter(
+          (payload) => payload.holderEntityId === focusEntity.id || payload.targetEntityId === focusEntity.id,
+        );
 
   if (payloads.length === 0) {
-    throw new CopilotOperationError('Не удалось выделить убеждения персонажей из черновика.');
+    throw new CopilotOperationError(
+      focusEntity === null
+        ? 'Не удалось выделить убеждения персонажей из черновика.'
+        : `Перспектив с участием «${focusEntity.label}» в черновике не нашлось.`,
+    );
   }
 
   const [firstPayload, ...restPayloads] = payloads as [CopilotBeliefAuthorPayload, ...CopilotBeliefAuthorPayload[]];
@@ -120,9 +137,10 @@ async function runBeliefsExtractChunkStage(
   ctx: CopilotOperationContext,
   chunk: string,
   roster: readonly CopilotDirectoryEntry[],
+  focusEntity: CopilotDirectoryEntry | null,
 ): Promise<z.output<typeof copilotBeliefsExtractDraftSchema>> {
   const messages = [
-    { role: 'system' as const, content: buildBeliefsExtractSystemPrompt() },
+    { role: 'system' as const, content: buildBeliefsExtractSystemPrompt(focusEntity) },
     {
       role: 'user' as const,
       content: [
@@ -155,7 +173,7 @@ function formatChunkProgress(label: string, index: number, total: number): strin
   return total <= 1 ? label : `${label} (часть ${index + 1}/${total})`;
 }
 
-function resolveBeliefPayloads(
+export function resolveBeliefPayloads(
   drafts: readonly z.output<typeof copilotBeliefsExtractDraftItemSchema>[],
   roster: readonly CopilotDirectoryEntry[],
 ): CopilotBeliefAuthorPayload[] {
@@ -200,10 +218,15 @@ function resolveBeliefPayloads(
   return result;
 }
 
-function buildBeliefsExtractSystemPrompt(): string {
+function buildBeliefsExtractSystemPrompt(focusEntity: CopilotDirectoryEntry | null): string {
   return [
     'Ты исполнитель операции «извлечь убеждения персонажей из черновика» интерактивной истории.',
     'Извлеки из черновика устойчивые УБЕЖДЕНИЯ персонажей друг о друге — что один персонаж думает/знает о другом (в т.ч. возможно ошибочно).',
+    ...(focusEntity === null
+      ? []
+      : [
+          `ФОКУС: интересуют ТОЛЬКО убеждения, где участвует «${focusEntity.name || focusEntity.label}» — либо ОН носитель (holder, «как он видит других»), либо о НЁМ (target, «как его видят»). Прочие убеждения НЕ возвращай.`,
+        ]),
     'Это НЕ объективные факты о персонаже (те — атрибуты карточки), а его субъективная трактовка другого. Бери только то, что ЯВНО следует из черновика, не выдумывай.',
     'Верни строго JSON без markdown:',
     '{"beliefs":[{"holder":"имя носителя","target":"имя, о ком","aboutAttribute":"ключ атрибута цели или не указывай","belief":"формулировка одной-двумя фразами","confidence":0.7}]}',

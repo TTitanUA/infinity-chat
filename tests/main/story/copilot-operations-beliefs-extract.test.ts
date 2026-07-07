@@ -69,6 +69,7 @@ function createContext(input: {
   readonly adapter: ProviderAdapter;
   readonly draftMarkdown?: string;
   readonly snapshot?: CopilotProjectSnapshot;
+  readonly targetEntityId?: string;
 }): CopilotOperationContext {
   return {
     call: stageCall(input.adapter),
@@ -79,6 +80,7 @@ function createContext(input: {
     snapshot: input.snapshot ?? snapshot(),
     recall: async () => ({ canonContext: null, memories: [] }),
     instruction: 'Извлеки убеждения персонажей из черновика.',
+    ...(input.targetEntityId === undefined ? {} : { targetEntityId: input.targetEntityId }),
   };
 }
 
@@ -89,6 +91,37 @@ describe('runBeliefsExtractOperation', () => {
     await expect(
       runBeliefsExtractOperation(createContext({ adapter, draftMarkdown: '' })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+
+  // #5: на открытой карточке (targetEntityId) остаются ТОЛЬКО перспективы с участием этой сущности
+  // (как holder или target) — убеждение между двумя другими отсеивается.
+  it('scopes to the open card: with targetEntityId only beliefs involving that entity survive', async () => {
+    const threeCharSnapshot = snapshot({
+      entityDirectory: [
+        { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+        { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character', importance: 3, summary: '' },
+        { id: 'entity-kate', refSlug: 'kate', label: 'Катя', name: 'Катя', kindId: 'character', importance: 2, summary: '' },
+      ],
+    });
+    const adapter = adapterReturning(
+      JSON.stringify({
+        beliefs: [
+          { holder: 'Анна', target: 'Макс', belief: 'Анна не доверяет Максу.', confidence: 0.7 },
+          { holder: 'Макс', target: 'Катя', belief: 'Макс завидует Кате.' }, // не касается Анны
+        ],
+      }),
+    );
+
+    const result = await runBeliefsExtractOperation(
+      createContext({ adapter, snapshot: threeCharSnapshot, targetEntityId: 'entity-anna' }),
+    );
+
+    const all = [result.payload, ...(result.extraProposals ?? []).map((entry) => entry.payload)] as {
+      holderEntityId: string;
+      targetEntityId: string;
+    }[];
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ holderEntityId: 'entity-anna', targetEntityId: 'entity-max' });
   });
 
   it('throws CopilotOperationError when fewer than 2 characters exist in the project', async () => {
