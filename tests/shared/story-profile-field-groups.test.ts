@@ -100,13 +100,13 @@ describe('STORY_DEFAULT_FIELD_GROUP_SEEDS', () => {
     ]);
   });
 
-  it('covers exactly 22 seeds across the 6 kinds (0038 backfill + 0042 item backfill)', () => {
+  it('covers exactly 28 seeds across the 8 kinds (0038 + 0042 item + 0043 species/magic-system)', () => {
     const total = Object.values(STORY_DEFAULT_FIELD_GROUP_SEEDS).reduce(
       (sum, seeds) => sum + seeds.length,
       0,
     );
 
-    expect(total).toBe(22);
+    expect(total).toBe(28);
   });
 });
 
