@@ -44,6 +44,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- "entity.create" — создать НОВУЮ сущность. kindId — вид: character (персонаж), location (локация), faction (группа/гильдия), item, quest, rule, species, magic-system.',
   '- "entity.fields-preview" — показать список полей открытой карточки (что можно заполнить). targetEntityId — id из директории.',
   '- "entity.fill-from-draft" — заполнить пустые поля открытой карточки ИЗ ЧЕРНОВИКА (с домыслом, если просят «придумай»). targetEntityId — id из директории.',
+  '- "entity.fill-agent-from-draft" — заполнить агента открытой карточки (цели/границы/инициатива/голос) ИЗ ЧЕРНОВИКА. targetEntityId — id из директории.',
   '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
   '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
   '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
@@ -73,6 +74,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- Просят извлечь/построить/найти СВЯЗИ между сущностями (а не сами сущности) — relations.extract, не draft.extract: draft.extract относит НОВЫЕ сущности только к уже существующим, а relations.extract ищет связи между сущностями, которые уже есть в кодексе.',
   '- «Заполни связи ИЗ ЧЕРНОВИКА» (открытой карточки) — relations.extract; «заполни связи» БЕЗ слова «черновик» — relations.suggest (выводит связи открытой сущности из данных мира: других карточек и контекста). targetEntityId — открытая сущность.',
   '- «Заполни перспективы ИЗ ЧЕРНОВИКА» (открытой карточки) — beliefs.extract; «заполни перспективы» БЕЗ слова «черновик» — perspectives.suggest (выводит перспективы из данных мира). targetEntityId — открытая сущность.',
+  '- «Заполни агента ИЗ ЧЕРНОВИКА» (открытой карточки) — entity.fill-agent-from-draft; «заполни агента» БЕЗ слова «черновик» — entity.patch (секция agent из данных мира). targetEntityId — открытая сущность.',
   '- Спрашивают, ЧТО/какие сущности можно извлечь из черновика, или просят СПИСОК/превью извлекаемого (без создания) — draft.preview, не draft.extract и не reply. Собственно создание карточек («извлеки …») — draft.extract.',
   '- Просят заполнить поля/атрибуты КОНКРЕТНОЙ (открытой) карточки ИЗ ЧЕРНОВИКА («заполни поля из черновика, чего не хватает — придумай») — entity.fill-from-draft (targetEntityId — эта сущность), НЕ draft.extract (тот создаёт НОВЫЕ) и НЕ audit.fill. Просто «заполни поля»/«дополни карточку» без слова «черновик» — entity.patch. «Покажи, какие поля можешь заполнить» — entity.fields-preview.',
   '- Просят пожанровое/тон/темп/рейтинг — parameters.patch.',
@@ -118,6 +120,8 @@ const COPILOT_OPERATION_DESCRIPTIONS: Record<CopilotOperationKind, string> = {
     '- "entity.fields-preview" — показать СПИСОК полей открытой карточки (что можно заполнить), без изменений.',
   'entity.fill-from-draft':
     '- "entity.fill-from-draft" — заполнить ПУСТЫЕ поля открытой карточки данными ИЗ ЧЕРНОВИКА (с домыслом недостающего, если автор просит «придумай»).',
+  'entity.fill-agent-from-draft':
+    '- "entity.fill-agent-from-draft" — заполнить АГЕНТА открытой карточки (цели/границы/инициатива/голос) ИЗ ЧЕРНОВИКА.',
   'audit.fill': '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
   'scene.propose': '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
   'draft.patch': '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
@@ -222,6 +226,12 @@ function extractionRoutingRules(allowedOperations: readonly CopilotOperationKind
   if (allowed.has('entity.fill-from-draft')) {
     rules.push(
       '- «Заполни поля/атрибуты открытой карточки ИЗ ЧЕРНОВИКА» (в т.ч. «чего не хватает — придумай») — operation "entity.fill-from-draft". А просто «заполни поля»/«дополни карточку» БЕЗ слова «черновик» — entity.patch (выводит из мира истории). Заполнение пропусков чек-листа готовности — audit.fill.',
+    );
+  }
+
+  if (allowed.has('entity.fill-agent-from-draft')) {
+    rules.push(
+      '- АГЕНТ открытой карточки (цели/границы/инициатива/голос). «Заполни агента ИЗ ЧЕРНОВИКА» — operation "entity.fill-agent-from-draft". Просто «заполни агента» БЕЗ слова «черновик» — entity.patch (секция agent из данных мира).',
     );
   }
 
@@ -380,6 +390,9 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   fields_preview: 'entity.fields-preview',
   entity_fill_from_draft: 'entity.fill-from-draft',
   fill_from_draft: 'entity.fill-from-draft',
+  entity_fill_agent_from_draft: 'entity.fill-agent-from-draft',
+  fill_agent_from_draft: 'entity.fill-agent-from-draft',
+  fill_agent: 'entity.fill-agent-from-draft',
   beliefs: 'beliefs.extract',
   beliefs_extract: 'beliefs.extract',
   perspectives_suggest: 'perspectives.suggest',

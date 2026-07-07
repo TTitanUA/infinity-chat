@@ -5,6 +5,7 @@ import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/provid
 import type { ProjectRow, StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
 import { runEntityFillFromDraftOperation } from '@main/story/copilot-operations/entity-fill-from-draft';
+import { runEntityFillAgentFromDraftOperation } from '@main/story/copilot-operations/entity-fill-agent-from-draft';
 import { runEntityFieldsPreviewOperation } from '@main/story/copilot-operations/entity-fields-preview';
 import { CopilotOperationError } from '@main/story/copilot-operations/types';
 import type { CopilotOperationContext } from '@main/story/copilot-operations/types';
@@ -168,6 +169,47 @@ describe('runEntityFillFromDraftOperation (#2)', () => {
   it('throws on an empty draft', async () => {
     await expect(
       runEntityFillFromDraftOperation(createContext({ adapter: adapterReturning(), draftMarkdown: '' })),
+    ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+});
+
+describe('runEntityFillAgentFromDraftOperation (#7)', () => {
+  it('fills the agent section (goals/boundaries) from the draft into an entity.patch', async () => {
+    const entity = entityRow({ label: 'Грамм', attributes_json: { name: 'Грамм' } });
+    const adapter = adapterReturning(
+      JSON.stringify({
+        goals: ['хранить первую руну', 'обучать кузнецов'],
+        boundaries: ['не раскрывать тайну руны'],
+        initiative: 'med',
+        voice: 'terse',
+      }),
+    );
+
+    const result = await runEntityFillAgentFromDraftOperation(createContext({ adapter, entity }));
+
+    expect(result.kind).toBe('entity.patch');
+    const payload = result.payload as { entityId: string; agent: Record<string, unknown> };
+    expect(payload.entityId).toBe('entity-gramm');
+    expect(payload.agent).toMatchObject({
+      goals: ['хранить первую руну', 'обучать кузнецов'],
+      boundaries: ['не раскрывать тайну руны'],
+      initiative: 'med',
+      voice: 'terse',
+    });
+    expect(payload).not.toHaveProperty('attributes');
+  });
+
+  it('throws when the model returns no agent settings', async () => {
+    const adapter = adapterReturning(JSON.stringify({ goals: [], boundaries: [] }));
+
+    await expect(runEntityFillAgentFromDraftOperation(createContext({ adapter }))).rejects.toThrow(
+      /настройки агента/u,
+    );
+  });
+
+  it('throws on an empty draft', async () => {
+    await expect(
+      runEntityFillAgentFromDraftOperation(createContext({ adapter: adapterReturning(), draftMarkdown: '' })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
   });
 });
