@@ -353,7 +353,10 @@ export function StoryCharacterSceneSetupChat({
   const characterName = profile.characterName || profile.characterLabel || 'персонаж';
 
   return (
-    <section aria-label={`Чат с персонажем ${characterName}`} className={styles.drawerCompact}>
+    <section
+      aria-label={`Чат с персонажем ${characterName}`}
+      className={`${styles.drawer} ${styles.drawerCompact}`}
+    >
       <header className={styles.header}>
         <div className={styles.titleBlock}>
           <span className={styles.kicker}>Чат с персонажем</span>
@@ -373,21 +376,20 @@ export function StoryCharacterSceneSetupChat({
         </div>
       </header>
 
-      {clearRequested ? (
-        <div className={styles.clearConfirm} role="alertdialog" aria-label="Очистить чат">
-          <p>Очистить историю чата с персонажем? Настройки подготовки сцены не изменятся.</p>
-          <div className={styles.clearActions}>
-            <Button onClick={() => setClearRequested(false)} type="button" variant="ghost">
-              Отмена
-            </Button>
-            <Button disabled={isClearing} onClick={() => void handleClear()} type="button" variant="primary">
-              Очистить
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
       <div className={styles.messageList}>
+        {clearRequested ? (
+          <div className={styles.clearConfirm} role="alertdialog" aria-label="Очистить чат">
+            <p>Очистить историю чата с персонажем? Настройки подготовки сцены не изменятся.</p>
+            <div className={styles.clearActions}>
+              <Button onClick={() => setClearRequested(false)} type="button" variant="ghost">
+                Отмена
+              </Button>
+              <Button disabled={isClearing} onClick={() => void handleClear()} type="button" variant="primary">
+                Очистить
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {loadStatus === 'loading' ? (
           <p className={styles.emptyAssistant}>
             <LoaderCircle aria-hidden="true" size={14} /> Загружаю знания персонажа…

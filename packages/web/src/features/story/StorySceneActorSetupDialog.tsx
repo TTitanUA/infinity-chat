@@ -180,20 +180,6 @@ export function StorySceneActorSetupDialog({
             </IconButton>
           </div>
 
-          {assistantOpen ? (
-            <StoryCharacterSceneSetupChat
-              chatKey={assistantChatKey}
-              entityId={character.id}
-              onClose={() => setAssistantOpen(false)}
-              onProposal={handleAssistantProposal}
-              profile={assistantProfile}
-              project={project}
-              projectId={projectId}
-              sceneEntityIds={sceneEntityIds}
-              sceneId={sceneId}
-            />
-          ) : null}
-
           <label className={styles.field}>
             <span>Цели на сцену</span>
             <textarea
@@ -283,6 +269,21 @@ export function StorySceneActorSetupDialog({
         </ModalFooter>
       </ModalDialog>
       </ModalBackdrop>
+      {assistantOpen ? (
+        <div className={styles.actorSetupAssistantLayer}>
+          <StoryCharacterSceneSetupChat
+            chatKey={assistantChatKey}
+            entityId={character.id}
+            onClose={() => setAssistantOpen(false)}
+            onProposal={handleAssistantProposal}
+            profile={assistantProfile}
+            project={project}
+            projectId={projectId}
+            sceneEntityIds={sceneEntityIds}
+            sceneId={sceneId}
+          />
+        </div>
+      ) : null}
     </>
   );
 }
