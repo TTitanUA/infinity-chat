@@ -137,6 +137,43 @@ describe('runBeliefsExtractOperation', () => {
     ).rejects.toBeInstanceOf(CopilotOperationError);
   });
 
+  // Баг «в проекте 8 персонажей → мало персонажей»: entityDirectory (top-40 по importance) вытеснил
+  // персонажей локациями/предметами, но в кодексе их достаточно — гейт должен считать по
+  // fullEntityDirectory, а не ложно падать «Мало персонажей для убеждений».
+  it('counts characters from fullEntityDirectory, not the importance-capped entityDirectory', async () => {
+    const capped = Array.from({ length: 40 }, (_, index) => ({
+      id: `loc-${index}`,
+      refSlug: `loc-${index}`,
+      label: `Локация ${index}`,
+      name: `Локация ${index}`,
+      kindId: 'location' as const,
+      importance: 5,
+      summary: '',
+    }));
+    const characters = [
+      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character' as const, importance: 0, summary: '' },
+      { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character' as const, importance: 0, summary: '' },
+    ];
+    const adapter = adapterReturning(
+      JSON.stringify({ beliefs: [{ holder: 'Анна', target: 'Макс', belief: 'Анна не доверяет Максу.', confidence: 0.7 }] }),
+    );
+
+    const result = await runBeliefsExtractOperation(
+      createContext({
+        adapter,
+        draftMarkdown: 'Анна не доверяет Максу — уверена, что он что-то скрывает.',
+        snapshot: snapshot({
+          entityDirectory: capped, // 40 локаций, ни одного персонажа
+          entityDirectoryTruncated: true,
+          fullEntityDirectory: [...capped, ...characters],
+        }),
+      }),
+    );
+
+    expect(result.kind).toBe('belief.author');
+    expect(result.payload).toMatchObject({ holderEntityId: 'entity-anna', targetEntityId: 'entity-max' });
+  });
+
   it('produces a single belief.author proposal (happy path)', async () => {
     const adapter = adapterReturning(
       JSON.stringify({

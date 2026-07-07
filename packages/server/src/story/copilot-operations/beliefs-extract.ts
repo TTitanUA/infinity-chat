@@ -3,7 +3,11 @@ import { decodeJson } from '@main/db/json';
 import type { JsonValue } from '@main/db/schema';
 import { copilotBeliefAuthorPayloadSchema, type CopilotBeliefAuthorPayload } from '@shared/story-copilot';
 import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
-import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import {
+  COPILOT_DIRECTORY_LIMIT,
+  resolveCopilotEntityRef,
+  type CopilotDirectoryEntry,
+} from '../copilot-project-snapshot';
 import { chunkDraftMarkdown } from './draft-chunking';
 import {
   completeCopilotStageJson,
@@ -57,11 +61,21 @@ export async function runBeliefsExtractOperation(
     throw new CopilotOperationError('Черновик пуст — извлекать нечего.');
   }
 
-  const roster = ctx.snapshot.entityDirectory.filter((entry) => entry.kindId === 'character');
+  // Пул персонажей — из ПОЛНОГО кодекса (fullEntityDirectory), а не из entityDirectory: та обрезана
+  // importance-капом (40), из-за чего на большом проекте персонажи вытесняются из топа локациями/
+  // предметами и гейт ложно роняет «мало персонажей» (тот же класс, что фикс связей 3d40bc03; репорт
+  // автора: 8 персонажей → «мало персонажей»). Фолбэк на entityDirectory — для тест-моков.
+  const characterPool = (ctx.snapshot.fullEntityDirectory ?? ctx.snapshot.entityDirectory).filter(
+    (entry) => entry.kindId === 'character',
+  );
 
-  if (roster.length < COPILOT_BELIEFS_EXTRACT_MIN_CHARACTERS) {
+  if (characterPool.length < COPILOT_BELIEFS_EXTRACT_MIN_CHARACTERS) {
     throw new CopilotOperationError('Мало персонажей для убеждений.');
   }
+
+  // Ростер для промпта/резолва — top-N ПЕРСОНАЖЕЙ из полного пула (а не top-N всех сущностей, где
+  // персонажи тонут за локациями/предметами). Модель видит только его — резолв holder/target тоже по нему.
+  const roster = characterPool.slice(0, COPILOT_DIRECTORY_LIMIT);
 
   // Скоуп на ОТКРЫТУЮ карточку (#5): авто-таргет ставит ctx.targetEntityId → извлекаем перспективы, где
   // участвует ИМЕННО эта сущность (как holder — «как он видит», или как target — «как его видят»).

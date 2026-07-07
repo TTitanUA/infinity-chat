@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
 import {
   buildCopilotDispatcherMessages,
+  buildCopilotDispatcherSystemPrompt,
   CopilotDispatcherError,
   runCopilotDispatcher,
   sanitizeCopilotDispatcherRaw,
 } from '@main/story/copilot-dispatcher';
+import type { CopilotOperationKind } from '@shared/story-copilot';
 import type { StoryStageCall } from '@main/story/story-stage-model-selection';
 
 function adapterReturning(...contents: string[]): { adapter: ProviderAdapter; completeChat: ReturnType<typeof vi.fn> } {
@@ -173,5 +175,24 @@ describe('sanitizeCopilotDispatcherRaw', () => {
   it('returns non-record input unchanged', () => {
     expect(sanitizeCopilotDispatcherRaw('мусор')).toBe('мусор');
     expect(sanitizeCopilotDispatcherRaw(null)).toBeNull();
+  });
+});
+
+describe('buildCopilotDispatcherSystemPrompt extraction routing', () => {
+  // Репорт: «извлеки связи персонажей» уходило в beliefs.extract — на экранах с ОБЕИМИ операциями
+  // (world-wiki/draft) нужно явное правило-дизамбигуация «связи → relations, убеждения → beliefs».
+  it('emits a relations-vs-beliefs disambiguation rule when both operations are available', () => {
+    const ops: CopilotOperationKind[] = ['relations.extract', 'beliefs.extract'];
+    const prompt = buildCopilotDispatcherSystemPrompt(ops);
+
+    expect(prompt).toContain('РАЗЛИЧАЙ связи и убеждения');
+    expect(prompt).toContain('«связи» ВСЕГДА относится к relations.extract');
+  });
+
+  it('omits the disambiguation rule when beliefs.extract is not available', () => {
+    const ops: CopilotOperationKind[] = ['relations.extract'];
+    const prompt = buildCopilotDispatcherSystemPrompt(ops);
+
+    expect(prompt).not.toContain('РАЗЛИЧАЙ связи и убеждения');
   });
 });

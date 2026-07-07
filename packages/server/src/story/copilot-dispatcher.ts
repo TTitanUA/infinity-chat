@@ -253,6 +253,15 @@ function extractionRoutingRules(allowedOperations: readonly CopilotOperationKind
     );
   }
 
+  // Дизамбигуация «связи» ↔ «убеждения»: репорт «извлеки связи персонажей из черновика» ушёл в
+  // beliefs.extract (локалка клюнула на «персонажей друг о друге» в описании beliefs). На экранах, где
+  // доступны ОБЕ операции (world-wiki/draft), правило разводит их явно.
+  if (allowed.has('relations.extract') && allowed.has('beliefs.extract')) {
+    rules.push(
+      '- РАЗЛИЧАЙ связи и убеждения: «связи»/«отношения»/«кто с кем связан» (в т.ч. «связи персонажей», «связи локаций») → operation "relations.extract" (структурные рёбра между сущностями). «убеждения»/«перспективы»/«мнения»/«что персонаж думает или знает о другом»/«как видит» → operation "beliefs.extract". Слово «связи» ВСЕГДА относится к relations.extract, НИКОГДА к beliefs.extract.',
+    );
+  }
+
   if (allowed.has('perspectives.suggest') && allowed.has('beliefs.extract')) {
     rules.push(
       '- ПЕРСПЕКТИВЫ/убеждения открытой карточки. Смотри на слово «черновик»/«draft»: ЕСТЬ → operation "beliefs.extract" (из ТЕКСТА черновика). НЕТ («заполни перспективы») → operation "perspectives.suggest" (из ДАННЫХ МИРА). БЕЗ явного «черновик» НИКОГДА не выбирай beliefs.extract.',
