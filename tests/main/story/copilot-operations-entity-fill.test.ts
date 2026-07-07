@@ -6,6 +6,7 @@ import type { ProjectRow, StoryEntityProfileFieldRow, StoryEntityRow } from '@ma
 import type { Repositories } from '@main/db/repositories';
 import { runEntityFillFromDraftOperation } from '@main/story/copilot-operations/entity-fill-from-draft';
 import { runEntityFillAgentFromDraftOperation } from '@main/story/copilot-operations/entity-fill-agent-from-draft';
+import { runEntityFillAgentOperation } from '@main/story/copilot-operations/entity-fill-agent';
 import { runEntityFieldsPreviewOperation } from '@main/story/copilot-operations/entity-fields-preview';
 import { CopilotOperationError } from '@main/story/copilot-operations/types';
 import type { CopilotOperationContext } from '@main/story/copilot-operations/types';
@@ -210,6 +211,49 @@ describe('runEntityFillAgentFromDraftOperation (#7)', () => {
   it('throws on an empty draft', async () => {
     await expect(
       runEntityFillAgentFromDraftOperation(createContext({ adapter: adapterReturning(), draftMarkdown: '' })),
+    ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+});
+
+describe('runEntityFillAgentOperation (#8 — из мира, строго agent-only)', () => {
+  it('fills only the agent section from world data (no attributes) into an entity.patch', async () => {
+    // Черновик неважен — источник МИР (карточка + recall). Даже с пустым черновиком операция работает.
+    const entity = entityRow({ label: 'Грамм', summary: 'Суровый бог-кузнец гномов, хранитель рун.' });
+    const adapter = adapterReturning(
+      JSON.stringify({
+        goals: ['хранить первую руну', 'ковать оружие достойным'],
+        boundaries: ['не отдавать руну недостойным'],
+        initiative: 'high',
+        voice: 'terse',
+      }),
+    );
+
+    const result = await runEntityFillAgentOperation(createContext({ adapter, entity, draftMarkdown: '' }));
+
+    expect(result.kind).toBe('entity.patch');
+    const payload = result.payload as { entityId: string; agent: Record<string, unknown> };
+    expect(payload.entityId).toBe('entity-gramm');
+    expect(payload.agent).toMatchObject({
+      goals: ['хранить первую руну', 'ковать оружие достойным'],
+      boundaries: ['не отдавать руну недостойным'],
+      initiative: 'high',
+      voice: 'terse',
+    });
+    // Строго agent-only: никаких атрибутов/полей в патче.
+    expect(payload).not.toHaveProperty('attributes');
+  });
+
+  it('throws when the world yields no agent settings', async () => {
+    const adapter = adapterReturning(JSON.stringify({ goals: [], boundaries: [] }));
+
+    await expect(runEntityFillAgentOperation(createContext({ adapter }))).rejects.toThrow(
+      /настройки агента/u,
+    );
+  });
+
+  it('throws when no entity is targeted', async () => {
+    await expect(
+      runEntityFillAgentOperation(createContext({ adapter: adapterReturning(), targetEntityId: null })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
   });
 });

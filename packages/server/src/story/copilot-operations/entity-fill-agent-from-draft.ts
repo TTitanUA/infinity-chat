@@ -17,14 +17,17 @@ import {
  * Операция «заполнить АГЕНТА открытой карточки ИЗ ЧЕРНОВИКА» (матрица заполнения карточки, #7).
  * Извлекает из черновика ОРКЕСТРАЦИОННЫЕ ручки персонажа-агента (цели/границы/инициатива/голос) — НЕ
  * атрибуты характера (те — entity.fill-from-draft/поля). Возвращает entity.patch с секцией agent.
- * «Из мира» (#8) делает entity.patch (читает recall/мир) — здесь источник ЧЕРНОВИК.
+ * «Из мира» (#8) — отдельная операция entity.fill-agent (см. entity-fill-agent.ts), тоже строго
+ * agent-only; здесь источник — ЧЕРНОВИК. Общие части (схема/санитайзер/сборка секции/резолв цели)
+ * экспортируются и переиспользуются миром.
  */
 
 const COPILOT_FILL_AGENT_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
 const COPILOT_FILL_AGENT_CONTEXT_CHARS = 16_000;
 
-const copilotFillAgentDraftSchema = z
+// Схема/санитайзер/сборка секции agent общие с entity.fill-agent (источник — мир): экспортируются.
+export const copilotFillAgentDraftSchema = z
   .object({
     goals: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
     boundaries: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
@@ -33,10 +36,27 @@ const copilotFillAgentDraftSchema = z
   })
   .strict();
 
+export type CopilotFillAgentDraft = z.output<typeof copilotFillAgentDraftSchema>;
+
+// Сборка секции agent из ответа модели: пустые списки/неуказанные ручки отбрасываем.
+export function assembleCopilotAgentSection(draft: CopilotFillAgentDraft): {
+  readonly goals?: readonly string[];
+  readonly boundaries?: readonly string[];
+  readonly initiative?: 'low' | 'med' | 'high';
+  readonly voice?: 'terse' | 'natural' | 'verbose';
+} {
+  return {
+    ...(draft.goals !== undefined && draft.goals.length > 0 ? { goals: draft.goals } : {}),
+    ...(draft.boundaries !== undefined && draft.boundaries.length > 0 ? { boundaries: draft.boundaries } : {}),
+    ...(draft.initiative === undefined ? {} : { initiative: draft.initiative }),
+    ...(draft.voice === undefined ? {} : { voice: draft.voice }),
+  };
+}
+
 export async function runEntityFillAgentFromDraftOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
-  const entity = await resolveTargetEntity(ctx);
+  const entity = await resolveCopilotTargetEntityRow(ctx);
 
   const draftMarkdown = readDraftMarkdown(ctx.project.settings_json);
   if (draftMarkdown.trim().length === 0) {
@@ -71,12 +91,7 @@ export async function runEntityFillAgentFromDraftOperation(
     retryHint: COPILOT_FILL_AGENT_RETRY_HINT,
   });
 
-  const agent = {
-    ...(draft.goals !== undefined && draft.goals.length > 0 ? { goals: draft.goals } : {}),
-    ...(draft.boundaries !== undefined && draft.boundaries.length > 0 ? { boundaries: draft.boundaries } : {}),
-    ...(draft.initiative === undefined ? {} : { initiative: draft.initiative }),
-    ...(draft.voice === undefined ? {} : { voice: draft.voice }),
-  };
+  const agent = assembleCopilotAgentSection(draft);
 
   if (Object.keys(agent).length === 0) {
     throw new CopilotOperationError('Из черновика не удалось собрать настройки агента.');
@@ -113,7 +128,7 @@ function selectAgentContext(entityName: string, chunks: readonly string[]): stri
   return source.join('\n\n').slice(0, COPILOT_FILL_AGENT_CONTEXT_CHARS);
 }
 
-function describeAgent(agent: {
+export function describeAgent(agent: {
   readonly goals?: readonly string[];
   readonly boundaries?: readonly string[];
   readonly initiative?: string;
@@ -128,7 +143,7 @@ function describeAgent(agent: {
   return parts.join(', ');
 }
 
-async function resolveTargetEntity(ctx: CopilotOperationContext): Promise<StoryEntityRow> {
+export async function resolveCopilotTargetEntityRow(ctx: CopilotOperationContext): Promise<StoryEntityRow> {
   const targetRef = ctx.targetEntityId;
   if (targetRef === undefined) {
     throw new CopilotOperationError('Не указана сущность — открой карточку и повтори.');
@@ -152,7 +167,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function sanitizeCopilotFillAgentDraft(raw: unknown): unknown {
+export function sanitizeCopilotFillAgentDraft(raw: unknown): unknown {
   if (!isRecord(raw)) {
     return raw;
   }

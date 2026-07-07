@@ -41,6 +41,7 @@ import { runEntityCreateOperation } from '@main/story/copilot-operations/entity-
 import { runEntityFieldsPreviewOperation } from '@main/story/copilot-operations/entity-fields-preview';
 import { runEntityFillFromDraftOperation } from '@main/story/copilot-operations/entity-fill-from-draft';
 import { runEntityFillAgentFromDraftOperation } from '@main/story/copilot-operations/entity-fill-agent-from-draft';
+import { runEntityFillAgentOperation } from '@main/story/copilot-operations/entity-fill-agent';
 import { runAuditFillOperation } from '@main/story/copilot-operations/audit-fill';
 import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-propose';
 import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
@@ -1193,6 +1194,10 @@ async function runCopilotOperation(
 
   if (operation === 'entity.fill-agent-from-draft') {
     return runEntityFillAgentFromDraftOperation(ctx);
+  }
+
+  if (operation === 'entity.fill-agent') {
+    return runEntityFillAgentOperation(ctx);
   }
 
   if (operation === 'audit.fill') {
