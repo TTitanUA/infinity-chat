@@ -234,7 +234,7 @@ function buildNoScenesItem(
       id: 'no-scenes',
       kind: 'no-scenes' as const,
       title: 'В проекте пока нет сцен',
-      description: 'Играть пока негде — создай первую сцену на карте истории.',
+      description: 'Играть пока негде — попроси соавтора предложить первую сцену.',
       target: { type: 'draft' as const },
     },
   ];

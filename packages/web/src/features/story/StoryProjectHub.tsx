@@ -23,6 +23,11 @@ import styles from './StoryProjectHub.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 
+// Префилл соавтора для пустых карточек «Подготовка»/«Игра» (сцен ещё нет): просим предложить первую
+// сцену. Диспетчер соавтора роутит такую просьбу в операцию scene.propose (участники/место/завязка).
+const COPILOT_FIRST_SCENE_PROMPT =
+  'Предложи первую сцену истории: участников, место и завязку, чтобы можно было начать играть.';
+
 // Плитка «Замысел» и параметры дашборда живут в project.storySetup. Пульт грузит их вместе со
 // снимком мира (одним эффектом), чтобы «Принять» draft.patch/parameters.patch освежал плитку без
 // F5 и без перезагрузки всего экрана проекта (та мигает «loading» на весь пульт).
@@ -74,6 +79,12 @@ export function StoryProjectHub({
   // «Принять» в панели соавтора меняет сущности/сцены/черновик/параметры проекта — без подписки
   // плитки пульта и чек-лист показывали старьё до F5, и apply выглядел как «ничего не произошло».
   const appliedStoryDataSeq = useCopilotPanelController(selectCopilotStoryDataAppliedSeq);
+  // Карточки «Подготовка»/«Игра» при пустом проекте (сцен ещё нет) вели в 'none' → клик по большой
+  // кнопке молча ничего не делал (пользователь заполнил мир и не мог перейти к первой сцене).
+  // Ручного создания сцены в UI нет — сцены рождает соавтор (scene.propose), поэтому пустая
+  // карточка открывает панель соавтора с просьбой предложить первую сцену (тот же путь, что кнопка
+  // «Соавтору» в чек-листе «Что дальше»).
+  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const storySetup = project.storySetup ?? {
     draftMarkdown: '',
     setupPhase: 'template-pending',
@@ -179,10 +190,13 @@ export function StoryProjectHub({
 
       if (target.type === 'scene') {
         routeActions.openScene(target.sceneId);
+        return;
       }
 
-      // target.type === 'none': сцен ещё нет — карты для их создания больше нет (сцены создаёт
-      // соавтор), чек-лист «Что дальше» и так предложит начать сцену.
+      // target.type === 'none': сцен ещё нет. Ручного создания сцены в UI нет (сцены создаёт
+      // соавтор), поэтому открываем панель соавтора с просьбой предложить первую сцену — иначе
+      // клик по карточке молча ничего не делал.
+      openCopilotPanel({ prompt: COPILOT_FIRST_SCENE_PROMPT });
       return;
     }
 
@@ -198,9 +212,12 @@ export function StoryProjectHub({
       void navigate({
         to: projectSessionCompletionReviewPath(project.id, target.sessionId),
       });
+      return;
     }
 
-    // target.type === 'none': ни идущей, ни ждущей ревью сцены нет — no-op.
+    // target.type === 'none': ни идущей, ни ждущей ревью сцены нет — играть пока негде. Ведём тем
+    // же путём, что «Подготовка»: просим соавтора предложить первую сцену (без неё играть нельзя).
+    openCopilotPanel({ prompt: COPILOT_FIRST_SCENE_PROMPT });
   }
 
   function handleNavigateChecklistTarget(
