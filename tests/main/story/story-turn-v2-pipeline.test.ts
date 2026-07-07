@@ -53,7 +53,6 @@ function npc(
       displayName: label,
       initiative: 'med',
       voice: 'natural',
-      goals: [`${label}: цель`],
       boundaries: [],
       privateRedactionText: '',
     },
@@ -116,6 +115,12 @@ function baseInput(adapter: ProviderAdapter, reranker: StoryReranker) {
       { id: 'r1@anna', text: 'Анна → Макс: бывшие', subjectEntityId: 'anna' },
     ],
     npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'max', 'Макс')],
+    // Цели на сцену на холдера (scene.goals) — единственный источник салиентных «интересов» после
+    // сноса persona.goals: раньше эти же тексты приходили из persona.goals актёра-агента.
+    goalsByEntityId: new Map<string, readonly string[]>([
+      ['anna', ['Анна: цель']],
+      ['max', ['Макс: цель']],
+    ]),
     priorAssistantMessage: 'Утро было тихим.',
     recentTranscript: '',
   };

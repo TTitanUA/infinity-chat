@@ -6,7 +6,7 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 type StoryBridgeWindow = Window & {
   readonly infinity: Pick<
     ElectronBridge,
-    'journal' | 'projects' | 'storyCharacterAgents' | 'storyCodex' | 'storyScenes'
+    'journal' | 'projects' | 'storyCodex' | 'storyScenes'
   >;
 };
 
@@ -30,7 +30,7 @@ test('interactive story preparation, runtime, codex, choices and completion flow
   };
   await navigateToStorySession(page, route);
 
-  await seedCharacterAgent(page, route.projectId);
+  await seedSceneCharacter(page, route.projectId);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Подготовка сцены' })).toBeVisible();
 
@@ -39,7 +39,6 @@ test('interactive story preparation, runtime, codex, choices and completion flow
   await page.getByLabel('Стартовая ситуация').fill('Анна держит чашку и смотрит на закрытое окно.');
   await page.getByLabel('Возможные развития').fill('тихий разговор\nпроверить окно');
   await page.getByLabel('Мягкая длина сцены').fill('3');
-  await page.getByLabel('Подключить агента Анна').check();
   await page.getByRole('button', { name: 'Начать сцену' }).click();
 
   const confirmDialog = page.getByRole('dialog', { name: 'Начать сцену?' });
@@ -290,28 +289,18 @@ function readStorySessionRoute(page: Page): {
   };
 }
 
-async function seedCharacterAgent(page: Page, projectId: string): Promise<void> {
+async function seedSceneCharacter(page: Page, projectId: string): Promise<void> {
   await page.evaluate(
     async (input) => {
       const api = (window as unknown as StoryBridgeWindow).infinity;
-      const entity = await api.storyCodex.createEntity({
+
+      await api.storyCodex.createEntity({
         projectId: input.projectId,
         kindId: 'character',
         label: 'Анна',
         summary: 'Соседка, которая замечает тревожные детали.',
         attributes: {
           name: 'Анна',
-        },
-      });
-
-      await api.storyCharacterAgents.update({
-        projectId: input.projectId,
-        entityId: entity.id,
-        config: {
-          boundaries: ['не раскрывать секреты вне сцены'],
-          displayName: 'Анна',
-          enabled: true,
-          goals: ['удержать разговор спокойным'],
         },
       });
     },

@@ -17,7 +17,7 @@ import type {
 } from '@main/chat/tokenizer-runtime';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import type { ProviderChatMessage } from '@main/providers/types';
-import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-intent';
 import type { StoryMechanicsState } from '@shared/story-state';
 import {
   buildStoryRuntimeContext,

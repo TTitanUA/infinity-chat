@@ -23,8 +23,6 @@ type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
-type StoryCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
-type StoryCharacterAgentDto = IpcResponse<'storyCharacterAgents:update'>;
 type Deferred<T> = {
   readonly promise: Promise<T>;
   readonly reject: (reason?: unknown) => void;
@@ -381,34 +379,6 @@ function storyProfileField(overrides: Partial<StoryProfileField> = {}): StoryPro
   };
 }
 
-function storyCharacterAgent(overrides: Partial<StoryCharacterAgent> = {}): StoryCharacterAgent {
-  return {
-    boundaries: [],
-    characterName: 'Максим',
-    characterSummary: '12 лет, прячет обиду за иронией.',
-    createdAt: null,
-    displayName: 'Максим',
-    enabled: false,
-    entityId: 'character-maxim',
-    refSlug: 'CH_MAKSIM_1',
-    goals: [],
-    id: null,
-    projectId: 'project-1',
-    updatedAt: null,
-    ...overrides,
-  };
-}
-
-function storyCharacterAgentDto(
-  overrides: Partial<StoryCharacterAgentDto> = {},
-): StoryCharacterAgentDto {
-  return {
-    ...storyCharacterAgent(),
-    id: 'agent-maxim',
-    ...overrides,
-  };
-}
-
 function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): ProjectConfiguration {
   return {
     chatModelId: 'model-chat',
@@ -531,9 +501,6 @@ async function renderProjectRoute({
   chatRuntimeSendMessage: chatRuntimeSendMessageOverride,
   searchResults = [],
   storyScenesCreate: storyScenesCreateOverride,
-  storyCharacterAgentsValue = [],
-  storyCharacterAgentsList: storyCharacterAgentsListOverride,
-  storyCharacterAgentsUpdate: storyCharacterAgentsUpdateOverride,
   storyCodexEntitiesValue = [],
   storyProfileFieldsValue = [
     storyProfileField({
@@ -710,13 +677,6 @@ async function renderProjectRoute({
   readonly storyScenesCreate?: (
     input: IpcRequest<'storyScenes:create'>,
   ) => Promise<IpcResponse<'storyScenes:create'>>;
-  readonly storyCharacterAgentsValue?: readonly StoryCharacterAgent[];
-  readonly storyCharacterAgentsList?: (
-    input: IpcRequest<'storyCharacterAgents:list'>,
-  ) => Promise<IpcResponse<'storyCharacterAgents:list'>>;
-  readonly storyCharacterAgentsUpdate?: (
-    input: IpcRequest<'storyCharacterAgents:update'>,
-  ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
   readonly storyCodexEntitiesValue?: readonly StoryCodexEntity[];
   readonly storyProfileFieldsValue?: readonly StoryProfileField[];
   readonly storyCodexRelationsValue?: readonly StoryCodexRelation[];
@@ -756,7 +716,6 @@ async function renderProjectRoute({
 } = {}) {
   let currentProject = projectValue;
   let currentProjectAiChatSettings = projectAiChatSettingsValue;
-  let currentStoryAgents = [...storyCharacterAgentsValue];
   let currentStoryEntities = [...storyCodexEntitiesValue];
   let currentStoryProfileFields = [...storyProfileFieldsValue];
   let currentStoryRelations = [...storyCodexRelationsValue];
@@ -1187,57 +1146,6 @@ async function renderProjectRoute({
           (relation) => input.includeArchived === true || relation.status === 'active',
         )),
   );
-  const storyCharacterAgentsList = vi.fn(
-    storyCharacterAgentsListOverride ?? (async () => [...currentStoryAgents]),
-  );
-  const storyCharacterAgentsUpdate = vi.fn(
-    storyCharacterAgentsUpdateOverride ??
-      (async (input: IpcRequest<'storyCharacterAgents:update'>) => {
-        const entity =
-          currentStoryEntities.find((item) => item.id === input.entityId) ??
-          storyCodexEntity({ id: input.entityId, projectId: input.projectId });
-        const updated = storyCharacterAgentDto({
-          boundaries: input.config.boundaries ?? [],
-          characterName: entity.label,
-          characterSummary: entity.summary,
-          createdAt: '2026-05-18T08:00:00.000Z',
-          displayName: input.config.displayName ?? '',
-          enabled: input.config.enabled ?? false,
-          entityId: input.entityId,
-          goals: input.config.goals ?? [],
-          id: 'agent-updated',
-          projectId: input.projectId,
-          updatedAt: '2026-05-18T08:00:00.000Z',
-        });
-
-        currentStoryAgents = currentStoryAgents.some((item) => item.entityId === input.entityId)
-          ? currentStoryAgents.map((item) =>
-              item.entityId === input.entityId
-                ? storyCharacterAgent({
-                    ...updated,
-                  } as Partial<StoryCharacterAgent>)
-                : item,
-            )
-          : [
-              storyCharacterAgent({
-                boundaries: updated.boundaries,
-                characterName: updated.characterName,
-                characterSummary: updated.characterSummary,
-                createdAt: updated.createdAt,
-                displayName: updated.displayName,
-                enabled: updated.enabled,
-                entityId: updated.entityId,
-                goals: updated.goals,
-                id: updated.id,
-                projectId: updated.projectId,
-                updatedAt: updated.updatedAt,
-              }),
-              ...currentStoryAgents,
-            ];
-
-        return updated;
-      }),
-  );
   const sessionsUpdate = vi.fn(
     sessionsUpdateOverride ??
       (async (input: IpcRequest<'sessions:update'>) => {
@@ -1370,10 +1278,6 @@ async function renderProjectRoute({
         updateProfileField: storyCodexUpdateProfileField,
         updateRelation: storyCodexUpdateRelation,
       },
-      storyCharacterAgents: {
-        list: storyCharacterAgentsList,
-        update: storyCharacterAgentsUpdate,
-      },
       providers: {
         list: vi.fn().mockResolvedValue([...providersValue]),
         listModels: vi.fn().mockResolvedValue([]),
@@ -1468,8 +1372,6 @@ async function renderProjectRoute({
     sessionsDelete,
     sessionsList,
     sessionsUpdate,
-    storyCharacterAgentsList,
-    storyCharacterAgentsUpdate,
     storyCodexArchiveEntity,
     storyCodexArchiveRelation,
     storyCodexCreateEntity,

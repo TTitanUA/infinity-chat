@@ -1,6 +1,5 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
-import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibilityMap } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
@@ -15,7 +14,6 @@ import {
 import type { CharacterProfileFieldKey } from './story-character-profile-primitives';
 
 export type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
-export type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 // Перенесено из снесённого story-character-screen-model.ts (Ф0-снос классики): тип нужен вики-модели
 // и вики-экрану для связей персонажа, живёт здесь — рядом с остальными IPC-производными алиасами.
@@ -25,15 +23,7 @@ export type { CharacterProfileFieldKey } from './story-character-profile-primiti
 // Ф7b: перенесено из снесённого entity-drawer-model.ts (тип используется живым createAssistantProfile
 // здесь же и в story-group-screen-model.ts/story-location-screen-model.ts — оба реализуют такой же
 // профиль для своей сущности, поэтому тип живёт в общем модуле, а не в модуле конкретного экрана).
-export type StoryCharacterAssistantAgentProfile = {
-  readonly boundariesText: string;
-  readonly displayName: string;
-  readonly enabled: boolean;
-  readonly goalsText: string;
-};
-
 export type StoryCharacterAssistantProfile = {
-  readonly agent?: StoryCharacterAssistantAgentProfile;
   readonly description: string;
   readonly fields: readonly StoryCharacterAssistantProfileField[];
   readonly displayName: string;
@@ -86,19 +76,9 @@ export type CharacterProfileFieldDefinition = {
   readonly valueFormat?: ProfileFieldSchema['valueFormat'];
 };
 
-export type CharacterAgentDraft = {
-  readonly boundariesText: string;
-  readonly displayName: string;
-  readonly enabled: boolean;
-  readonly goalsText: string;
-  readonly initiative: StoryInitiativeScale;
-  readonly voice: StoryVoiceScale;
-};
-
 export type CharacterForm = {
   readonly attributes: CharacterAttributesDraft;
   readonly attributeVisibility: StoryAttributeVisibilityMap;
-  readonly agent: CharacterAgentDraft;
   readonly label: string;
   readonly name: string;
   readonly summary: string;
@@ -182,10 +162,7 @@ export const profileFieldDefinitions = [
   },
 ] satisfies readonly CharacterProfileFieldDefinition[];
 
-export function createCharacterForm(
-  entity: CharacterEntity,
-  agent: CharacterAgent | null,
-): CharacterForm {
+export function createCharacterForm(entity: CharacterEntity): CharacterForm {
   const attributes = normalizeCharacterAttributes(entity.attributes);
   const label = entity.label;
   const name = getCharacterNarrativeName(entity);
@@ -194,14 +171,6 @@ export function createCharacterForm(
   return {
     attributes,
     attributeVisibility: normalizeStoryAttributeVisibilityMap(entity.attributeVisibility),
-    agent: {
-      boundariesText: (agent?.boundaries ?? []).join('\n'),
-      displayName: agent?.displayName ?? name,
-      enabled: agent?.enabled ?? false,
-      goalsText: (agent?.goals ?? []).join('\n'),
-      initiative: agent?.initiative ?? 'med',
-      voice: agent?.voice ?? 'natural',
-    },
     label,
     name,
     summary,
@@ -263,12 +232,6 @@ export function createAssistantProfile(
   });
 
   return {
-    agent: {
-      boundariesText: form.agent.boundariesText,
-      displayName: form.agent.displayName,
-      enabled: form.agent.enabled,
-      goalsText: form.agent.goalsText,
-    },
     description: form.summary,
     displayName,
     id: profileId,
@@ -341,17 +304,6 @@ export function createCharacterAttributes({
   delete attributes.status;
 
   return attributes;
-}
-
-export function createAgentConfig(agentDraft: CharacterAgentDraft) {
-  return {
-    boundaries: textToList(agentDraft.boundariesText),
-    displayName: agentDraft.displayName.trim(),
-    enabled: agentDraft.enabled,
-    goals: textToList(agentDraft.goalsText),
-    initiative: agentDraft.initiative,
-    voice: agentDraft.voice,
-  };
 }
 
 export function sortProfileFields(
@@ -467,17 +419,6 @@ export function normalizeCharacterGenderInput(value: string): CharacterGenderVal
   }
 
   return 'Оно';
-}
-
-function textToList(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean),
-    ),
-  ];
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {

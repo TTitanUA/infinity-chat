@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   buildSceneClearAllConditionsEdit,
-  buildSceneInitiativeConfig,
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
-  findSceneAgent,
   formatSceneChangeLabel,
   selectAddableSceneCharacters,
   selectSceneChangesNewestFirst,
@@ -23,7 +21,6 @@ import {
 } from '@features/story/session/story-scene-control-model';
 
 type LiveSceneState = IpcResponse<'storyScenes:getLiveSceneState'>;
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 
 function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
   return {
@@ -54,26 +51,6 @@ function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
       { entityId: 'forest', label: 'Лес', name: 'Лес', kindId: 'location' },
       { entityId: 'river', label: 'Река', name: 'Река', kindId: 'location' },
     ],
-    ...overrides,
-  };
-}
-
-function agent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
-  return {
-    id: 'agent-anna',
-    projectId: 'project-1',
-    entityId: 'anna',
-    refSlug: 'CH_ANNA_1',
-    characterName: 'Анна',
-    characterSummary: 'Спокойная.',
-    enabled: true,
-    displayName: 'Анна',
-    initiative: 'med',
-    voice: 'natural',
-    goals: ['узнать правду'],
-    boundaries: ['не лгать прямо'],
-    createdAt: '2026-06-23T00:00:00.000Z',
-    updatedAt: '2026-06-23T00:00:00.000Z',
     ...overrides,
   };
 }
@@ -127,22 +104,6 @@ describe('story scene control model', () => {
     });
     // No conditions → empty delta (the merge layer just leaves state unchanged).
     expect(buildSceneClearAllConditionsEdit('anna', [])).toEqual({ conditionDeltas: [] });
-  });
-
-  it('finds the agent by entity id and builds an initiative update config', () => {
-    const agents = [agent(), agent({ entityId: 'max', id: 'agent-max', initiative: 'low' })];
-
-    expect(findSceneAgent(agents, 'max')?.initiative).toBe('low');
-    expect(findSceneAgent(agents, 'absent')).toBeUndefined();
-
-    expect(buildSceneInitiativeConfig(agent(), 'high')).toEqual({
-      enabled: true,
-      displayName: 'Анна',
-      initiative: 'high',
-      voice: 'natural',
-      goals: ['узнать правду'],
-      boundaries: ['не лгать прямо'],
-    });
   });
 
   it('edits, pins and removes perception entries immutably', () => {

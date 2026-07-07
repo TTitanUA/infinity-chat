@@ -1,4 +1,10 @@
 import type { StoryScenePreparation } from '@shared/story-settings';
+import {
+  storyInitiativeScaleValues,
+  storyVoiceScaleValues,
+  type StoryInitiativeScale,
+  type StoryVoiceScale,
+} from '@shared/story-scene-settings';
 
 export type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 
@@ -7,6 +13,10 @@ export type StoryAgenticActor = {
   readonly controller: 'player' | 'ai-personal';
   readonly roleLabel: string;
   readonly instructions: string;
+  // Per-scene оркестрационные ручки актёра (переехали с удалённой карточки персонажа-агента).
+  readonly initiative: StoryInitiativeScale;
+  readonly voice: StoryVoiceScale;
+  readonly boundaries: readonly string[];
 };
 
 /**
@@ -56,11 +66,39 @@ function normalizeStoryAgenticActor(value: unknown): StoryAgenticActor | null {
     controller,
     roleLabel: getString(value.roleLabel),
     instructions: getString(value.instructions),
+    initiative: readInitiative(value.initiative),
+    voice: readVoice(value.voice),
+    boundaries: readStringList(value.boundaries),
   };
 }
 
 function getString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function readInitiative(value: unknown): StoryInitiativeScale {
+  return typeof value === 'string' &&
+    (storyInitiativeScaleValues as readonly string[]).includes(value)
+    ? (value as StoryInitiativeScale)
+    : 'med';
+}
+
+function readVoice(value: unknown): StoryVoiceScale {
+  return typeof value === 'string' && (storyVoiceScaleValues as readonly string[]).includes(value)
+    ? (value as StoryVoiceScale)
+    : 'natural';
+}
+
+function readStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return [
+    ...new Set(
+      value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean),
+    ),
+  ];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

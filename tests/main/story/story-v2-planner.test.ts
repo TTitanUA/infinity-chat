@@ -15,7 +15,7 @@ import {
   STORY_SCHISMING_MIN_PRESENT,
   type StoryActiveNpc,
 } from '@main/story/story-v2-planner';
-import type { StoryInitiativeScale } from '@shared/story-character-agents';
+import type { StoryInitiativeScale } from '@shared/story-scene-settings';
 import type { StoryPlannerOutput } from '@shared/story-scene-memory';
 import type { StoryPlannerSceneView, StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
 

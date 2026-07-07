@@ -1,10 +1,10 @@
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
-import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import {
   STORY_SCENE_MAX_REACTORS_DEFAULT,
   STORY_SCENE_MAX_REACTORS_MAX,
   STORY_SCENE_MAX_REACTORS_MIN,
+  type StoryInitiativeScale,
 } from '@shared/story-scene-settings';
 import {
   storyPlannerOutputSchema,

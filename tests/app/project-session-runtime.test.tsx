@@ -205,10 +205,6 @@ describe('ProjectSessionScreen runtime proof', () => {
           updatePreparation: vi.fn(),
           confirmPreparation: vi.fn(),
         },
-        storyCharacterAgents: {
-          list: vi.fn(async () => []),
-          update: vi.fn(),
-        },
         storyCodex: {
           listEntities: vi.fn(async (input: IpcRequest<'storyCodex:listEntities'>) =>
             input.kindId === 'location'
@@ -321,9 +317,6 @@ describe('ProjectSessionScreen runtime proof', () => {
     expect(window.infinity.storyCodex.listEntities).toHaveBeenCalledWith({
       projectId: 'project-1',
       kindId: 'location',
-    });
-    expect(window.infinity.storyCharacterAgents.list).toHaveBeenCalledWith({
-      projectId: 'project-1',
     });
     expect(window.infinity.messages.listPage).not.toHaveBeenCalled();
     expect(window.infinity.messages.listRecent).not.toHaveBeenCalled();

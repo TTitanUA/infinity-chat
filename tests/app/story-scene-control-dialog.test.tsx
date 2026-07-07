@@ -27,25 +27,6 @@ function liveSceneState() {
   };
 }
 
-function characterAgent() {
-  return {
-    id: 'agent-anna',
-    projectId: 'project-1',
-    entityId: 'anna',
-    refSlug: 'CH_ANNA_1',
-    characterName: 'Анна',
-    characterSummary: 'Спокойная.',
-    enabled: true,
-    displayName: 'Анна',
-    initiative: 'med',
-    voice: 'natural',
-    goals: ['узнать правду'],
-    boundaries: [],
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-}
-
 function memoryItem() {
   return {
     id: 'mem-1',
@@ -76,7 +57,6 @@ function sessionDto() {
 function setupBridge() {
   const applyGmStateEdit = vi.fn(async () => liveSceneState());
   const addSceneCharacter = vi.fn(async () => ({ live: liveSceneState(), session: sessionDto() }));
-  const update = vi.fn(async () => characterAgent());
   const memoryUpdate = vi.fn(async () => memoryItem());
   const memoryDelete = vi.fn(async () => undefined);
 
@@ -88,10 +68,6 @@ function setupBridge() {
         applyGmStateEdit,
         addSceneCharacter,
       },
-      storyCharacterAgents: {
-        list: vi.fn(async () => [characterAgent()]),
-        update,
-      },
       memory: {
         listProjectMemory: vi.fn(async () => [memoryItem()]),
         update: memoryUpdate,
@@ -100,7 +76,7 @@ function setupBridge() {
     } as unknown as ElectronBridge,
   });
 
-  return { addSceneCharacter, applyGmStateEdit, memoryDelete, memoryUpdate, update };
+  return { addSceneCharacter, applyGmStateEdit, memoryDelete, memoryUpdate };
 }
 
 function renderDialog(props: Partial<{ onCastChanged: (session: unknown) => void }> = {}) {
@@ -132,7 +108,6 @@ describe('StorySceneControlDialog', () => {
     renderDialog();
 
     expect(await screen.findByText('Присутствие')).toBeInTheDocument();
-    expect(screen.getByText('Инициатива в диалоге')).toBeInTheDocument();
     expect(screen.getByText('Поза / расположение')).toBeInTheDocument();
     expect(screen.getByText('Состояние')).toBeInTheDocument();
     expect(screen.getByText('Цели в сцене')).toBeInTheDocument();
@@ -158,23 +133,6 @@ describe('StorySceneControlDialog', () => {
         sessionId: 'scene-1',
         present: [],
       });
-    });
-  });
-
-  it('updates initiative through the character-agent config', async () => {
-    const { update } = setupBridge();
-    renderDialog();
-
-    fireEvent.click(await screen.findByRole('tab', { name: 'Высокая' }));
-
-    await waitFor(() => {
-      expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'project-1',
-          entityId: 'anna',
-          config: expect.objectContaining({ initiative: 'high' }),
-        }),
-      );
     });
   });
 

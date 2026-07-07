@@ -2,7 +2,6 @@ import { Pin, PinOff, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import {
   Badge,
   Button,
@@ -26,12 +25,9 @@ import {
   type GmSceneEdit,
 } from './story-gm-panel-model';
 import {
-  STORY_INITIATIVE_OPTIONS,
   buildSceneClearAllConditionsEdit,
-  buildSceneInitiativeConfig,
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
-  findSceneAgent,
   formatSceneChangeLabel,
   isSceneEntityPresent,
   removeScenePerceptionEntry,
@@ -52,13 +48,11 @@ import {
 import styles from './StorySceneControlDialog.module.css';
 
 type LiveSceneState = IpcResponse<'storyScenes:getLiveSceneState'>;
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 
 const TITLE_ID = 'story-scene-control-title';
 
 const liveKey = (sessionId: string): readonly unknown[] => ['story-scene-control-live', sessionId];
-const agentsKey = (projectId: string): readonly unknown[] => ['story-scene-control-agents', projectId];
 const memoryKey = (projectId: string, sessionId: string): readonly unknown[] => [
   'story-scene-control-memory',
   projectId,
@@ -96,10 +90,6 @@ export function StorySceneControlDialog({
   const liveStateQuery = useQuery({
     queryFn: () => window.infinity.storyScenes.getLiveSceneState({ projectId, sessionId }),
     queryKey: liveKey(sessionId),
-  });
-  const agentsQuery = useQuery({
-    queryFn: () => window.infinity.storyCharacterAgents.list({ projectId }),
-    queryKey: agentsKey(projectId),
   });
   const memoryQuery = useQuery({
     queryFn: () => window.infinity.memory.listProjectMemory({ projectId, sessionId }),
@@ -150,17 +140,6 @@ export function StorySceneControlDialog({
       setSelectedEntityId(entityId);
     },
   });
-  const initiativeMutation = useMutation({
-    mutationFn: (input: { readonly entityId: string; readonly config: CharacterAgent }) =>
-      window.infinity.storyCharacterAgents.update({
-        projectId,
-        entityId: input.entityId,
-        config: buildSceneInitiativeConfig(input.config, input.config.initiative),
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: agentsKey(projectId) });
-    },
-  });
   const memoryUpdateMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
     onSuccess: () => {
@@ -176,10 +155,6 @@ export function StorySceneControlDialog({
 
   const live = liveStateQuery.data ?? null;
   const busy = editMutation.isPending;
-
-  const setInitiative = (agent: CharacterAgent, initiative: StoryInitiativeScale): void => {
-    initiativeMutation.mutate({ config: { ...agent, initiative }, entityId: agent.entityId });
-  };
 
   return (
     <ModalBackdrop>
@@ -296,12 +271,6 @@ export function StorySceneControlDialog({
                           entityId={activeEntityId}
                           live={live}
                           onApply={(edit) => editMutation.mutate(edit)}
-                        />
-
-                        <InitiativeSection
-                          agent={findSceneAgent(agentsQuery.data ?? [], activeEntityId)}
-                          busy={initiativeMutation.isPending}
-                          onSelect={setInitiative}
                         />
 
                         <PositionSection
@@ -536,44 +505,6 @@ function PresenceSection({
         Ручной контрол поверх OOC-присутствия: уберите галочку, чтобы персонаж не реагировал, пока вы
         не вернёте его.
       </p>
-    </section>
-  );
-}
-
-function InitiativeSection({
-  agent,
-  busy,
-  onSelect,
-}: {
-  readonly agent: CharacterAgent | undefined;
-  readonly busy: boolean;
-  readonly onSelect: (agent: CharacterAgent, initiative: StoryInitiativeScale) => void;
-}): JSX.Element {
-  return (
-    <section className={styles.section}>
-      <h4 className={styles.sectionTitle}>Инициатива в диалоге</h4>
-      {agent === undefined ? (
-        <p className={styles.emptyNote}>
-          Персонаж не управляется ИИ-агентом — инициатива недоступна.
-        </p>
-      ) : (
-        <>
-          <SegmentedControl
-            ariaLabel="Инициатива персонажа"
-            onSelect={(id) => onSelect(agent, id as StoryInitiativeScale)}
-            segments={STORY_INITIATIVE_OPTIONS.map((option) => ({
-              disabled: busy,
-              id: option.value,
-              label: option.label,
-            }))}
-            selectedId={agent.initiative}
-          />
-          <p className={styles.hint}>
-            Влияет на то, как охотно персонаж берёт слово, когда к нему не обращаются. Меняет настройку
-            персонажа для всей истории.
-          </p>
-        </>
-      )}
     </section>
   );
 }

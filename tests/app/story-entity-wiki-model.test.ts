@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type {
-  CharacterAgent,
   CharacterEntity,
   ProfileFieldSchema,
   StoryRelation,
@@ -11,8 +10,6 @@ import {
   buildEntityLeadPatch,
   buildStoryCodexToc,
   buildStoryEntityWikiDocument,
-  describeStoryWikiInitiative,
-  describeStoryWikiVoice,
   migrateStoryQuestLegacyAttributes,
 } from '@features/story/story-entity-wiki-model';
 import type { PerspectiveState } from '@features/story/story-character-perspectives-model';
@@ -450,38 +447,6 @@ describe('buildStoryEntityWikiDocument (character)', () => {
     expect(doc.perspectives.asTarget[0]?.entries[0]?.verdict).toBe('correct');
   });
 
-  it('surfaces the agent block only when enabled, with human-readable initiative/voice', () => {
-    const disabledDoc = buildStoryEntityWikiDocument(
-      baseInput({ agent: characterAgent({ enabled: false }) }),
-    );
-    expect(disabledDoc.agent).toBeNull();
-
-    const enabledDoc = buildStoryEntityWikiDocument(
-      baseInput({
-        agent: characterAgent({
-          enabled: true,
-          displayName: 'Тобиас-агент',
-          initiative: 'low',
-          voice: 'terse',
-          goals: ['набраться смелости'],
-          boundaries: ['не грубить'],
-        }),
-      }),
-    );
-
-    expect(enabledDoc.agent).toEqual({
-      boundaries: ['не грубить'],
-      displayName: 'Тобиас-агент',
-      goals: ['набраться смелости'],
-      initiative: 'low',
-      voice: 'terse',
-    });
-  });
-
-  it('treats a null agent the same as a disabled agent', () => {
-    const doc = buildStoryEntityWikiDocument(baseInput({ agent: null }));
-    expect(doc.agent).toBeNull();
-  });
 });
 
 describe('buildStoryEntityWikiDocument (location)', () => {
@@ -679,7 +644,6 @@ describe('buildStoryEntityWikiDocument (rule)', () => {
     // rule исключён из связей/перспектив по дизайну — оба блока пусты даже если что-то передали.
     expect(doc.relations).toEqual([]);
     expect(doc.perspectives.asTarget).toEqual([]);
-    expect(doc.agent).toBeNull();
   });
 
   it('buckets a field with no settings.group into "Прочее" for rule too (no more core/bounds/notes key fallback)', () => {
@@ -799,7 +763,6 @@ describe('buildStoryEntityWikiDocument (quest)', () => {
     // quest тоже исключён из связей/перспектив/агента по дизайну.
     expect(doc.relations).toEqual([]);
     expect(doc.perspectives.asTarget).toEqual([]);
-    expect(doc.agent).toBeNull();
   });
 
   it('shows legacy-keyed values (question/conflict) in the current segments (legacy migration applied at document build)', () => {
@@ -916,7 +879,6 @@ describe('buildStoryEntityWikiDocument (species)', () => {
     // species исключён из связей/перспектив по дизайну (как rule/quest) — оба блока пусты.
     expect(doc.relations).toEqual([]);
     expect(doc.perspectives.asTarget).toEqual([]);
-    expect(doc.agent).toBeNull();
   });
 });
 
@@ -979,7 +941,6 @@ describe('buildStoryEntityWikiDocument (magic-system)', () => {
     // magic-system исключён из связей/перспектив по дизайну (как rule/quest) — оба блока пусты.
     expect(doc.relations).toEqual([]);
     expect(doc.perspectives.asTarget).toEqual([]);
-    expect(doc.agent).toBeNull();
   });
 });
 
@@ -1186,17 +1147,6 @@ describe('rule domain status attribute is not stripped as legacy', () => {
     });
 
     expect(patch.attributes).not.toHaveProperty('status');
-  });
-});
-
-describe('describeStoryWikiInitiative / describeStoryWikiVoice', () => {
-  it('maps the orchestration scales to Russian labels', () => {
-    expect(describeStoryWikiInitiative('low')).toContain('сдержанная');
-    expect(describeStoryWikiInitiative('med')).toBe('обычная');
-    expect(describeStoryWikiInitiative('high')).toContain('высокая');
-    expect(describeStoryWikiVoice('terse')).toBe('краткая');
-    expect(describeStoryWikiVoice('natural')).toBe('обычная');
-    expect(describeStoryWikiVoice('verbose')).toBe('развёрнутая');
   });
 });
 
@@ -1634,7 +1584,6 @@ function baseInput(
   const entity = overrides.entity ?? characterEntity({});
 
   return {
-    agent: null,
     entities: [entity],
     entity,
     groups: characterFieldGroups(),
@@ -1779,23 +1728,6 @@ function magicSystemEntity(overrides: Partial<CharacterEntity> = {}): CharacterE
     refSlug: 'MAGIC_SYSTEM_1',
     ...overrides,
   });
-}
-
-function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
-  return {
-    id: 'agent-1',
-    projectId: 'project-1',
-    entityId: 'character-1',
-    enabled: false,
-    displayName: 'Тобиас',
-    initiative: 'med',
-    voice: 'natural',
-    goals: [],
-    boundaries: [],
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    ...overrides,
-  } as CharacterAgent;
 }
 
 function profileFieldSchema(overrides: Partial<ProfileFieldSchema> = {}): ProfileFieldSchema {

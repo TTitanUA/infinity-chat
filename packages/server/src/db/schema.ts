@@ -60,8 +60,6 @@ export interface InfinityDatabase {
   story_entity_revisions: StoryEntityRevisionsTable;
   story_subjective_states: StorySubjectiveStatesTable;
   story_subjective_proposals: StorySubjectiveProposalsTable;
-  story_character_agents: StoryCharacterAgentsTable;
-  story_character_agent_runs: StoryCharacterAgentRunsTable;
   app_journal_entries: AppJournalEntriesTable;
   copilot_proposals: CopilotProposalsTable;
 }
@@ -574,35 +572,6 @@ export interface StorySubjectiveProposalsTable {
   resolved_at: NullableTimestampColumn;
 }
 
-export interface StoryCharacterAgentsTable {
-  id: string;
-  project_id: string;
-  entity_id: string;
-  enabled: BooleanColumn;
-  display_name: string;
-  goals_json: JsonColumn;
-  boundaries_json: JsonColumn;
-  settings_json: JsonColumn;
-  created_at: TimestampColumn;
-  updated_at: TimestampColumn;
-}
-
-export interface StoryCharacterAgentRunsTable {
-  id: string;
-  turn_run_id: string;
-  project_id: string;
-  session_id: string;
-  agent_id: string;
-  entity_id: string;
-  user_message_id: string;
-  narrator_assistant_message_id: string | null;
-  status: 'ok' | 'error' | 'skipped';
-  sanitized_intent_json: JsonColumn;
-  trace_json: JsonColumn;
-  error_json: NullableJsonColumn;
-  created_at: TimestampColumn;
-}
-
 export interface AppJournalEntriesTable {
   id: string;
   created_at: TimestampColumn;
@@ -721,11 +690,6 @@ export type StorySubjectiveStateRow = Selectable<StorySubjectiveStatesTable>;
 export type NewStorySubjectiveStateRow = Insertable<StorySubjectiveStatesTable>;
 export type StorySubjectiveProposalRow = Selectable<StorySubjectiveProposalsTable>;
 export type NewStorySubjectiveProposalRow = Insertable<StorySubjectiveProposalsTable>;
-export type StoryCharacterAgentRow = Selectable<StoryCharacterAgentsTable>;
-export type NewStoryCharacterAgentRow = Insertable<StoryCharacterAgentsTable>;
-export type StoryCharacterAgentUpdate = Updateable<StoryCharacterAgentsTable>;
-export type StoryCharacterAgentRunRow = Selectable<StoryCharacterAgentRunsTable>;
-export type NewStoryCharacterAgentRunRow = Insertable<StoryCharacterAgentRunsTable>;
 export type AppJournalEntryRow = Selectable<AppJournalEntriesTable>;
 export type NewAppJournalEntryRow = Insertable<AppJournalEntriesTable>;
 export type CopilotProposalRow = Selectable<CopilotProposalsTable>;

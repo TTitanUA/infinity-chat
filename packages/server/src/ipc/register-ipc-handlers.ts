@@ -366,18 +366,6 @@ export function createHandlers(
           ipcContracts['storySceneCheckpoints:regenerate'].input.parse(payload),
         ),
       ),
-    'storyCharacterAgents:list': async (payload) =>
-      ok(
-        await services.storyCharacterAgents.listCharacterAgents(
-          ipcContracts['storyCharacterAgents:list'].input.parse(payload),
-        ),
-      ),
-    'storyCharacterAgents:update': async (payload) =>
-      ok(
-        await services.storyCharacterAgents.updateCharacterAgent(
-          ipcContracts['storyCharacterAgents:update'].input.parse(payload),
-        ),
-      ),
     'storyReadiness:getChecklist': async (payload) =>
       ok(
         await services.storyReadiness.getChecklist(

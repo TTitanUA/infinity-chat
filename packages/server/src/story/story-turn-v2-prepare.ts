@@ -1,8 +1,4 @@
 import type { Repositories } from '@main/db/repositories';
-import {
-  readStoryInitiativeFromSettings,
-  readStoryVoiceFromSettings,
-} from '@main/db/repositories/story-character-agents';
 import { decodeJson } from '@main/db/json';
 import type {
   MessageRow,
@@ -32,7 +28,7 @@ import {
   storyNpcSamplingChatKey,
 } from '@shared/story-stage-sampling';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
-import { readStoryAgenticActors } from './story-agentic-runtime';
+import { readStoryAgenticActors, type StoryAgenticActor } from './story-agentic-runtime';
 import { buildStoryMemoryCandidates, type StoryCandidateSource } from './story-candidate-pool';
 import {
   buildStoryNpcPrivateRedactionTextByHolder,
@@ -70,12 +66,7 @@ import {
 export async function prepareStoryV2Turn(input: {
   readonly repositories: Pick<
     Repositories,
-    | 'memory'
-    | 'storySubjective'
-    | 'storyCharacterAgents'
-    | 'storyCodex'
-    | 'providers'
-    | 'projectAiChatSettings'
+    'memory' | 'storySubjective' | 'storyCodex' | 'providers' | 'projectAiChatSettings'
   >;
   readonly adapter: ProviderAdapter;
   readonly adapterRegistry: ProviderAdapterRegistry;
@@ -107,22 +98,12 @@ export async function prepareStoryV2Turn(input: {
   const presentEntityIds = collectStoryPresentEntityIds(input.sceneSetup);
   const refByEntityId = new Map(input.storyEntityRefs.map((ref) => [ref.id, ref]));
 
-  const [
-    subjectiveRows,
-    personaConfigs,
-    memoryRows,
-    relationRows,
-    rerankerSelection,
-    stageSamplingRows,
-  ] = await Promise.all([
+  const [subjectiveRows, memoryRows, relationRows, rerankerSelection, stageSamplingRows] =
+    await Promise.all([
     input.repositories.storySubjective.listStatesForHolders({
       projectId: input.project.id,
       sessionId: input.session.id,
       holderEntityIds: aiPersonalEntityIds,
-    }),
-    input.repositories.storyCharacterAgents.listEnabledByEntityIds({
-      projectId: input.project.id,
-      entityIds: aiPersonalEntityIds,
     }),
     input.repositories.memory.listProjectMemory({
       projectId: input.project.id,
@@ -192,16 +173,14 @@ export async function prepareStoryV2Turn(input: {
     holderEntityIds: aiPersonalEntityIds,
     rows: subjectiveRows,
   });
-  const personaByEntityId = new Map(personaConfigs.map((config) => [config.entity_id, config]));
   const actorByEntityId = new Map(
     readStoryAgenticActors(input.sceneSetup).map((actor) => [actor.entityId, actor]),
   );
 
   const npcs: StoryV2Npc[] = aiPersonalEntityIds.map((entityId) => {
     const ref = refByEntityId.get(entityId);
-    const config = personaByEntityId.get(entityId);
     const actor = actorByEntityId.get(entityId);
-    const label = config?.display_name || ref?.label || entityId;
+    const label = ref?.label || entityId;
     const focus = npcFocusByHolder.get(entityId);
     // Глубина контекста этого НПС (№ 9 п.2): из строки настроек генерации стейджа; нет строки/ключа
     // → дефолт. RAG-параметр живёт в том же settings-JSON, что и сэмплинг, но в провайдера не уходит.
@@ -221,7 +200,6 @@ export async function prepareStoryV2Turn(input: {
       persona: buildStoryNpcPersona({
         entityId,
         label,
-        config,
         actor,
         privateRedactionText: privateRedactionByHolder.get(entityId) ?? '',
       }),
@@ -369,45 +347,21 @@ export async function prepareStoryV2Turn(input: {
   });
 }
 
-type StoryCharacterAgentConfigRow = {
-  readonly entity_id: string;
-  readonly display_name: string;
-  readonly goals_json: unknown;
-  readonly boundaries_json: unknown;
-  readonly settings_json: unknown;
-};
-
-type StoryAgenticActorLike = {
-  readonly roleLabel: string;
-  readonly instructions: string;
-};
-
+// Персона НПС для хода теперь целиком выводится из актёра сцены (per-scene ручки: initiative/voice/
+// boundaries) — durable-карточка персонажа-агента снята. Стоящие цели персонажа доезжают до НПС
+// через profileContextBlock (attributes.goals), отдельного канала persona.goals больше нет.
 function buildStoryNpcPersona(input: {
   readonly entityId: string;
   readonly label: string;
-  readonly config: StoryCharacterAgentConfigRow | undefined;
-  readonly actor: StoryAgenticActorLike | undefined;
+  readonly actor: StoryAgenticActor | undefined;
   readonly privateRedactionText: string;
 }): StoryNpcAgentPersona {
-  if (input.config !== undefined) {
-    return {
-      entityId: input.entityId,
-      displayName: input.config.display_name || input.label,
-      initiative: readStoryInitiativeFromSettings(input.config.settings_json),
-      voice: readStoryVoiceFromSettings(input.config.settings_json),
-      goals: stringifyStoryJsonList(input.config.goals_json),
-      boundaries: stringifyStoryJsonList(input.config.boundaries_json),
-      privateRedactionText: input.privateRedactionText,
-    };
-  }
-
   return {
     entityId: input.entityId,
     displayName: input.label,
-    initiative: 'med',
-    voice: 'natural',
-    goals: input.actor?.roleLabel ? [input.actor.roleLabel] : [],
-    boundaries: [],
+    initiative: input.actor?.initiative ?? 'med',
+    voice: input.actor?.voice ?? 'natural',
+    boundaries: [...(input.actor?.boundaries ?? [])],
     privateRedactionText: input.privateRedactionText,
   };
 }
@@ -442,10 +396,4 @@ function collectStoryPresentEntityIds(sceneSetup: StoryScenePreparation): string
       ...readStoryAgenticActors(sceneSetup).map((actor) => actor.entityId),
     ]),
   ];
-}
-
-function stringifyStoryJsonList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string')
-    : [];
 }

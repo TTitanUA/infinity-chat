@@ -1,4 +1,4 @@
-import type { StoryCharacterAgentPsycheSignal } from '@shared/story-character-agents';
+import type { StoryCharacterAgentPsycheSignal } from '@shared/story-character-intent';
 import type { StoryCharacterAgentsDebug } from '../story-session-model';
 
 export function readCharacterAgentDebugPsycheSignals(

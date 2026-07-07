@@ -6,30 +6,18 @@ import {
   StoryCodexTocPanel,
   StoryEntityWikiDocumentView,
 } from '@features/story/StoryEntityWikiScreen';
-import type {
-  CharacterAgent,
-  CharacterAgentDraft,
-  ProfileFieldSchema,
-} from '@features/story/story-character-profile-model';
+import type { ProfileFieldSchema } from '@features/story/story-character-profile-model';
 import type { StoryEntityWikiDocument } from '@features/story/story-entity-wiki-model';
 import { buildStoryCodexToc } from '@features/story/story-entity-wiki-model';
 
-// Пропсы инлайн-редактирования сегмента (Ф3c), лида/агента (Ф0-снос классики) и карточки
-// перспективы (Ф-perspectives-crud) обязательны у StoryEntityWikiDocumentView — большинство
-// кейсов ниже ничего не редактирует, поэтому используют один и тот же набор заглушек (agent=null:
-// секция агента рендерит «Настроить агента», не мешает остальным ассертам).
+// Пропсы инлайн-редактирования сегмента (Ф3c), лида (Ф0-снос классики) и карточки перспективы
+// (Ф-perspectives-crud) обязательны у StoryEntityWikiDocumentView — большинство кейсов ниже ничего
+// не редактирует, поэтому используют один и тот же набор заглушек.
 function noEditProps(): {
-  readonly agent: CharacterAgent | null;
-  readonly agentSaveError: string;
-  readonly agentSaving: boolean;
   readonly editingFieldKey: string | null;
-  readonly isAgentEditing: boolean;
   readonly isLeadEditing: boolean;
   readonly leadSaveError: string;
   readonly leadSaving: boolean;
-  readonly onAgentEditCancel: () => void;
-  readonly onAgentEditStart: () => void;
-  readonly onAgentSave: (draft: CharacterAgentDraft) => Promise<void>;
   readonly onLeadEditCancel: () => void;
   readonly onLeadEditStart: () => void;
   readonly onLeadSave: (input: {
@@ -65,17 +53,10 @@ function noEditProps(): {
   readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
 } {
   return {
-    agent: null,
-    agentSaveError: '',
-    agentSaving: false,
     editingFieldKey: null,
-    isAgentEditing: false,
     isLeadEditing: false,
     leadSaveError: '',
     leadSaving: false,
-    onAgentEditCancel: vi.fn(),
-    onAgentEditStart: vi.fn(),
-    onAgentSave: vi.fn(async () => {}),
     onLeadEditCancel: vi.fn(),
     onLeadEditStart: vi.fn(),
     onLeadSave: vi.fn(async () => {}),
@@ -394,68 +375,6 @@ describe('StoryEntityWikiDocumentView', () => {
 
     expect(screen.queryByText(/Связи/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Добавить связь' })).not.toBeInTheDocument();
-  });
-
-  it('shows the "Агент выключен" placeholder for a character when no agent is configured (Ф0-снос классики: секция теперь видна всегда)', () => {
-    render(
-      <StoryEntityWikiDocumentView
-        document={wikiDocument({ agent: null })}
-        onShowEmptyFieldsChange={vi.fn()}
-        showEmptyFields={false}
-        {...noEditProps()}
-      />,
-    );
-
-    expect(screen.getByText('Агент в сцене')).toBeInTheDocument();
-    expect(screen.getByText('Агент выключен.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Настроить агента' })).toBeInTheDocument();
-  });
-
-  it('hides the agent section entirely for a non-character kind (location/faction)', () => {
-    render(
-      <StoryEntityWikiDocumentView
-        document={wikiDocument({ kindId: 'location', agent: null })}
-        onShowEmptyFieldsChange={vi.fn()}
-        showEmptyFields={false}
-        {...noEditProps()}
-      />,
-    );
-
-    expect(screen.queryByText('Агент в сцене')).not.toBeInTheDocument();
-  });
-
-  it('renders the agent block only when present, with human-readable initiative/voice', () => {
-    const { rerender } = render(
-      <StoryEntityWikiDocumentView
-        document={wikiDocument({ agent: null })}
-        onShowEmptyFieldsChange={vi.fn()}
-        showEmptyFields={false}
-        {...noEditProps()}
-      />,
-    );
-
-    rerender(
-      <StoryEntityWikiDocumentView
-        document={wikiDocument({
-          agent: {
-            boundaries: ['не грубить'],
-            displayName: 'Тобиас-агент',
-            goals: ['набраться смелости'],
-            initiative: 'low',
-            voice: 'terse',
-          },
-        })}
-        onShowEmptyFieldsChange={vi.fn()}
-        showEmptyFields={false}
-        {...noEditProps()}
-      />,
-    );
-
-    expect(screen.getByText('Агент в сцене')).toBeInTheDocument();
-    expect(screen.getByText(/сдержанная/)).toBeInTheDocument();
-    expect(screen.getByText(/краткая/)).toBeInTheDocument();
-    expect(screen.getByText('набраться смелости')).toBeInTheDocument();
-    expect(screen.getByText('не грубить')).toBeInTheDocument();
   });
 
   it('renders the perspectives columns with kind/verdict badges', () => {
@@ -1067,7 +986,6 @@ function wikiDocument(
   overrides: Partial<StoryEntityWikiDocument> = {},
 ): StoryEntityWikiDocument {
   return {
-    agent: null,
     kindId: 'character',
     lead: {
       age: '',

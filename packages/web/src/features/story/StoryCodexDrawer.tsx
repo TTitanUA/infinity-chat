@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
 import type { JSX } from 'react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { IpcRequest } from '@shared/ipc';
 import { Button, IconButton, SegmentedControl, StatusChip } from '@shared/ui';
 import { CharacterList, EventList, RelationList } from './story-codex-drawer-lists';
@@ -12,7 +12,6 @@ import {
 } from './story-codex-drawer-dialogs';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import {
-  buildStoryCodexEnableAgentInput,
   buildStoryCodexEntitySaveInput,
   buildStoryCodexEventSaveInput,
   buildStoryCodexRelationSaveInput,
@@ -54,10 +53,6 @@ export function StoryCodexDrawer({
     queryKey: storyCodexQueryKeys.characters(projectId),
     queryFn: () => window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
   });
-  const agentsQuery = useQuery({
-    queryKey: storyCodexQueryKeys.agents(projectId),
-    queryFn: () => window.infinity.storyCharacterAgents.list({ projectId }),
-  });
   const eventsQuery = useQuery({
     enabled: activeTab === 'events',
     queryKey: storyCodexQueryKeys.events(projectId),
@@ -75,16 +70,11 @@ export function StoryCodexDrawer({
   });
 
   const characters = charactersQuery.data ?? [];
-  const agentsByEntityId = useMemo(
-    () => new Map((agentsQuery.data ?? []).map((agent) => [agent.entityId, agent])),
-    [agentsQuery.data],
-  );
 
   async function invalidateCharacters(): Promise<void> {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.characters(projectId) }),
       queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.entities(projectId) }),
-      queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.agents(projectId) }),
     ]);
   }
 
@@ -117,13 +107,6 @@ export function StoryCodexDrawer({
   const archiveEntityMutation = useMutation({
     mutationFn: (input: IpcRequest<'storyCodex:archiveEntity'>) =>
       window.infinity.storyCodex.archiveEntity(input),
-    onSuccess: () => {
-      void invalidateCharacters();
-    },
-  });
-  const updateAgentMutation = useMutation({
-    mutationFn: (input: IpcRequest<'storyCharacterAgents:update'>) =>
-      window.infinity.storyCharacterAgents.update(input),
     onSuccess: () => {
       void invalidateCharacters();
     },
@@ -176,7 +159,6 @@ export function StoryCodexDrawer({
   });
   const operationError = firstPresentStoryCodexError([
     charactersQuery.isError ? 'Не удалось загрузить персонажей.' : null,
-    agentsQuery.isError ? 'Не удалось загрузить агентов персонажей.' : null,
     eventsQuery.isError ? 'Не удалось загрузить события.' : null,
     relationsQuery.isError ? 'Не удалось загрузить связи.' : null,
     relationEntitiesQuery.isError ? 'Не удалось загрузить сущности для связей.' : null,
@@ -184,7 +166,6 @@ export function StoryCodexDrawer({
       ? 'Не удалось сохранить персонажа.'
       : null,
     archiveEntityMutation.isError ? 'Не удалось архивировать персонажа.' : null,
-    updateAgentMutation.isError ? 'Не удалось обновить агента персонажа.' : null,
     createEventMutation.isError || updateEventMutation.isError
       ? 'Не удалось сохранить событие.'
       : null,
@@ -217,10 +198,6 @@ export function StoryCodexDrawer({
 
   function openEditRelation(relation: StoryCodexRelation): void {
     setRelationDraft(createStoryCodexRelationEditDraft(relation));
-  }
-
-  function handleEnableAgent(entity: StoryCodexCharacterEntity): void {
-    updateAgentMutation.mutate(buildStoryCodexEnableAgentInput(projectId, entity));
   }
 
   return (
@@ -281,12 +258,10 @@ export function StoryCodexDrawer({
 
       {activeTab === 'characters' ? (
         <CharacterList
-          agentsByEntityId={agentsByEntityId}
           characters={characters}
-          isLoading={charactersQuery.isLoading || agentsQuery.isLoading}
+          isLoading={charactersQuery.isLoading}
           onArchive={(entity) => archiveEntityMutation.mutate({ projectId, id: entity.id })}
           onEdit={openEditCharacter}
-          onEnableAgent={handleEnableAgent}
         />
       ) : null}
       {activeTab === 'events' ? (

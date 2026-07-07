@@ -43,6 +43,8 @@ import storyAttributeLibraryGroupsSql from '../../../../migrations/postgres/0041
 import storyItemProfileSeedsSql from '../../../../migrations/postgres/0042_story_item_profile_seeds.sql?raw';
 import storySpeciesMagicSystemProfileSeedsSql from '../../../../migrations/postgres/0043_story_species_magic_system_profile_seeds.sql?raw';
 import dropRelationsSummaryProfileFieldSql from '../../../../migrations/postgres/0044_drop_relations_summary_profile_field.sql?raw';
+import seedCharacterBoundariesFieldSql from '../../../../migrations/postgres/0045_seed_character_boundaries_field.sql?raw';
+import dropStoryCharacterAgentsSql from '../../../../migrations/postgres/0046_drop_story_character_agents.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -264,5 +266,15 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0044_drop_relations_summary_profile_field',
     name: 'story codex: drop the redundant relations_summary prose profile field (relations live in the structural graph)',
     sql: dropRelationsSummaryProfileFieldSql,
+  },
+  {
+    id: '0045_seed_character_boundaries_field',
+    name: 'story character wiki: seed the standing «boundaries» profile field for existing projects',
+    sql: seedCharacterBoundariesFieldSql,
+  },
+  {
+    id: '0046_drop_story_character_agents',
+    name: 'drop the durable per-character agent-card tables (orchestration moved to the scene actor + attributes)',
+    sql: dropStoryCharacterAgentsSql,
   },
 ];

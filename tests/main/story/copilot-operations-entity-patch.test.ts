@@ -110,12 +110,11 @@ function createContext(input: {
 }
 
 describe('runEntityPatchOperation', () => {
-  it('produces a valid payload from attributes and an agent section (happy path)', async () => {
+  it('produces a valid payload from attributes and field visibility (happy path)', async () => {
     const adapter = adapterReturning(
       JSON.stringify({
         attributes: { role: 'соседка', description: 'Внимательная и осторожная.' },
         fieldVisibility: { role: 'private' },
-        agent: { goals: ['не выдать тревогу'] },
       }),
     );
 
@@ -128,7 +127,6 @@ describe('runEntityPatchOperation', () => {
       entityId: 'entity-anna',
       attributes: { role: 'соседка', description: 'Внимательная и осторожная.' },
       attributeVisibility: { role: 'private' },
-      agent: { goals: ['не выдать тревогу'] },
     });
     expect(result.summaryText).toContain('Анна');
   });

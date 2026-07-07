@@ -1,5 +1,4 @@
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
-import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
 import {
   collectStoryOrphanAttributeKeys,
@@ -9,7 +8,6 @@ import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-
 import { getStoryProfileFieldGroupKey } from '@shared/story-profile-field-groups';
 import { normalizeImportanceNumber } from './story-character-profile-primitives';
 import type {
-  CharacterAgent,
   CharacterEntity,
   ProfileFieldSchema,
   StoryRelation,
@@ -83,16 +81,7 @@ export type StoryEntityWikiRelationRow = {
   readonly relationType: string;
 };
 
-export type StoryEntityWikiAgent = {
-  readonly boundaries: readonly string[];
-  readonly displayName: string;
-  readonly goals: readonly string[];
-  readonly initiative: StoryInitiativeScale;
-  readonly voice: StoryVoiceScale;
-};
-
 export type StoryEntityWikiDocument = {
-  readonly agent: StoryEntityWikiAgent | null;
   readonly kindId: string;
   readonly lead: StoryEntityWikiLead;
   readonly perspectives: StoryCharacterPerspectives;
@@ -101,28 +90,7 @@ export type StoryEntityWikiDocument = {
   readonly stats: StoryEntityWikiStats;
 };
 
-const initiativeLabels: Record<StoryInitiativeScale, string> = {
-  low: 'сдержанная (вступает по обращению)',
-  med: 'обычная',
-  high: 'высокая (берёт слово сам)',
-};
-
-const voiceLabels: Record<StoryVoiceScale, string> = {
-  terse: 'краткая',
-  natural: 'обычная',
-  verbose: 'развёрнутая',
-};
-
-export function describeStoryWikiInitiative(value: StoryInitiativeScale): string {
-  return initiativeLabels[value];
-}
-
-export function describeStoryWikiVoice(value: StoryVoiceScale): string {
-  return voiceLabels[value];
-}
-
 export function buildStoryEntityWikiDocument(input: {
-  readonly agent: CharacterAgent | null;
   readonly entities: readonly CharacterEntity[];
   readonly entity: CharacterEntity;
   readonly groups: readonly StoryEntityWikiGroupSource[];
@@ -130,7 +98,7 @@ export function buildStoryEntityWikiDocument(input: {
   readonly perspectiveStates: readonly PerspectiveState[];
   readonly relations: readonly StoryRelation[];
 }): StoryEntityWikiDocument {
-  const { agent, entities, entity, groups, perspectiveStates, profileFields, relations } = input;
+  const { entities, entity, groups, perspectiveStates, profileFields, relations } = input;
   const kindId = entity.kindId;
   // Легаси-миграция quest (Ф3d, перенесена из снесённого story-storyline-screen-model.ts): старые
   // проекты хранят значения под легаси-ключами (question/conflict/…) — документ должен показать их
@@ -207,19 +175,7 @@ export function buildStoryEntityWikiDocument(input: {
     states: perspectiveStates,
   });
 
-  const wikiAgent: StoryEntityWikiAgent | null =
-    agent !== null && agent.enabled
-      ? {
-          boundaries: agent.boundaries,
-          displayName: agent.displayName,
-          goals: agent.goals,
-          initiative: agent.initiative,
-          voice: agent.voice,
-        }
-      : null;
-
   return {
-    agent: wikiAgent,
     kindId,
     lead,
     perspectives,

@@ -4,7 +4,6 @@ export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryCodexCharacterEntity = StoryCodexEntity;
 export type StoryCodexEvent = IpcResponse<'storyCodex:listEvents'>[number];
 export type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
-export type StoryCodexCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type StoryCodexActiveTab = 'characters' | 'events' | 'relations';
 export type StoryCodexContextTone = 'success' | 'warning' | 'muted';
 
@@ -260,22 +259,6 @@ export function buildStoryCodexRelationSaveInput(
       id: draft.id,
       relationType,
       reachJson,
-    },
-  };
-}
-
-export function buildStoryCodexEnableAgentInput(
-  projectId: string,
-  entity: StoryCodexCharacterEntity,
-): IpcRequest<'storyCharacterAgents:update'> {
-  return {
-    projectId,
-    entityId: entity.id,
-    config: {
-      boundaries: [],
-      displayName: entity.label,
-      enabled: true,
-      goals: [],
     },
   };
 }

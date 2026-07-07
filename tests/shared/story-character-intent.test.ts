@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   storyCharacterAgentImageIntentSchema,
   storyCharacterAgentIntentSchema,
-} from '@shared/story-character-agents';
+} from '@shared/story-character-intent';
 
-describe('story character agent shared schemas', () => {
+describe('story character intent shared schemas', () => {
   it('parses typed image intent entity ids and defaults them to null', () => {
     expect(
       storyCharacterAgentImageIntentSchema.parse({

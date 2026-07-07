@@ -28,11 +28,6 @@ import {
   storyCompletionReviewRegenerateSceneSummaryInputSchema,
 } from '../story-completion';
 import {
-  storyCharacterAgentConfigSchema,
-  storyCharacterAgentDtoSchema,
-  storyCharacterAgentListItemSchema,
-} from '../story-character-agents';
-import {
   storySubjectiveKindSchema,
   storySubjectiveProposalStatusSchema,
   storySubjectiveSourceSchema,
@@ -949,20 +944,6 @@ export const completeStorySceneResultSchema = z
   .object({
     session: sessionDtoSchema,
     review: storyCompletionReviewPacketSchema,
-  })
-  .strict();
-
-export const listStoryCharacterAgentsInputSchema = z
-  .object({
-    projectId: entityIdSchema,
-  })
-  .strict();
-
-export const updateStoryCharacterAgentInputSchema = z
-  .object({
-    projectId: entityIdSchema,
-    entityId: entityIdSchema,
-    config: storyCharacterAgentConfigSchema,
   })
   .strict();
 
@@ -2856,14 +2837,6 @@ export const ipcContracts = {
   'storySceneCheckpoints:regenerate': {
     input: regenerateStorySceneCheckpointInputSchema,
     output: storySceneCheckpointDtoSchema,
-  },
-  'storyCharacterAgents:list': {
-    input: listStoryCharacterAgentsInputSchema,
-    output: z.array(storyCharacterAgentListItemSchema),
-  },
-  'storyCharacterAgents:update': {
-    input: updateStoryCharacterAgentInputSchema,
-    output: storyCharacterAgentDtoSchema,
   },
   'storyReadiness:getChecklist': {
     input: getStoryReadinessChecklistInputSchema,

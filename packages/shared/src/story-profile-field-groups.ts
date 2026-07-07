@@ -175,6 +175,7 @@ export type DefaultCharacterFieldGroupKey =
   | 'personality'
   | 'manners'
   | 'goals'
+  | 'boundaries'
   | 'fears'
   | 'role'
   | 'extras';
@@ -269,6 +270,7 @@ export const DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY: Readonly<
   personality: 'inner',
   manners: 'inner',
   goals: 'inner',
+  boundaries: 'inner',
   fears: 'inner',
   role: 'social',
   extras: 'notes',

@@ -1,5 +1,5 @@
 import { decodeJson } from '@main/db/json';
-import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
+import type { Repositories } from '@main/db/repositories';
 import { mapStoryCodexEntity } from '@main/story/story-codex-dtos';
 import {
   buildStoryReadinessChecklist,
@@ -29,22 +29,19 @@ export function createStoryReadinessService(repositories: Repositories): StoryRe
         throw new RangeError('Проект не является интерактивной историей.');
       }
 
-      const [sessions, entityRows, agentRows] = await Promise.all([
+      const [sessions, entityRows] = await Promise.all([
         repositories.sessions.listSessions(parsed.projectId),
         repositories.storyCodex.listEntities({ projectId: parsed.projectId }),
-        repositories.storyCharacterAgents.listByProject(parsed.projectId),
       ]);
 
       const draftMarkdown = readDraftMarkdown(project.settings_json);
       const sceneSessions = collectStoryReadinessSceneSessions(sessions);
       const entities = entityRows.map(mapStoryCodexEntity);
-      const agents = agentRows.filter(isSavedAgent).map(mapAgentListRow);
 
       const items = buildStoryReadinessChecklist({
         draftMarkdown,
         sceneSessions,
         entities,
-        agents,
       });
 
       return { items };
@@ -79,36 +76,6 @@ function collectStoryReadinessSceneSessions(
   }
 
   return sceneSessions;
-}
-
-// Черновик агента (id === null, ни разу не сохранённый) не в счёт — «включён» подразумевает
-// сохранённую конфигурацию, а не дефолтную заглушку строки story_entities без агента.
-function isSavedAgent(row: StoryCharacterAgentListRow): boolean {
-  return row.id !== null;
-}
-
-function mapAgentListRow(row: StoryCharacterAgentListRow): {
-  readonly entityId: string;
-  readonly enabled: boolean;
-  readonly displayName: string;
-  readonly goals: string[];
-} {
-  return {
-    entityId: row.entity_id,
-    enabled: row.enabled,
-    displayName: row.display_name || row.character_name,
-    goals: parseStringList(row.goals_json),
-  };
-}
-
-function parseStringList(value: JsonValue): string[] {
-  const decoded = decodeJson<unknown>(value);
-
-  if (!Array.isArray(decoded)) {
-    return [];
-  }
-
-  return decoded.filter((entry): entry is string => typeof entry === 'string');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

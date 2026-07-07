@@ -207,15 +207,6 @@ export type StorySceneCheckpointsBridge = {
   ) => Promise<IpcResponse<'storySceneCheckpoints:regenerate'>>;
 };
 
-export type StoryCharacterAgentsBridge = {
-  readonly list: (
-    input: IpcRequest<'storyCharacterAgents:list'>,
-  ) => Promise<IpcResponse<'storyCharacterAgents:list'>>;
-  readonly update: (
-    input: IpcRequest<'storyCharacterAgents:update'>,
-  ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
-};
-
 export type StoryReadinessBridge = {
   readonly getChecklist: (
     input: IpcRequest<'storyReadiness:getChecklist'>,
@@ -599,7 +590,6 @@ export type ElectronBridge = {
   readonly sessions: SessionsBridge;
   readonly storyScenes: StoryScenesBridge;
   readonly storySceneCheckpoints: StorySceneCheckpointsBridge;
-  readonly storyCharacterAgents: StoryCharacterAgentsBridge;
   readonly storyReadiness: StoryReadinessBridge;
   readonly copilot: CopilotBridge;
   readonly storyCodex: StoryCodexBridge;

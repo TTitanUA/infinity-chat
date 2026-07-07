@@ -224,10 +224,6 @@ describe('TitleBar', () => {
           complete: vi.fn().mockResolvedValue(setupStatus()),
           getStatus: vi.fn().mockResolvedValue(setupStatus()),
         },
-        storyCharacterAgents: {
-          list: vi.fn().mockResolvedValue([]),
-          update: vi.fn(),
-        },
         storyCodex: {
           archiveEntity: vi.fn(),
           archiveEvent: vi.fn(),

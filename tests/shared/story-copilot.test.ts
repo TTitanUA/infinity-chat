@@ -225,48 +225,24 @@ describe('buildCopilotThreadSettings', () => {
   });
 });
 
-describe('copilotEntityPatchPayloadSchema (Ф5: agent section)', () => {
-  it('accepts a patch with a full agent section', () => {
-    const result = copilotEntityPatchPayloadSchema.safeParse({
-      entityId: 'character-anna',
-      agent: {
-        enabled: true,
-        displayName: 'Анна',
-        initiative: 'high',
-        voice: 'terse',
-        goals: ['выяснить правду'],
-        boundaries: ['не раскрывать секрет сестры'],
-      },
-    });
-
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts a partial agent section (only goals)', () => {
+describe('copilotEntityPatchPayloadSchema (agent section removed)', () => {
+  it('rejects the retired agent section (strict — карточка персонажа-агента снесена)', () => {
     const result = copilotEntityPatchPayloadSchema.safeParse({
       entityId: 'character-anna',
       agent: { goals: ['выяснить правду'] },
     });
 
+    expect(result.success).toBe(false);
+  });
+
+  it('still accepts a card-only patch (attributes/summary/visibility)', () => {
+    const result = copilotEntityPatchPayloadSchema.safeParse({
+      entityId: 'character-anna',
+      attributes: { role: 'подруга' },
+      attributeVisibility: { role: 'private' },
+    });
+
     expect(result.success).toBe(true);
-  });
-
-  it('rejects an invalid initiative value', () => {
-    const result = copilotEntityPatchPayloadSchema.safeParse({
-      entityId: 'character-anna',
-      agent: { initiative: 'extreme' },
-    });
-
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects an unknown key inside the agent section (strict)', () => {
-    const result = copilotEntityPatchPayloadSchema.safeParse({
-      entityId: 'character-anna',
-      agent: { publicPersona: 'мусор' },
-    });
-
-    expect(result.success).toBe(false);
   });
 });
 

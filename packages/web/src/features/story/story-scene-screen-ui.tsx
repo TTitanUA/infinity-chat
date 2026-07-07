@@ -384,16 +384,8 @@ function ActorControllerStatus({ row }: { readonly row: StorySceneAgentClarityRo
         >
           {row.controller.label}
         </StatusChip>
-        <StatusChip
-          dotLabel={row.agentStatus.label}
-          title={row.agentStatus.description}
-          tone={getStatusChipTone(row.agentStatus.tone)}
-        >
-          {row.agentStatus.label}
-        </StatusChip>
       </div>
       <small>{row.controller.description}</small>
-      <small>{row.agentStatus.description}</small>
     </div>
   );
 }

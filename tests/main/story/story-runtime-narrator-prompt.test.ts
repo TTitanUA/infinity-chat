@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectRow, SessionRow } from '@main/db/schema';
 import { buildStoryNarratorSystemPrompt } from '@main/story/story-runtime-narrator-prompt';
 import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
-import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-intent';
 import type { StoryMechanicsState } from '@shared/story-state';
 import type {
   StoryProjectSettings,

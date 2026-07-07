@@ -8,7 +8,6 @@ import { useCopilotPanelController } from '@features/story/copilot/copilot-panel
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
-type StoryCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 
 /**
@@ -102,28 +101,7 @@ function storyProfileFieldGroup(
   };
 }
 
-function storyCharacterAgent(overrides: Partial<StoryCharacterAgent> = {}): StoryCharacterAgent {
-  return {
-    boundaries: [],
-    characterName: 'Тобиас',
-    characterSummary: 'Городской писарь.',
-    createdAt: '2026-07-02T10:00:00.000Z',
-    displayName: 'Тобиас',
-    enabled: false,
-    entityId: 'character-tobias',
-    goals: [],
-    id: 'agent-1',
-    initiative: 'med',
-    projectId: 'project-1',
-    refSlug: 'CH_TOBIAS_1',
-    updatedAt: '2026-07-02T10:00:00.000Z',
-    voice: 'natural',
-    ...overrides,
-  } as StoryCharacterAgent;
-}
-
 function setupInfinityMock(overrides: {
-  readonly agent?: IpcResponse<'storyCharacterAgents:list'>[number] | null;
   readonly archiveEntity?: (
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
@@ -144,9 +122,6 @@ function setupInfinityMock(overrides: {
   readonly otherEntities?: readonly StoryCodexEntity[];
   readonly perspectiveStates?: IpcResponse<'storyCodex:listEntityPerspectives'>;
   readonly profileFields: readonly StoryProfileField[];
-  readonly updateAgent?: (
-    input: IpcRequest<'storyCharacterAgents:update'>,
-  ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
   readonly updateEntity?: (
     input: IpcRequest<'storyCodex:updateEntity'>,
   ) => Promise<IpcResponse<'storyCodex:updateEntity'>>;
@@ -162,13 +137,10 @@ function setupInfinityMock(overrides: {
   readonly listEntityPerspectives: ReturnType<typeof vi.fn>;
   readonly listProfileFields: ReturnType<typeof vi.fn>;
   readonly listRelations: ReturnType<typeof vi.fn>;
-  readonly storyCharacterAgentsList: ReturnType<typeof vi.fn>;
-  readonly updateAgent: ReturnType<typeof vi.fn>;
   readonly updateEntity: ReturnType<typeof vi.fn>;
   readonly updateEntityPerspective: ReturnType<typeof vi.fn>;
 } {
   const {
-    agent = null,
     archiveEntity: archiveEntityOverride,
     authorCharacterBelief: authorCharacterBeliefOverride,
     authorRelationPerspective: authorRelationPerspectiveOverride,
@@ -179,11 +151,9 @@ function setupInfinityMock(overrides: {
     otherEntities = [],
     perspectiveStates = [],
     profileFields,
-    updateAgent: updateAgentOverride,
     updateEntity: updateEntityOverride,
     updateEntityPerspective: updateEntityPerspectiveOverride,
   } = overrides;
-  const storyCharacterAgentsList = vi.fn(async () => (agent === null ? [] : [agent]));
   const listProfileFields = vi.fn(async () => profileFields);
   // Мутируемый бэкинг-массив (не const []) — createRelation ниже дописывает в него, а listRelations
   // читает его на каждый вызов: перезагрузка после создания связи (StoryEntityWikiScreen зовёт
@@ -239,20 +209,6 @@ function setupInfinityMock(overrides: {
           summary: input.summary ?? entity.summary,
         };
       }),
-  );
-  const updateAgent = vi.fn(
-    updateAgentOverride ??
-      (async (input: IpcRequest<'storyCharacterAgents:update'>) => ({
-        ...input.config,
-        characterName: entity.label,
-        characterSummary: entity.summary,
-        createdAt: '2026-07-02T10:00:00.000Z',
-        entityId: input.entityId,
-        id: 'agent-1',
-        projectId: input.projectId,
-        refSlug: entity.refSlug,
-        updatedAt: '2026-07-02T10:00:00.000Z',
-      })),
   );
   const archiveEntity = vi.fn(
     archiveEntityOverride ??
@@ -394,10 +350,6 @@ function setupInfinityMock(overrides: {
         updateEntity,
         updateEntityPerspective,
       },
-      storyCharacterAgents: {
-        list: storyCharacterAgentsList,
-        update: updateAgent,
-      },
     } satisfies Partial<ElectronBridge>,
   });
 
@@ -410,8 +362,6 @@ function setupInfinityMock(overrides: {
     listEntityPerspectives,
     listProfileFields,
     listRelations,
-    storyCharacterAgentsList,
-    updateAgent,
     updateEntity,
     updateEntityPerspective,
   };
@@ -554,14 +504,14 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
     });
   });
 
-  it('renders sections grouped by the location category catalog and does not call storyCharacterAgents.list', async () => {
+  it('renders sections grouped by the location category catalog', async () => {
     const entity = storyCodexEntity({
       attributes: { name: 'Тихий Брод', visual: 'старый дом', type: 'дом' },
       id: 'location-house',
       kindId: 'location',
       label: 'Тихий Брод',
     });
-    const { storyCharacterAgentsList } = setupInfinityMock({
+    setupInfinityMock({
       entity,
       groups: [
         storyProfileFieldGroup({ key: 'appearance', label: 'Образ', sortOrder: 10 }),
@@ -599,7 +549,6 @@ describe('StoryEntityWikiScreen inline edit (Ф3c)', () => {
 
     expect(await screen.findByText('Образ')).toBeInTheDocument();
     expect(screen.getByText('Устройство')).toBeInTheDocument();
-    expect(storyCharacterAgentsList).not.toHaveBeenCalled();
   });
 });
 
@@ -808,138 +757,6 @@ describe('StoryEntityWikiScreen lead editor (Ф0-снос классики)', ()
     fireEvent.click(screen.getByRole('button', { name: 'Изменить «Цели»' }));
     expect(screen.queryByRole('textbox', { name: 'Имя' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Цели' })).toBeInTheDocument();
-  });
-});
-
-describe('StoryEntityWikiScreen agent editor (Ф0-снос классики)', () => {
-  it('turns on a brand-new agent (agent null -> "Настроить агента" -> enabled+goals -> storyCharacterAgents.update with a goals array)', async () => {
-    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
-    const { updateAgent } = setupInfinityMock({ agent: null, entity, profileFields: [] });
-
-    render(
-      <StoryEntityWikiScreen
-        entityId="character-tobias"
-        kindId="character"
-        onBackToProject={vi.fn()}
-        onOpenEntity={vi.fn()}
-        onOpenProfileFields={vi.fn()}
-        onOpenRelation={vi.fn()}
-        projectId="project-1"
-      />,
-    );
-
-    expect(await screen.findByText('Агент выключен.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Настроить агента' }));
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Агент активен' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Цели агента' }), {
-      target: { value: 'набраться смелости\nпризнаться Лире\nнабраться смелости' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-
-    await waitFor(() => {
-      expect(updateAgent).toHaveBeenCalledWith({
-        projectId: 'project-1',
-        entityId: 'character-tobias',
-        config: {
-          boundaries: [],
-          displayName: '',
-          enabled: true,
-          goals: ['набраться смелости', 'признаться Лире'],
-          initiative: 'med',
-          voice: 'natural',
-        },
-      });
-    });
-
-    expect(await screen.findByText('Агент в сцене')).toBeInTheDocument();
-    expect(screen.queryByText('Агент выключен.')).not.toBeInTheDocument();
-  });
-
-  it('edits an existing enabled agent via the pencil button', async () => {
-    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
-    const { updateAgent } = setupInfinityMock({
-      agent: storyCharacterAgent({
-        boundaries: ['не грубить'],
-        displayName: 'Тобиас-агент',
-        enabled: true,
-        goals: ['набраться смелости'],
-        initiative: 'low',
-        voice: 'terse',
-      }),
-      entity,
-      profileFields: [],
-    });
-
-    render(
-      <StoryEntityWikiScreen
-        entityId="character-tobias"
-        kindId="character"
-        onBackToProject={vi.fn()}
-        onOpenEntity={vi.fn()}
-        onOpenProfileFields={vi.fn()}
-        onOpenRelation={vi.fn()}
-        projectId="project-1"
-      />,
-    );
-
-    expect(await screen.findByText('Агент в сцене')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Изменить агента' }));
-
-    expect(screen.getByRole('checkbox', { name: 'Агент активен' })).toBeChecked();
-    expect(screen.getByRole('textbox', { name: 'Отображаемое имя агента' })).toHaveValue(
-      'Тобиас-агент',
-    );
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Инициатива агента в сцене' }), {
-      target: { value: 'high' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-
-    await waitFor(() => {
-      expect(updateAgent).toHaveBeenCalledWith({
-        projectId: 'project-1',
-        entityId: 'character-tobias',
-        config: {
-          boundaries: ['не грубить'],
-          displayName: 'Тобиас-агент',
-          enabled: true,
-          goals: ['набраться смелости'],
-          initiative: 'high',
-          voice: 'terse',
-        },
-      });
-    });
-  });
-
-  it('shows the error message and keeps the editor open when storyCharacterAgents.update rejects', async () => {
-    const entity = storyCodexEntity({ attributes: { name: 'Тобиас' } });
-    setupInfinityMock({
-      agent: null,
-      entity,
-      profileFields: [],
-      updateAgent: vi.fn(async () => {
-        throw new Error('Сеть недоступна');
-      }),
-    });
-
-    render(
-      <StoryEntityWikiScreen
-        entityId="character-tobias"
-        kindId="character"
-        onBackToProject={vi.fn()}
-        onOpenEntity={vi.fn()}
-        onOpenProfileFields={vi.fn()}
-        onOpenRelation={vi.fn()}
-        projectId="project-1"
-      />,
-    );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Настроить агента' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-
-    expect(await screen.findByText('Сеть недоступна')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Агент активен' })).toBeInTheDocument();
   });
 });
 

@@ -82,17 +82,6 @@ function missingFieldsItem(overrides: Partial<StoryReadinessChecklistItem> = {})
   };
 }
 
-function agentWithoutGoalsItem(overrides: Partial<StoryReadinessChecklistItem> = {}): StoryReadinessChecklistItem {
-  return {
-    id: 'agent-without-goals:entity-anna',
-    kind: 'agent-without-goals',
-    title: 'У «Анна» не заданы цели агента',
-    description: 'Без целей включённый агент в сцене потеряет мотивацию и будет действовать наугад.',
-    target: { type: 'entity', id: 'entity-anna' },
-    ...overrides,
-  };
-}
-
 function snapshot(overrides: Partial<CopilotProjectSnapshot> = {}): CopilotProjectSnapshot {
   return {
     storySettingsBlock: 'Параметры не заданы.',
@@ -139,19 +128,6 @@ describe('runAuditFillOperation', () => {
       attributes: { role: 'соседка', description: 'Внимательная.' },
     });
     expect(result.summaryText).toContain('Анна');
-  });
-
-  it('produces an agent-section payload for an agent-without-goals item', async () => {
-    const adapter = adapterReturning(JSON.stringify({ agent: { goals: ['не выдать тревогу', 'найти письмо'] } }));
-
-    const result = await runAuditFillOperation(
-      createContext({ adapter, snapshot: snapshot({ checklist: [agentWithoutGoalsItem()] }) }),
-    );
-
-    expect(result.payload).toMatchObject({
-      entityId: 'entity-anna',
-      agent: { goals: ['не выдать тревогу', 'найти письмо'] },
-    });
   });
 
   it('filters checklist candidates by targetEntityId when the dispatcher provided one', async () => {

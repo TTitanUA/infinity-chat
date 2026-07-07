@@ -13,7 +13,6 @@ import {
   describeParticipantText,
   getSelectedParticipantCharacters,
   roleModeOptions,
-  type CharacterAgent,
   type CharacterEntity,
   type LocationEntity,
 } from './story-scene-screen-model';
@@ -39,7 +38,6 @@ export type StorySceneScreenLoadStatus =
   | 'template-required';
 
 type StorySceneScreenContentProps = {
-  readonly agents: readonly CharacterAgent[];
   readonly characters: readonly CharacterEntity[];
   readonly form: StorySceneForm | null;
   readonly isEditable: boolean;
@@ -62,7 +60,6 @@ type StorySceneScreenContentProps = {
 };
 
 export function StorySceneScreenContent({
-  agents,
   characters,
   form,
   isEditable,
@@ -107,7 +104,6 @@ export function StorySceneScreenContent({
     characters,
   );
   const agentRows = buildStorySceneAgentClarityRows({
-    characterAgents: agents,
     characters,
     participantsText: form.participantsText,
     playerRoleEntityId: form.playerRoleEntityId,

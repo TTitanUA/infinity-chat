@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StoryCharacterAgentPsycheSignal } from '@shared/story-character-agents';
+import type { StoryCharacterAgentPsycheSignal } from '@shared/story-character-intent';
 import {
   formatDebugNumber,
   formatDebugValue,

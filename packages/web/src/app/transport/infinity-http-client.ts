@@ -131,10 +131,6 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       exclude: (input) => invokeDomain('storySceneCheckpoints:exclude', input),
       regenerate: (input) => invokeDomain('storySceneCheckpoints:regenerate', input),
     },
-    storyCharacterAgents: {
-      list: (input) => invokeDomain('storyCharacterAgents:list', input),
-      update: (input) => invokeDomain('storyCharacterAgents:update', input),
-    },
     storyReadiness: {
       getChecklist: (input) => invokeDomain('storyReadiness:getChecklist', input),
     },

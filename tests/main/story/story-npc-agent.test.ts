@@ -14,7 +14,6 @@ const PERSONA: StoryNpcAgentPersona = {
   displayName: 'Анна',
   initiative: 'med',
   voice: 'natural',
-  goals: ['не выдать тайну'],
   boundaries: [],
   privateRedactionText: 'Анна тайно отравила деда прошлой зимой.',
 };
@@ -440,7 +439,7 @@ describe('runStoryNpcAgent', () => {
     expect(prompt).not.toContain('затаённая ярость к Анне');
   });
 
-  it('renders live scene goals from self.goals, distinct from authored persona goals', async () => {
+  it('renders live scene goals from self.goals in the situational block', async () => {
     let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
     const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
 
@@ -460,8 +459,8 @@ describe('runStoryNpcAgent', () => {
     expect(trace?.userPrompt).toContain('Чего ты сейчас добиваешься в этой сцене:');
     expect(trace?.userPrompt).toContain('- увести игрока в подсобку');
     expect(trace?.userPrompt).toContain('- не дать Максу заговорить');
-    // Authored persona goals stay in the system role line, not duplicated as scene goals.
-    expect(trace?.systemPrompt).toContain('не выдать тайну');
+    // Стоящих persona.goals больше нет: авторские цели доезжают до НПС через profileContextBlock
+    // (attributes.goals), а не отдельной system-строкой — этот канал здесь не подаётся.
   });
 
   it('adds a verbosity hint for non-natural voice, and none for natural', async () => {

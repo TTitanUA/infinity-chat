@@ -34,17 +34,6 @@ import {
 const COPILOT_ENTITY_PATCH_RETRY_HINT =
   'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
 
-const copilotEntityPatchAgentDraftSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    displayName: z.string().max(120).optional(),
-    initiative: z.enum(['low', 'med', 'high']).optional(),
-    voice: z.enum(['terse', 'natural', 'verbose']).optional(),
-    goals: z.array(z.string().max(500)).max(20).optional(),
-    boundaries: z.array(z.string().max(500)).max(20).optional(),
-  })
-  .strict();
-
 // Локальная Zod-схема выхода стадии (ДО маппинга в CopilotEntityPatchPayload): summary сюда
 // намеренно НЕ включаем (см. mapEntityPatchDraftToPayload) — только пример в промпте формирует
 // у модели ожидания, поэтому summary не упоминается и в этой схеме.
@@ -52,7 +41,6 @@ const copilotEntityPatchDraftSchema = z
   .object({
     attributes: z.record(z.string(), z.string()).optional(),
     fieldVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
-    agent: copilotEntityPatchAgentDraftSchema.optional(),
   })
   .strict();
 
@@ -92,7 +80,7 @@ export async function runEntityPatchOperation(
 }
 
 // Общая стадия генерации патча — вызывается и runEntityPatchOperation, и audit-fill (правило
-// 'entity-missing-fields' и 'agent-without-goals' в audit-fill.ts).
+// 'entity-missing-fields' в audit-fill.ts).
 export async function generateCopilotEntityPatchDraft(
   ctx: CopilotOperationContext,
   entity: StoryEntityRow,
@@ -150,7 +138,7 @@ function buildEntityPatchSystemPrompt(fieldsBlock: string): string {
   return [
     'Ты исполнитель операции «править карточку сущности» интерактивной истории.',
     'Верни строго один JSON-объект без markdown и пояснений.',
-    'Пример: {"attributes":{"role":"соседка","description":"..."},"fieldVisibility":{"role":"private"},"agent":{"goals":["не выдать тревогу"]}}',
+    'Пример: {"attributes":{"role":"соседка","description":"..."},"fieldVisibility":{"role":"private"}}',
     'Меняй только то, что просит инструкция или очевидно вытекает из найденного контекста — не изобретай лишнего.',
     'attributes — плоский объект ключ→строка. Ключи — только из списка активных полей ниже, либо служебный ключ "description" (текстовое описание сущности).',
     'Поля карточки пиши compact tag-list через "; ", кроме description, где допустима короткая проза.',
@@ -159,7 +147,6 @@ function buildEntityPatchSystemPrompt(fieldsBlock: string): string {
     'clothing: конкретная одежда, обувь, аксессуары, цвет, материал, степень износа.',
     'Атрибуты (T1) — ОБЪЕКТИВНЫЕ факты о самом персонаже. Мнения этого персонажа о ДРУГИХ сюда не пиши.',
     'fieldVisibility — видимость ОТДЕЛЬНЫХ полей: {"ключ":"private"} для секретов (цели, страхи, тайны), которые другие персонажи не знают, пока не узнают по сюжету.',
-    'agent — оркестрационные ручки персонажа-агента (НЕ характер): enabled, displayName, initiative (low|med|high), voice (terse|natural|verbose), goals (построчно), boundaries (построчно). Не путай с атрибутами карточки.',
     'НЕ предлагай ключ "summary" — короткая сводка сущности не редактируется этой операцией.',
     'Если инструкция не даёт оснований что-либо менять — верни пустые attributes ({}) без выдумывания правок.',
     'Активные поля профиля и правила заполнения:',
@@ -223,12 +210,10 @@ function sanitizeCopilotEntityPatchDraft(raw: unknown, allowedKeys: ReadonlySet<
 
   const attributes = sanitizeAttributesRecord(raw.attributes, allowedKeys);
   const fieldVisibility = sanitizeVisibilityRecord(raw.fieldVisibility, allowedKeys);
-  const agent = isRecord(raw.agent) ? raw.agent : undefined;
 
   return {
     ...(attributes === undefined ? {} : { attributes }),
     ...(fieldVisibility === undefined ? {} : { fieldVisibility }),
-    ...(agent === undefined ? {} : { agent }),
   };
 }
 
@@ -280,12 +265,11 @@ export function mapEntityPatchDraftToPayload(
   draft: CopilotEntityPatchDraft,
 ): CopilotEntityPatchPayload {
   const hasAttributes = draft.attributes !== undefined && Object.keys(draft.attributes).length > 0;
-  const hasAgent = draft.agent !== undefined && Object.keys(draft.agent).length > 0;
   const hasFieldVisibility =
     draft.fieldVisibility !== undefined && Object.keys(draft.fieldVisibility).length > 0;
 
   // Патч из ОДНОЙ смены видимости полей («сделай цели секретными») — тоже валидная правка.
-  if (!hasAttributes && !hasAgent && !hasFieldVisibility) {
+  if (!hasAttributes && !hasFieldVisibility) {
     throw new CopilotOperationError('Модель не предложила изменений.');
   }
 
@@ -295,7 +279,6 @@ export function mapEntityPatchDraftToPayload(
     ...(draft.fieldVisibility === undefined
       ? {}
       : { attributeVisibility: draft.fieldVisibility }),
-    ...(hasAgent ? { agent: draft.agent } : {}),
   });
 }
 
@@ -303,7 +286,6 @@ export function describeCopilotEntityPatchKeys(draft: CopilotEntityPatchDraft): 
   const keys = [
     ...Object.keys(draft.attributes ?? {}),
     ...Object.keys(draft.fieldVisibility ?? {}).map((key) => `видимость ${key}`),
-    ...(draft.agent === undefined ? [] : ['agent']),
   ];
 
   return keys.length === 0 ? '(без изменений)' : keys.join(', ');

@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(34);
+    expect(postgresMigrations).toHaveLength(46);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -336,9 +336,21 @@ describe('Postgres migration runner', () => {
         '0032_story_relations_reach',
         '0033_story_relation_history',
         '0034_memory_story_time_ordinal',
+        '0035_story_attribute_default_private',
+        '0036_memory_reach',
+        '0037_copilot_proposals',
+        '0038_story_profile_field_groups',
+        '0039_story_profile_field_groups_system',
+        '0040_story_relations_service_type_cleanup',
+        '0041_story_attribute_library_groups',
+        '0042_story_item_profile_seeds',
+        '0043_story_species_magic_system_profile_seeds',
+        '0044_drop_relations_summary_profile_field',
+        '0045_seed_character_boundaries_field',
+        '0046_drop_story_character_agents',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(34);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(46);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -365,8 +377,6 @@ describe('Postgres migration runner', () => {
           'story_state_snapshots',
           'story_subjective_proposals',
           'story_subjective_states',
-          'story_character_agents',
-          'story_character_agent_runs',
           'project_ai_chat_settings',
           'chat_message_traces',
           'schema_migrations',
@@ -744,6 +754,18 @@ describe('Postgres migration runner', () => {
         '0032_story_relations_reach',
         '0033_story_relation_history',
         '0034_memory_story_time_ordinal',
+        '0035_story_attribute_default_private',
+        '0036_memory_reach',
+        '0037_copilot_proposals',
+        '0038_story_profile_field_groups',
+        '0039_story_profile_field_groups_system',
+        '0040_story_relations_service_type_cleanup',
+        '0041_story_attribute_library_groups',
+        '0042_story_item_profile_seeds',
+        '0043_story_species_magic_system_profile_seeds',
+        '0044_drop_relations_summary_profile_field',
+        '0045_seed_character_boundaries_field',
+        '0046_drop_story_character_agents',
       ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
@@ -1028,6 +1050,18 @@ describe('Postgres migration runner', () => {
         '0032_story_relations_reach',
         '0033_story_relation_history',
         '0034_memory_story_time_ordinal',
+        '0035_story_attribute_default_private',
+        '0036_memory_reach',
+        '0037_copilot_proposals',
+        '0038_story_profile_field_groups',
+        '0039_story_profile_field_groups_system',
+        '0040_story_relations_service_type_cleanup',
+        '0041_story_attribute_library_groups',
+        '0042_story_item_profile_seeds',
+        '0043_story_species_magic_system_profile_seeds',
+        '0044_drop_relations_summary_profile_field',
+        '0045_seed_character_boundaries_field',
+        '0046_drop_story_character_agents',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

@@ -107,7 +107,6 @@ function createRepositories(input: {
   return {
     sessions: { listSessions: async () => [...(input.sessions ?? [])] },
     storyCodex: { listEntities: async () => [...(input.entities ?? [])] },
-    storyCharacterAgents: { listByProject: async () => [] },
   } as unknown as Repositories;
 }
 

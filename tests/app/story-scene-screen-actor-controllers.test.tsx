@@ -2,7 +2,6 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import {
-  characterAgent,
   mockBridge,
   renderStoryScene,
   session,
@@ -152,120 +151,12 @@ describe('StorySceneScreen actor controllers', () => {
     });
   });
 
-  it('starts a scene after enabling agents for ai-personal actors from controller assignments', async () => {
-    mockBridge({
-      characterEntities: [
-        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
-        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
-      ],
-      characterAgents: [
-        characterAgent({
-          id: null,
-          entityId: 'player',
-          refSlug: 'CH_PLAYER_1',
-          characterName: 'Игрок',
-          displayName: 'Игрок',
-          enabled: false,
-        }),
-        characterAgent({
-          id: null,
-          entityId: 'mila',
-          refSlug: 'CH_MILA_1',
-          characterName: 'Мила',
-          displayName: 'Мила',
-          enabled: false,
-        }),
-      ],
-      loadedSession: session({
-        settings: {
-          story: {
-            sessionKind: 'scene',
-            phase: 'draft',
-            preparationRequired: true,
-          },
-        },
-      }),
-    });
-
-    renderStoryScene();
-
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Место сцены' }), {
-      target: { value: 'location-kitchen' },
-    });
-    fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
-    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
-    fireEvent.click(screen.getByLabelText('Игрок управляет Мила (CH_MILA_1)'));
-    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
-      target: { value: 'Чайник свистит.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
-
-    await waitFor(() => {
-      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
-        sessionId: 'session-1',
-        preparation: expect.objectContaining({
-          actors: [
-            { controller: 'ai-personal', entityId: 'player', goals: [], instructions: '', roleLabel: '' },
-            {
-              controller: 'player',
-              entityId: 'mila',
-              goals: [],
-              instructions: 'Игрок действует через выбранного персонажа сцены.',
-              roleLabel: 'Мила',
-            },
-          ],
-          playerRoleEntityId: 'mila',
-          playerRoleMode: 'character',
-        }),
-      });
-    });
-    expect(window.infinity.storyCharacterAgents.update).toHaveBeenCalledWith({
-      projectId: 'project-1',
-      entityId: 'player',
-      config: expect.objectContaining({ enabled: true, displayName: 'Игрок' }),
-    });
-    expect(window.infinity.storyCharacterAgents.update).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        entityId: 'mila',
-      }),
-    );
-    expect(window.infinity.storyScenes.confirmPreparation).toHaveBeenCalledWith({
-      sessionId: 'session-1',
-    });
-  });
-
-  it('shows character-agent status for AI-controlled participants', async () => {
+  it('shows the scene controller status for participants', async () => {
     mockBridge({
       characterEntities: [
         storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
         storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
         storyEntity({ id: 'ren', label: 'Рен', refSlug: 'CH_REN_1' }),
-      ],
-      characterAgents: [
-        characterAgent({
-          id: null,
-          entityId: 'player',
-          refSlug: 'CH_PLAYER_1',
-          characterName: 'Игрок',
-          displayName: 'Игрок',
-          enabled: false,
-        }),
-        characterAgent({
-          id: 'agent-mila',
-          entityId: 'mila',
-          refSlug: 'CH_MILA_1',
-          characterName: 'Мила',
-          displayName: 'Мила',
-          enabled: true,
-        }),
-        characterAgent({
-          id: 'agent-ren',
-          entityId: 'ren',
-          refSlug: 'CH_REN_1',
-          characterName: 'Рен',
-          displayName: 'Рен',
-          enabled: false,
-        }),
       ],
       loadedSession: session({
         settings: {
@@ -289,9 +180,6 @@ describe('StorySceneScreen actor controllers', () => {
 
     expect(within(actorControllers).getByText('Игрок управляет')).toBeInTheDocument();
     expect(within(actorControllers).getAllByText('AI-персонаж сцены')).toHaveLength(2);
-    expect(within(actorControllers).getByText('Агент включен')).toBeInTheDocument();
-    expect(within(actorControllers).getByText('Агент выключен')).toBeInTheDocument();
-    expect(within(actorControllers).getByText('AI не выбран')).toBeInTheDocument();
   });
 
   it('clears the player controller when removing that participant', async () => {

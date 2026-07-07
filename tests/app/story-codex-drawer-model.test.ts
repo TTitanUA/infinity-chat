@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildStoryCodexEnableAgentInput,
   buildStoryCodexEntitySaveInput,
   buildStoryCodexEventSaveInput,
   buildStoryCodexRelationSaveInput,
@@ -179,7 +178,7 @@ describe('story codex drawer model', () => {
     });
   });
 
-  it('builds entity and agent save inputs from drafts', () => {
+  it('builds entity save inputs from drafts', () => {
     expect(
       buildStoryCodexEntitySaveInput('story-project-1', {
         id: null,
@@ -218,14 +217,6 @@ describe('story codex drawer model', () => {
         summary: '',
       }),
     ).toBeNull();
-    expect(buildStoryCodexEnableAgentInput('story-project-1', entity())).toMatchObject({
-      config: {
-        displayName: 'Анна',
-        enabled: true,
-      },
-      entityId: 'character-anna',
-      projectId: 'story-project-1',
-    });
   });
 
   it('builds event and relation save inputs with trimming, defaults and reach mapping', () => {

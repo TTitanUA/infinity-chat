@@ -12,7 +12,6 @@ export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type StorySceneSession = NonNullable<IpcResponse<'sessions:get'>>;
 export type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
-export type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type SceneRoleMode = StoryScenePreparationDraft['playerRoleMode'];
 
 export const roleModeOptions = [

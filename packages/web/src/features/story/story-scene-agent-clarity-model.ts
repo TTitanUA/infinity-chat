@@ -3,7 +3,7 @@ import {
   createStoryEntityReferenceIndex,
   resolveStoryEntityReference,
 } from '@shared/story-entity-refs';
-import type { CharacterAgent, CharacterEntity, SceneRoleMode } from './story-scene-screen-model';
+import type { CharacterEntity, SceneRoleMode } from './story-scene-screen-model';
 
 export type StorySceneAgentClarityTone = 'success' | 'warning' | 'muted';
 export type StorySceneAgentClarityDescriptor = {
@@ -16,12 +16,10 @@ export type StorySceneAgentClarityRow = {
   readonly isParticipant: boolean;
   readonly selectedForScene: boolean;
   readonly controller: StorySceneAgentClarityDescriptor;
-  readonly agentStatus: StorySceneAgentClarityDescriptor;
 };
 
 export type BuildStorySceneAgentClarityRowsInput = {
   readonly characters: readonly CharacterEntity[];
-  readonly characterAgents: readonly CharacterAgent[];
   readonly participantsText: string;
   readonly playerRoleEntityId: string | null;
   readonly playerRoleMode: SceneRoleMode;
@@ -42,7 +40,6 @@ export function buildStorySceneAgentClarityRows(
     charactersById,
     referenceIndex,
   );
-  const agentsByEntityId = new Map(input.characterAgents.map((agent) => [agent.entityId, agent]));
 
   return input.characters.map((character) => {
     const isParticipant = participantIds.has(character.id);
@@ -57,11 +54,6 @@ export function buildStorySceneAgentClarityRows(
       controller: describeController({
         isParticipant,
         isPlayerControlled,
-      }),
-      agentStatus: describeAgentStatus({
-        agent: agentsByEntityId.get(character.id) ?? null,
-        isPlayerControlled,
-        selectedForScene,
       }),
     };
   });
@@ -91,58 +83,6 @@ function describeController(input: {
     label: 'Не выбран',
     description: 'Персонаж доступен, но не участвует в этой сцене.',
     tone: 'muted',
-  };
-}
-
-function describeAgentStatus(input: {
-  readonly agent: CharacterAgent | null;
-  readonly isPlayerControlled: boolean;
-  readonly selectedForScene: boolean;
-}): StorySceneAgentClarityDescriptor {
-  if (input.isPlayerControlled) {
-    return {
-      label: 'AI не выбран',
-      description: 'Персонажем управляет игрок, отдельный AI ход не запускается.',
-      tone: 'muted',
-    };
-  }
-
-  if (!input.selectedForScene) {
-    return {
-      label: 'Доступен',
-      description: 'Персонаж не выбран для AI хода в этой сцене.',
-      tone: 'muted',
-    };
-  }
-
-  if (input.agent === null) {
-    return {
-      label: 'Агент не найден',
-      description: 'Для выбранного AI-персонажа нет строки агента.',
-      tone: 'warning',
-    };
-  }
-
-  if (input.agent.enabled) {
-    return {
-      label: 'Агент включен',
-      description: 'Агент уже включен и будет участвовать при старте сцены.',
-      tone: 'success',
-    };
-  }
-
-  if (input.agent.id === null) {
-    return {
-      label: 'Включится при запуске',
-      description: 'Черновой агент выключен сейчас, но старт сцены включит его автоматически.',
-      tone: 'warning',
-    };
-  }
-
-  return {
-    label: 'Агент выключен',
-    description: 'Сохраненный выключенный агент не включается автоматически при старте сцены.',
-    tone: 'warning',
   };
 }
 

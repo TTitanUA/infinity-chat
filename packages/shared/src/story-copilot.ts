@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { jsonValueSchema } from './ipc/json';
 import { storyEntityKindIdSchema } from './story-codex';
-import { storyInitiativeScaleSchema, storyVoiceScaleSchema } from './story-character-agents';
 import {
   storyParameterAgencyModeSchema,
   storyParameterDetailLevelSchema,
@@ -21,8 +20,8 @@ const isoTimestampSchema = trimmedStringSchema.min(1);
 
 // Соавтор Ф4 (хранение, без LLM) + Ф5 (диспетчер/операции): треды — существующие sessions с
 // settings_json.kind = 'copilot-thread'; предложения — типизированные payload'ы, применяемые
-// серверными кодекс-сервисами. Ф5 добавляет 'scene.propose' (черновик сцены) и секцию `agent`
-// в патч сущности, плюс схему решения диспетчера (reply | operation). Ф7a добавляет 'draft.patch'
+// серверными кодекс-сервисами. Ф5 добавляет 'scene.propose' (черновик сцены), плюс схему решения
+// диспетчера (reply | operation). Ф7a добавляет 'draft.patch'
 // (правка черновика истории целиком) и 'belief.author' (авторское убеждение персонажа о другом).
 // Ф7b добавляет 'parameters.patch' (частичная правка параметров истории — жанры/тон/темп/рейтинг).
 // Ф7c добавляет 'scene.patch' (правка подготовки существующей сцены), 'profile-field.create'
@@ -42,22 +41,6 @@ export const copilotProposalKindSchema = z.enum([
   'attribute-template.create',
 ]);
 
-// Ф5: секция агента персонажа в патче — те же оркестрационные ручки, что и
-// storyCharacterAgentConfigSchema (@shared/story-character-agents.ts), но целиком опциональные:
-// диспетчер/операция предлагают только то, что реально меняют, остальное сервер не трогает.
-export const copilotEntityPatchAgentPayloadSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    displayName: trimmedStringSchema.max(120).optional(),
-    initiative: storyInitiativeScaleSchema.optional(),
-    voice: storyVoiceScaleSchema.optional(),
-    goals: z.array(trimmedStringSchema.max(500)).max(20).optional(),
-    boundaries: z.array(trimmedStringSchema.max(500)).max(20).optional(),
-  })
-  .strict();
-
-export type CopilotEntityPatchAgentPayload = z.output<typeof copilotEntityPatchAgentPayloadSchema>;
-
 // entityId обязателен, остальное — опциональный патч (сервер мержит attributes/attributeVisibility
 // с текущим состоянием сущности — см. copilot-service.ts; storyCodex:updateEntity САМ не мержит).
 export const copilotEntityPatchPayloadSchema = z
@@ -66,7 +49,6 @@ export const copilotEntityPatchPayloadSchema = z
     attributes: z.record(z.string(), z.string()).optional(),
     summary: trimmedStringSchema.max(5000).optional(),
     attributeVisibility: z.record(z.string(), z.enum(['public', 'private'])).optional(),
-    agent: copilotEntityPatchAgentPayloadSchema.optional(),
   })
   .strict();
 
@@ -303,8 +285,6 @@ export const copilotOperationKindSchema = z.enum([
   'entity.create',
   'entity.fields-preview',
   'entity.fill-from-draft',
-  'entity.fill-agent-from-draft',
-  'entity.fill-agent',
   'audit.fill',
   'scene.propose',
   'draft.patch',
@@ -444,8 +424,6 @@ export const COPILOT_SURFACE_OPERATIONS: Record<CopilotSurface, readonly Copilot
     'entity.patch',
     'entity.fields-preview',
     'entity.fill-from-draft',
-    'entity.fill-agent-from-draft',
-    'entity.fill-agent',
     'relations.suggest',
     'perspectives.suggest',
     'audit.fill',

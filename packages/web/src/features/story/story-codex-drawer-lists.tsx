@@ -1,13 +1,12 @@
-import { Archive, Bot, Pencil } from 'lucide-react';
+import { Archive, Pencil } from 'lucide-react';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
-import { Badge, EmptyState, IconButton, StatusChip } from '@shared/ui';
+import { Badge, EmptyState, IconButton } from '@shared/ui';
 import styles from './StoryCodexDrawer.module.css';
 import {
   describeStoryCodexEventContext,
   describeStoryCodexRelationContext,
-  type StoryCodexCharacterAgent,
   type StoryCodexCharacterEntity,
   type StoryCodexContextDescriptor,
   type StoryCodexContextTone,
@@ -17,19 +16,15 @@ import {
 } from './story-codex-drawer-model';
 
 export function CharacterList({
-  agentsByEntityId,
   characters,
   isLoading,
   onArchive,
   onEdit,
-  onEnableAgent,
 }: {
-  readonly agentsByEntityId: ReadonlyMap<string, StoryCodexCharacterAgent>;
   readonly characters: readonly StoryCodexCharacterEntity[];
   readonly isLoading: boolean;
   readonly onArchive: (entity: StoryCodexCharacterEntity) => void;
   readonly onEdit: (entity: StoryCodexCharacterEntity) => void;
-  readonly onEnableAgent: (entity: StoryCodexCharacterEntity) => void;
 }): JSX.Element {
   if (isLoading) {
     return <EmptyState className={styles.empty} title="Загрузка персонажей" />;
@@ -41,41 +36,28 @@ export function CharacterList({
 
   return (
     <ol className={styles.list}>
-      {characters.map((entity) => {
-        const agent = agentsByEntityId.get(entity.id);
-
-        return (
-          <li className={styles.row} key={entity.id}>
-            <div className={styles.rowBody}>
-              <div className={styles.rowTitleLine}>
-                <h3>{entity.label}</h3>
-                <AgentStatus agent={agent} />
-              </div>
-              <p>{entity.summary || 'Описание не задано'}</p>
+      {characters.map((entity) => (
+        <li className={styles.row} key={entity.id}>
+          <div className={styles.rowBody}>
+            <div className={styles.rowTitleLine}>
+              <h3>{entity.label}</h3>
             </div>
-            <div className={styles.rowActions}>
-              {agent === undefined || agent.id === null ? (
-                <IconButton
-                  label={`Включить агента ${entity.label}`}
-                  onClick={() => onEnableAgent(entity)}
-                >
-                  <Bot aria-hidden="true" size={16} />
-                </IconButton>
-              ) : null}
-              <IconButton label={`Редактировать ${entity.label}`} onClick={() => onEdit(entity)}>
-                <Pencil aria-hidden="true" size={16} />
-              </IconButton>
-              <IconButton
-                label={`Архивировать ${entity.label}`}
-                onClick={() => onArchive(entity)}
-                tone="danger"
-              >
-                <Archive aria-hidden="true" size={16} />
-              </IconButton>
-            </div>
-          </li>
-        );
-      })}
+            <p>{entity.summary || 'Описание не задано'}</p>
+          </div>
+          <div className={styles.rowActions}>
+            <IconButton label={`Редактировать ${entity.label}`} onClick={() => onEdit(entity)}>
+              <Pencil aria-hidden="true" size={16} />
+            </IconButton>
+            <IconButton
+              label={`Архивировать ${entity.label}`}
+              onClick={() => onArchive(entity)}
+              tone="danger"
+            >
+              <Archive aria-hidden="true" size={16} />
+            </IconButton>
+          </div>
+        </li>
+      ))}
     </ol>
   );
 }
@@ -207,30 +189,6 @@ export function RelationList({
       ))}
     </ol>
   );
-}
-
-function AgentStatus({
-  agent,
-}: {
-  readonly agent: StoryCodexCharacterAgent | undefined;
-}): JSX.Element {
-  if (agent?.enabled === true) {
-    return (
-      <StatusChip dotLabel="Агент включен" tone="success">
-        Агент включен
-      </StatusChip>
-    );
-  }
-
-  if (agent !== undefined && agent.id !== null) {
-    return (
-      <StatusChip dotLabel="Агент отключен" tone="warning">
-        Агент отключен
-      </StatusChip>
-    );
-  }
-
-  return <Badge tone="info">Без агента</Badge>;
 }
 
 function ContextStatus({

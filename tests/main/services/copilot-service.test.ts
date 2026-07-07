@@ -242,16 +242,6 @@ function createRepositoriesMock(
     readonly chatModel?: ProviderModelRow | null;
     readonly dispatcherSettingsRow?: unknown;
     readonly executorSettingsRow?: unknown;
-    readonly agents?: readonly {
-      readonly id: string | null;
-      readonly entity_id: string;
-      readonly enabled: boolean;
-      readonly display_name: string;
-      readonly goals_json: unknown;
-      readonly boundaries_json: unknown;
-      readonly initiative: 'low' | 'med' | 'high';
-      readonly voice: 'terse' | 'natural' | 'verbose';
-    }[];
     // ensureLibraryScope (снос пикера проектов на /library*): проекты, которые find-first увидит
     // ПОМИМО того, что сам может создать — по умолчанию пусто (значит первый ensureLibraryScope
     // всегда создаёт контейнер).
@@ -265,21 +255,6 @@ function createRepositoriesMock(
   const entities = [...(input.entities ?? [storyEntityRow()])];
   const allProjects = [...(input.allProjects ?? [])];
   const messagesMock = createMessagesRepositoryMock();
-  const upsertAgentConfig = vi.fn(async (upsertInput: { projectId: string; entityId: string; config: unknown }) => ({
-    id: 'agent-1',
-    project_id: upsertInput.projectId,
-    entity_id: upsertInput.entityId,
-    enabled: (upsertInput.config as { enabled?: boolean }).enabled ?? false,
-    display_name: (upsertInput.config as { displayName?: string }).displayName ?? '',
-    goals_json: (upsertInput.config as { goals?: string[] }).goals ?? [],
-    boundaries_json: (upsertInput.config as { boundaries?: string[] }).boundaries ?? [],
-    settings_json: {
-      initiative: (upsertInput.config as { initiative?: string }).initiative ?? 'med',
-      voice: (upsertInput.config as { voice?: string }).voice ?? 'natural',
-    },
-    created_at: timestamp,
-    updated_at: timestamp,
-  }));
 
   // ensureLibraryScope: listProjects — find-first по маркеру (allProjects + всё, что createProject
   // добавит ниже); createProject — реальная запись в тот же массив (идемпотентность повторного
@@ -362,10 +337,6 @@ function createRepositoriesMock(
   };
   const storyCodexRepo = {
     listEntities: vi.fn(async () => entities),
-  };
-  const storyCharacterAgentsRepo = {
-    listByProject: vi.fn(async () => [...(input.agents ?? [])]),
-    upsertConfig: upsertAgentConfig,
   };
   const providersRepo = {
     getProvider: vi.fn(async () => (input.provider === undefined ? providerRow() : input.provider)),
@@ -507,10 +478,8 @@ function createRepositoriesMock(
     messagesRepo: messagesMock.repo,
     providersRepo,
     projectAiChatSettingsRepo,
-    storyCharacterAgentsRepo,
     storyAttributeLibraryRepo,
     storyAttributeLibraryGroupsRepo,
-    upsertAgentConfig,
     sessions,
     proposals,
     entities,
@@ -524,7 +493,6 @@ function createRepositoriesMock(
       messages: messagesMock.repo,
       providers: providersRepo,
       projectAiChatSettings: projectAiChatSettingsRepo,
-      storyCharacterAgents: storyCharacterAgentsRepo,
       storyAttributeLibrary: storyAttributeLibraryRepo,
       storyAttributeLibraryGroups: storyAttributeLibraryGroupsRepo,
       memory: memoryRepo,
@@ -1254,7 +1222,7 @@ describe('copilot service', () => {
       expect(stored).toMatchObject({ status: 'pending', error: expect.stringContaining('Сущность недоступна') });
     });
 
-    it('applies both attributes and the agent section from a single patch, writing goals to the character agent config', async () => {
+    it('applies attributes from a single entity.patch, writing the card via updateEntity', async () => {
       const entities = [storyEntityRow({ attributes_json: { role: 'соседка' } })];
       const proposals = new Map<string, CopilotProposalRow>([
         [
@@ -1264,74 +1232,11 @@ describe('copilot service', () => {
             payload_json: {
               entityId: 'character-anna',
               attributes: { role: 'подруга' },
-              agent: { goals: ['узнать правду', 'защитить город'], voice: 'terse' },
             },
           }),
         ],
       ]);
-      const { repositories, upsertAgentConfig } = createRepositoriesMock({
-        entities,
-        proposals,
-        agents: [
-          {
-            id: 'agent-1',
-            entity_id: 'character-anna',
-            enabled: true,
-            display_name: 'Анна',
-            goals_json: ['старая цель'],
-            boundaries_json: [],
-            initiative: 'low',
-            voice: 'natural',
-          },
-        ],
-      });
-      const storyCodex = createStoryCodexServiceMock(entities);
-      const service = createCopilotServiceForTest({ repositories, storyCodex });
-
-      const result = await service.applyProposal({
-        projectId: 'story-project-1',
-        proposalId: 'proposal-1',
-      });
-
-      expect(result.proposal.status).toBe('accepted');
-      expect(storyCodex.updateEntity).toHaveBeenCalledWith(
-        expect.objectContaining({ attributes: { role: 'подруга' } }),
-      );
-      // enabled/initiative/displayName/boundaries НЕ были заданы в патче — должны прийти из
-      // текущего конфига (enabled: true, initiative: low), а не из дефолтов схемы.
-      expect(upsertAgentConfig).toHaveBeenCalledWith({
-        projectId: 'story-project-1',
-        entityId: 'character-anna',
-        config: {
-          enabled: true,
-          displayName: 'Анна',
-          initiative: 'low',
-          voice: 'terse',
-          goals: ['узнать правду', 'защитить город'],
-          boundaries: [],
-        },
-      });
-    });
-
-    it('applies an agent-only patch (no card fields) without calling updateEntity — regression for empty-update apply failure', async () => {
-      // #7 entity.fill-agent-from-draft / #8 entity.fill-agent шлют патч БЕЗ карточных полей —
-      // только { entityId, agent }. Раньше applyEntityPatchProposal всё равно звал storyCodex
-      // .updateEntity с пустым патчем → refine «At least one story entity field must be updated»
-      // ронял apply, агент не применялся («Не удалось применить предложение»).
-      const entities = [storyEntityRow({ attributes_json: { role: 'соседка' } })];
-      const proposals = new Map<string, CopilotProposalRow>([
-        [
-          'proposal-1',
-          proposalRow({
-            kind: 'entity.patch',
-            payload_json: {
-              entityId: 'character-anna',
-              agent: { goals: ['узнать правду'], boundaries: ['не лгать'], initiative: 'med', voice: 'natural' },
-            },
-          }),
-        ],
-      ]);
-      const { repositories, upsertAgentConfig } = createRepositoriesMock({ entities, proposals, agents: [] });
+      const { repositories } = createRepositoriesMock({ entities, proposals });
       const storyCodex = createStoryCodexServiceMock(entities);
       const service = createCopilotServiceForTest({ repositories, storyCodex });
 
@@ -1342,46 +1247,33 @@ describe('copilot service', () => {
 
       expect(result.proposal.status).toBe('accepted');
       expect(result.result).toEqual({ entityId: 'character-anna' });
-      // Карточных полей нет → updateEntity НЕ вызывается; агент-секция всё равно применена.
-      expect(storyCodex.updateEntity).not.toHaveBeenCalled();
-      expect(upsertAgentConfig).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'story-project-1',
-          entityId: 'character-anna',
-          config: expect.objectContaining({
-            goals: ['узнать правду'],
-            boundaries: ['не лгать'],
-            initiative: 'med',
-            voice: 'natural',
-          }),
-        }),
+      expect(storyCodex.updateEntity).toHaveBeenCalledWith(
+        expect.objectContaining({ attributes: { role: 'подруга' } }),
       );
     });
 
-    it('rejects an agent section applied to a non-character entity, writing nothing', async () => {
-      const entities = [
-        storyEntityRow({ id: 'location-square', kind_id: 'location', attributes_json: {} }),
-      ];
+    it('rejects an empty entity.patch (no card fields), writing nothing', async () => {
+      // После сноса секции agent пустой патч (только entityId, без summary/attributes/visibility)
+      // — ошибка запроса, а не молчаливый no-op: guard остаётся, но без agent-ветки.
+      const entities = [storyEntityRow({ attributes_json: { role: 'соседка' } })];
       const proposals = new Map<string, CopilotProposalRow>([
         [
           'proposal-1',
           proposalRow({
             kind: 'entity.patch',
-            payload_json: { entityId: 'location-square', agent: { goals: ['цель'] } },
+            payload_json: { entityId: 'character-anna' },
           }),
         ],
       ]);
-      const { repositories, upsertAgentConfig } = createRepositoriesMock({ entities, proposals });
+      const { repositories } = createRepositoriesMock({ entities, proposals });
       const storyCodex = createStoryCodexServiceMock(entities);
       const service = createCopilotServiceForTest({ repositories, storyCodex });
 
       await expect(
         service.applyProposal({ projectId: 'story-project-1', proposalId: 'proposal-1' }),
-      ).rejects.toThrow('Агент-настройки применимы только к персонажам.');
+      ).rejects.toThrow('Пустой патч сущности');
 
-      // Fail-loud ДО любых записей: ни карточка, ни агент-конфиг не тронуты.
       expect(storyCodex.updateEntity).not.toHaveBeenCalled();
-      expect(upsertAgentConfig).not.toHaveBeenCalled();
     });
   });
 

@@ -213,24 +213,18 @@ describe('story scene screen UI', () => {
       <ActorControllerControls
         agentRows={[
           agentRow(hero, {
-            agentLabel: 'Агент включен',
-            agentDescription: 'Готов к скрытому персональному проходу.',
             controllerLabel: 'Игрок управляет',
             controllerDescription: 'AI-проход для этого персонажа не выбран.',
             selectedForScene: false,
             tone: 'muted',
           }),
           agentRow(mila, {
-            agentLabel: 'Агент включен',
-            agentDescription: 'Готов к скрытому персональному проходу.',
             controllerLabel: 'AI-персонаж сцены',
             controllerDescription: 'Нарратор получит отдельный intent персонажа.',
             selectedForScene: true,
             tone: 'success',
           }),
           agentRow(ren, {
-            agentLabel: 'Включится при запуске',
-            agentDescription: 'Черновой агент будет включен перед стартом сцены.',
             controllerLabel: 'AI-персонаж сцены',
             controllerDescription: 'Нарратор получит отдельный intent персонажа.',
             selectedForScene: true,
@@ -246,12 +240,7 @@ describe('story scene screen UI', () => {
 
     expect(screen.getByText('Игрок управляет')).toBeInTheDocument();
     expect(screen.getAllByText('AI-персонаж сцены')).toHaveLength(2);
-    expect(screen.getAllByText('Агент включен')).toHaveLength(2);
-    expect(screen.getByText('Включится при запуске')).toBeInTheDocument();
     expect(screen.getByText('AI-проход для этого персонажа не выбран.')).toBeInTheDocument();
-    expect(
-      screen.getByText('Черновой агент будет включен перед стартом сцены.'),
-    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Игрок управляет Мила (CH_MILA_1)'));
 
@@ -292,27 +281,18 @@ function character(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
 function agentRow(
   characterEntity: CharacterEntity,
   {
-    agentDescription,
-    agentLabel,
     controllerDescription,
     controllerLabel,
     selectedForScene,
     tone,
   }: {
-    readonly agentDescription: string;
-    readonly agentLabel: string;
     readonly controllerDescription: string;
     readonly controllerLabel: string;
     readonly selectedForScene: boolean;
-    readonly tone: StorySceneAgentClarityRow['agentStatus']['tone'];
+    readonly tone: StorySceneAgentClarityRow['controller']['tone'];
   },
 ): StorySceneAgentClarityRow {
   return {
-    agentStatus: {
-      description: agentDescription,
-      label: agentLabel,
-      tone,
-    },
     character: characterEntity,
     controller: {
       description: controllerDescription,

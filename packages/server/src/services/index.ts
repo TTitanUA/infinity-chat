@@ -84,7 +84,6 @@ import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
 import { createSetupService } from './setup-service';
 import { createStoryAttributeLibraryService } from './story-attribute-library-service';
-import { createStoryCharacterAgentsService } from './story-character-agents-service';
 import { createStoryCodexService } from './story-codex-service';
 import { createStoryReadinessService } from './story-readiness-service';
 import { createStorySceneCheckpointsService } from './story-scene-checkpoints-service';
@@ -118,7 +117,6 @@ export type BackendServices = {
   readonly sessions: ReturnType<typeof createSessionsService>;
   readonly setup: ReturnType<typeof createSetupService>;
   readonly storyAttributeLibrary: ReturnType<typeof createStoryAttributeLibraryService>;
-  readonly storyCharacterAgents: ReturnType<typeof createStoryCharacterAgentsService>;
   readonly storyCodex: ReturnType<typeof createStoryCodexService>;
   readonly storyReadiness: ReturnType<typeof createStoryReadinessService>;
   readonly storySceneCheckpoints: ReturnType<typeof createStorySceneCheckpointsService>;
@@ -508,7 +506,6 @@ export function createBackendServices(
         : {}),
     }),
     storyAttributeLibrary: storyAttributeLibraryService,
-    storyCharacterAgents: createStoryCharacterAgentsService(repositories),
     storyCodex: storyCodexService,
     storyReadiness: createStoryReadinessService(repositories),
     storySceneCheckpoints,

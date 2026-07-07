@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from 'vitest';
-import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
+import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import { createStoryReadinessService } from '@main/services/story-readiness-service';
 
@@ -64,49 +64,25 @@ function storyEntityRow(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow
   } as StoryEntityRow;
 }
 
-function agentRow(overrides: Partial<StoryCharacterAgentListRow> = {}): StoryCharacterAgentListRow {
-  return {
-    id: 'agent-1',
-    project_id: 'story-project-1',
-    entity_id: 'character-anna',
-    ref_slug: 'CH_ANNA_1',
-    character_name: 'Анна',
-    character_summary: 'Говорит спокойно.',
-    enabled: true,
-    display_name: 'Анна',
-    goals_json: [],
-    boundaries_json: [],
-    initiative: 'med',
-    voice: 'natural',
-    created_at: timestamp,
-    updated_at: timestamp,
-    ...overrides,
-  };
-}
-
 function createRepositoriesMock(
   input: {
     readonly project?: ProjectRow | null;
     readonly sessions?: readonly SessionRow[];
     readonly entities?: readonly StoryEntityRow[];
-    readonly agents?: readonly StoryCharacterAgentListRow[];
   } = {},
 ) {
   const projects = { getProject: vi.fn(async () => (input.project === undefined ? projectRow() : input.project)) };
   const sessions = { listSessions: vi.fn(async () => input.sessions ?? []) };
   const storyCodex = { listEntities: vi.fn(async () => input.entities ?? []) };
-  const storyCharacterAgents = { listByProject: vi.fn(async () => input.agents ?? []) };
 
   return {
     projects,
     sessions,
     storyCodex,
-    storyCharacterAgents,
     repositories: {
       projects,
       sessions,
       storyCodex,
-      storyCharacterAgents,
     } as unknown as Repositories,
   };
 }
@@ -159,7 +135,6 @@ describe('story readiness service', () => {
           attributes_json: { importance: 4, role: 'соседка', personality: 'спокойная' },
         }),
       ],
-      agents: [agentRow({ goals_json: ['помочь герою'] })],
     });
     const service = createStoryReadinessService(repositories);
 
@@ -168,7 +143,7 @@ describe('story readiness service', () => {
     });
   });
 
-  it('surfaces gaps from sessions, entities, and agents together, in priority order', async () => {
+  it('surfaces gaps from sessions and entities together, in priority order', async () => {
     const { repositories } = createRepositoriesMock({
       project: projectRow({ settings_json: { story: { draftMarkdown: '' } } }),
       sessions: [sessionRow()],
@@ -178,9 +153,6 @@ describe('story readiness service', () => {
           attributes_json: { importance: 5, role: '' },
         }),
       ],
-      agents: [
-        agentRow({ entity_id: 'character-important', enabled: true, goals_json: [] }),
-      ],
     });
     const service = createStoryReadinessService(repositories);
 
@@ -188,42 +160,10 @@ describe('story readiness service', () => {
 
     expect(result.items.map((item) => item.kind)).toEqual([
       'scene-unprepared',
-      'agent-without-goals',
       'entity-missing-fields',
     ]);
     expect(result.items[0]).toMatchObject({ target: { type: 'scene', id: 'scene-1' } });
     expect(result.items[1]).toMatchObject({ target: { type: 'entity', id: 'character-important' } });
-    expect(result.items[2]).toMatchObject({ target: { type: 'entity', id: 'character-important' } });
-  });
-
-  it('ignores a character agent that was never saved (draft id === null)', async () => {
-    const { repositories } = createRepositoriesMock({
-      sessions: [
-        sessionRow({
-          settings_json: {
-            story: {
-              sessionKind: 'scene',
-              phase: 'ready',
-              preparationRequired: true,
-              sceneSetup: {
-                confirmed: true,
-                confirmedAt: timestamp,
-                location: 'Кухня',
-                participants: ['character-anna'],
-                actors: [{ entityId: 'character-anna', controller: 'ai-personal', goals: ['цель'] }],
-                openingSituation: 'Опенинг задан.',
-              },
-            },
-          },
-        }),
-      ],
-      agents: [agentRow({ id: null, enabled: false, goals_json: [] })],
-    });
-    const service = createStoryReadinessService(repositories);
-
-    const result = await service.getChecklist({ projectId: 'story-project-1' });
-
-    expect(result.items.some((item) => item.kind === 'agent-without-goals')).toBe(false);
   });
 
   it('flags a project with no scenes at all', async () => {

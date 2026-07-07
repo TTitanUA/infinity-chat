@@ -12,7 +12,6 @@ const timestamp = '2026-05-25T10:00:00.000Z';
 type Entity = IpcResponse<'storyCodex:listEntities'>[number];
 type Event = IpcResponse<'storyCodex:listEvents'>[number];
 type Relation = IpcResponse<'storyCodex:listRelations'>[number];
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 
 function entity(overrides: Partial<Entity> = {}): Entity {
   return {
@@ -63,24 +62,6 @@ function relation(overrides: Partial<Relation> = {}): Relation {
   };
 }
 
-function agent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
-  return {
-    id: 'agent-anna',
-    projectId: 'story-project-1',
-    entityId: 'character-anna',
-    refSlug: 'CH_ANNA_1',
-    characterName: 'Анна',
-    characterSummary: 'Соседка из квартиры напротив.',
-    enabled: true,
-    displayName: 'Анна',
-    goals: [],
-    boundaries: [],
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    ...overrides,
-  };
-}
-
 function renderDrawer(): void {
   render(
     <QueryClientProvider client={createInfinityQueryClient()}>
@@ -94,10 +75,6 @@ describe('StoryCodexDrawer', () => {
     Object.defineProperty(window, 'infinity', {
       configurable: true,
       value: {
-        storyCharacterAgents: {
-          list: vi.fn().mockResolvedValue([agent()]),
-          update: vi.fn().mockResolvedValue(agent()),
-        },
         storyCodex: {
           archiveEntity: vi.fn().mockResolvedValue(entity({ status: 'archived' })),
           archiveEvent: vi.fn().mockResolvedValue(event({ status: 'archived' })),
@@ -140,14 +117,13 @@ describe('StoryCodexDrawer', () => {
     });
   });
 
-  it('renders character entries with compact agent status and edits them', async () => {
+  it('renders character entries and edits them', async () => {
     renderDrawer();
 
     expect(
       await screen.findByRole('complementary', { name: 'Кодекс истории' }),
     ).toBeInTheDocument();
     expect(await screen.findByText('Анна')).toBeInTheDocument();
-    expect(screen.getByText('Агент включен')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Редактировать Анна' }));
     fireEvent.change(screen.getByLabelText('Краткое описание'), {

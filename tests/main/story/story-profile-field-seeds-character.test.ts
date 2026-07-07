@@ -45,10 +45,22 @@ describe('story profile field character seeds', () => {
       'manners',
       'role',
       'goals',
+      'boundaries',
       'fears',
       'extras',
     ]);
     expect(fields.every((field) => field.kindId === 'character')).toBe(true);
+
+    expect(getField(fields, 'boundaries')).toEqual(
+      expect.objectContaining({
+        fieldType: 'tag_list',
+        valueFormat: 'compact_tags',
+        storagePath: 'attributes.boundaries',
+        defaultVisibility: 'private',
+        sortOrder: 155,
+        settings: { separator: '; ', group: 'inner' },
+      }),
+    );
 
     expect(getField(fields, 'gender')).toEqual(
       expect.objectContaining({
@@ -99,6 +111,7 @@ describe('story profile field character seeds', () => {
       manners: 'inner',
       role: 'social',
       goals: 'inner',
+      boundaries: 'inner',
       fears: 'inner',
       extras: 'notes',
     });

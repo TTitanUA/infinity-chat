@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStoryReadinessChecklist,
-  type StoryReadinessAgent,
   type StoryReadinessEntity,
   type StoryReadinessSceneSession,
 } from '@main/story/story-readiness-checklist';
@@ -72,16 +71,6 @@ function completedSceneWithPendingReview(
   };
 }
 
-function agent(overrides: Partial<StoryReadinessAgent> = {}): StoryReadinessAgent {
-  return {
-    entityId: 'char-1',
-    enabled: true,
-    displayName: 'Тобиас',
-    goals: [],
-    ...overrides,
-  };
-}
-
 function characterEntity(overrides: Partial<StoryReadinessEntity> = {}): StoryReadinessEntity {
   return {
     id: 'entity-1',
@@ -103,7 +92,6 @@ describe('buildStoryReadinessChecklist', () => {
           attributes: { importance: 4, role: 'хозяйка таверны', personality: 'тёплая, властная' },
         }),
       ],
-      agents: [agent({ goals: ['защитить таверну'] })],
     });
 
     expect(items).toEqual([]);
@@ -113,9 +101,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [completedSceneWithPendingReview()],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items).toContainEqual(
       expect.objectContaining({
@@ -138,9 +124,7 @@ describe('buildStoryReadinessChecklist', () => {
           }),
         },
       ],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items.some((item) => item.kind === 'pending-review')).toBe(false);
   });
@@ -149,9 +133,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [draftScene()],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     const item = items.find((entry) => entry.kind === 'scene-unprepared');
 
@@ -183,9 +165,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [scene],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     const item = items.find((entry) => entry.kind === 'scene-unprepared');
 
@@ -195,7 +175,7 @@ describe('buildStoryReadinessChecklist', () => {
 
   it('does not flag a ready scene as unprepared even if a goal is later cleared', () => {
     // По инварианту confirmPreparation phase переходит в 'ready' только после confirmed=true;
-    // «нет целей» у уже подтверждённой сцены — это agent-without-goals, не scene-unprepared.
+    // подтверждённая сцена больше не пере-флагается как scene-unprepared, даже если цели пусты.
     const scene = readyScene({
       story: storySceneSessionSettingsSchema.parse({
         sessionKind: 'scene',
@@ -215,9 +195,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [scene],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items.some((item) => item.kind === 'scene-unprepared')).toBe(false);
   });
@@ -226,38 +204,16 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [readyScene()],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items.some((item) => item.kind === 'scene-unprepared')).toBe(false);
-  });
-
-  it('flags an enabled agent without goals but not a disabled one', () => {
-    const items = buildStoryReadinessChecklist({
-      draftMarkdown: '',
-      sceneSessions: [readyScene()],
-      entities: [],
-      agents: [
-        agent({ entityId: 'char-1', enabled: true, goals: [] }),
-        agent({ entityId: 'char-2', enabled: false, goals: [] }),
-        agent({ entityId: 'char-3', enabled: true, goals: ['есть цель'] }),
-      ],
-    });
-
-    const agentItems = items.filter((item) => item.kind === 'agent-without-goals');
-
-    expect(agentItems).toHaveLength(1);
-    expect(agentItems[0]).toMatchObject({ target: { type: 'entity', id: 'char-1' } });
   });
 
   it('flags a draft that has text but no extracted characters', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '# Завязка\nНика приезжает в дом у маяка.',
       sceneSessions: [readyScene()],
-      entities: [characterEntity({ kindId: 'location' })],
-      agents: [],
-    });
+      entities: [characterEntity({ kindId: 'location' })],    });
 
     expect(items).toContainEqual(
       expect.objectContaining({ kind: 'draft-not-extracted', target: { type: 'draft' } }),
@@ -268,9 +224,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '# Завязка',
       sceneSessions: [readyScene()],
-      entities: [characterEntity()],
-      agents: [],
-    });
+      entities: [characterEntity()],    });
 
     expect(items.some((item) => item.kind === 'draft-not-extracted')).toBe(false);
   });
@@ -279,9 +233,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '   ',
       sceneSessions: [readyScene()],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items.some((item) => item.kind === 'draft-not-extracted')).toBe(false);
   });
@@ -295,9 +247,7 @@ describe('buildStoryReadinessChecklist', () => {
           id: 'entity-missing',
           attributes: { importance: 5, role: '', personality: 'добрая' },
         }),
-      ],
-      agents: [],
-    });
+      ],    });
 
     const item = items.find((entry) => entry.kind === 'entity-missing-fields');
 
@@ -313,9 +263,7 @@ describe('buildStoryReadinessChecklist', () => {
         characterEntity({ id: 'low-importance', attributes: { importance: 1, role: '' } }),
         characterEntity({ id: 'archived', status: 'archived', attributes: { importance: 5, role: '' } }),
         characterEntity({ id: 'non-character', kindId: 'location', attributes: { importance: 5 } }),
-      ],
-      agents: [],
-    });
+      ],    });
 
     expect(items.some((item) => item.kind === 'entity-missing-fields')).toBe(false);
   });
@@ -328,9 +276,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [readyScene()],
-      entities,
-      agents: [],
-    });
+      entities,    });
 
     expect(items.filter((item) => item.kind === 'entity-missing-fields')).toHaveLength(5);
   });
@@ -339,9 +285,7 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items).toContainEqual(
       expect.objectContaining({ kind: 'no-scenes', target: { type: 'draft' } }),
@@ -352,28 +296,24 @@ describe('buildStoryReadinessChecklist', () => {
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [readyScene()],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
 
     expect(items.some((item) => item.kind === 'no-scenes')).toBe(false);
   });
 
-  it('orders items by priority: pending-review, scene-unprepared, agent-without-goals, entity-missing-fields', () => {
+  it('orders items by priority: pending-review, scene-unprepared, entity-missing-fields', () => {
     // draft-not-extracted и entity-missing-fields требуют противоположных условий на entities
     // (нет персонажей vs есть персонаж с дырами) — их взаимный порядок покрыт отдельными тестами,
-    // здесь фиксируется порядок четырёх правил, совместимых на одном наборе фикстур.
+    // здесь фиксируется порядок правил, совместимых на одном наборе фикстур.
     const items = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [completedSceneWithPendingReview(), draftScene()],
       entities: [characterEntity({ attributes: { importance: 4, role: '' } })],
-      agents: [agent({ enabled: true, goals: [] })],
     });
 
     expect(items.map((item) => item.kind)).toEqual([
       'pending-review',
       'scene-unprepared',
-      'agent-without-goals',
       'entity-missing-fields',
     ]);
   });
@@ -384,15 +324,11 @@ describe('buildStoryReadinessChecklist', () => {
     const draftItems = buildStoryReadinessChecklist({
       draftMarkdown: '# Завязка',
       sceneSessions: [readyScene()],
-      entities: [],
-      agents: [],
-    });
+      entities: [],    });
     const entityItems = buildStoryReadinessChecklist({
       draftMarkdown: '',
       sceneSessions: [readyScene()],
-      entities: [characterEntity({ attributes: { importance: 4, role: '' } })],
-      agents: [],
-    });
+      entities: [characterEntity({ attributes: { importance: 4, role: '' } })],    });
 
     expect(draftItems.map((item) => item.kind)).toEqual(['draft-not-extracted']);
     expect(entityItems.map((item) => item.kind)).toEqual(['entity-missing-fields']);

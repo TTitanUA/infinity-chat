@@ -1,5 +1,5 @@
 import type { ProjectRow, SessionRow } from '@main/db/schema';
-import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-intent';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import type { StoryMechanicsState } from '@shared/story-state';
 import type {

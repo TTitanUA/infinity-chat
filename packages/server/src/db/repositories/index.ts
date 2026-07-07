@@ -12,7 +12,6 @@ import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
 import { createStoryAttributeLibraryRepository } from './story-attribute-library';
 import { createStoryAttributeLibraryGroupsRepository } from './story-attribute-library-groups';
-import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryCodexRepository } from './story-codex';
 import { createStoryCompletionRepository } from './story-completion';
 import { createStoryEntityRevisionsRepository } from './story-entity-revisions';
@@ -41,7 +40,6 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     providers: createProvidersRepository(db),
     storyAttributeLibrary: createStoryAttributeLibraryRepository(db),
     storyAttributeLibraryGroups: createStoryAttributeLibraryGroupsRepository(db),
-    storyCharacterAgents: createStoryCharacterAgentsRepository(db),
     storyCodex: createStoryCodexRepository(db),
     storyCompletion: createStoryCompletionRepository(db),
     storyEntityRevisions: createStoryEntityRevisionsRepository(db),
@@ -146,14 +144,6 @@ export type {
   ReplaceProviderModelsInput,
   UpdateProviderInput,
 } from './providers';
-export type {
-  AttachNarratorAssistantMessageInput,
-  CreateStoryCharacterAgentRunInput,
-  ListEnabledStoryCharacterAgentsInput,
-  StoryCharacterAgentListRow,
-  StoryCharacterAgentsRepository,
-  UpsertStoryCharacterAgentConfigInput,
-} from './story-character-agents';
 export type {
   ArchiveStoryCodexRecordInput,
   CreateStoryCodexEntityInput,

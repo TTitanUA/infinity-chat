@@ -206,10 +206,6 @@ export function describeCopilotProposal(
       lines.push(`Описание: ${data.summary}`);
     }
 
-    if (data.agent) {
-      lines.push('Агент персонажа: обновление настроек');
-    }
-
     return { ...base, title, lines };
   }
 

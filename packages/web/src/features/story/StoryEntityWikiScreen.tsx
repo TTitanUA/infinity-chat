@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent, type JSX, type KeyboardEv
 import {
   Archive,
   ArrowLeft,
-  Bot,
   BookOpen,
   Eye,
   EyeOff,
@@ -18,7 +17,6 @@ import { useNavigate } from '@tanstack/react-router';
 import { useUiStore } from '@app/state';
 import { projectStoryWorldWikiPath } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
-import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility } from '@shared/story-codex';
 import type { StoryProfileFieldGroupDto } from '@shared/story-profile-field-groups';
 import {
@@ -44,12 +42,9 @@ import {
 } from './story-codex-drawer-model';
 import {
   characterGenderOptions,
-  createAgentConfig,
   getProfileFieldSelectOptions,
 } from './story-character-profile-model';
 import type {
-  CharacterAgent,
-  CharacterAgentDraft,
   CharacterEntity,
   ProfileFieldSchema,
   StoryRelation,
@@ -77,8 +72,6 @@ import {
   buildEntityLeadPatch,
   buildStoryCodexToc,
   buildStoryEntityWikiDocument,
-  describeStoryWikiInitiative,
-  describeStoryWikiVoice,
   type StoryEntityWikiDocument,
   type StoryEntityWikiFieldSegment,
   type StoryEntityWikiLeadEditInput,
@@ -163,9 +156,6 @@ export function StoryEntityWikiScreen({
   onOpenRelation,
   projectId,
 }: StoryEntityWikiScreenProps): JSX.Element {
-  const [agent, setAgent] = useState<CharacterAgent | null>(null);
-  const [agentSaveError, setAgentSaveError] = useState('');
-  const [agentSaving, setAgentSaving] = useState(false);
   const [allEntities, setAllEntities] = useState<readonly CharacterEntity[]>([]);
   const [archiveError, setArchiveError] = useState('');
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
@@ -173,7 +163,6 @@ export function StoryEntityWikiScreen({
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
   const [entity, setEntity] = useState<CharacterEntity | null>(null);
   const [groups, setGroups] = useState<readonly StoryProfileFieldGroupDto[]>([]);
-  const [isAgentEditing, setIsAgentEditing] = useState(false);
   const [isLeadEditing, setIsLeadEditing] = useState(false);
   const [leadSaveError, setLeadSaveError] = useState('');
   const [leadSaving, setLeadSaving] = useState(false);
@@ -220,7 +209,6 @@ export function StoryEntityWikiScreen({
     appliedEntityPatchSeq + appliedEntityCreateSeq + appliedBeliefSeq + appliedProfileFieldSeq;
 
   type WikiScreenData = {
-    readonly agent: CharacterAgent | null;
     readonly allEntities: readonly CharacterEntity[];
     readonly entity: CharacterEntity;
     readonly groups: readonly StoryProfileFieldGroupDto[];
@@ -257,16 +245,13 @@ export function StoryEntityWikiScreen({
     }
 
     const isRelationalKind = RELATIONAL_KIND_IDS.has(kindId);
-    const [loadedAllEntities, loadedRelations, loadedAgents, loadedProfileFields, loadedGroups] =
+    const [loadedAllEntities, loadedRelations, loadedProfileFields, loadedGroups] =
       await Promise.all([
         window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
         // rule/quest/species/magic-system исключены из связей по дизайну (RELATIONAL_KIND_IDS) —
         // их вики не грузит и не рендерит секцию связей.
         isRelationalKind
           ? window.infinity.storyCodex.listRelations({ projectId })
-          : Promise.resolve([]),
-        kindId === 'character'
-          ? window.infinity.storyCharacterAgents.list({ projectId })
           : Promise.resolve([]),
         // includeDisabled: ключи ВСЕХ полей вида (включая выключенные) нужны, чтобы атрибут
         // выключенного поля не показывался «сиротой» в «Прочем» — сегменты выключенных полей
@@ -296,7 +281,6 @@ export function StoryEntityWikiScreen({
     return {
       kind: 'ok',
       data: {
-        agent: loadedAgents.find((item) => item.entityId === loadedEntity.id) ?? null,
         allEntities: loadedAllEntities,
         entity: loadedEntity,
         groups: loadedGroups,
@@ -309,7 +293,6 @@ export function StoryEntityWikiScreen({
   }
 
   function applyWikiScreenData(data: WikiScreenData): void {
-    setAgent(data.agent);
     setAllEntities(data.allEntities);
     setEntity(data.entity);
     setGroups(data.groups);
@@ -326,7 +309,6 @@ export function StoryEntityWikiScreen({
       setLoadStatus('loading');
       setEditingFieldKey(null);
       setIsLeadEditing(false);
-      setIsAgentEditing(false);
       setArchiveConfirmOpen(false);
       setArchiveError('');
 
@@ -407,7 +389,6 @@ export function StoryEntityWikiScreen({
       entity === null
         ? null
         : buildStoryEntityWikiDocument({
-            agent,
             entities: allEntities,
             entity,
             groups,
@@ -415,7 +396,7 @@ export function StoryEntityWikiScreen({
             profileFields,
             relations,
           }),
-    [agent, allEntities, entity, groups, perspectiveStates, profileFields, relations],
+    [allEntities, entity, groups, perspectiveStates, profileFields, relations],
   );
 
   const profileFieldsByKey = useMemo(
@@ -558,40 +539,6 @@ export function StoryEntityWikiScreen({
       setLeadSaveError(getWikiSaveErrorMessage(error, 'Не удалось сохранить шапку.'));
     } finally {
       setLeadSaving(false);
-    }
-  }
-
-  function handleAgentEditStart(): void {
-    setAgentSaveError('');
-    setIsAgentEditing(true);
-  }
-
-  function handleAgentEditCancel(): void {
-    setIsAgentEditing(false);
-    setAgentSaveError('');
-  }
-
-  async function handleAgentSave(draft: CharacterAgentDraft): Promise<void> {
-    if (entity === null || agentSaving) {
-      return;
-    }
-
-    setAgentSaving(true);
-    setAgentSaveError('');
-
-    try {
-      const updatedAgent = await window.infinity.storyCharacterAgents.update({
-        projectId,
-        entityId: entity.id,
-        config: createAgentConfig(draft),
-      });
-
-      setAgent(updatedAgent);
-      setIsAgentEditing(false);
-    } catch (error) {
-      setAgentSaveError(getWikiSaveErrorMessage(error, 'Не удалось сохранить агента.'));
-    } finally {
-      setAgentSaving(false);
     }
   }
 
@@ -1062,18 +1009,11 @@ export function StoryEntityWikiScreen({
           toc={toc}
         />
         <StoryEntityWikiDocumentView
-          agent={agent}
-          agentSaveError={agentSaveError}
-          agentSaving={agentSaving}
           document={document}
           editingFieldKey={editingFieldKey}
-          isAgentEditing={isAgentEditing}
           isLeadEditing={isLeadEditing}
           leadSaveError={leadSaveError}
           leadSaving={leadSaving}
-          onAgentEditCancel={handleAgentEditCancel}
-          onAgentEditStart={handleAgentEditStart}
-          onAgentSave={handleAgentSave}
           onLeadEditCancel={handleLeadEditCancel}
           onLeadEditStart={handleLeadEditStart}
           onLeadSave={handleLeadSave}
@@ -1218,18 +1158,11 @@ export type StoryEntityWikiPerspectiveEditSaveInput = {
 };
 
 export function StoryEntityWikiDocumentView({
-  agent,
-  agentSaveError,
-  agentSaving,
   document,
   editingFieldKey,
-  isAgentEditing,
   isLeadEditing,
   leadSaveError,
   leadSaving,
-  onAgentEditCancel,
-  onAgentEditStart,
-  onAgentSave,
   onLeadEditCancel,
   onLeadEditStart,
   onLeadSave,
@@ -1251,18 +1184,11 @@ export function StoryEntityWikiDocumentView({
   profileFieldsByKey,
   showEmptyFields,
 }: {
-  readonly agent: CharacterAgent | null;
-  readonly agentSaveError: string;
-  readonly agentSaving: boolean;
   readonly document: StoryEntityWikiDocument;
   readonly editingFieldKey: string | null;
-  readonly isAgentEditing: boolean;
   readonly isLeadEditing: boolean;
   readonly leadSaveError: string;
   readonly leadSaving: boolean;
-  readonly onAgentEditCancel: () => void;
-  readonly onAgentEditStart: () => void;
-  readonly onAgentSave: (draft: CharacterAgentDraft) => Promise<void>;
   readonly onLeadEditCancel: () => void;
   readonly onLeadEditStart: () => void;
   readonly onLeadSave: (lead: StoryEntityWikiLeadEditInput) => Promise<void>;
@@ -1284,7 +1210,7 @@ export function StoryEntityWikiDocumentView({
   readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
   readonly showEmptyFields: boolean;
 }): JSX.Element {
-  const { agent: documentAgent, kindId, lead, perspectives, relations, sections, stats } = document;
+  const { kindId, lead, perspectives, relations, sections, stats } = document;
   const hiddenCount = stats.total - stats.filled;
   const isCharacter = kindId === 'character';
   // Те же виды, что RELATIONAL_KIND_IDS несёт на уровне экрана (rule/quest/species/magic-system —
@@ -1458,108 +1384,7 @@ export function StoryEntityWikiDocumentView({
           </div>
         </section>
       ) : null}
-
-      {isCharacter ? (
-        <StoryWikiAgentSection
-          agent={agent}
-          documentAgent={documentAgent}
-          isEditing={isAgentEditing}
-          onEditCancel={onAgentEditCancel}
-          onEditStart={onAgentEditStart}
-          onSave={onAgentSave}
-          saveError={agentSaveError}
-          saving={agentSaving}
-        />
-      ) : null}
     </article>
-  );
-}
-
-/** Секция «Агент в сцене» (Ф0-снос классики): показывается для character ВСЕГДА (не только когда
- * агент включён) — иначе включить агента с нуля можно было бы только через снесённую классическую
- * форму. Три состояния: редактор поверх секции; включённый агент — прежний read-only рендер (из
- * document.agent, который остаётся null при disabled/отсутствии — не меняем его контракт, читаем
- * enabled/displayName и т.п. из сырого CharacterAgent для решения "что показывать"); выключенный
- * или ещё не заведённый агент — плашка с кнопкой настройки. */
-function StoryWikiAgentSection({
-  agent,
-  documentAgent,
-  isEditing,
-  onEditCancel,
-  onEditStart,
-  onSave,
-  saveError,
-  saving,
-}: {
-  readonly agent: CharacterAgent | null;
-  readonly documentAgent: StoryEntityWikiDocument['agent'];
-  readonly isEditing: boolean;
-  readonly onEditCancel: () => void;
-  readonly onEditStart: () => void;
-  readonly onSave: (draft: CharacterAgentDraft) => Promise<void>;
-  readonly saveError: string;
-  readonly saving: boolean;
-}): JSX.Element {
-  if (isEditing) {
-    return (
-      <section className={styles.docSection}>
-        <h2 className={styles.docH}>
-          <Bot aria-hidden="true" size={14} />
-          Агент в сцене
-        </h2>
-        <StoryWikiAgentEditor
-          agent={agent}
-          onCancel={onEditCancel}
-          onSave={onSave}
-          saveError={saveError}
-          saving={saving}
-        />
-      </section>
-    );
-  }
-
-  if (documentAgent !== null) {
-    return (
-      <section className={styles.docSection}>
-        <h2 className={styles.docH}>
-          <Bot aria-hidden="true" size={14} />
-          Агент в сцене
-          <IconButton className={styles.agentEditButton} label="Изменить агента" onClick={onEditStart}>
-            <Pencil aria-hidden="true" size={14} />
-          </IconButton>
-        </h2>
-        <p className={styles.agentLine}>
-          <span>инициатива: {describeStoryWikiInitiative(documentAgent.initiative)}</span>
-          <span>реплики: {describeStoryWikiVoice(documentAgent.voice)}</span>
-        </p>
-        {documentAgent.goals.length > 0 ? (
-          <p className={styles.docText}>
-            <strong>Цели: </strong>
-            {documentAgent.goals.join('; ')}
-          </p>
-        ) : null}
-        {documentAgent.boundaries.length > 0 ? (
-          <p className={styles.docText}>
-            <strong>Ограничения: </strong>
-            {documentAgent.boundaries.join('; ')}
-          </p>
-        ) : null}
-      </section>
-    );
-  }
-
-  return (
-    <section className={styles.docSection}>
-      <h2 className={styles.docH}>
-        <Bot aria-hidden="true" size={14} />
-        Агент в сцене
-      </h2>
-      <p className={styles.muted}>Агент выключен.</p>
-      <Button onClick={onEditStart}>
-        <Pencil aria-hidden="true" size={14} />
-        Настроить агента
-      </Button>
-    </section>
   );
 }
 
@@ -1890,136 +1715,6 @@ function StoryWikiLeadEditor({
           onClick={() => void onSave({ age, gender, importance, name, summary })}
           variant="primary"
         >
-          Сохранить
-        </Button>
-        <Button disabled={saving} onClick={onCancel} variant="ghost">
-          Отмена
-        </Button>
-      </span>
-    </div>
-  );
-}
-
-/** Инлайн-редактор агента персонажа (Ф0-снос классики): та же Escape/Ctrl+Enter готча, что и у
- * лид-редактора. Стартует от текущего agent (null/disabled даёт пустой черновик с enabled=false —
- * «настроить агента с нуля»), initial displayName для нового агента — имя персонажа (как классика
- * делала в createCharacterForm). */
-function StoryWikiAgentEditor({
-  agent,
-  onCancel,
-  onSave,
-  saveError,
-  saving,
-}: {
-  readonly agent: CharacterAgent | null;
-  readonly onCancel: () => void;
-  readonly onSave: (draft: CharacterAgentDraft) => Promise<void>;
-  readonly saveError: string;
-  readonly saving: boolean;
-}): JSX.Element {
-  const [boundariesText, setBoundariesText] = useState((agent?.boundaries ?? []).join('\n'));
-  const [displayName, setDisplayName] = useState(agent?.displayName ?? '');
-  const [enabled, setEnabled] = useState(agent?.enabled ?? false);
-  const [goalsText, setGoalsText] = useState((agent?.goals ?? []).join('\n'));
-  const [initiative, setInitiative] = useState<StoryInitiativeScale>(agent?.initiative ?? 'med');
-  const [voice, setVoice] = useState<StoryVoiceScale>(agent?.voice ?? 'natural');
-
-  function buildDraft(): CharacterAgentDraft {
-    return { boundariesText, displayName, enabled, goalsText, initiative, voice };
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onCancel();
-      return;
-    }
-
-    if (event.key === 'Enter' && event.ctrlKey) {
-      event.preventDefault();
-      void onSave(buildDraft());
-    }
-  }
-
-  return (
-    <div className={styles.leadEditor} onKeyDown={handleKeyDown}>
-      <label className={styles.checkField}>
-        <input
-          aria-label="Агент активен"
-          autoFocus
-          checked={enabled}
-          disabled={saving}
-          onChange={(event) => setEnabled(event.currentTarget.checked)}
-          type="checkbox"
-        />
-        <span>Агент активен</span>
-      </label>
-      <label className={styles.leadEditorField}>
-        <span>Отображаемое имя</span>
-        <TextInput
-          aria-label="Отображаемое имя агента"
-          disabled={saving}
-          onChange={(event) => setDisplayName(event.currentTarget.value)}
-          value={displayName}
-        />
-      </label>
-      <div className={styles.leadEditorGrid}>
-        <label className={styles.leadEditorField}>
-          <span>Инициатива в сцене</span>
-          <select
-            aria-label="Инициатива агента в сцене"
-            disabled={saving}
-            onChange={(event) => setInitiative(event.currentTarget.value as StoryInitiativeScale)}
-            value={initiative}
-          >
-            <option value="low">{describeStoryWikiInitiative('low')}</option>
-            <option value="med">{describeStoryWikiInitiative('med')}</option>
-            <option value="high">{describeStoryWikiInitiative('high')}</option>
-          </select>
-        </label>
-        <label className={styles.leadEditorField}>
-          <span>Многословность реплик</span>
-          <select
-            aria-label="Многословность реплик агента"
-            disabled={saving}
-            onChange={(event) => setVoice(event.currentTarget.value as StoryVoiceScale)}
-            value={voice}
-          >
-            <option value="terse">{describeStoryWikiVoice('terse')}</option>
-            <option value="natural">{describeStoryWikiVoice('natural')}</option>
-            <option value="verbose">{describeStoryWikiVoice('verbose')}</option>
-          </select>
-        </label>
-      </div>
-      <label className={styles.leadEditorField}>
-        <span>Цели агента</span>
-        <textarea
-          aria-label="Цели агента"
-          className={styles.leadEditorControl}
-          disabled={saving}
-          onChange={(event) => setGoalsText(event.currentTarget.value)}
-          rows={3}
-          value={goalsText}
-        />
-      </label>
-      <label className={styles.leadEditorField}>
-        <span>Ограничения агента</span>
-        <textarea
-          aria-label="Ограничения агента"
-          className={styles.leadEditorControl}
-          disabled={saving}
-          onChange={(event) => setBoundariesText(event.currentTarget.value)}
-          rows={3}
-          value={boundariesText}
-        />
-      </label>
-      {saveError.length > 0 ? (
-        <span className={styles.segEditorError} role="alert">
-          {saveError}
-        </span>
-      ) : null}
-      <span className={styles.segEditorActions}>
-        <Button disabled={saving} onClick={() => void onSave(buildDraft())} variant="primary">
           Сохранить
         </Button>
         <Button disabled={saving} onClick={onCancel} variant="ghost">

@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
-const isoTimestampSchema = trimmedStringSchema.min(1);
 
 const uniqueTrimmedListSchema = (maxItems: number, maxLength: number) =>
   z
@@ -11,61 +10,6 @@ const uniqueTrimmedListSchema = (maxItems: number, maxLength: number) =>
     .default([])
     .transform((values) => [...new Set(values.filter(Boolean))])
     .pipe(z.array(trimmedStringSchema.min(1).max(maxLength)).max(maxItems));
-
-export const storyInitiativeScaleValues = ['low', 'med', 'high'] as const;
-export const storyInitiativeScaleSchema = z.enum(storyInitiativeScaleValues);
-export type StoryInitiativeScale = z.output<typeof storyInitiativeScaleSchema>;
-
-export const storyVoiceScaleValues = ['terse', 'natural', 'verbose'] as const;
-export const storyVoiceScaleSchema = z.enum(storyVoiceScaleValues);
-export type StoryVoiceScale = z.output<typeof storyVoiceScaleSchema>;
-
-export const storyCharacterAgentConfigSchema = z
-  .object({
-    enabled: z.boolean().default(false),
-    displayName: trimmedStringSchema.max(120).default(''),
-    // Orchestration knob (Ф6.2): how readily this NPC takes the floor when not directly addressed.
-    // Soft prior on focus/planner order, never a hard override. Stored in settings_json.
-    initiative: storyInitiativeScaleSchema.default('med'),
-    // Orchestration knob (Ф6.1 follow-up): line verbosity/length. A generation-form dial, NOT a
-    // character-content channel — speech mannerisms/accent live in the `manners` L1 attribute and
-    // reach the agent via profileContextBlock. Stored in settings_json alongside `initiative`.
-    voice: storyVoiceScaleSchema.default('natural'),
-    goals: uniqueTrimmedListSchema(20, 500),
-    boundaries: uniqueTrimmedListSchema(20, 500),
-  })
-  .strict();
-
-// Legacy `publicPersona`/`privateNotes` were dropped (migration 0030): the agent's character is
-// driven entirely by entity attributes (public L1 + private L1 via the firewall), so the config
-// holds only orchestration knobs. Public vs full config are now identical (nothing to redact).
-export const storyCharacterAgentPublicConfigSchema = storyCharacterAgentConfigSchema;
-
-export const storyCharacterAgentListItemSchema = storyCharacterAgentPublicConfigSchema
-  .extend({
-    id: storyIdSchema.nullable(),
-    projectId: storyIdSchema,
-    entityId: storyIdSchema,
-    refSlug: storyIdSchema,
-    characterName: trimmedStringSchema.min(1).max(300),
-    characterSummary: trimmedStringSchema.max(5000),
-    createdAt: isoTimestampSchema.nullable(),
-    updatedAt: isoTimestampSchema.nullable(),
-  })
-  .strict();
-
-export const storyCharacterAgentDtoSchema = storyCharacterAgentConfigSchema
-  .extend({
-    id: storyIdSchema.nullable(),
-    projectId: storyIdSchema,
-    entityId: storyIdSchema,
-    refSlug: storyIdSchema,
-    characterName: trimmedStringSchema.min(1).max(300),
-    characterSummary: trimmedStringSchema.max(5000),
-    createdAt: isoTimestampSchema.nullable(),
-    updatedAt: isoTimestampSchema.nullable(),
-  })
-  .strict();
 
 export const storyCharacterAgentImageIntentSchema = z
   .object({
@@ -123,12 +67,6 @@ export const storyCharacterAgentDebugSchema = z
   })
   .strict();
 
-export type StoryCharacterAgentConfig = z.output<typeof storyCharacterAgentConfigSchema>;
-export type StoryCharacterAgentPublicConfig = z.output<
-  typeof storyCharacterAgentPublicConfigSchema
->;
-export type StoryCharacterAgentListItem = z.output<typeof storyCharacterAgentListItemSchema>;
-export type StoryCharacterAgentDto = z.output<typeof storyCharacterAgentDtoSchema>;
 export type StoryCharacterAgentImageIntent = z.output<typeof storyCharacterAgentImageIntentSchema>;
 export type StoryCharacterAgentPsycheSignal = z.output<
   typeof storyCharacterAgentPsycheSignalSchema

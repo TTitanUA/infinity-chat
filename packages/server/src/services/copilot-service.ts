@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
-import type { Repositories, StoryCharacterAgentListRow } from '@main/db/repositories';
+import type { Repositories } from '@main/db/repositories';
 import type { CopilotProposalRow, JsonValue, MessageRow, SessionRow } from '@main/db/schema';
 import { createMessageTraceRecorder, type ChatMessageTraceMode } from '@main/chat';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
@@ -40,8 +40,6 @@ import { runEntityPatchOperation } from '@main/story/copilot-operations/entity-p
 import { runEntityCreateOperation } from '@main/story/copilot-operations/entity-create';
 import { runEntityFieldsPreviewOperation } from '@main/story/copilot-operations/entity-fields-preview';
 import { runEntityFillFromDraftOperation } from '@main/story/copilot-operations/entity-fill-from-draft';
-import { runEntityFillAgentFromDraftOperation } from '@main/story/copilot-operations/entity-fill-agent-from-draft';
-import { runEntityFillAgentOperation } from '@main/story/copilot-operations/entity-fill-agent';
 import { runAuditFillOperation } from '@main/story/copilot-operations/audit-fill';
 import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-propose';
 import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
@@ -99,7 +97,6 @@ import {
   resolveAllowedCopilotOperations,
   COPILOT_SURFACE_LABELS,
   type CopilotDispatcherDecision,
-  type CopilotEntityPatchAgentPayload,
   type CopilotOperationKind,
   type CopilotProposalDto,
   type CopilotThreadDto,
@@ -115,7 +112,6 @@ import {
   storySceneDraftPreparationInputSchema,
   type StorySceneActor,
 } from '@shared/story-scene-settings';
-import { storyCharacterAgentConfigSchema } from '@shared/story-character-agents';
 import {
   createDefaultStoryParameters,
   normalizeStoryParameters,
@@ -1192,14 +1188,6 @@ async function runCopilotOperation(
     return runEntityFillFromDraftOperation(ctx);
   }
 
-  if (operation === 'entity.fill-agent-from-draft') {
-    return runEntityFillAgentFromDraftOperation(ctx);
-  }
-
-  if (operation === 'entity.fill-agent') {
-    return runEntityFillAgentOperation(ctx);
-  }
-
   if (operation === 'audit.fill') {
     return runAuditFillOperation(ctx);
   }
@@ -1478,13 +1466,6 @@ async function applyEntityPatchProposal(
     throw new RangeError(`Сущность недоступна: ${patch.entityId}.`);
   }
 
-  // Fail-loud ДО любых записей: агент-секция на не-персонаже — ошибка запроса, а не сбой
-  // применения одной из двух частей патча. Проверяем раньше вызова updateEntity, чтобы «плохой»
-  // patch.agent не провоцировал холостую запись карточки перед тем, как упасть.
-  if (patch.agent !== undefined && current.kind_id !== 'character') {
-    throw new RangeError('Агент-настройки применимы только к персонажам.');
-  }
-
   // storyCodex:updateEntity ЗАМЕНЯЕТ attributes/attributeVisibility целиком (репозиторий не
   // мержит — jsonb(input.attributes) переписывает колонку), поэтому мерж с текущим состоянием
   // делаем здесь: ключи, отсутствующие в патче, должны остаться как есть.
@@ -1501,86 +1482,26 @@ async function applyEntityPatchProposal(
       ? undefined
       : { ...currentVisibility, ...patch.attributeVisibility };
 
-  // Карточный патч (summary/attributes/visibility) пишем ТОЛЬКО когда есть что менять: storyCodex
-  // .updateEntity требует хотя бы одно поле (refine «At least one story entity field must be
-  // updated»), а agent-only патч (#7 entity.fill-agent-from-draft / #8 entity.fill-agent) карточных
-  // полей не несёт — холостой вызов упал бы на валидации и рушил apply (агент так и не применялся).
+  // Карточный патч (summary/attributes/visibility) — единственное содержимое entity.patch после
+  // сноса секции `agent`. storyCodex.updateEntity требует хотя бы одно поле (refine «At least one
+  // story entity field must be updated»), поэтому совсем пустой патч — ошибка запроса, а не молчаливый
+  // no-op apply.
   const hasCardPatch =
     patch.summary !== undefined || mergedAttributes !== undefined || mergedVisibility !== undefined;
 
-  // Совсем пустой патч (ни карточки, ни агента) — ошибка запроса, а не молчаливый no-op apply.
-  if (!hasCardPatch && patch.agent === undefined) {
+  if (!hasCardPatch) {
     throw new RangeError('Пустой патч сущности: нечего применять.');
   }
 
-  if (hasCardPatch) {
-    await storyCodex.updateEntity({
-      projectId,
-      id: patch.entityId,
-      ...(patch.summary === undefined ? {} : { summary: patch.summary }),
-      ...(mergedAttributes === undefined ? {} : { attributes: mergedAttributes }),
-      ...(mergedVisibility === undefined ? {} : { attributeVisibility: mergedVisibility }),
-    });
-  }
-
-  // Ф5-B: секция agent патча применяется ПОСЛЕ карточки — правка карточки главнее. Если применение
-  // агент-секции упадёт здесь (напр. запись в story_character_agents недоступна), карточка уже
-  // записана (допустимое полусостояние: статус предложения останется pending с error, повторный
-  // apply доприменит агент — мерж идемпотентен). Ошибка «не персонаж» уже отсеяна выше.
-  if (patch.agent !== undefined) {
-    await applyCopilotEntityPatchAgent(repositories, projectId, patch.entityId, patch.agent);
-  }
-
-  return patch.entityId;
-}
-
-// Секция `agent` патча — частичная (только заданные поля меняются). upsertConfig репозитория
-// парсит ПОЛНУЮ storyCharacterAgentConfigSchema (все поля с .default(...), НЕ .partial()) — без
-// явного мержа текущего состояния незаданные поля патча откатились бы на дефолты схемы и стёрли
-// бы существующие goals/boundaries/voice/initiative. Поэтому читаем текущий конфиг персонажа
-// (listByProject().find по entityId) и мержим ТОЛЬКО присланные ключи поверх него.
-async function applyCopilotEntityPatchAgent(
-  repositories: Repositories,
-  projectId: string,
-  entityId: string,
-  agentPatch: CopilotEntityPatchAgentPayload,
-): Promise<void> {
-  const agents = await repositories.storyCharacterAgents.listByProject(projectId);
-  const currentRow = agents.find((agent) => agent.entity_id === entityId);
-  const currentConfig = readCurrentAgentConfig(currentRow);
-
-  const config = storyCharacterAgentConfigSchema.parse({
-    ...currentConfig,
-    ...(agentPatch.enabled === undefined ? {} : { enabled: agentPatch.enabled }),
-    ...(agentPatch.displayName === undefined ? {} : { displayName: agentPatch.displayName }),
-    ...(agentPatch.initiative === undefined ? {} : { initiative: agentPatch.initiative }),
-    ...(agentPatch.voice === undefined ? {} : { voice: agentPatch.voice }),
-    ...(agentPatch.goals === undefined ? {} : { goals: agentPatch.goals }),
-    ...(agentPatch.boundaries === undefined ? {} : { boundaries: agentPatch.boundaries }),
+  await storyCodex.updateEntity({
+    projectId,
+    id: patch.entityId,
+    ...(patch.summary === undefined ? {} : { summary: patch.summary }),
+    ...(mergedAttributes === undefined ? {} : { attributes: mergedAttributes }),
+    ...(mergedVisibility === undefined ? {} : { attributeVisibility: mergedVisibility }),
   });
 
-  await repositories.storyCharacterAgents.upsertConfig({ projectId, entityId, config });
-}
-
-function readCurrentAgentConfig(row: StoryCharacterAgentListRow | undefined): Record<string, unknown> {
-  if (row === undefined || row.id === null) {
-    return storyCharacterAgentConfigSchema.parse({});
-  }
-
-  return {
-    enabled: row.enabled,
-    displayName: row.display_name,
-    goals: parseStringArray(row.goals_json),
-    boundaries: parseStringArray(row.boundaries_json),
-    initiative: row.initiative,
-    voice: row.voice,
-  };
-}
-
-function parseStringArray(value: JsonValue): string[] {
-  const decoded = decodeJson<unknown>(value);
-
-  return Array.isArray(decoded) ? decoded.filter((entry): entry is string => typeof entry === 'string') : [];
+  return patch.entityId;
 }
 
 async function applyEntityCreateProposal(

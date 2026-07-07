@@ -87,20 +87,26 @@ describe('story scene settings contracts', () => {
 
     expect(preparation.actors).toEqual([
       {
+        boundaries: [],
         conditions: [],
         controller: 'player',
         entityId: 'hero',
         goals: [],
+        initiative: 'med',
         instructions: '',
         roleLabel: '',
+        voice: 'natural',
       },
       {
+        boundaries: [],
         conditions: [],
         controller: 'ai-personal',
         entityId: 'max',
         goals: [],
+        initiative: 'med',
         instructions: '',
         roleLabel: '',
+        voice: 'natural',
       },
     ]);
     expect(preparation).not.toHaveProperty('npcAgents');

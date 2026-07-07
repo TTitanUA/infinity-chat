@@ -963,6 +963,7 @@ describe('shared IPC contracts', () => {
         confirmed: false,
         confirmedAt: null,
         location: 'Кухня общежития',
+        locationEntityId: null,
         participants: ['hero', 'npc-1'],
         actors: [
           {
@@ -972,6 +973,9 @@ describe('shared IPC contracts', () => {
             instructions: 'Игрок действует через нее.',
             goals: [],
             conditions: [],
+            initiative: 'med',
+            voice: 'natural',
+            boundaries: [],
           },
           {
             entityId: 'npc-1',
@@ -980,6 +984,9 @@ describe('shared IPC contracts', () => {
             instructions: '',
             goals: [],
             conditions: [],
+            initiative: 'med',
+            voice: 'natural',
+            boundaries: [],
           },
         ],
         openingSituation: 'Завтрак идет не по плану.',
@@ -2345,82 +2352,6 @@ describe('shared IPC contracts', () => {
       totalInputTokens: 96,
       source: 'exact',
     });
-  });
-
-  it('validates story character agent contracts', () => {
-    const timestamp = '2026-05-25T10:00:00.000Z';
-    const agentDto = {
-      id: 'agent-1',
-      projectId: 'project-1',
-      entityId: 'character-anna',
-      refSlug: 'CH_ANNA_1',
-      characterName: 'Анна',
-      characterSummary: 'Соседка из квартиры напротив.',
-      enabled: true,
-      displayName: 'Анна',
-      initiative: 'med',
-      voice: 'natural',
-      goals: ['понять настроение игрока'],
-      boundaries: ['не раскрывать письмо'],
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
-    const agentListItem = {
-      id: 'agent-1',
-      projectId: 'project-1',
-      entityId: 'character-anna',
-      refSlug: 'CH_ANNA_1',
-      characterName: 'Анна',
-      characterSummary: 'Соседка из квартиры напротив.',
-      enabled: true,
-      displayName: 'Анна',
-      initiative: 'med',
-      voice: 'natural',
-      goals: ['понять настроение игрока'],
-      boundaries: ['не раскрывать письмо'],
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
-
-    expect(isIpcChannel('storyCharacterAgents:list')).toBe(true);
-    expect(isIpcChannel('storyCharacterAgents:update')).toBe(true);
-    expect(
-      ipcContracts['storyCharacterAgents:list'].input.parse({ projectId: 'project-1' }),
-    ).toEqual({
-      projectId: 'project-1',
-    });
-    expect(ipcContracts['storyCharacterAgents:list'].output.parse([agentListItem])).toEqual([
-      agentListItem,
-    ]);
-    expect(
-      ipcContracts['storyCharacterAgents:update'].input.parse({
-        projectId: 'project-1',
-        entityId: 'character-anna',
-        config: {
-          enabled: true,
-          displayName: '  Анна  ',
-          goals: ['  понять игрока  ', 'понять игрока'],
-          boundaries: ['  не раскрывать письмо  '],
-        },
-      }),
-    ).toEqual({
-      projectId: 'project-1',
-      entityId: 'character-anna',
-      config: {
-        enabled: true,
-        displayName: 'Анна',
-        initiative: 'med',
-        voice: 'natural',
-        goals: ['понять игрока'],
-        boundaries: ['не раскрывать письмо'],
-      },
-    });
-    expect(
-      ipcContracts['storyCharacterAgents:update'].output.safeParse({
-        ...agentDto,
-        extraPrivatePrompt: 'should not be part of the public DTO',
-      }).success,
-    ).toBe(false);
   });
 
   it('validates story codex read/write contracts', () => {

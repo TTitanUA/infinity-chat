@@ -296,10 +296,7 @@ export async function runStoryTurnV2Pipeline(input: {
 
               return {
                 entityId,
-                goals: [
-                  ...(npc?.persona.goals ?? []),
-                  ...(input.goalsByEntityId?.get(entityId) ?? []),
-                ],
+                goals: [...(input.goalsByEntityId?.get(entityId) ?? [])],
                 secrets: splitStorySalienceSecretText(npc?.persona.privateRedactionText ?? ''),
               };
             }),
@@ -355,7 +352,10 @@ export async function runStoryTurnV2Pipeline(input: {
     activeEntityIds.map((entityId) => [
       entityId,
       buildStoryNpcRerankQuery({
-        agenda: formatStoryNpcAgenda(npcByEntityId.get(entityId)),
+        agenda: formatStoryNpcAgenda(
+          npcByEntityId.get(entityId),
+          input.goalsByEntityId?.get(entityId) ?? [],
+        ),
         currentThought: npcByEntityId.get(entityId)?.currentThought ?? null,
         drive: npcByEntityId.get(entityId)?.drive ?? null,
         beatHint: planner.beatHint,
@@ -596,13 +596,17 @@ function buildStoryOocPresenceRoster(
   });
 }
 
-function formatStoryNpcAgenda(npc: StoryV2Npc | undefined): string {
+function formatStoryNpcAgenda(
+  npc: StoryV2Npc | undefined,
+  sceneGoals: readonly string[],
+): string {
   if (npc === undefined) {
     return '';
   }
 
-  // Ф6.1: персона растворена в атрибуты — агенда строится из целей (характер берётся из L1).
-  const parts = [...npc.persona.goals].filter((part) => part.trim().length > 0);
+  // Персона больше не держит стоящих целей (durable-карточка снята). Агенда для rerank-запроса
+  // строится из активных целей на сцену (scene.goals); характер берётся из L1 через профиль.
+  const parts = [...sceneGoals].filter((part) => part.trim().length > 0);
 
   return parts.length === 0 ? npc.label : parts.join('. ');
 }

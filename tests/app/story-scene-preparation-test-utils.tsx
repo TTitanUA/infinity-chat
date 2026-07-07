@@ -8,7 +8,6 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 type FileDto = IpcResponse<'files:listProjectFiles'>[number];
 type Project = NonNullable<IpcResponse<'projects:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type Deferred<T> = {
   readonly promise: Promise<T>;
@@ -77,24 +76,6 @@ export function file(overrides: Partial<FileDto> = {}): FileDto {
   };
 }
 
-export function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
-  return {
-    id: 'agent-mila',
-    projectId: 'project-1',
-    entityId: 'mila',
-    refSlug: 'CH_MILA_1',
-    characterName: 'Мила',
-    characterSummary: 'Соседка с утренним кофе.',
-    enabled: true,
-    displayName: 'Мила',
-    goals: ['поддержать разговор'],
-    boundaries: ['не давить на игрока'],
-    createdAt: '2026-05-18T07:00:00.000Z',
-    updatedAt: '2026-05-18T07:00:00.000Z',
-    ...overrides,
-  };
-}
-
 export function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
   return {
     id: 'mila',
@@ -143,7 +124,6 @@ export function deferred<T>(): Deferred<T> {
 }
 
 export function mockBridge({
-  characterAgents = [],
   characterEntities = [storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' })],
   files = [],
   loadedSession = session(),
@@ -156,7 +136,6 @@ export function mockBridge({
     }),
   ],
 }: {
-  readonly characterAgents?: CharacterAgent[];
   readonly characterEntities?: StoryCodexEntity[];
   readonly files?: FileDto[];
   readonly loadedSession?: Session;
@@ -293,10 +272,6 @@ export function mockBridge({
             },
           }),
         ),
-      },
-      storyCharacterAgents: {
-        list: vi.fn(async () => characterAgents),
-        update: vi.fn(),
       },
       storyCodex: {
         listEntities: vi.fn(async (input: IpcRequest<'storyCodex:listEntities'>) =>

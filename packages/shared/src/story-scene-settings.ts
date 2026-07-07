@@ -14,6 +14,17 @@ const storyIdListSchema = (maxItems: number) =>
 export const storyScenePhaseSchema = z.enum(['draft', 'ready', 'playing', 'completed']);
 export const storyScenePlayerRoleModeSchema = z.enum(['character', 'director']);
 
+// Оркестрационные шкалы актёра (переехали сюда с удалённой карточки персонажа-агента):
+// initiative — насколько охотно НПС берёт слово, когда к нему не обратились напрямую;
+// voice — многословность/длина реплик (форма генерации, не контентный канал).
+export const storyInitiativeScaleValues = ['low', 'med', 'high'] as const;
+export const storyInitiativeScaleSchema = z.enum(storyInitiativeScaleValues);
+export type StoryInitiativeScale = z.output<typeof storyInitiativeScaleSchema>;
+
+export const storyVoiceScaleValues = ['terse', 'natural', 'verbose'] as const;
+export const storyVoiceScaleSchema = z.enum(storyVoiceScaleValues);
+export type StoryVoiceScale = z.output<typeof storyVoiceScaleSchema>;
+
 export const storySceneTempoSchema = z.enum(['auto', 'slow', 'steady', 'fast']);
 
 // № 4/B2: «живость массовки» — верхняя граница реагирующих НПС на ход. Дефолт 3 (раньше был
@@ -119,6 +130,16 @@ export const storySceneActorSchema = z
     // scene.conditions (по тегу, since 0). Автор-лимит 10; рантайм режет до окна на персонажа.
     conditions: z
       .array(trimmedStringSchema.max(80))
+      .max(10)
+      .default([])
+      .transform((values) => uniqueNonEmpty(values)),
+    // Оркестрационные ручки хода — per-scene (переехали с удалённой карточки персонажа-агента).
+    // initiative/voice правят фокус/длину реплики; boundaries — границы/табу именно на эту сцену
+    // (стоящие границы персонажа живут в атрибуте attributes.boundaries и доезжают через профиль).
+    initiative: storyInitiativeScaleSchema.default('med'),
+    voice: storyVoiceScaleSchema.default('natural'),
+    boundaries: z
+      .array(trimmedStringSchema.max(240))
       .max(10)
       .default([])
       .transform((values) => uniqueNonEmpty(values)),

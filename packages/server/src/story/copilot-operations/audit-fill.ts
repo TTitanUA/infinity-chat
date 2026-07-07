@@ -20,7 +20,6 @@ import { CopilotOperationError, type CopilotOperationContext, type CopilotOperat
 // листа — сцена/ревью/черновик — не сущностные патчи и сюда не относятся).
 const COPILOT_AUDIT_FILLABLE_KINDS = new Set<StoryReadinessChecklistItem['kind']>([
   'entity-missing-fields',
-  'agent-without-goals',
 ]);
 
 export async function runAuditFillOperation(
@@ -74,10 +73,7 @@ function filterByTargetEntity(
 }
 
 function buildTargetInstruction(item: StoryReadinessChecklistItem, authorInstruction: string): string {
-  const goalHint =
-    item.kind === 'agent-without-goals'
-      ? 'Заполни ТОЛЬКО секцию agent: goals (2-4 короткие цели) и, если уместно, boundaries (0-3 ограничения). Не трогай остальные атрибуты карточки.'
-      : `Заполни пустые поля: ${item.description}`;
-
-  return [goalHint, `Пожелание автора: ${authorInstruction}`].join(' ');
+  return [`Заполни пустые поля: ${item.description}`, `Пожелание автора: ${authorInstruction}`].join(
+    ' ',
+  );
 }

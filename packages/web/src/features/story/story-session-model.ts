@@ -11,7 +11,7 @@ import {
   storySubjectiveSourceSchema,
 } from '@shared/story-subjective';
 import type { StoryCompletionReviewPacket } from '@shared/story-completion';
-import { storyCharacterAgentIntentSchema } from '@shared/story-character-agents';
+import { storyCharacterAgentIntentSchema } from '@shared/story-character-intent';
 
 export type StoryMessage = IpcResponse<'messages:listRecent'>[number];
 export type StorySession = NonNullable<IpcResponse<'sessions:get'>>;

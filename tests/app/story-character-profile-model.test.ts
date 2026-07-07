@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { IpcResponse } from '@shared/ipc';
 import {
   characterGenderOptions,
   createActiveProfileFieldDefinitions,
@@ -10,8 +9,6 @@ import {
   type CharacterEntity,
   type ProfileFieldSchema,
 } from '@features/story/story-character-profile-model';
-
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 
 const timestamp = '2026-06-09T10:00:00.000Z';
 
@@ -29,11 +26,6 @@ describe('story character profile model', () => {
           importance: 9,
         },
       }),
-      characterAgent({
-        displayName: 'Анна-агент',
-        enabled: true,
-        goals: ['Проверить героя', 'Проверить героя', 'Сохранить тайну'],
-      }),
     );
 
     expect(form.attributes).toMatchObject({
@@ -46,7 +38,6 @@ describe('story character profile model', () => {
     // Статусная модель сущностей снесена: форма не читает легаси profileStatus/status из БД.
     expect(form.attributes).not.toHaveProperty('status');
     expect(form.attributes).not.toHaveProperty('profileStatus');
-    expect(form.agent.goalsText).toBe('Проверить героя\nПроверить героя\nСохранить тайну');
 
     const savedAttributes = createCharacterAttributes({
       draft: {
@@ -85,13 +76,13 @@ describe('story character profile model', () => {
       'Оно',
     ]);
     expect(
-      createCharacterForm(characterEntity({ attributes: { gender: 'мужской' } }), null),
+      createCharacterForm(characterEntity({ attributes: { gender: 'мужской' } })),
     ).toHaveProperty('attributes.gender', 'Мужчина');
     expect(
-      createCharacterForm(characterEntity({ attributes: { gender: 'женский' } }), null),
+      createCharacterForm(characterEntity({ attributes: { gender: 'женский' } })),
     ).toHaveProperty('attributes.gender', 'Женщина');
     expect(
-      createCharacterForm(characterEntity({ attributes: { gender: 'не указан' } }), null),
+      createCharacterForm(characterEntity({ attributes: { gender: 'не указан' } })),
     ).toHaveProperty('attributes.gender', 'Оно');
   });
 
@@ -224,21 +215,6 @@ function characterEntity(overrides: Partial<CharacterEntity> = {}): CharacterEnt
     summary: 'Соседка.',
     attributes: {},
     refSlug: 'CH_ANNA_1',
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    ...overrides,
-  };
-}
-
-function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
-  return {
-    id: 'agent-anna',
-    projectId: 'project-1',
-    entityId: 'character-anna',
-    enabled: false,
-    displayName: 'Анна',
-    goals: [],
-    boundaries: [],
     createdAt: timestamp,
     updatedAt: timestamp,
     ...overrides,

@@ -13,7 +13,6 @@ import {
 } from './StorySceneActorSetupDialog';
 import styles from './StoryCharacterScreen.module.css';
 import { useCopilotPanelController } from './copilot/copilot-panel-controller';
-import { enableMissingSelectedCharacterAgents } from './story-scene-screen-actions';
 import {
   clearStorySceneValidationError,
   createSceneForm,
@@ -22,7 +21,6 @@ import {
   isStorySceneSession,
   playerCharacterRoleInstructions,
   updateSceneReferenceText,
-  type CharacterAgent,
   type CharacterEntity,
   type LocationEntity,
   type StoryProject,
@@ -57,7 +55,6 @@ export function StorySceneScreen({
   sceneId,
 }: StorySceneScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
-  const [agents, setAgents] = useState<readonly CharacterAgent[]>([]);
   const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
   const [configuringActorId, setConfiguringActorId] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -132,17 +129,15 @@ export function StorySceneScreen({
           return;
         }
 
-        const [loadedCharacters, loadedLocations, loadedAgents] = await Promise.all([
+        const [loadedCharacters, loadedLocations] = await Promise.all([
           window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
           window.infinity.storyCodex.listEntities({ projectId, kindId: 'location' }),
-          window.infinity.storyCharacterAgents.list({ projectId }),
         ]);
 
         if (cancelled) {
           return;
         }
 
-        setAgents(loadedAgents);
         setCharacters(loadedCharacters);
         setLocations(loadedLocations);
         setProject(loadedProject);
@@ -392,23 +387,6 @@ export function StorySceneScreen({
     }
 
     try {
-      const preparation = buildStoryScenePreparationPayload(form, characters, {
-        storyEntityReferencesLoaded: true,
-      });
-      const selectedEntityIds = new Set<string>();
-
-      for (const actor of preparation.actors ?? []) {
-        if (actor.controller === 'ai-personal') {
-          selectedEntityIds.add(actor.entityId);
-        }
-      }
-
-      await enableMissingSelectedCharacterAgents({
-        agents,
-        projectId,
-        selectedEntityIds: [...selectedEntityIds],
-        updateAgent: window.infinity.storyCharacterAgents.update,
-      });
       const confirmedSession = await window.infinity.storyScenes.confirmPreparation({
         sessionId: sceneId,
       });
@@ -502,7 +480,6 @@ export function StorySceneScreen({
       ) : null}
 
       <StorySceneScreenContent
-        agents={agents}
         characters={characters}
         form={form}
         isEditable={isEditable}

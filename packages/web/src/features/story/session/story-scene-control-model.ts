@@ -1,5 +1,4 @@
-import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import { storyInitiativeScaleValues, type StoryInitiativeScale } from '@shared/story-character-agents';
+import type { IpcResponse } from '@shared/ipc';
 import type {
   StorySceneChangeEntry,
   StorySceneCondition,
@@ -15,13 +14,10 @@ import type { GmSceneEdit } from './story-gm-panel-model';
  *
  * Writes go through the SAME `storyScenes:applyGmStateEdit` path as the GM panel (message-less
  * snapshot revision, merged like 9a/9b extract): presence/perception are encoded as `GmSceneEdit`
- * payloads. Initiative is a per-character orchestration knob (`storyCharacterAgents:update`), not
- * scene state — editing it affects the planner immediately, globally for the character.
+ * payloads.
  */
 
 type LiveSceneState = IpcResponse<'storyScenes:getLiveSceneState'>;
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
-type CharacterAgentConfig = IpcRequest<'storyCharacterAgents:update'>['config'];
 
 export type SceneControlNpc = {
   readonly entityId: string;
@@ -29,17 +25,6 @@ export type SceneControlNpc = {
 };
 
 export type ScenePerceptionEntry = StoryScenePersistedPerceptionLogEntry;
-
-export const STORY_INITIATIVE_SCALE_VALUES = storyInitiativeScaleValues;
-
-export const STORY_INITIATIVE_OPTIONS: readonly {
-  readonly value: StoryInitiativeScale;
-  readonly label: string;
-}[] = [
-  { value: 'low', label: 'Низкая' },
-  { value: 'med', label: 'Средняя' },
-  { value: 'high', label: 'Высокая' },
-];
 
 // ── Presence ────────────────────────────────────────────────────────────────────────────────────
 
@@ -56,31 +41,6 @@ export function buildScenePresenceEdit(
   const without = present.filter((id) => id !== entityId);
 
   return { present: shouldBePresent ? [...without, entityId] : without };
-}
-
-// ── Initiative ──────────────────────────────────────────────────────────────────────────────────
-
-export function findSceneAgent(
-  agents: readonly CharacterAgent[],
-  entityId: string,
-): CharacterAgent | undefined {
-  return agents.find((agent) => agent.entityId === entityId);
-}
-
-// Build the full character-agent config for an initiative change (the update channel takes the whole
-// orchestration config, so we carry the other knobs through unchanged).
-export function buildSceneInitiativeConfig(
-  agent: CharacterAgent,
-  initiative: StoryInitiativeScale,
-): CharacterAgentConfig {
-  return {
-    enabled: agent.enabled,
-    displayName: agent.displayName,
-    initiative,
-    voice: agent.voice,
-    goals: [...agent.goals],
-    boundaries: [...agent.boundaries],
-  };
 }
 
 // ── Perception window (scene-private memory) ────────────────────────────────────────────────────

@@ -61,11 +61,6 @@ export function createStorySceneResetRepository(
           .where('session_id', '=', input.sessionId)
           .execute();
         await trx
-          .deleteFrom('story_character_agent_runs')
-          .where('project_id', '=', input.projectId)
-          .where('session_id', '=', input.sessionId)
-          .execute();
-        await trx
           .deleteFrom('story_subjective_proposals')
           .where('project_id', '=', input.projectId)
           .where('session_id', '=', input.sessionId)

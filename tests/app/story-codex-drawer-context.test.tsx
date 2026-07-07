@@ -9,7 +9,6 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryCodexEvent = IpcResponse<'storyCodex:listEvents'>[number];
 type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
-type StoryCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 
 const timestamp = '2026-06-10T10:00:00.000Z';
 
@@ -120,7 +119,6 @@ function renderDrawer(): void {
 }
 
 function setupBridge(input: {
-  readonly agents?: readonly StoryCharacterAgent[];
   readonly characters: readonly StoryCodexEntity[];
   readonly events: readonly StoryCodexEvent[];
   readonly relations: readonly StoryCodexRelation[];
@@ -128,10 +126,6 @@ function setupBridge(input: {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
-      storyCharacterAgents: {
-        list: vi.fn(async () => input.agents ?? []),
-        update: vi.fn(),
-      },
       storyCodex: {
         archiveEntity: vi.fn(),
         archiveEvent: vi.fn(),

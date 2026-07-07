@@ -1,10 +1,7 @@
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
-import {
-  storyCharacterAgentPsycheSignalSchema,
-  type StoryInitiativeScale,
-  type StoryVoiceScale,
-} from '@shared/story-character-agents';
+import { storyCharacterAgentPsycheSignalSchema } from '@shared/story-character-intent';
+import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
 import {
   formatStorySceneConditionLines,
   type StoryCandidate,
@@ -37,14 +34,16 @@ export const STORY_NPC_AGENT_MAX_ATTEMPTS = 3;
 export type StoryNpcAgentPersona = {
   readonly entityId: string;
   readonly displayName: string;
-  // Ф6.1: отыгрыш растворён в атрибуты сущности — публичную персону и скрытые заметки агент больше
-  // НЕ получает из конфига; характер приходит из profileContextBlock (L1-атрибуты). `initiative`/
-  // `voice`/goals/boundaries — оркестрация. `privateRedactionText` — приватные атрибуты для firewall-редакции.
+  // Ф6.1: отыгрыш растворён в атрибуты сущности — характер приходит из profileContextBlock
+  // (L1-атрибуты), включая стоящие цели (attributes.goals). Персона держит только per-scene
+  // оркестрацию: `initiative`/`voice`/`boundaries` приходят с актёра сцены. `privateRedactionText` —
+  // приватные атрибуты для firewall-редакции.
   readonly initiative: StoryInitiativeScale;
   // Многословность реплик (оркестрация, не характер): краткость↔развёрнутость. Манера речи/акцент —
   // в L1-атрибуте `manners`, приходит через profileContextBlock; voice не дублирует его.
   readonly voice: StoryVoiceScale;
-  readonly goals: readonly string[];
+  // Границы/табу именно на эту сцену (per-scene, с актёра). Стоящие границы персонажа приходят
+  // отдельно через profileContextBlock (attributes.boundaries).
   readonly boundaries: readonly string[];
   readonly privateRedactionText: string;
 };
@@ -311,9 +310,6 @@ function buildStoryNpcAgentMessages(input: {
     `Ты — ${persona.displayName}, персонаж интерактивной истории. Отыгрывай его от первого лица, в характере.`,
   ];
 
-  if (persona.goals.length > 0) {
-    systemLines.push(`Твои цели: ${persona.goals.join('; ')}.`);
-  }
   if (persona.boundaries.length > 0) {
     systemLines.push(`Твои границы: ${persona.boundaries.join('; ')}.`);
   }

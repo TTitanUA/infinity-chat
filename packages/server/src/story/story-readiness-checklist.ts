@@ -4,20 +4,13 @@ import {
 } from '@shared/story-scene-settings';
 
 // Узкие структурные типы вместо полных IPC DTO: pure-функция не должна тянуть зависимость на весь
-// storyCodex/storyCharacterAgents контракт ради пары полей, и фикстуры в тестах остаются короткими.
+// storyCodex контракт ради пары полей, и фикстуры в тестах остаются короткими.
 export type StoryReadinessEntity = {
   readonly id: string;
   readonly kindId: string;
   readonly label: string;
   readonly status: string;
   readonly attributes: unknown;
-};
-
-export type StoryReadinessAgent = {
-  readonly entityId: string;
-  readonly enabled: boolean;
-  readonly displayName: string;
-  readonly goals: readonly string[];
 };
 
 // Кап на пункты «важная сущность с дырами» (Ф2 п. 5): важных персонажей может быть много, но
@@ -28,7 +21,6 @@ const IMPORTANT_ENTITY_MIN_IMPORTANCE = 3;
 export type StoryReadinessChecklistItemKind =
   | 'pending-review'
   | 'scene-unprepared'
-  | 'agent-without-goals'
   | 'draft-not-extracted'
   | 'entity-missing-fields'
   | 'no-scenes';
@@ -60,7 +52,6 @@ export type BuildStoryReadinessChecklistInput = {
   readonly draftMarkdown: string;
   readonly sceneSessions: readonly StoryReadinessSceneSession[];
   readonly entities: readonly StoryReadinessEntity[];
-  readonly agents: readonly StoryReadinessAgent[];
 };
 
 export function buildStoryReadinessChecklist(
@@ -70,7 +61,6 @@ export function buildStoryReadinessChecklist(
 
   items.push(...buildPendingReviewItems(input.sceneSessions));
   items.push(...buildSceneUnpreparedItems(input.sceneSessions));
-  items.push(...buildAgentWithoutGoalsItems(input.agents));
   items.push(...buildDraftNotExtractedItem(input.draftMarkdown, input.entities));
   items.push(...buildEntityMissingFieldsItems(input.entities));
   items.push(...buildNoScenesItem(input.sceneSessions));
@@ -148,22 +138,6 @@ function describeScenePreparationGaps(story: StorySceneSessionSettings): string[
   }
 
   return gaps;
-}
-
-// Правило 3: включённый агент без целей на сцену теряет мотивацию в ходе — годная сигнатура прямо
-// в кодексе персонажа, не только в подготовке конкретной сцены.
-function buildAgentWithoutGoalsItems(
-  agents: readonly StoryReadinessAgent[],
-): StoryReadinessChecklistItem[] {
-  return agents
-    .filter((agent) => agent.enabled && agent.goals.length === 0)
-    .map((agent) => ({
-      id: `agent-without-goals:${agent.entityId}`,
-      kind: 'agent-without-goals' as const,
-      title: `У «${agent.displayName}» не заданы цели агента`,
-      description: 'Без целей включённый агент в сцене потеряет мотивацию и будет действовать наугад.',
-      target: { type: 'entity' as const, id: agent.entityId },
-    }));
 }
 
 // Правило 4: в черновике есть текст, но кодекс пуст по персонажам — эвристика, не точный трекер

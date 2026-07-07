@@ -199,45 +199,6 @@ describe('story scene reset repository', () => {
         assistantMessageId: assistantMessage.id,
         turnRunId: 'turn-run-1',
       });
-      const agent = await repos.storyCharacterAgents.upsertConfig({
-        projectId: project.id,
-        entityId: sister.id,
-        config: {
-          enabled: true,
-          displayName: 'Алина',
-          goals: [],
-          boundaries: [],
-        },
-      });
-      await repos.storyCharacterAgents.createRun({
-        turnRunId: 'turn-run-1',
-        projectId: project.id,
-        sessionId: session.id,
-        agentId: agent.id,
-        entityId: sister.id,
-        userMessageId: userMessage.id,
-        narratorAssistantMessageId: assistantMessage.id,
-        status: 'ok',
-        sanitizedIntent: {
-          entityId: sister.id,
-          displayName: 'Алина',
-          status: 'ok',
-          intent: '',
-          line: null,
-          feeling: null,
-          noticed: null,
-          imageIntent: null,
-          publicIntent: '',
-          speech: null,
-          action: null,
-          visibleEmotion: null,
-          publicConstraints: [],
-          psycheSignals: [],
-          error: null,
-        },
-        trace: { source: 'test' },
-        error: null,
-      });
       await repos.jobs.createJob({
         type: 'story-scene-checkpoint',
         userStatus: 'queued',
@@ -284,7 +245,6 @@ describe('story scene reset repository', () => {
       await expect(countRows('story_state_deltas', session.id, db)).resolves.toBe(0);
       await expect(countRows('story_subjective_states', session.id, db)).resolves.toBe(0);
       await expect(countRows('story_subjective_proposals', session.id, db)).resolves.toBe(0);
-      await expect(countRows('story_character_agent_runs', session.id, db)).resolves.toBe(0);
       await expect(countRows('background_jobs', session.id, db)).resolves.toBe(0);
       await expect(repos.memory.getMemoryItem(projectMemory.id)).resolves.toMatchObject({
         id: projectMemory.id,
@@ -349,7 +309,6 @@ function countRows(
     | 'memory_events'
     | 'memory_items'
     | 'messages'
-    | 'story_character_agent_runs'
     | 'story_events'
     | 'story_state_deltas'
     | 'story_state_snapshots'
