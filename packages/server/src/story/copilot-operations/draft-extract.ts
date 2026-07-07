@@ -54,7 +54,7 @@ const COPILOT_DRAFT_EXTRACT_MAX_ENTITIES = 12;
 const COPILOT_DRAFT_EXTRACT_MAX_ENTITIES_TOTAL = 24;
 // Бюджет символов на один кусок черновика (стадия списка): чанкер режет черновик на куски этого
 // размера, стадия списка обходит все куски (см. draft-chunking.ts).
-const COPILOT_DRAFT_EXTRACT_CHUNK_CHARS = 24_000;
+export const COPILOT_DRAFT_EXTRACT_CHUNK_CHARS = 24_000;
 // Бюджет символов контекста ОДНОЙ сущности на стадии заполнения: собираем только куски черновика, где
 // встречается имя сущности (см. selectDraftExtractFillContext), и режем на этот бюджет — фокус на
 // сущности важнее полноты, раздувать промпт локальной модели ей же и вредит.
@@ -359,7 +359,7 @@ function pluralizeEntities(count: number): string {
   return 'сущностей';
 }
 
-type CopilotDraftExtractResolvedEntityDraft = {
+export type CopilotDraftExtractResolvedEntityDraft = {
   readonly kindId: CopilotEntityCreatePayload['kindId'];
   readonly name: string;
   readonly summary?: string;
@@ -396,7 +396,7 @@ function resolveDraftExtractKinds(instruction: string): {
 const DRAFT_EXTRACT_INVENT_KEYWORDS =
   /придума|домысл|додума|выдума|дофантаз|нафантаз|заполни\s+(все|всё)|все\s+пол|invent|fill\s+all|make\s+up/u;
 
-function resolveDraftExtractInventMode(userMessage: string | undefined, instruction: string): boolean {
+export function resolveDraftExtractInventMode(userMessage: string | undefined, instruction: string): boolean {
   const haystack = [userMessage ?? '', instruction].join('\n').toLocaleLowerCase('ru');
 
   return DRAFT_EXTRACT_INVENT_KEYWORDS.test(haystack);
@@ -438,7 +438,7 @@ function buildDraftExtractEntitiesSystemPrompt(
 // FieldPromptBlock требует полную форму — описание/подсказку/обязательность), и набор ключей для
 // алиас-перекладки при сборке payload'ов (extracted-attributes.ts). Грузим только запрошенные виды —
 // незапрошенные всё равно отфильтруются, читать их поля незачем.
-async function loadDraftExtractProfileFields(
+export async function loadDraftExtractProfileFields(
   ctx: CopilotOperationContext,
   kinds: readonly StoryEntityKindId[],
 ): Promise<ReadonlyMap<string, readonly StoryEntityProfileFieldRow[]>> {
@@ -672,7 +672,7 @@ function sanitizeCopilotDraftExtractConsolidation(raw: unknown): unknown {
 // Стадия 3/3: заполнение профиля ОДНОЙ сущности отдельным LLM-вызовом. Короткий сфокусированный
 // промпт (имя + поля вида + контекст, где встречается ИМЕННО эта сущность) тянет глубже, чем один
 // большой батч на все сущности разом (см. entity-create.ts card-стадию — тот же принцип).
-async function runDraftExtractEntityFillStage(
+export async function runDraftExtractEntityFillStage(
   ctx: CopilotOperationContext,
   entity: CopilotDraftExtractResolvedEntityDraft,
   fieldsByKind: ReadonlyMap<string, readonly StoryEntityProfileFieldRow[]>,
@@ -869,7 +869,7 @@ function sanitizeAttributesRecord(value: unknown): Record<string, string> {
 
 // Копия узкого среза copilot-project-snapshot.ts readDraftMarkdown (см. draft-patch.ts — та же
 // причина: снапшот сознательно не тянет draftMarkdown, операции читают его сами).
-function readDraftMarkdown(settingsJson: JsonValue): string {
+export function readDraftMarkdown(settingsJson: JsonValue): string {
   const settings = decodeJson<unknown>(settingsJson);
   const storySettings = isRecord(settings) && isRecord(settings.story) ? settings.story : {};
   const parsed = storyProjectDraftSettingsSchema.safeParse(storySettings);

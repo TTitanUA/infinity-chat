@@ -38,6 +38,8 @@ import {
 } from '@main/story/copilot-operations/types';
 import { runEntityPatchOperation } from '@main/story/copilot-operations/entity-patch';
 import { runEntityCreateOperation } from '@main/story/copilot-operations/entity-create';
+import { runEntityFieldsPreviewOperation } from '@main/story/copilot-operations/entity-fields-preview';
+import { runEntityFillFromDraftOperation } from '@main/story/copilot-operations/entity-fill-from-draft';
 import { runAuditFillOperation } from '@main/story/copilot-operations/audit-fill';
 import { runSceneProposeOperation } from '@main/story/copilot-operations/scene-propose';
 import { runDraftPatchOperation } from '@main/story/copilot-operations/draft-patch';
@@ -1176,6 +1178,14 @@ async function runCopilotOperation(
 
   if (operation === 'entity.create') {
     return runEntityCreateOperation(ctx);
+  }
+
+  if (operation === 'entity.fields-preview') {
+    return runEntityFieldsPreviewOperation(ctx);
+  }
+
+  if (operation === 'entity.fill-from-draft') {
+    return runEntityFillFromDraftOperation(ctx);
   }
 
   if (operation === 'audit.fill') {

@@ -42,6 +42,8 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   'Операции:',
   '- "entity.patch" — изменить карточку СУЩЕСТВУЮЩЕЙ сущности (поля, описание, агент). targetEntityId обязателен (id из директории).',
   '- "entity.create" — создать НОВУЮ сущность. kindId — вид: character (персонаж), location (локация), faction (группа/гильдия), item, quest, rule, species, magic-system.',
+  '- "entity.fields-preview" — показать список полей открытой карточки (что можно заполнить). targetEntityId — id из директории.',
+  '- "entity.fill-from-draft" — заполнить пустые поля открытой карточки ИЗ ЧЕРНОВИКА (с домыслом, если просят «придумай»). targetEntityId — id из директории.',
   '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
   '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
   '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
@@ -68,6 +70,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- Черновик истории УЖЕ сохранён в проекте (см. блок [Черновик истории] в снапшоте) — операции draft.extract/draft.patch/beliefs.extract/relations.extract читают его сами. НИКОГДА не проси автора прислать/вставить текст черновика. Если черновик присутствует и автор просит извлечь из него персонажей/сущности — сразу operation draft.extract (или beliefs.extract для убеждений), НЕ reply.',
   '- Просят извлечь/построить/найти СВЯЗИ между сущностями (а не сами сущности) — relations.extract, не draft.extract: draft.extract относит НОВЫЕ сущности только к уже существующим, а relations.extract ищет связи между сущностями, которые уже есть в кодексе.',
   '- Спрашивают, ЧТО/какие сущности можно извлечь из черновика, или просят СПИСОК/превью извлекаемого (без создания) — draft.preview, не draft.extract и не reply. Собственно создание карточек («извлеки …») — draft.extract.',
+  '- Просят заполнить поля/атрибуты КОНКРЕТНОЙ (открытой) карточки ИЗ ЧЕРНОВИКА («заполни поля из черновика, чего не хватает — придумай») — entity.fill-from-draft (targetEntityId — эта сущность), НЕ draft.extract (тот создаёт НОВЫЕ) и НЕ audit.fill. Просто «заполни поля»/«дополни карточку» без слова «черновик» — entity.patch. «Покажи, какие поля можешь заполнить» — entity.fields-preview.',
   '- Просят пожанровое/тон/темп/рейтинг — parameters.patch.',
   '- Просят новое поле профиля персонажа/сущности — profile-field.create (kindId — вид сущности).',
   '- Просят новый шаблон в библиотеку атрибутов — attribute-template.create.',
@@ -107,6 +110,10 @@ const COPILOT_OPERATION_DESCRIPTIONS: Record<CopilotOperationKind, string> = {
     '- "entity.patch" — изменить карточку СУЩЕСТВУЮЩЕЙ сущности (поля, описание, агент). targetEntityId — id из директории (можно опустить, если контекст задаёт открытую карточку).',
   'entity.create':
     '- "entity.create" — создать НОВУЮ сущность. kindId — вид: character (персонаж), location (локация), faction (группа/гильдия), item, quest, rule, species, magic-system.',
+  'entity.fields-preview':
+    '- "entity.fields-preview" — показать СПИСОК полей открытой карточки (что можно заполнить), без изменений.',
+  'entity.fill-from-draft':
+    '- "entity.fill-from-draft" — заполнить ПУСТЫЕ поля открытой карточки данными ИЗ ЧЕРНОВИКА (с домыслом недостающего, если автор просит «придумай»).',
   'audit.fill': '- "audit.fill" — заполнить пропуски из чек-листа готовности (пустые поля, цели агентов).',
   'scene.propose': '- "scene.propose" — предложить черновик новой сцены (участники, место, опенинг).',
   'draft.patch': '- "draft.patch" — написать или отредактировать черновик истории целиком (Markdown-канвас).',
@@ -196,6 +203,18 @@ export function buildCopilotDispatcherSystemPrompt(
 function extractionRoutingRules(allowedOperations: readonly CopilotOperationKind[]): string[] {
   const allowed = new Set<CopilotOperationKind>(allowedOperations);
   const rules: string[] = [];
+
+  if (allowed.has('entity.fields-preview')) {
+    rules.push(
+      '- «Покажи/какие поля/атрибуты можешь заполнить», список полей открытой карточки — operation "entity.fields-preview", НЕ reply.',
+    );
+  }
+
+  if (allowed.has('entity.fill-from-draft')) {
+    rules.push(
+      '- «Заполни поля/атрибуты открытой карточки ИЗ ЧЕРНОВИКА» (в т.ч. «чего не хватает — придумай») — operation "entity.fill-from-draft". А просто «заполни поля»/«дополни карточку» БЕЗ слова «черновик» — entity.patch (выводит из мира истории). Заполнение пропусков чек-листа готовности — audit.fill.',
+    );
+  }
 
   if (allowed.has('draft.preview')) {
     rules.push(
@@ -328,6 +347,10 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   draft_extract: 'draft.extract',
   preview: 'draft.preview',
   draft_preview: 'draft.preview',
+  entity_fields_preview: 'entity.fields-preview',
+  fields_preview: 'entity.fields-preview',
+  entity_fill_from_draft: 'entity.fill-from-draft',
+  fill_from_draft: 'entity.fill-from-draft',
   beliefs: 'beliefs.extract',
   beliefs_extract: 'beliefs.extract',
   relations: 'relations.extract',
