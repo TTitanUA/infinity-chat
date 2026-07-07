@@ -243,6 +243,10 @@ export const copilotRelationCreatePayloadSchema = z
     sourceEntityId: storyIdSchema,
     targetEntityId: storyIdSchema,
     relationType: z.string().trim().min(1).max(160),
+    // Подробность связи (стадия деталей relations.extract, 2026-07-07): короткая проза о сути/истории
+    // отношения. Пишется в attributes.summary связи и питает текст факта связи в промпте НПС
+    // («A → тип → B — summary»). Необязательна — каркасная стадия даёт связь и без неё.
+    summary: z.string().trim().max(500).optional(),
   })
   .strict();
 

@@ -30,7 +30,7 @@ function snapshot(overrides: Partial<CopilotProjectSnapshot> = {}): CopilotProje
   return {
     storySettingsBlock: 'Параметры не заданы.',
     entityDirectory: [
-      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
+      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
     ],
     entityDirectoryTruncated: false,
     checklist: [],
@@ -158,6 +158,41 @@ describe('runDraftExtractOperation', () => {
     await expect(
       runDraftExtractOperation(createContext({ adapter, draftMarkdown: '' })),
     ).rejects.toBeInstanceOf(CopilotOperationError);
+  });
+
+  // B2: fill-стадия по умолчанию НЕ выдумывает; когда автор просит «придумай данные», промпт flips
+  // в режим домысла. Проверяем содержимое system-промпта fill-стадии (последний вызов модели).
+  function lastCallSystemPrompt(adapter: ProviderAdapter): string {
+    const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+    const messages = calls[calls.length - 1]?.[0]?.messages as { role: string; content: string }[];
+
+    return messages.find((message) => message.role === 'system')?.content ?? '';
+  }
+
+  it('B2: fill stage invents missing fields only when the author asks ("придумай данные")', async () => {
+    const listAndFill = [
+      JSON.stringify({ entities: [{ kindId: 'character', name: 'Макс', summary: 'Новый в городе.' }] }),
+      JSON.stringify({ attributes: { role: 'торговец' } }),
+    ];
+
+    const inventAdapter = adapterReturning(...listAndFill);
+    await runDraftExtractOperation(
+      createContext({
+        adapter: inventAdapter,
+        instruction: 'Извлеки персонажей. Придумай данные для всех атрибутов, которых нет в черновике.',
+      }),
+    );
+    const inventPrompt = lastCallSystemPrompt(inventAdapter);
+    expect(inventPrompt).toContain('ДОМЫСЛИ');
+    expect(inventPrompt).not.toContain('факты не выдумывай');
+
+    const plainAdapter = adapterReturning(...listAndFill);
+    await runDraftExtractOperation(
+      createContext({ adapter: plainAdapter, instruction: 'Извлеки персонажей из черновика.' }),
+    );
+    const plainPrompt = lastCallSystemPrompt(plainAdapter);
+    expect(plainPrompt).toContain('факты не выдумывай');
+    expect(plainPrompt).not.toContain('ДОМЫСЛИ');
   });
 
   it('extracts a single new entity and fills its profile via a separate per-entity call', async () => {

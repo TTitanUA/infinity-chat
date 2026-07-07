@@ -30,9 +30,9 @@ function snapshot(overrides: Partial<CopilotProjectSnapshot> = {}): CopilotProje
   return {
     storySettingsBlock: 'Параметры не заданы.',
     entityDirectory: [
-      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
-      { id: 'entity-max', refSlug: 'max', label: 'Макс', kindId: 'character', importance: 3, summary: '' },
-      { id: 'entity-tavern', refSlug: 'tavern', label: 'Таверна', kindId: 'location', importance: 1, summary: '' },
+      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+      { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character', importance: 3, summary: '' },
+      { id: 'entity-tavern', refSlug: 'tavern', label: 'Таверна', name: 'Таверна', kindId: 'location', importance: 1, summary: '' },
     ],
     entityDirectoryTruncated: false,
     sceneDirectory: [{ id: 'scene-1', title: 'Разговор в таверне', phase: 'draft' }],

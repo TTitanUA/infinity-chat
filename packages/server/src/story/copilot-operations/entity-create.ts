@@ -150,8 +150,19 @@ function formatDirectoryForPrompt(directory: readonly CopilotDirectoryEntry[]): 
   }
 
   // Имя-первым, БЕЗ UUID: локальная модель ссылается на цель по имени (id копировать не умеет).
+  // «Элидас (Протагонист)» когда собственное имя ≠ роль/титул (label) — контекст карточки, не
+  // возвращаемый реф, поэтому комбинированная форма безопасна и помогает модели не путать сущности.
   return directory
-    .map((entry) => `${entry.label} | ${entry.kindId} | ${entry.summary}`)
+    .map((entry) => {
+      const name = entry.name.trim();
+      const label = entry.label.trim();
+      const display =
+        name.length > 0 && label.length > 0 && name.toLocaleLowerCase('ru') !== label.toLocaleLowerCase('ru')
+          ? `${name} (${label})`
+          : name || label;
+
+      return `${display} | ${entry.kindId} | ${entry.summary}`;
+    })
     .join('\n');
 }
 

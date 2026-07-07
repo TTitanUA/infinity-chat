@@ -410,8 +410,11 @@ describe('formatCopilotProjectSnapshot', () => {
 
 describe('resolveCopilotEntityRef', () => {
   const directory: CopilotDirectoryEntry[] = [
-    { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
-    { id: 'entity-max', refSlug: 'max', label: 'Макс', kindId: 'character', importance: 3, summary: '' },
+    { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+    { id: 'entity-max', refSlug: 'max', label: 'Макс', name: 'Макс', kindId: 'character', importance: 3, summary: '' },
+    // label (роль) ≠ name (собственное имя): черновик/локалка называют сущность по имени «Элидас»,
+    // а её label — «Протагонист» (B1).
+    { id: 'entity-elidas', refSlug: 'CH_ELIDAS_1', label: 'Протагонист', name: 'Элидас', kindId: 'character', importance: 4, summary: '' },
   ];
 
   it('resolves by exact id', () => {
@@ -424,6 +427,13 @@ describe('resolveCopilotEntityRef', () => {
 
   it('resolves by label, case-insensitively and trimmed', () => {
     expect(resolveCopilotEntityRef(directory, '  АННА  ')?.id).toBe('entity-anna');
+  });
+
+  // B1: сущность с label≠name резолвится по собственному ИМЕНИ (иначе дубль в draft.extract и
+  // непроставленная цель связи).
+  it('resolves by name attribute when label differs (case-insensitive)', () => {
+    expect(resolveCopilotEntityRef(directory, 'Элидас')?.id).toBe('entity-elidas');
+    expect(resolveCopilotEntityRef(directory, '  элидас ')?.id).toBe('entity-elidas');
   });
 
   it('returns null when nothing matches', () => {

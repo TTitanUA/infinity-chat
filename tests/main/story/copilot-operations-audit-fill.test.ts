@@ -97,7 +97,7 @@ function snapshot(overrides: Partial<CopilotProjectSnapshot> = {}): CopilotProje
   return {
     storySettingsBlock: 'Параметры не заданы.',
     entityDirectory: [
-      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
+      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
     ],
     entityDirectoryTruncated: false,
     checklist: [missingFieldsItem()],

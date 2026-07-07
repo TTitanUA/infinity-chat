@@ -48,11 +48,11 @@ function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
       { turnIndex: 5, kind: 'character-added', detail: 'Добавлен персонаж: Сашка', entityId: 'sasha' },
     ],
     entities: [
-      { entityId: 'anna', label: 'Анна', kindId: 'character' },
-      { entityId: 'max', label: 'Макс', kindId: 'character' },
-      { entityId: 'sasha', label: 'Сашка', kindId: 'character' },
-      { entityId: 'forest', label: 'Лес', kindId: 'location' },
-      { entityId: 'river', label: 'Река', kindId: 'location' },
+      { entityId: 'anna', label: 'Анна', name: 'Анна', kindId: 'character' },
+      { entityId: 'max', label: 'Макс', name: 'Макс', kindId: 'character' },
+      { entityId: 'sasha', label: 'Сашка', name: 'Сашка', kindId: 'character' },
+      { entityId: 'forest', label: 'Лес', name: 'Лес', kindId: 'location' },
+      { entityId: 'river', label: 'Река', name: 'Река', kindId: 'location' },
     ],
     ...overrides,
   };

@@ -14,6 +14,7 @@ import {
 } from '@shared/story-profile-field-prompts';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import { chunkDraftMarkdown } from './draft-chunking';
+import { matchRequestedStoryKinds } from './requested-kinds';
 import {
   buildStoryExtractedAttributeVisibility,
   remapStoryExtractedAttributeKeys,
@@ -130,6 +131,10 @@ export async function runDraftExtractOperation(
   // Единственный запрошенный вид становится дефолтом для сущности с пустым/мусорным kindId (автор
   // просил локации — модель забыла проставить вид — считаем это локацией, а не персонажем-по-умолчанию).
   const fallbackKind: StoryEntityKindId = requestedKinds.length === 1 ? requestedKinds[0]! : 'character';
+  // «Придумай данные для отсутствующих атрибутов»: когда автор ЯВНО просит домыслить, fill-стадия
+  // заполняет пустые поля правдоподобными значениями вместо дефолта «оставь пустым — не выдумывай».
+  // Сигнал ловим и из сообщения автора, и из инструкции диспетчера (любой источник включает режим).
+  const inventMissing = resolveDraftExtractInventMode(ctx.userMessage, ctx.instruction);
 
   const fieldsByKind = await loadDraftExtractProfileFields(ctx, requestedKinds);
 
@@ -200,7 +205,7 @@ export async function runDraftExtractOperation(
 
     try {
       filledAttributesByIndex.push(
-        await runDraftExtractEntityFillStage(ctx, entity, fieldsByKind, chunking.chunks),
+        await runDraftExtractEntityFillStage(ctx, entity, fieldsByKind, chunking.chunks, inventMissing),
       );
     } catch (error) {
       if (!(error instanceof CopilotOperationError)) {
@@ -255,19 +260,6 @@ type CopilotDraftExtractResolvedEntityDraft = {
   readonly summary?: string;
 };
 
-// Все виды кодекса, которые draft.extract умеет извлечь по ЯВНОМУ запросу автора (решение автора
-// 2026-07-05 — «все 8 видов»; species/magic-system извлекаются, хотя своей вики-страницы не имеют).
-const DRAFT_EXTRACT_ALL_KIND_IDS: readonly StoryEntityKindId[] = [
-  'character',
-  'location',
-  'faction',
-  'item',
-  'quest',
-  'rule',
-  'species',
-  'magic-system',
-];
-
 // Набор ПО УМОЛЧАНИЮ — когда автор не назвал вид явно («извлеки сущности из черновика»). Канон (rule),
 // сюжетные линии (quest), виды существ (species) и магсистемы в него НЕ входят (решение автора — тащить
 // их только по явному запросу, чтобы не зашумлять обычное извлечение); их поднимает лишь ключевое слово.
@@ -278,34 +270,31 @@ const DRAFT_EXTRACT_DEFAULT_KIND_IDS: readonly StoryEntityKindId[] = [
   'item',
 ];
 
-// Стволы слов, которыми инструкция автора сужает извлечение до конкретных видов («извлеки персонажей»
-// → только character). Для 4 базовых видов — широкие (частый запрос); для «по запросу»-видов (канон/
-// линии/виды/магсистемы) — узкие, чтобы не поднимать их случайно. Пост-фильтр делается ещё и
-// детерминированно (см. dedupeEntityDrafts) — на слово в промпте локальная модель полагаться не даёт.
-const DRAFT_EXTRACT_KIND_KEYWORDS: Record<StoryEntityKindId, RegExp> = {
-  character: /персонаж|геро|действующ|протагонист|антагонист|character/u,
-  location: /локац|город|планет|деревн|замок|остров|локейшн|location/u,
-  faction: /фракц|групп|гильди|орден|культ|организац|клан|faction/u,
-  item: /предмет|артефакт|вещ[ьи]|item/u,
-  quest: /сюжетн|сюжетную|сюжетных|квест|storyline|quest/u,
-  rule: /канон|\bлор\b|мироустройств|world.?rule|rule/u,
-  species: /рас[аыу]|расо|вид[а-я]*\s+сущест|species/u,
-  'magic-system': /магическ\w*\s*систем|систем\w*\s*маги|magic.?system/u,
-};
-
 function resolveDraftExtractKinds(instruction: string): {
   readonly kinds: readonly StoryEntityKindId[];
   readonly restricted: boolean;
 } {
-  const normalized = instruction.toLocaleLowerCase('ru');
-  const matched = DRAFT_EXTRACT_ALL_KIND_IDS.filter((kindId) =>
-    DRAFT_EXTRACT_KIND_KEYWORDS[kindId].test(normalized),
-  );
+  // Виды, ЯВНО названные автором (общий матчер с relations.extract — см. requested-kinds.ts). Пост-
+  // фильтр ещё и детерминированный (dedupeEntityDrafts) — на слово в промпте локалка не полагается.
+  const matched = matchRequestedStoryKinds(instruction);
 
   // Ни один вид не назван — набор по умолчанию (4 базовых), без жёсткого «ТОЛЬКО» в промпте.
   return matched.length > 0
     ? { kinds: matched, restricted: true }
     : { kinds: DRAFT_EXTRACT_DEFAULT_KIND_IDS, restricted: false };
+}
+
+// Автор просит ДОМЫСЛИТЬ недостающие атрибуты («придумай данные для всех атрибутов, которых нет в
+// черновике», «домысли», «заполни все поля», «invent/fill all»). По умолчанию fill-стадия НЕ выдумывает
+// (оставляет пустым отсутствующее) — этот режим включает домысел ТОЛЬКО по явной просьбе автора.
+// Проверяем и сообщение автора, и инструкцию диспетчера — любой источник сигнала включает режим.
+const DRAFT_EXTRACT_INVENT_KEYWORDS =
+  /придума|домысл|додума|выдума|дофантаз|нафантаз|заполни\s+(все|всё)|все\s+пол|invent|fill\s+all|make\s+up/u;
+
+function resolveDraftExtractInventMode(userMessage: string | undefined, instruction: string): boolean {
+  const haystack = [userMessage ?? '', instruction].join('\n').toLocaleLowerCase('ru');
+
+  return DRAFT_EXTRACT_INVENT_KEYWORDS.test(haystack);
 }
 
 // «character (персонаж)» — модель получает и англ. kindId для enum, и русскую подсказку из общего реестра.
@@ -583,6 +572,7 @@ async function runDraftExtractEntityFillStage(
   entity: CopilotDraftExtractResolvedEntityDraft,
   fieldsByKind: ReadonlyMap<string, readonly StoryEntityProfileFieldRow[]>,
   chunks: readonly string[],
+  inventMissing: boolean,
 ): Promise<Record<string, string>> {
   const fields = fieldsByKind.get(entity.kindId) ?? [];
   const fieldsBlock = formatStoryProfileFieldPromptBlock(
@@ -607,7 +597,7 @@ async function runDraftExtractEntityFillStage(
   const messages = [
     {
       role: 'system' as const,
-      content: buildDraftExtractFillSystemPrompt(entity, fieldsBlock),
+      content: buildDraftExtractFillSystemPrompt(entity, fieldsBlock, inventMissing),
     },
     {
       role: 'user' as const,
@@ -645,10 +635,18 @@ function selectDraftExtractFillContext(entityName: string, chunks: readonly stri
 function buildDraftExtractFillSystemPrompt(
   entity: CopilotDraftExtractResolvedEntityDraft,
   fieldsBlock: string,
+  inventMissing: boolean,
 ): string {
+  // Правило заполнения зависит от режима. По умолчанию — консервативно (не выдумывать). В режиме
+  // домысла (автор явно попросил «придумай данные») — заполнять КАЖДОЕ поле, домысливая недостающее
+  // правдоподобно и консистентно с сущностью/ролью/миром (но НЕ противореча тому, что есть в черновике).
+  const fillRule = inventMissing
+    ? 'Заполни КАЖДОЕ поле профиля без исключений. Где данные есть в черновике — бери их. Где ПУСТО — ДОМЫСЛИ правдоподобное значение, консистентное с этой сущностью, её ролью, видом и миром истории. НЕ противоречь тому, что уже сказано в черновике. НЕ оставляй поля пустыми.'
+    : 'Заполняй КАЖДОЕ поле, для которого в черновике есть данные ИЛИ которое ОДНОЗНАЧНО выводится (напр. пол — по внешности/имени). Пустым оставляй ТОЛЬКО отсутствующее — факты не выдумывай.';
+
   return [
     `Ты собираешь ВСЮ информацию о ОДНОЙ сущности из черновика интерактивной истории. Сущность: «${entity.name}» (вид: ${draftExtractKindPromptLabel(entity.kindId)}).`,
-    'Заполни поля профиля по описаниям/подсказкам ниже. Заполняй КАЖДОЕ поле, для которого в черновике есть данные ИЛИ которое ОДНОЗНАЧНО выводится (напр. пол — по внешности/имени). Пустым оставляй ТОЛЬКО отсутствующее — факты не выдумывай.',
+    fillRule,
     'ЯЗЫК ЗНАЧЕНИЙ — ТОЛЬКО РУССКИЙ. Все значения attributes пиши по-русски, ДАЖЕ если в черновике попадаются английские слова/термины — переводи их на русский (НЕ "location; galaxy; space sector", а "локация; галактика; сектор космоса"; НЕ "forest edge", а "опушка леса"). Латиницей оставляй ТОЛЬКО ключи полей из списка ниже — сами ключи НЕ переводи и НЕ подставляй в значения.',
     'Поля пиши compact tag-list через "; ", кроме description, где допустима короткая проза.',
     'Верни строго JSON без markdown: {"attributes":{"<ключ поля>":"..."}}.',
@@ -665,10 +663,21 @@ function formatDirectoryForPrompt(directory: readonly CopilotDirectoryEntry[]): 
   }
 
   // Имя-первым, БЕЗ UUID: дедупу (стадия сущностей) нужно имя, а не id, который локальная модель
-  // копировать не умеет.
-  return directory
-    .map((entry) => `${entry.label} | ${entry.kindId} | ${entry.summary}`)
-    .join('\n');
+  // копировать не умеет. Показываем собственное имя (entry.name), а роль/титул (label) в скобках,
+  // если отличается — иначе модель не свяжет черновиковое «Элидас» с existing-сущностью, у которой
+  // label=«Протагонист», и заново её извлечёт (детерминированный дедуп это ловит, но лучше не плодить).
+  return directory.map((entry) => `${formatCopilotDirectoryName(entry)} | ${entry.kindId} | ${entry.summary}`).join('\n');
+}
+
+// «Элидас (Протагонист)» когда имя ≠ label, иначе просто имя. Общий вид ссылки на сущность в промптах
+// операций (дедуп/резолв матчат и name, и label — см. resolveCopilotEntityRef).
+function formatCopilotDirectoryName(entry: CopilotDirectoryEntry): string {
+  const name = entry.name.trim();
+  const label = entry.label.trim();
+
+  return name.length > 0 && name.toLocaleLowerCase('ru') !== label.toLocaleLowerCase('ru') && label.length > 0
+    ? `${name} (${label})`
+    : name || label;
 }
 
 function normalizeKindId(

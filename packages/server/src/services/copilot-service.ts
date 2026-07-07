@@ -1602,6 +1602,11 @@ async function applyRelationCreateProposal(
     sourceEntityId: relation.sourceEntityId,
     targetEntityId: relation.targetEntityId,
     relationType: relation.relationType,
+    // Подробность связи → attributes.summary (стадия деталей relations.extract). Именно её рантайм
+    // подставляет в текст факта связи («A → тип → B — summary», см. buildStoryRelationFactsByEntityId).
+    ...(relation.summary === undefined || relation.summary.length === 0
+      ? {}
+      : { attributes: { summary: relation.summary } }),
   });
 
   return null;

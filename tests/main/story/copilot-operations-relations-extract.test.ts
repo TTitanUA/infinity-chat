@@ -30,9 +30,9 @@ function snapshot(overrides: Partial<CopilotProjectSnapshot> = {}): CopilotProje
   return {
     storySettingsBlock: 'Параметры не заданы.',
     entityDirectory: [
-      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
-      { id: 'entity-boris', refSlug: 'boris', label: 'Борис', kindId: 'character', importance: 4, summary: '' },
-      { id: 'entity-square', refSlug: 'square', label: 'Площадь', kindId: 'location', importance: 3, summary: '' },
+      { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+      { id: 'entity-boris', refSlug: 'boris', label: 'Борис', name: 'Борис', kindId: 'character', importance: 4, summary: '' },
+      { id: 'entity-square', refSlug: 'square', label: 'Площадь', name: 'Площадь', kindId: 'location', importance: 3, summary: '' },
     ],
     entityDirectoryTruncated: false,
     checklist: [],
@@ -75,6 +75,7 @@ function createContext(input: {
   readonly draftMarkdown?: string;
   readonly snapshot?: CopilotProjectSnapshot;
   readonly existingRelations?: readonly StoryRelationRow[];
+  readonly instruction?: string;
 }): CopilotOperationContext {
   const listRelations = vi.fn(async () => input.existingRelations ?? []);
   const repositories = {
@@ -91,7 +92,7 @@ function createContext(input: {
     ),
     snapshot: input.snapshot ?? snapshot(),
     recall: async () => ({ canonContext: null, memories: [] }),
-    instruction: 'Извлеки связи между сущностями из черновика.',
+    instruction: input.instruction ?? 'Извлеки связи между сущностями из черновика.',
   };
 }
 
@@ -129,7 +130,7 @@ describe('runRelationsExtractOperation', () => {
           adapter,
           snapshot: snapshot({
             entityDirectory: [
-              { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
+              { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
             ],
           }),
         }),
@@ -148,8 +149,8 @@ describe('runRelationsExtractOperation', () => {
           adapter,
           snapshot: snapshot({
             entityDirectory: [
-              { id: 'entity-anna', refSlug: 'anna', label: 'Анна', kindId: 'character', importance: 5, summary: '' },
-              { id: 'entity-rule', refSlug: 'rule-1', label: 'Природа маны', kindId: 'rule', importance: 1, summary: '' },
+              { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+              { id: 'entity-rule', refSlug: 'rule-1', label: 'Природа маны', name: 'Природа маны', kindId: 'rule', importance: 1, summary: '' },
             ],
           }),
         }),
@@ -308,9 +309,33 @@ describe('runRelationsExtractOperation', () => {
     );
   });
 
+  // C1: «построй связи для персонажей» сужает пул до character↔character — связь со стороной-локацией
+  // отсеивается (у автора влезала связь локаций, когда он просил связи персонажей).
+  it('restricts to the requested kind: with "для персонажей" a character↔location relation is dropped', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        relations: [
+          { sourceName: 'Анна', targetName: 'Борис', relationType: 'подруга' },
+          { sourceName: 'Анна', targetName: 'Площадь', relationType: 'живёт на' },
+        ],
+      }),
+      '{"summary":"Давние подруги."}',
+    );
+
+    const result = await runRelationsExtractOperation(
+      createContext({ adapter, instruction: 'Построй связи для персонажей на основании черновика.' }),
+    );
+
+    const multi = asMulti(result);
+    expect(multi.relations).toHaveLength(1);
+    expect(multi.relations[0]).toMatchObject({ sourceEntityId: 'entity-anna', targetEntityId: 'entity-boris' });
+    expect(multi.relations.some((r) => r.targetEntityId === 'entity-square')).toBe(false);
+  });
+
   it('repairs semicolon-separated JSON pairs from the first attempt (no retry burned)', async () => {
     const adapter = adapterReturning(
       '{"relations":[{"sourceName":"Анна","targetName":"Борис";"relationType":"подруга"}]}',
+      '{"summary":"Давние подруги."}',
     );
 
     const result = await runRelationsExtractOperation(createContext({ adapter }));
@@ -319,8 +344,10 @@ describe('runRelationsExtractOperation', () => {
       sourceEntityId: 'entity-anna',
       targetEntityId: 'entity-boris',
       relationType: 'подруга',
+      summary: 'Давние подруги.',
     });
-    expect(callCount(adapter)).toBe(1);
+    // Каркасная стадия (1 вызов, semicolon починен без retry) + стадия деталей (1 вызов на связь).
+    expect(callCount(adapter)).toBe(2);
   });
 
   it('retries on unparseable output instead of degrading into an empty relations list', async () => {
@@ -343,6 +370,7 @@ describe('runRelationsExtractOperation', () => {
       'мусор',
       'мусор',
       'мусор',
+      '{"summary":"Дружат."}',
     );
 
     const result = await runRelationsExtractOperation(
@@ -354,7 +382,7 @@ describe('runRelationsExtractOperation', () => {
       targetEntityId: 'entity-boris',
       relationType: 'подруга',
     });
-    // 1-й кусок (1 вызов) + 2-й кусок (3 провальные попытки).
-    expect(callCount(adapter)).toBe(4);
+    // 1-й кусок (1 вызов) + 2-й кусок (3 провальные попытки) + стадия деталей выжившей связи (1 вызов).
+    expect(callCount(adapter)).toBe(5);
   });
 });

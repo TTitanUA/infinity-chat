@@ -38,6 +38,12 @@ export type CopilotDirectoryEntry = {
   readonly id: string;
   readonly refSlug: string;
   readonly label: string;
+  // Собственное имя сущности (attributes.name) — часто ОТЛИЧАЕТСЯ от label: label несёт роль/титул
+  // («Протагонист», «Жрица»), а name — имя собственное («Элидас», «Кайра»). Локальная модель и
+  // черновик почти всегда называют сущность ПО ИМЕНИ, поэтому дедуп/резолв (resolveCopilotEntityRef)
+  // обязаны матчить и его, иначе existing-сущность с label≠name не отсеивается (дубль) и не резолвится
+  // как цель связи. Фолбэк на label, если name пуст.
+  readonly name: string;
   readonly kindId: string;
   readonly importance: number;
   readonly summary: string;
@@ -182,6 +188,7 @@ function buildCopilotEntityDirectory(
       id: entity.id,
       refSlug: entity.refSlug,
       label: entity.label,
+      name: readEntityName(entity.attributes) || entity.label,
       kindId: entity.kindId,
       importance: readImportance(entity.attributes),
       summary: truncateText(entity.summary, COPILOT_DIRECTORY_SUMMARY_MAX),
@@ -198,6 +205,7 @@ function buildCopilotEntityDirectory(
       id: entry.id,
       refSlug: entry.refSlug,
       label: entry.label,
+      name: entry.name,
       kindId: entry.kindId,
       importance: entry.importance,
       summary: entry.summary,
@@ -215,6 +223,18 @@ function readImportance(attributes: unknown): number {
   const parsed = typeof raw === 'number' ? raw : Number(raw);
 
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+// Собственное имя сущности из attributes.name (см. CopilotDirectoryEntry.name). Пустая строка, если
+// имени нет — вызывающая сторона фолбэчит на label.
+function readEntityName(attributes: unknown): string {
+  if (!isRecord(attributes)) {
+    return '';
+  }
+
+  const raw = attributes.name;
+
+  return typeof raw === 'string' ? raw.trim() : '';
 }
 
 type CopilotThreadDigestSession = {
@@ -312,9 +332,12 @@ function formatCopilotDirectory(snapshot: CopilotProjectSnapshot): string[] {
     return ['Сущностей пока нет.'];
   }
 
+  // Столбцы: id | refSlug | label(роль/титул) | имя | вид | важность | summary. Имя показываем
+  // отдельно от label — резолв цели (targetEntityId) должен ловить и «Элидас» (имя), и «Протагонист»
+  // (label). Когда имя совпадает с label, дублирующий столбец не мусорит — там та же строка.
   const lines = snapshot.entityDirectory.map(
     (entry) =>
-      `${entry.id} | ${entry.refSlug} | ${entry.label} | ${entry.kindId} | важность ${entry.importance} | ${entry.summary}`,
+      `${entry.id} | ${entry.refSlug} | ${entry.label} | ${entry.name} | ${entry.kindId} | важность ${entry.importance} | ${entry.summary}`,
   );
 
   if (snapshot.entityDirectoryTruncated) {
@@ -394,7 +417,18 @@ export function resolveCopilotEntityRef(
     (entry) => entry.label.trim().toLocaleLowerCase('ru') === normalizedLower,
   );
 
-  return byLabel ?? null;
+  if (byLabel !== undefined) {
+    return byLabel;
+  }
+
+  // Матч по собственному имени (attributes.name): черновик/локалка называют сущность по имени
+  // («Элидас»), а её label может нести роль («Протагонист») — без этого уровня existing-сущность не
+  // дедупится в draft.extract и не резолвится как цель связи. Самый мягкий уровень — последним.
+  const byName = directory.find(
+    (entry) => entry.name.trim().toLocaleLowerCase('ru') === normalizedLower,
+  );
+
+  return byName ?? null;
 }
 
 // --- ниже — копии узких срезов story-readiness-service.ts (не инжектим весь сервис в снапшот) ---

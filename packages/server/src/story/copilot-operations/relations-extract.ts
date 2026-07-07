@@ -6,6 +6,7 @@ import { storyProjectDraftSettingsSchema } from '@shared/story-settings';
 import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
 import { isStoryThemeEntityKindId } from '../story-runtime-context';
 import { chunkDraftMarkdown } from './draft-chunking';
+import { matchRequestedStoryKinds } from './requested-kinds';
 import {
   completeCopilotStageJson,
   CopilotOperationError,
@@ -42,6 +43,10 @@ const COPILOT_RELATIONS_EXTRACT_CHUNK_CHARS = 24_000;
 // бюджет стадии связей draft.extract — задача сопоставить пары сущностей, а не читать вглубь).
 const COPILOT_RELATIONS_EXTRACT_PROMPT_CHARS = 8_000;
 const COPILOT_RELATIONS_EXTRACT_DEFAULT_TYPE = 'связан с';
+// Бюджет контекста для стадии деталей ОДНОЙ связи: куски черновика, где встречаются обе стороны.
+const COPILOT_RELATIONS_EXTRACT_DETAIL_CONTEXT_CHARS = 8_000;
+const COPILOT_RELATIONS_EXTRACT_DETAIL_RETRY_HINT =
+  'Прошлый ответ не распарсился. Верни строго валидный JSON {"summary":"..."} без markdown и пояснений.';
 
 const copilotRelationsExtractRelationDraftSchema = z
   .object({
@@ -59,6 +64,14 @@ const copilotRelationsExtractDraftSchema = z
   })
   .strict();
 
+// Стадия деталей (C2): короткая проза о сути отношения. summary может быть пустым, если в черновике
+// нет подробностей сверх типа связи — тогда каркасная связь остаётся без summary.
+const copilotRelationsExtractDetailSchema = z
+  .object({
+    summary: z.string().trim().max(500),
+  })
+  .strict();
+
 export async function runRelationsExtractOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
@@ -70,13 +83,25 @@ export async function runRelationsExtractOperation(
 
   // Тематические виды (rule/quest/species/magic-system) — утверждения о сюжете, не акторы: не могут
   // быть сторонами объективной связи (тот же лик, что закрыт в story-scene-relation-extractor.ts).
-  const eligibleDirectory = ctx.snapshot.entityDirectory.filter(
+  const nonThemeDirectory = ctx.snapshot.entityDirectory.filter(
     (entry) => !isStoryThemeEntityKindId(entry.kindId),
   );
 
+  // Фильтр по ЯВНО запрошенному виду (C1): «построй связи для персонажей» → только character↔character,
+  // иначе в пул лезли связи любых видов (у автора влезала связь локаций, когда он просил персонажей).
+  // Общий матчер с draft.extract (requested-kinds.ts). Без явного вида — весь не-тематический пул.
+  const requestedKinds = matchRequestedStoryKinds(ctx.userMessage ?? ctx.instruction);
+  const restrictedKinds = new Set<string>(requestedKinds);
+  const eligibleDirectory =
+    restrictedKinds.size > 0
+      ? nonThemeDirectory.filter((entry) => restrictedKinds.has(entry.kindId))
+      : nonThemeDirectory;
+
   if (eligibleDirectory.length < 2) {
     throw new CopilotOperationError(
-      'В кодексе слишком мало сущностей — сначала извлеки их из черновика.',
+      restrictedKinds.size > 0
+        ? 'В кодексе слишком мало сущностей запрошенного вида для связей — сначала извлеки их из черновика.'
+        : 'В кодексе слишком мало сущностей — сначала извлеки их из черновика.',
     );
   }
 
@@ -128,11 +153,38 @@ export async function runRelationsExtractOperation(
     throw new CopilotOperationError('Связей между существующими сущностями в черновике не нашлось.');
   }
 
-  const payloads = resolved.map((relation) =>
+  // Стадия 2/2 (C2, «два этапа как с сущностями»): подробность на КАЖДУЮ связь отдельным
+  // сфокусированным вызовом (локалка тянет короткий промпт надёжнее батча — тот же приём, что и в
+  // пер-сущностном fill draft.extract). Пер-связная устойчивость: провал одной связи после ретраев
+  // деградирует в пустую подробность (каркас связи не теряется, summary необязателен).
+  const summaries: (string | undefined)[] = [];
+  for (const [index, relation] of resolved.entries()) {
+    ctx.emitProgress?.(
+      formatChunkProgress(
+        `Подробности связи «${relation.source.label} → ${relation.target.label}»`,
+        index,
+        resolved.length,
+      ),
+    );
+
+    try {
+      summaries.push(await runRelationsExtractDetailStage(ctx, relation, chunking.chunks));
+    } catch (error) {
+      if (!(error instanceof CopilotOperationError)) {
+        throw error;
+      }
+      summaries.push(undefined);
+    }
+  }
+
+  const payloads = resolved.map((relation, index) =>
     copilotRelationCreatePayloadSchema.parse({
       sourceEntityId: relation.source.id,
       targetEntityId: relation.target.id,
       relationType: relation.relationType,
+      ...(summaries[index] === undefined || summaries[index]!.length === 0
+        ? {}
+        : { summary: summaries[index] }),
     }),
   );
 
@@ -192,6 +244,85 @@ function buildRelationsExtractSystemPrompt(): string {
     'relationType — на русском языке проекта, направленный (от source к target).',
     '0-20 связей. Бери только то, что ЯВНО следует из черновика.',
   ].join('\n');
+}
+
+// Стадия 2/2 (C2): подробность ОДНОЙ связи отдельным сфокусированным вызовом. Возвращает короткую
+// прозу о сути/истории отношения или undefined, если сверх типа связи в черновике ничего нет.
+async function runRelationsExtractDetailStage(
+  ctx: CopilotOperationContext,
+  relation: CopilotRelationsExtractResolved,
+  chunks: readonly string[],
+): Promise<string | undefined> {
+  const context = selectRelationDetailContext(relation, chunks);
+
+  const messages = [
+    {
+      role: 'system' as const,
+      content: [
+        'Ты уточняешь ОДНУ связь между двумя сущностями кодекса по черновику интерактивной истории.',
+        `Связь: «${relation.source.label}» → ${relation.relationType} → «${relation.target.label}».`,
+        'Опиши СУТЬ/историю этого отношения 1–2 короткими фразами — только то, что ЯВНО следует из черновика (как возникло, чем важно, нюансы). Факты не выдумывай.',
+        'Если сверх самого типа связи в черновике ничего нет — верни пустую строку.',
+        'ЯЗЫК — русский. Верни строго JSON без markdown: {"summary":"..."}.',
+      ].join('\n'),
+    },
+    {
+      role: 'user' as const,
+      content: ['Черновик истории (фрагменты про эти сущности):', context].join('\n'),
+    },
+  ];
+
+  const draft = await completeCopilotStageJson({
+    call: ctx.call,
+    messages,
+    schema: copilotRelationsExtractDetailSchema,
+    sanitize: sanitizeCopilotRelationsExtractDetail,
+    preprocessRaw: fixCopilotJsonSemicolons,
+    ...(ctx.captureTrace === undefined ? {} : { captureTrace: ctx.captureTrace }),
+    ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+    retryHint: COPILOT_RELATIONS_EXTRACT_DETAIL_RETRY_HINT,
+  });
+
+  const summary = draft.summary.trim();
+
+  return summary.length > 0 ? summary : undefined;
+}
+
+// Контекст стадии деталей: куски черновика, где встречаются ОБЕ стороны связи (по имени, ё→е,
+// регистронезависимо); фолбэк — куски с любой из сторон; крайний фолбэк — голова первого куска.
+function selectRelationDetailContext(
+  relation: CopilotRelationsExtractResolved,
+  chunks: readonly string[],
+): string {
+  const source = normalizeRelationName(relation.source.name || relation.source.label);
+  const target = normalizeRelationName(relation.target.name || relation.target.label);
+  const both = chunks.filter((chunk) => {
+    const normalized = normalizeRelationName(chunk);
+
+    return normalized.includes(source) && normalized.includes(target);
+  });
+  const either = chunks.filter((chunk) => {
+    const normalized = normalizeRelationName(chunk);
+
+    return normalized.includes(source) || normalized.includes(target);
+  });
+  const source_ = both.length > 0 ? both : either.length > 0 ? either : chunks.slice(0, 1);
+
+  return source_.join('\n\n').slice(0, COPILOT_RELATIONS_EXTRACT_DETAIL_CONTEXT_CHARS);
+}
+
+function normalizeRelationName(value: string): string {
+  return value.trim().toLocaleLowerCase('ru').replace(/ё/gu, 'е');
+}
+
+// Санитайзер стадии деталей: не-объект / summary не строка → возвращаем как есть, чтобы safeParse
+// провалился и стадия ушла в retry (деталь необязательна, но мусор — честный retry, как в chunk-стадии).
+function sanitizeCopilotRelationsExtractDetail(raw: unknown): unknown {
+  if (!isRecord(raw) || typeof raw.summary !== 'string') {
+    return raw;
+  }
+
+  return { summary: raw.summary };
 }
 
 type CopilotRelationsExtractResolved = {
@@ -279,7 +410,10 @@ function formatDirectoryForPrompt(directory: readonly CopilotDirectoryEntry[]): 
     return 'Сущностей пока нет.';
   }
 
-  return directory.map((entry) => `${entry.label} | ${entry.kindId} | ${entry.summary}`).join('\n');
+  // Первый столбец — собственное ИМЯ (entry.name), а не label: модель возвращает sourceName/targetName
+  // ровно из первого столбца, а резолвер матчит и name, и label (resolveCopilotEntityRef). Имя —
+  // потому что черновик называет сущностей по имени, и так модели проще их сопоставить.
+  return directory.map((entry) => `${entry.name} | ${entry.kindId} | ${entry.summary}`).join('\n');
 }
 
 function formatChunkProgress(label: string, index: number, total: number): string {
