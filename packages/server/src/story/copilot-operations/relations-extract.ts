@@ -87,13 +87,22 @@ export async function runRelationsExtractOperation(
     (entry) => !isStoryThemeEntityKindId(entry.kindId),
   );
 
+  // Скоуп на ОТКРЫТУЮ карточку (#3): на surface entity авто-таргет ставит ctx.targetEntityId → извлекаем
+  // связи, где участвует ИМЕННО эта сущность (любой из сторон). Без открытой карточки (surface world/
+  // draft) — общий режим. Резолвим против не-тематического пула (сама сущность не должна быть темой).
+  const focusEntity =
+    ctx.targetEntityId === undefined
+      ? null
+      : resolveCopilotEntityRef(nonThemeDirectory, ctx.targetEntityId);
+
   // Фильтр по ЯВНО запрошенному виду (C1): «построй связи для персонажей» → только character↔character,
   // иначе в пул лезли связи любых видов (у автора влезала связь локаций, когда он просил персонажей).
-  // Общий матчер с draft.extract (requested-kinds.ts). Без явного вида — весь не-тематический пул.
+  // Общий матчер с draft.extract (requested-kinds.ts). При скоупе на карточку вид НЕ сужаем — сущность
+  // может относиться к кому угодно; фокус даёт пост-фильтр ниже.
   const requestedKinds = matchRequestedStoryKinds(ctx.userMessage ?? ctx.instruction);
   const restrictedKinds = new Set<string>(requestedKinds);
   const eligibleDirectory =
-    restrictedKinds.size > 0
+    restrictedKinds.size > 0 && focusEntity === null
       ? nonThemeDirectory.filter((entry) => restrictedKinds.has(entry.kindId))
       : nonThemeDirectory;
 
@@ -126,7 +135,7 @@ export async function runRelationsExtractOperation(
     ctx.emitProgress?.(formatChunkProgress('Извлечение связей', index, chunking.chunks.length));
 
     try {
-      const draft = await runRelationsExtractChunkStage(ctx, chunk, eligibleDirectory);
+      const draft = await runRelationsExtractChunkStage(ctx, chunk, eligibleDirectory, focusEntity);
       rawRelations.push(...draft.relations);
       succeededChunks += 1;
     } catch (error) {
@@ -147,10 +156,22 @@ export async function runRelationsExtractOperation(
   });
   const existingTriples = indexExistingRelationTriples(existingRelations);
 
-  const resolved = resolveAndDedupeRelations(rawRelations, eligibleDirectory, existingTriples);
+  const resolvedAll = resolveAndDedupeRelations(rawRelations, eligibleDirectory, existingTriples);
+
+  // Скоуп на карточку (#3): оставляем только связи, где участвует открытая сущность (любой стороной).
+  const resolved =
+    focusEntity === null
+      ? resolvedAll
+      : resolvedAll.filter(
+          (relation) => relation.source.id === focusEntity.id || relation.target.id === focusEntity.id,
+        );
 
   if (resolved.length === 0) {
-    throw new CopilotOperationError('Связей между существующими сущностями в черновике не нашлось.');
+    throw new CopilotOperationError(
+      focusEntity === null
+        ? 'Связей между существующими сущностями в черновике не нашлось.'
+        : `Связей с участием «${focusEntity.label}» в черновике не нашлось.`,
+    );
   }
 
   // Стадия 2/2 (C2, «два этапа как с сущностями»): подробность на КАЖДУЮ связь отдельным
@@ -207,9 +228,10 @@ async function runRelationsExtractChunkStage(
   ctx: CopilotOperationContext,
   chunk: string,
   eligibleDirectory: readonly CopilotDirectoryEntry[],
+  focusEntity: CopilotDirectoryEntry | null,
 ): Promise<z.output<typeof copilotRelationsExtractDraftSchema>> {
   const messages = [
-    { role: 'system' as const, content: buildRelationsExtractSystemPrompt() },
+    { role: 'system' as const, content: buildRelationsExtractSystemPrompt(focusEntity) },
     {
       role: 'user' as const,
       content: [
@@ -234,10 +256,15 @@ async function runRelationsExtractChunkStage(
   });
 }
 
-function buildRelationsExtractSystemPrompt(): string {
+function buildRelationsExtractSystemPrompt(focusEntity: CopilotDirectoryEntry | null): string {
   return [
     'Ты извлекаешь СВЯЗИ между УЖЕ СУЩЕСТВУЮЩИМИ сущностями кодекса из черновика.',
     'Для пар сущностей из директории, между которыми в тексте есть отношение, верни связь.',
+    ...(focusEntity === null
+      ? []
+      : [
+          `ФОКУС: интересуют ТОЛЬКО связи, где участвует «${focusEntity.name || focusEntity.label}» (как source ИЛИ target). Связи, не касающиеся этой сущности, НЕ возвращай.`,
+        ]),
     'Верни строго JSON без markdown:',
     '{"relations":[{"sourceName":"ТОЧНОЕ имя из директории","targetName":"ТОЧНОЕ имя из директории","relationType":"..."}]}',
     'sourceName и targetName — ТОЧНЫЕ имена из директории ниже (первый столбец), НЕ пиши id/UUID, не выдумывай новых.',
@@ -325,7 +352,7 @@ function sanitizeCopilotRelationsExtractDetail(raw: unknown): unknown {
   return { summary: raw.summary };
 }
 
-type CopilotRelationsExtractResolved = {
+export type CopilotRelationsExtractResolved = {
   readonly source: CopilotDirectoryEntry;
   readonly target: CopilotDirectoryEntry;
   readonly relationType: string;
@@ -335,7 +362,7 @@ type CopilotRelationsExtractResolved = {
 // стороной (защитная перепроверка — директория уже отфильтрована выше, но дешёвая страховка), затем
 // пропускаем то, что уже есть в БД (existingTriples) и дубли внутри этого же извлечения. Кап — на
 // итоговом множестве резолвнутых связей.
-function resolveAndDedupeRelations(
+export function resolveAndDedupeRelations(
   rawRelations: readonly z.output<typeof copilotRelationsExtractRelationDraftSchema>[],
   eligibleDirectory: readonly CopilotDirectoryEntry[],
   existingTriples: ReadonlySet<string>,
@@ -376,7 +403,7 @@ function resolveAndDedupeRelations(
   return result;
 }
 
-function indexExistingRelationTriples(relations: readonly StoryRelationRow[]): ReadonlySet<string> {
+export function indexExistingRelationTriples(relations: readonly StoryRelationRow[]): ReadonlySet<string> {
   const triples = new Set<string>();
 
   for (const relation of relations) {

@@ -49,6 +49,7 @@ import {
 } from '@main/story/copilot-operations/draft-extract';
 import { runBeliefsExtractOperation } from '@main/story/copilot-operations/beliefs-extract';
 import { runRelationsExtractOperation } from '@main/story/copilot-operations/relations-extract';
+import { runRelationsSuggestOperation } from '@main/story/copilot-operations/relations-suggest';
 import { runParametersPatchOperation } from '@main/story/copilot-operations/parameters-patch';
 import { runScenePatchOperation } from '@main/story/copilot-operations/scene-patch';
 import { runProfileFieldCreateOperation } from '@main/story/copilot-operations/profile-field-create';
@@ -1214,6 +1215,10 @@ async function runCopilotOperation(
 
   if (operation === 'relations.extract') {
     return runRelationsExtractOperation(ctx);
+  }
+
+  if (operation === 'relations.suggest') {
+    return runRelationsSuggestOperation(ctx);
   }
 
   if (operation === 'parameters.patch') {

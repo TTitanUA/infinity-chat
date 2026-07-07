@@ -51,6 +51,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- "draft.preview" — показать СПИСОК того, что можно извлечь из черновика, БЕЗ создания карточек (dry-run на вопрос «какие сущности можешь извлечь?»).',
   '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
   '- "relations.extract" — извлечь из черновика СВЯЗИ между уже существующими сущностями кодекса (запускать после того, как сущности уже добавлены).',
+  '- "relations.suggest" — вывести связи ОТКРЫТОЙ карточки ИЗ ДАННЫХ МИРА (других карточек/контекста), а не из черновика. targetEntityId — эта сущность.',
   '- "parameters.patch" — изменить параметры истории (жанры, тон, темп, рейтинг, перспектива).',
   '- "scene.patch" — изменить ПОДГОТОВКУ существующей сцены (участники, место, опенинг, цели актёров). targetEntityId — id или название сцены из списка сцен проекта в снапшоте.',
   '- "profile-field.create" — предложить новое поле профиля вида сущности (kindId).',
@@ -69,6 +70,7 @@ const COPILOT_DISPATCHER_SYSTEM_PROMPT = [
   '- Просят про черновик (написать/править/переписать/извлечь) — draft.patch (написать/поправить текст) или draft.extract/beliefs.extract (извлечь сущности/убеждения из уже написанного текста).',
   '- Черновик истории УЖЕ сохранён в проекте (см. блок [Черновик истории] в снапшоте) — операции draft.extract/draft.patch/beliefs.extract/relations.extract читают его сами. НИКОГДА не проси автора прислать/вставить текст черновика. Если черновик присутствует и автор просит извлечь из него персонажей/сущности — сразу operation draft.extract (или beliefs.extract для убеждений), НЕ reply.',
   '- Просят извлечь/построить/найти СВЯЗИ между сущностями (а не сами сущности) — relations.extract, не draft.extract: draft.extract относит НОВЫЕ сущности только к уже существующим, а relations.extract ищет связи между сущностями, которые уже есть в кодексе.',
+  '- «Заполни связи ИЗ ЧЕРНОВИКА» (открытой карточки) — relations.extract; «заполни связи» БЕЗ слова «черновик» — relations.suggest (выводит связи открытой сущности из данных мира: других карточек и контекста). targetEntityId — открытая сущность.',
   '- Спрашивают, ЧТО/какие сущности можно извлечь из черновика, или просят СПИСОК/превью извлекаемого (без создания) — draft.preview, не draft.extract и не reply. Собственно создание карточек («извлеки …») — draft.extract.',
   '- Просят заполнить поля/атрибуты КОНКРЕТНОЙ (открытой) карточки ИЗ ЧЕРНОВИКА («заполни поля из черновика, чего не хватает — придумай») — entity.fill-from-draft (targetEntityId — эта сущность), НЕ draft.extract (тот создаёт НОВЫЕ) и НЕ audit.fill. Просто «заполни поля»/«дополни карточку» без слова «черновик» — entity.patch. «Покажи, какие поля можешь заполнить» — entity.fields-preview.',
   '- Просят пожанровое/тон/темп/рейтинг — parameters.patch.',
@@ -123,7 +125,9 @@ const COPILOT_OPERATION_DESCRIPTIONS: Record<CopilotOperationKind, string> = {
     '- "draft.preview" — показать СПИСОК извлекаемого из черновика БЕЗ создания карточек (на вопрос «что можешь извлечь?»).',
   'beliefs.extract': '- "beliefs.extract" — извлечь из черновика мнения/убеждения персонажей друг о друге.',
   'relations.extract':
-    '- "relations.extract" — извлечь СВЯЗИ между уже существующими сущностями кодекса (не сами сущности).',
+    '- "relations.extract" — извлечь СВЯЗИ между существующими сущностями из ТЕКСТА ЧЕРНОВИКА (только когда автор упомянул черновик).',
+  'relations.suggest':
+    '- "relations.suggest" — вывести связи ОТКРЫТОЙ карточки из ДАННЫХ МИРА (других карточек/контекста); дефолт для «заполни связи» без слова «черновик».',
   'parameters.patch': '- "parameters.patch" — изменить параметры истории (жанры, тон, темп, рейтинг, перспектива).',
   'scene.patch':
     '- "scene.patch" — изменить ПОДГОТОВКУ существующей сцены (участники, место, опенинг, цели актёров). targetEntityId — id/название сцены (можно опустить, если контекст задаёт открытую сцену).',
@@ -228,9 +232,19 @@ function extractionRoutingRules(allowedOperations: readonly CopilotOperationKind
     );
   }
 
-  if (allowed.has('relations.extract')) {
+  if (allowed.has('relations.suggest') && allowed.has('relations.extract')) {
+    // Развилка для локальной модели: единственный сигнал — слово «черновик». Формулируем ДЕЦИЗИВНО,
+    // иначе модель по инерции берёт relations.extract даже на «заполни связи» без черновика.
     rules.push(
-      '- «Построй/извлеки связи …» — operation "relations.extract" (связи между уже существующими сущностями), НЕ draft.extract.',
+      '- СВЯЗИ открытой карточки. Смотри на слово «черновик»/«draft» в просьбе: ЕСТЬ оно → operation "relations.extract" (связи из ТЕКСТА черновика). НЕТ его («заполни связи», «построй связи», «свяжи») → operation "relations.suggest" (связи из ДАННЫХ МИРА: других карточек и контекста). БЕЗ явного слова «черновик» НИКОГДА не выбирай relations.extract.',
+    );
+  } else if (allowed.has('relations.extract')) {
+    rules.push(
+      '- «Извлеки/построй/заполни связи из черновика» — operation "relations.extract" (связи между существующими сущностями из текста черновика), НЕ draft.extract.',
+    );
+  } else if (allowed.has('relations.suggest')) {
+    rules.push(
+      '- «Заполни/построй связи» открытой карточки — operation "relations.suggest" (связи сущности из данных мира).',
     );
   }
 
@@ -356,6 +370,9 @@ const COPILOT_OPERATION_ALIASES: Record<string, string> = {
   relations: 'relations.extract',
   relations_extract: 'relations.extract',
   relation_extract: 'relations.extract',
+  relations_suggest: 'relations.suggest',
+  relation_suggest: 'relations.suggest',
+  suggest_relations: 'relations.suggest',
   parameters: 'parameters.patch',
   params: 'parameters.patch',
   parameters_patch: 'parameters.patch',

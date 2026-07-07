@@ -76,6 +76,7 @@ function createContext(input: {
   readonly snapshot?: CopilotProjectSnapshot;
   readonly existingRelations?: readonly StoryRelationRow[];
   readonly instruction?: string;
+  readonly targetEntityId?: string;
 }): CopilotOperationContext {
   const listRelations = vi.fn(async () => input.existingRelations ?? []);
   const repositories = {
@@ -93,6 +94,7 @@ function createContext(input: {
     snapshot: input.snapshot ?? snapshot(),
     recall: async () => ({ canonContext: null, memories: [] }),
     instruction: input.instruction ?? 'Извлеки связи между сущностями из черновика.',
+    ...(input.targetEntityId === undefined ? {} : { targetEntityId: input.targetEntityId }),
   };
 }
 
@@ -330,6 +332,28 @@ describe('runRelationsExtractOperation', () => {
     expect(multi.relations).toHaveLength(1);
     expect(multi.relations[0]).toMatchObject({ sourceEntityId: 'entity-anna', targetEntityId: 'entity-boris' });
     expect(multi.relations.some((r) => r.targetEntityId === 'entity-square')).toBe(false);
+  });
+
+  // #3: на открытой карточке (targetEntityId авто-таргетом) извлекаются ТОЛЬКО связи, где участвует
+  // эта сущность — связь, не касающаяся её, отсеивается.
+  it('scopes to the open card: with targetEntityId only relations touching that entity survive', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        relations: [
+          { sourceName: 'Анна', targetName: 'Борис', relationType: 'подруга' },
+          { sourceName: 'Борис', targetName: 'Площадь', relationType: 'живёт на' },
+        ],
+      }),
+      '{"summary":"Давние подруги."}',
+    );
+
+    const result = await runRelationsExtractOperation(
+      createContext({ adapter, targetEntityId: 'entity-anna', instruction: 'Заполни связи из черновика.' }),
+    );
+
+    const multi = asMulti(result);
+    expect(multi.relations).toHaveLength(1);
+    expect(multi.relations[0]).toMatchObject({ sourceEntityId: 'entity-anna', targetEntityId: 'entity-boris' });
   });
 
   it('repairs semicolon-separated JSON pairs from the first attempt (no retry burned)', async () => {
