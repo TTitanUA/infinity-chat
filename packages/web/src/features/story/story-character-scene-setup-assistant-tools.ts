@@ -30,6 +30,7 @@ export function parseCharacterRecallToolCall(content: string): CharacterRecallTo
 export type CharacterSceneSetupPatchToolCall = {
   readonly summary: string;
   readonly patch: {
+    readonly boundaries?: readonly string[];
     readonly conditions?: readonly string[];
     readonly goals?: readonly string[];
     readonly positionPose?: string;
@@ -68,6 +69,11 @@ export function parseCharacterSceneSetupPatchToolCall(
     const positionPose = readString(parsed.positionPose);
     if (positionPose !== null) {
       patch.positionPose = positionPose;
+    }
+
+    const boundaries = readStringArray(parsed.boundaries);
+    if (boundaries !== null) {
+      patch.boundaries = boundaries;
     }
 
     if (Object.keys(patch).length === 0) {

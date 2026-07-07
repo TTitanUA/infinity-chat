@@ -22,6 +22,13 @@ export type StoryCharacterSceneSetupProfile = {
   readonly openingSituation: string;
   readonly positionPose: string;
   readonly projectTitle: string;
+  // Пер-сценовые ручки актёра (миграция c8d8916f: инициатива/многословность/границы задаются в
+  // диалоге подготовки). boundariesText — табу на сцену, персонаж их соблюдает и может предложить
+  // новые; initiativeLabel/voiceLabel — человекочитаемые настройки поведения (осознанность, не
+  // жёсткое ограничение стиля ответа в чате подготовки).
+  readonly boundariesText: string;
+  readonly initiativeLabel: string;
+  readonly voiceLabel: string;
 };
 
 export function buildCharacterSceneSetupAssistantPrompt(
@@ -42,9 +49,11 @@ export function buildCharacterSceneSetupAssistantPrompt(
       `- Место: ${profile.location.trim() || 'не указано'}`,
       `- Стартовая ситуация: ${profile.openingSituation.trim() || 'не указана'}`,
     ].join('\n'),
-    `Когда автор просит заполнить/обновить твою подготовку к сцене (цели, позицию, состояние) — опиши СЕБЯ и предложи правку через tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME}. В остальных случаях просто отвечай репликой в характере и НЕ вызывай tool.`,
+    `Как автор настроил тебя вести на этой сцене: инициатива — ${profile.initiativeLabel}; многословность реплик — ${profile.voiceLabel}. Учитывай это, оставаясь в характере (это про сцену; с автором сейчас говори свободно).`,
+    'Строго соблюдай свои границы на сцену (табу ниже) — не нарушай их и не раскрывай запрещённого.',
+    `Когда автор просит заполнить/обновить твою подготовку к сцене (цели, позицию, состояние, границы) — опиши СЕБЯ и предложи правку через tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME}. В остальных случаях просто отвечай репликой в характере и НЕ вызывай tool.`,
     `Tool ${CHARACTER_SCENE_SETUP_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterSceneSetupToolExample()}.`,
-    'goals — твои КОРОТКИЕ цели на эту сцену (1–3), от твоего лица. positionPose — твоя поза/расположение на старте (НЕ повторяй название локации). conditions — наблюдаемые теги твоего состояния: настроение, одежда, физическое состояние.',
+    'goals — твои КОРОТКИЕ цели на эту сцену (1–3), от твоего лица. positionPose — твоя поза/расположение на старте (НЕ повторяй название локации). conditions — наблюдаемые теги твоего состояния: настроение, одежда, физическое состояние. boundaries — твои табу на эту сцену (что НЕ делать/не раскрывать), 0–3.',
     `Если для ответа тебе нужно ВСПОМНИТЬ что-то, чего нет в фактах ниже (прошлые события, детали мира, отношения) — вызови tool ${CHARACTER_RECALL_TOOL_NAME} с запросом, и тебе подберут воспоминания из памяти истории. Не выдумывай вместо этого.`,
     `Tool ${CHARACTER_RECALL_TOOL_NAME} принимает только плоский JSON: ${createCharacterRecallToolExample()}.`,
     'Возвращая любой tool, выдавай только этот JSON без Markdown-заборов и без пояснений.',
@@ -57,6 +66,7 @@ export function buildCharacterSceneSetupAssistantPrompt(
       `- Цели: ${profile.goalsText.trim() || 'не заданы'}`,
       `- Поза: ${profile.positionPose.trim() || 'не указана'}`,
       `- Состояние: ${profile.conditionsText.trim() || 'не задано'}`,
+      `- Границы (табу): ${profile.boundariesText.trim() || 'не заданы'}`,
     ].join('\n'),
   ].join('\n\n');
 }
@@ -185,6 +195,7 @@ function createCharacterSceneSetupToolExample(): string {
     goals: ['разговорить героя', 'скрыть пропажу денег'],
     positionPose: 'сидит у окна, скрестив руки',
     conditions: ['встревожен', 'в деловом костюме'],
+    boundaries: ['не раскрывать своё прошлое'],
   });
 }
 

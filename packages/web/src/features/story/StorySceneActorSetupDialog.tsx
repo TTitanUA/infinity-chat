@@ -120,18 +120,26 @@ export function StorySceneActorSetupDialog({
     openingSituation,
     positionPose: pose,
     projectTitle: project.title,
+    // Пер-сценовые ручки актёра (c8d8916f): границы + человекочитаемые инициатива/многословность,
+    // чтобы персонаж в чате знал ВСЕ данные своей подготовки, а не только цели/позу/состояние.
+    boundariesText: boundaries,
+    initiativeLabel:
+      STORY_ACTOR_INITIATIVE_OPTIONS.find((option) => option.value === initiative)?.label ?? initiative,
+    voiceLabel: STORY_ACTOR_VOICE_OPTIONS.find((option) => option.value === voice)?.label ?? voice,
   };
 
-  // Персонаж предложил правку подготовки (patch-tool) — применяем в поля диалога (цели/поза/состояние).
+  // Персонаж предложил правку подготовки (patch-tool) — применяем в поля диалога
+  // (цели/поза/состояние/границы).
   function handleAssistantProposal(toolCall: CharacterSceneSetupPatchToolCall): void {
     const next = applyCharacterSceneSetupPatch(
-      { conditionsText: conditions, goalsText: goals, pose },
+      { boundariesText: boundaries, conditionsText: conditions, goalsText: goals, pose },
       toolCall.patch,
     );
 
     setGoals(next.goalsText);
     setConditions(next.conditionsText);
     setPose(next.pose);
+    setBoundaries(next.boundariesText);
   }
 
   function handleSave(): void {

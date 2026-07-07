@@ -1,6 +1,7 @@
 import type { CharacterSceneSetupPatchToolCall } from './story-character-scene-setup-assistant-tools';
 
 export type CharacterSceneSetupFields = {
+  readonly boundariesText: string;
   readonly conditionsText: string;
   readonly goalsText: string;
   readonly pose: string;
@@ -52,6 +53,11 @@ export function applyCharacterSceneSetupPatch(
   patch: CharacterSceneSetupPatchToolCall['patch'],
 ): CharacterSceneSetupFields {
   return {
+    // Границы — фразы-табу по одной на строку (как цели): дописываем без дублей.
+    boundariesText:
+      patch.boundaries === undefined
+        ? fields.boundariesText
+        : appendUniqueLines(fields.boundariesText, patch.boundaries),
     conditionsText:
       patch.conditions === undefined
         ? fields.conditionsText
