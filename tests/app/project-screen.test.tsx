@@ -623,14 +623,6 @@ async function renderProjectRoute({
       valueFormat: 'compact_tags',
     }),
     storyProfileField({
-      id: 'field-relations-summary',
-      key: 'relations_summary',
-      label: 'Связи',
-      storagePath: 'attributes.relations_summary',
-      sortOrder: 170,
-      valueFormat: 'compact_tags',
-    }),
-    storyProfileField({
       id: 'field-extras',
       key: 'extras',
       label: 'Заметки',

@@ -46,7 +46,6 @@ describe('story profile field character seeds', () => {
       'role',
       'goals',
       'fears',
-      'relations_summary',
       'extras',
     ]);
     expect(fields.every((field) => field.kindId === 'character')).toBe(true);
@@ -101,7 +100,6 @@ describe('story profile field character seeds', () => {
       role: 'social',
       goals: 'inner',
       fears: 'inner',
-      relations_summary: 'social',
       extras: 'notes',
     });
   });

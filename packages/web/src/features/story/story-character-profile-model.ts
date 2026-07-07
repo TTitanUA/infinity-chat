@@ -68,7 +68,6 @@ export type CharacterAttributesDraft = {
   readonly importance: string;
   readonly manners: string;
   readonly personality: string;
-  readonly relations_summary: string;
   readonly role: string;
 } & Record<string, string>;
 
@@ -173,14 +172,6 @@ export const profileFieldDefinitions = [
     description: 'Страхи и уязвимости. Что персонаж пытается избежать.',
     key: 'fears',
     label: 'fears',
-  },
-  {
-    description:
-      'Краткая сводка по ключевым связям: не подмена canon relations, а быстрый снимок «с кем близок, с кем враждует».',
-    key: 'relations_summary',
-    label: 'relations_summary',
-    rows: 3,
-    defaultVisibility: 'public',
   },
   {
     description:
@@ -326,7 +317,6 @@ export function createCharacterAttributes({
     manners: draft.manners.trim(),
     name: name.trim(),
     personality: draft.personality.trim(),
-    relations_summary: draft.relations_summary.trim(),
     role: draft.role.trim(),
     sourceNodeId,
     storyCharacterProfileVersion: 2,
@@ -440,8 +430,6 @@ function normalizeCharacterAttributes(attributes: JsonValue | undefined): Charac
     importance: normalizeImportanceInput(getRecordString(record, 'importance') || '3'),
     manners: getRecordString(record, 'manners') || getRecordString(record, 'voice'),
     personality: getRecordString(record, 'personality'),
-    relations_summary:
-      getRecordString(record, 'relations_summary') || getRecordString(record, 'relationshipNotes'),
     role: getRecordString(record, 'role'),
   };
 

@@ -47,7 +47,6 @@ describe('story profile field location seeds', () => {
       'inhabitants',
       'secrets',
       'rules',
-      'relations_summary',
       'extras',
     ]);
     expect(fields.every((field) => field.kindId === 'location')).toBe(true);
@@ -58,14 +57,6 @@ describe('story profile field location seeds', () => {
         valueFormat: 'sd_visual_tags',
         storagePath: 'attributes.visual',
         includeInContext: true,
-      }),
-    );
-    expect(getField(fields, 'relations_summary')).toEqual(
-      expect.objectContaining({
-        fieldType: 'tag_list',
-        valueFormat: 'compact_tags',
-        storagePath: 'attributes.relations_summary',
-        sortOrder: 200,
       }),
     );
     expect(getField(fields, 'extras')).toEqual(

@@ -42,6 +42,7 @@ import storyRelationsServiceTypeCleanupSql from '../../../../migrations/postgres
 import storyAttributeLibraryGroupsSql from '../../../../migrations/postgres/0041_story_attribute_library_groups.sql?raw';
 import storyItemProfileSeedsSql from '../../../../migrations/postgres/0042_story_item_profile_seeds.sql?raw';
 import storySpeciesMagicSystemProfileSeedsSql from '../../../../migrations/postgres/0043_story_species_magic_system_profile_seeds.sql?raw';
+import dropRelationsSummaryProfileFieldSql from '../../../../migrations/postgres/0044_drop_relations_summary_profile_field.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -258,5 +259,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0043_story_species_magic_system_profile_seeds',
     name: 'story species/magic-system wiki: backfill default field groups and seed profile fields',
     sql: storySpeciesMagicSystemProfileSeedsSql,
+  },
+  {
+    id: '0044_drop_relations_summary_profile_field',
+    name: 'story codex: drop the redundant relations_summary prose profile field (relations live in the structural graph)',
+    sql: dropRelationsSummaryProfileFieldSql,
   },
 ];

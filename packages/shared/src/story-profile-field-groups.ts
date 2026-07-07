@@ -177,7 +177,6 @@ export type DefaultCharacterFieldGroupKey =
   | 'goals'
   | 'fears'
   | 'role'
-  | 'relations_summary'
   | 'extras';
 
 /** Ключи slice-of-life полей локации, покрытые дефолтным маппингом группы. */
@@ -192,7 +191,6 @@ export type DefaultLocationFieldGroupKey =
   | 'inhabitants'
   | 'secrets'
   | 'rules'
-  | 'relations_summary'
   | 'extras';
 
 /** Ключи slice-of-life полей группы (faction), покрытые дефолтным маппингом группы. */
@@ -203,7 +201,6 @@ export type DefaultFactionFieldGroupKey =
   | 'dynamics'
   | 'rules'
   | 'conflicts'
-  | 'relations_summary'
   | 'extras';
 
 /** Ключи полей предмета (item), покрытые дефолтным маппингом группы. */
@@ -274,7 +271,6 @@ export const DEFAULT_CHARACTER_FIELD_GROUP_BY_KEY: Readonly<
   goals: 'inner',
   fears: 'inner',
   role: 'social',
-  relations_summary: 'social',
   extras: 'notes',
 };
 
@@ -290,7 +286,6 @@ export const DEFAULT_LOCATION_FIELD_GROUP_BY_KEY: Readonly<
   landmarks: 'structure',
   access: 'structure',
   inhabitants: 'life',
-  relations_summary: 'life',
   secrets: 'notes',
   rules: 'notes',
   extras: 'notes',
@@ -303,7 +298,6 @@ export const DEFAULT_FACTION_FIELD_GROUP_BY_KEY: Readonly<
   type: 'essence',
   role: 'essence',
   members_summary: 'people',
-  relations_summary: 'people',
   dynamics: 'dynamics',
   conflicts: 'dynamics',
   rules: 'dynamics',

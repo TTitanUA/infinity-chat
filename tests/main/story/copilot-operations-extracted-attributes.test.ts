@@ -18,7 +18,6 @@ const CHARACTER_FIELD_KEYS: ReadonlySet<string> = new Set([
   'role',
   'goals',
   'fears',
-  'relations_summary',
   'extras',
 ]);
 

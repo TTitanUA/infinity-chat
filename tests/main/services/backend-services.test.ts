@@ -885,7 +885,6 @@ describe('backend services', () => {
           expect.objectContaining({ key: 'appearance', valueFormat: 'sd_visual_tags' }),
           expect.objectContaining({ key: 'clothing', valueFormat: 'sd_visual_tags' }),
           expect.objectContaining({ key: 'personality', valueFormat: 'compact_tags' }),
-          expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
         ]),
       );
       await expect(
@@ -900,7 +899,6 @@ describe('backend services', () => {
           expect.objectContaining({ key: 'type', valueFormat: 'compact_tags' }),
           expect.objectContaining({ key: 'visual', valueFormat: 'sd_visual_tags' }),
           expect.objectContaining({ key: 'atmosphere', valueFormat: 'compact_tags' }),
-          expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
         ]),
       );
       await expect(
@@ -918,7 +916,6 @@ describe('backend services', () => {
           expect.objectContaining({ key: 'dynamics', valueFormat: 'compact_tags' }),
           expect.objectContaining({ key: 'rules', valueFormat: 'compact_tags' }),
           expect.objectContaining({ key: 'conflicts', valueFormat: 'compact_tags' }),
-          expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
           expect.objectContaining({ key: 'extras', valueFormat: 'free_text' }),
         ]),
       );

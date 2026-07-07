@@ -43,7 +43,6 @@ describe('story profile field faction seeds', () => {
       'dynamics',
       'rules',
       'conflicts',
-      'relations_summary',
       'extras',
     ]);
     expect(fields.every((field) => field.kindId === 'faction')).toBe(true);
@@ -54,14 +53,6 @@ describe('story profile field faction seeds', () => {
         valueFormat: 'compact_tags',
         storagePath: 'attributes.members_summary',
         sortOrder: 110,
-      }),
-    );
-    expect(getField(fields, 'relations_summary')).toEqual(
-      expect.objectContaining({
-        fieldType: 'tag_list',
-        valueFormat: 'compact_tags',
-        storagePath: 'attributes.relations_summary',
-        sortOrder: 160,
       }),
     );
     expect(getField(fields, 'extras')).toEqual(

@@ -157,7 +157,6 @@ function createEntityStoryMapNode(
       'progression',
       'entry_point',
       'resolution_options',
-      'relations_summary',
       'notes',
       'role',
     ]) || summary;

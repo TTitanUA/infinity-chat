@@ -10,7 +10,6 @@ const characterProfileFieldKeys = [
   'goals',
   'manners',
   'personality',
-  'relations_summary',
   'role',
 ] as const;
 

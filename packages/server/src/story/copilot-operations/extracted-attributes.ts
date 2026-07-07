@@ -59,12 +59,6 @@ const STORY_ATTRIBUTE_KEY_ALIASES: Readonly<Record<string, string>> = {
   роль: 'role',
   возраст: 'age',
   пол: 'gender',
-  // связи
-  relation: 'relations_summary',
-  relations: 'relations_summary',
-  relationship: 'relations_summary',
-  relationships: 'relations_summary',
-  связи: 'relations_summary',
   // заметки
   note: 'extras',
   notes: 'extras',
