@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { decodeJson } from '@main/db/json';
 import { copilotScenePatchPayloadSchema } from '@shared/story-copilot';
 import { storyScenePreparationSchema, storySceneTempoSchema } from '@shared/story-scene-settings';
-import { resolveCopilotEntityRef, resolveCopilotSceneRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import {
+  copilotResolutionDirectory,
+  resolveCopilotEntityRef,
+  resolveCopilotSceneRef,
+  type CopilotDirectoryEntry,
+} from '../copilot-project-snapshot';
 import {
   completeCopilotStageJson,
   CopilotOperationError,
@@ -75,8 +80,14 @@ export async function runScenePatchOperation(
   const targetScene = resolveScenePatchTarget(ctx);
   const currentPreparation = await readCurrentScenePreparation(ctx, targetScene.id);
   const recall = await ctx.recall(ctx.instruction);
+  // Промпт — capped директория (размер контекста локалки), РЕЗОЛВ ссылок (участники/локация/актёры)
+  // — по ПОЛНОМУ кодексу: иначе вытесненные из топ-40 сущности не резолвятся, хотя существуют (тот же
+  // фикс, что в scene-propose и 160258e4 для target/имён).
   const characters = ctx.snapshot.entityDirectory.filter((entry) => entry.kindId === 'character');
   const locations = ctx.snapshot.entityDirectory.filter((entry) => entry.kindId === 'location');
+  const resolutionDirectory = copilotResolutionDirectory(ctx.snapshot);
+  const resolvableCharacters = resolutionDirectory.filter((entry) => entry.kindId === 'character');
+  const resolvableLocations = resolutionDirectory.filter((entry) => entry.kindId === 'location');
 
   const messages = [
     { role: 'system' as const, content: buildScenePatchSystemPrompt() },
@@ -115,7 +126,7 @@ export async function runScenePatchOperation(
     retryHint: COPILOT_SCENE_PATCH_RETRY_HINT,
   });
 
-  const resolvedPatch = resolveScenePatchDraft(draft, characters, locations);
+  const resolvedPatch = resolveScenePatchDraft(draft, resolvableCharacters, resolvableLocations);
 
   if (Object.keys(resolvedPatch).length === 0) {
     throw new CopilotOperationError('Модель не предложила изменений подготовки сцены.');

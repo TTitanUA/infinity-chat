@@ -117,6 +117,36 @@ describe('runScenePatchOperation', () => {
     expect(result.summaryText).toContain('Разговор в таверне');
   });
 
+  it('resolves a participant present in the full codex but capped out of the prompt directory', async () => {
+    // Тот же баг, что и в scene-propose: refSlug валиден, но сущность вытеснена из capped
+    // entityDirectory — резолв обязан идти по полному кодексу (resolveScenePatchDraft).
+    const liora = {
+      id: 'entity-liora',
+      refSlug: 'CH_LIORA_VALT_1',
+      label: 'Протагонист',
+      name: 'Лиора Вальт',
+      kindId: 'character',
+      importance: 0,
+      summary: '',
+    };
+    const adapter = adapterReturning(JSON.stringify({ participantRefs: ['CH_LIORA_VALT_1'] }));
+
+    const result = await runScenePatchOperation(
+      createContext({
+        adapter,
+        targetEntityId: 'scene-1',
+        snapshot: snapshot({
+          fullEntityDirectory: [
+            { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+            liora,
+          ],
+        }),
+      }),
+    );
+
+    expect(result.payload).toMatchObject({ participantEntityIds: ['entity-liora'] });
+  });
+
   it('resolves the target scene by title when the dispatcher passes a name, not an id', async () => {
     const adapter = adapterReturning(JSON.stringify({ title: 'Новое название' }));
 

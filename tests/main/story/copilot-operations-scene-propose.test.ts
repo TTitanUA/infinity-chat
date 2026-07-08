@@ -122,6 +122,58 @@ describe('runSceneProposeOperation', () => {
     );
   });
 
+  it('resolves a participant present in the full codex but capped out of the prompt directory', async () => {
+    // Репро бага автора: локальная модель вернула валидный refSlug (CH_LIORA_VALT_1), но
+    // персонаж вытеснен из capped entityDirectory (top-40) — резолв обязан идти по полному кодексу.
+    const liora = {
+      id: 'entity-liora',
+      refSlug: 'CH_LIORA_VALT_1',
+      label: 'Протагонист',
+      name: 'Лиора Вальт',
+      kindId: 'character',
+      importance: 0,
+      summary: '',
+    };
+    const adapter = adapterReturning(
+      JSON.stringify({
+        title: 'Врата в Бездну',
+        participantEntityIds: ['CH_LIORA_VALT_1'],
+        openingSituation: 'Лиора у входа во Внутренние уровни Чёрного Провала.',
+      }),
+    );
+
+    const result = await runSceneProposeOperation(
+      createContext({
+        adapter,
+        snapshot: snapshot({
+          // capped/промпт-директория НЕ содержит Лиору (вытеснена), а полный кодекс — содержит.
+          fullEntityDirectory: [
+            { id: 'entity-anna', refSlug: 'anna', label: 'Анна', name: 'Анна', kindId: 'character', importance: 5, summary: '' },
+            liora,
+          ],
+        }),
+      }),
+    );
+
+    expect(result.payload).toMatchObject({ participantEntityIds: ['entity-liora'] });
+  });
+
+  it('names the unresolved participant refs in the error message', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        title: 'Врата в Бездну',
+        participantEntityIds: ['CH_LIORA_VALT_1', 'CH_DARIAN_VELMONT_1'],
+        openingSituation: 'Сцена.',
+      }),
+    );
+
+    // Полного кодекса нет (фолбэк на entityDirectory без этих персонажей) → ошибка должна назвать
+    // конкретные ненайденные ссылки, а не давать глухое «не удалось подобрать участников».
+    await expect(runSceneProposeOperation(createContext({ adapter }))).rejects.toThrow(
+      'CH_LIORA_VALT_1',
+    );
+  });
+
   it('falls back to undefined locationEntityId when the referenced location cannot be resolved', async () => {
     const adapter = adapterReturning(
       JSON.stringify({

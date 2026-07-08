@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { copilotSceneProposePayloadSchema } from '@shared/story-copilot';
-import { resolveCopilotEntityRef, type CopilotDirectoryEntry } from '../copilot-project-snapshot';
+import {
+  copilotResolutionDirectory,
+  resolveCopilotEntityRef,
+  type CopilotDirectoryEntry,
+} from '../copilot-project-snapshot';
 import {
   completeCopilotStageJson,
   CopilotOperationError,
@@ -32,8 +36,16 @@ export async function runSceneProposeOperation(
   ctx: CopilotOperationContext,
 ): Promise<CopilotOperationResult> {
   const recall = await ctx.recall(ctx.instruction);
+  // Промпт показываем по capped директории (размер контекста локальной модели), а РЕЗОЛВИМ
+  // участников/локацию по ПОЛНОМУ кодексу: на богатом мире протагонист/второстепенные с importance 0
+  // вытесняются из топ-40 (importance/recency), модель называет их по имени/слугу из инструкции, но
+  // резолв против капа их не находит → «не удалось подобрать участников». Тот же фикс, что и для
+  // target/имён (резолв по полному кодексу, 160258e4) — сцены в ту зачистку не попали.
   const characters = ctx.snapshot.entityDirectory.filter((entry) => entry.kindId === 'character');
   const locations = ctx.snapshot.entityDirectory.filter((entry) => entry.kindId === 'location');
+  const resolutionDirectory = copilotResolutionDirectory(ctx.snapshot);
+  const resolvableCharacters = resolutionDirectory.filter((entry) => entry.kindId === 'character');
+  const resolvableLocations = resolutionDirectory.filter((entry) => entry.kindId === 'location');
 
   const messages = [
     { role: 'system' as const, content: buildSceneProposeSystemPrompt() },
@@ -67,23 +79,37 @@ export async function runSceneProposeOperation(
     retryHint: COPILOT_SCENE_PROPOSE_RETRY_HINT,
   });
 
+  const resolvedParticipants = draft.participantEntityIds.map((ref) => ({
+    ref,
+    entry: resolveCopilotEntityRef(resolvableCharacters, ref),
+  }));
   const participantEntityIds = [
     ...new Set(
-      draft.participantEntityIds
-        .map((ref) => resolveCopilotEntityRef(characters, ref))
+      resolvedParticipants
+        .map((item) => item.entry)
         .filter((entry): entry is CopilotDirectoryEntry => entry !== null)
         .map((entry) => entry.id),
     ),
   ];
 
   if (participantEntityIds.length === 0) {
-    throw new CopilotOperationError('Не удалось подобрать участников сцены.');
+    // Внятная ошибка: называем ненайденные ссылки, чтобы автор понял — это опечатка в имени или
+    // персонажа ещё нет в кодексе (частый случай для «первой сцены» из ненаполненного проекта).
+    const unresolved = resolvedParticipants
+      .filter((item) => item.entry === null)
+      .map((item) => item.ref);
+
+    throw new CopilotOperationError(
+      unresolved.length > 0
+        ? `Не удалось подобрать участников сцены — этих персонажей нет в кодексе: ${unresolved.join(', ')}. Проверь имена или сначала добавь их в кодекс.`
+        : 'Не удалось подобрать участников сцены.',
+    );
   }
 
   const locationEntityId =
     draft.locationEntityId === undefined
       ? undefined
-      : (resolveCopilotEntityRef(locations, draft.locationEntityId)?.id ?? undefined);
+      : (resolveCopilotEntityRef(resolvableLocations, draft.locationEntityId)?.id ?? undefined);
 
   const payload = copilotSceneProposePayloadSchema.parse({
     title: draft.title,
