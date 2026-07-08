@@ -1,5 +1,9 @@
 import { create } from 'zustand';
-import type { CopilotAttributeTemplatePayload, CopilotThreadScope } from '@shared/story-copilot';
+import type {
+  CopilotAttributeTemplatePayload,
+  CopilotScenePatchPayload,
+  CopilotThreadScope,
+} from '@shared/story-copilot';
 
 /**
  * Мини-стор точек входа панели соавтора (Ф6): кнопки на любых story-экранах (вики персонажа,
@@ -49,12 +53,23 @@ type CopilotPanelControllerState = {
   // пишет шаблон в БД — вместо этого панель кладёт сюда предложенный черновик, а экран библиотеки
   // (StoryAttributeLibraryTemplateScreen) забирает его ровно один раз и подставляет в форму.
   readonly stagedLibraryTemplateDraft: CopilotLibraryTemplateDraft | null;
+  // id сцены, чья форма подготовки сейчас открыта (регистрирует StorySceneScreen на монтировании,
+  // чистит на анмаунте). Панель по нему решает, применять ли scene.patch «в форму без БД» (сцена
+  // открыта) или прежним путём через apply в БД (сцена не открыта / батч).
+  readonly openSceneId: string | null;
+  // То же направление «Принять заполняет форму», но для scene.patch: панель кладёт сюда payload
+  // правки, открытая форма сцены (StorySceneScreen) забирает его ровно один раз и вливает в свой
+  // локальный черновик; в БД правка уходит только по «Сохранить».
+  readonly stagedScenePatch: CopilotScenePatchPayload | null;
   readonly open: (prefill?: CopilotPanelPrefill) => void;
   readonly close: () => void;
   readonly consumePrefill: () => void;
   readonly notifyProposalApplied: (kind: string) => void;
   readonly stageLibraryTemplateDraft: (draft: CopilotLibraryTemplateDraft) => void;
   readonly consumeStagedLibraryTemplateDraft: () => void;
+  readonly setOpenSceneId: (sceneId: string | null) => void;
+  readonly stageScenePatch: (patch: CopilotScenePatchPayload) => void;
+  readonly consumeStagedScenePatch: () => void;
 };
 
 export const useCopilotPanelController = create<CopilotPanelControllerState>()((set) => ({
@@ -62,6 +77,8 @@ export const useCopilotPanelController = create<CopilotPanelControllerState>()((
   prefill: null,
   appliedSeqByKind: {},
   stagedLibraryTemplateDraft: null,
+  openSceneId: null,
+  stagedScenePatch: null,
   open: (prefill) => set({ isOpen: true, prefill: prefill ?? null }),
   close: () => set({ isOpen: false }),
   // Панель забирает префилл ровно один раз (создаёт тред/кладёт текст в композер) и сбрасывает
@@ -79,6 +96,11 @@ export const useCopilotPanelController = create<CopilotPanelControllerState>()((
   // Экран забирает черновик ровно один раз (заполняет форму) и сбрасывает его — иначе повторный
   // рендер/ремоунт экрана заново подставил бы уже применённый черновик.
   consumeStagedLibraryTemplateDraft: () => set({ stagedLibraryTemplateDraft: null }),
+  setOpenSceneId: (sceneId) => set({ openSceneId: sceneId }),
+  stageScenePatch: (patch) => set({ stagedScenePatch: patch }),
+  // Форма сцены забирает правку ровно один раз (вливает в черновик) и сбрасывает — как и с
+  // библиотечным черновиком выше.
+  consumeStagedScenePatch: () => set({ stagedScenePatch: null }),
 }));
 
 export function selectCopilotPanelOpen(state: CopilotPanelControllerState): boolean {
@@ -105,6 +127,12 @@ export function selectCopilotStagedLibraryTemplateDraft(
   state: CopilotPanelControllerState,
 ): CopilotLibraryTemplateDraft | null {
   return state.stagedLibraryTemplateDraft;
+}
+
+export function selectCopilotStagedScenePatch(
+  state: CopilotPanelControllerState,
+): CopilotScenePatchPayload | null {
+  return state.stagedScenePatch;
 }
 
 /**

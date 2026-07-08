@@ -82,6 +82,25 @@
   line-height: 1.45;
 }
 
+/* Нотис «соавтор заполнил поля — проверь и сохрани» (scene.patch «в форму без БД»). */
+.copilotFilledNote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -6px 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 46%, var(--color-border));
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-text);
+  line-height: 1.45;
+}
+
+.copilotFilledNoteText {
+  flex: 1;
+  margin: 0;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);

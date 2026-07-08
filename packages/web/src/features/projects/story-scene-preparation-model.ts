@@ -1,4 +1,5 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { CopilotScenePatchPayload } from '@shared/story-copilot';
 import { decodeLiteralTextEscapes } from '@shared/lib/text-escapes';
 import {
   createStoryEntityReferenceIndex,
@@ -191,6 +192,99 @@ export function parseStorySceneTagList(value: string): string[] {
 // Цели: строго по одной на строку (запятые остаются частью фразы).
 export function parseStorySceneLineList(value: string): string[] {
   return splitStorySceneList(value, STORY_SCENE_LINE_LIST_SEPARATOR);
+}
+
+/**
+ * Вливает правку сцены от соавтора (scene.patch payload) в локальный черновик формы подготовки —
+ * направление «Принять заполняет форму»: правка ложится в поля, автор проверяет и сохраняет
+ * (единственная запись в БД). Все скалярные поля (опенинг/место/развития) при наличии в патче
+ * ЗАМЕЩАЮТ значение черновика; участники — ДОБАВЛЯЮТСЯ без дублей (id патча резолвится в refSlug
+ * через `entityReferences`); пер-актёрные цели/состояние/поза замещаются для своей сущности.
+ *
+ * Направление сцены (tempo/tone/notes/maxReactors) черновик формы НЕ держит (оно в отдельном канале
+ * updateSceneDirection) — эта часть патча в форму НЕ вливается, её печатать бесполезно тут.
+ */
+export function applyCopilotScenePatchToDraft(
+  draft: StoryScenePreparationDraft,
+  patch: CopilotScenePatchPayload,
+  entityReferences: readonly StoryEntityRefLike[] = [],
+): StoryScenePreparationDraft {
+  const refSlugById = new Map(
+    entityReferences.map((entity) => [entity.id, entity.refSlug] as const),
+  );
+  // Токен участника в поле (refSlug/id/имя) → его id, для дедупа при добавлении новых участников.
+  const idByToken = new Map<string, string>();
+  for (const entity of entityReferences) {
+    idByToken.set(entity.refSlug, entity.id);
+    idByToken.set(entity.id, entity.id);
+    idByToken.set(entity.label, entity.id);
+  }
+
+  const participantTokens = parseStorySceneTextList(draft.participantsText);
+  const presentIds = new Set<string>();
+  for (const token of participantTokens) {
+    const id = idByToken.get(token);
+    if (id !== undefined) {
+      presentIds.add(id);
+    }
+  }
+  const addParticipant = (entityId: string): void => {
+    if (presentIds.has(entityId)) {
+      return;
+    }
+    presentIds.add(entityId);
+    // Неизвестную (нет в references) сущность добавляем сырым id — форма покажет её как
+    // «Неизвестная сущность», это честнее молчаливой потери участника.
+    participantTokens.push(refSlugById.get(entityId) ?? entityId);
+  };
+
+  if (patch.participantEntityIds !== undefined) {
+    for (const entityId of patch.participantEntityIds) {
+      addParticipant(entityId);
+    }
+  }
+
+  let sceneGoalsByEntityId = draft.sceneGoalsByEntityId;
+  let sceneConditionsByEntityId = draft.sceneConditionsByEntityId;
+  let scenePositionByEntityId = draft.scenePositionByEntityId;
+
+  for (const actor of patch.actors ?? []) {
+    // Пер-актёрные поля работают только для участников сцены — гарантируем присутствие.
+    addParticipant(actor.entityId);
+
+    if (actor.goals !== undefined) {
+      sceneGoalsByEntityId = { ...sceneGoalsByEntityId, [actor.entityId]: actor.goals.join('\n') };
+    }
+    if (actor.conditions !== undefined) {
+      sceneConditionsByEntityId = {
+        ...sceneConditionsByEntityId,
+        [actor.entityId]: actor.conditions.join(STORY_SCENE_TAG_SEPARATOR),
+      };
+    }
+    if (actor.position !== undefined) {
+      scenePositionByEntityId = {
+        ...scenePositionByEntityId,
+        [actor.entityId]: { pose: actor.position },
+      };
+    }
+  }
+
+  return {
+    ...draft,
+    location: patch.location !== undefined ? patch.location : draft.location,
+    locationEntityId:
+      patch.locationEntityId !== undefined ? patch.locationEntityId : draft.locationEntityId,
+    participantsText: participantTokens.join('\n'),
+    openingSituation:
+      patch.openingSituation !== undefined ? patch.openingSituation : draft.openingSituation,
+    possibleDevelopmentsText:
+      patch.possibleDevelopments !== undefined
+        ? patch.possibleDevelopments.join('\n')
+        : draft.possibleDevelopmentsText,
+    sceneGoalsByEntityId,
+    sceneConditionsByEntityId,
+    scenePositionByEntityId,
+  };
 }
 
 export type StoryScenePreparationReadinessItemId =

@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
+import { Sparkles, X } from 'lucide-react';
+import { IconButton } from '@shared/ui';
 import {
+  applyCopilotScenePatchToDraft,
   buildStoryScenePreparationPayload,
   collectStorySceneCastEntityIds,
   emptyStoryScenePreparationDraft,
@@ -14,7 +17,10 @@ import {
   type StorySceneActorSetupValues,
 } from './StorySceneActorSetupDialog';
 import styles from './StoryCharacterScreen.module.css';
-import { useCopilotPanelController } from './copilot/copilot-panel-controller';
+import {
+  selectCopilotStagedScenePatch,
+  useCopilotPanelController,
+} from './copilot/copilot-panel-controller';
 import {
   clearStorySceneValidationError,
   createSceneForm,
@@ -57,7 +63,14 @@ export function StorySceneScreen({
   sceneId,
 }: StorySceneScreenProps): JSX.Element {
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
+  const setOpenSceneId = useCopilotPanelController((state) => state.setOpenSceneId);
+  const consumeStagedScenePatch = useCopilotPanelController(
+    (state) => state.consumeStagedScenePatch,
+  );
+  const stagedScenePatch = useCopilotPanelController(selectCopilotStagedScenePatch);
   const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
+  // Нотис «соавтор заполнил поля — проверь и сохрани» после приёма scene.patch «в форму без БД».
+  const [copilotFilledNote, setCopilotFilledNote] = useState(false);
   const [configuringActorId, setConfiguringActorId] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
@@ -103,6 +116,7 @@ export function StorySceneScreen({
       setSaveErrorMessage('');
       setSaveStatus('idle');
       setValidationErrors({});
+      setCopilotFilledNote(false);
 
       try {
         const [loadedProject, loadedSession] = await Promise.all([
@@ -159,6 +173,40 @@ export function StorySceneScreen({
       cancelled = true;
     };
   }, [projectId, sceneId]);
+
+  // Регистрируем открытую сцену для панели соавтора: по этому id панель решает, применять ли
+  // scene.patch «в форму без БД» (сцена открыта) или прежним путём — записью в БД (сцена не открыта).
+  useEffect(() => {
+    setOpenSceneId(sceneId);
+
+    return () => {
+      setOpenSceneId(null);
+    };
+  }, [sceneId, setOpenSceneId]);
+
+  // Приём правки соавтора «в форму»: вливаем staged scene.patch этой сцены в локальный черновик,
+  // помечаем «проверь и сохрани» и забираем ровно один раз (consume гасит эффект от повторов).
+  useEffect(() => {
+    if (stagedScenePatch === null || form === null || stagedScenePatch.sceneSessionId !== sceneId) {
+      return;
+    }
+
+    // Легитимный one-shot приём внешнего сигнала стора (правка соавтора) в локальную форму — тот же
+    // принятый в проекте паттерн, что и у StoryAttributeLibraryTemplateScreen (staged-черновик →
+    // форма). Это не каскадная синхронизация: consumeStagedScenePatch ниже гасит источник, эффект
+    // не зациклится. form сужен к non-null гардом выше.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm({
+      ...applyCopilotScenePatchToDraft(form, stagedScenePatch, characters),
+      // title черновик формы держит отдельно (StorySceneForm), карта его не трогает — переносим сами.
+      title: stagedScenePatch.title ?? form.title,
+    });
+    setSaveStatus('idle');
+    setSaveErrorMessage('');
+    setValidationErrors({});
+    setCopilotFilledNote(true);
+    consumeStagedScenePatch();
+  }, [stagedScenePatch, form, sceneId, characters, consumeStagedScenePatch]);
 
   function handleBack(): void {
     void onBackToProject();
@@ -461,6 +509,7 @@ export function StorySceneScreen({
       setSession(savedSession);
       setForm(createSceneForm(savedSession, characters));
       setSaveStatus('saved');
+      setCopilotFilledNote(false);
       return savedSession;
     } catch (error) {
       setSaveErrorMessage(getErrorMessage(error, 'Не удалось сохранить сцену.'));
@@ -494,6 +543,19 @@ export function StorySceneScreen({
         <p className={styles.saveError} role="alert">
           {saveErrorMessage}
         </p>
+      ) : null}
+
+      {copilotFilledNote ? (
+        <div className={styles.copilotFilledNote} role="status">
+          <Sparkles aria-hidden size={16} />
+          <p className={styles.copilotFilledNoteText}>
+            Соавтор заполнил поля сцены. Проверьте и нажмите «Сохранить» — до этого в проект ничего не
+            записано.
+          </p>
+          <IconButton label="Скрыть подсказку" onClick={() => setCopilotFilledNote(false)}>
+            <X aria-hidden size={15} />
+          </IconButton>
+        </div>
       ) : null}
 
       <StorySceneScreenContent

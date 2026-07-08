@@ -24,6 +24,7 @@ import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import { STORY_COPILOT_DISPATCHER_CHAT_KEY, STORY_COPILOT_EXECUTOR_CHAT_KEY } from '@shared/story-stage-sampling';
 import {
   copilotAttributeTemplatePayloadSchema,
+  copilotScenePatchPayloadSchema,
   type CopilotProposalDto,
   type CopilotThreadDto,
   type CopilotThreadScope,
@@ -682,16 +683,39 @@ export function CopilotPanel({ projectId, onClose, routeScope }: CopilotPanelPro
     setProposalActionId(proposalId);
 
     try {
-      const { proposal } = await window.infinity.copilot.applyProposal({ projectId, proposalId });
+      // scene.patch «Принять заполняет форму»: если правка предложена в контексте ОТКРЫТОЙ формы
+      // этой сцены (openSceneId совпадает с целевой сценой) — не пишем в БД, а вливаем правку в
+      // локальный черновик формы; автор проверит и сохранит. Иначе (сцена не открыта / батч) —
+      // прежний путь: apply пишет в БД. Решаем ДО вызова apply по локальному предложению.
+      const target = proposals.find((item) => item.id === proposalId);
+      const parsedScenePatch =
+        target?.kind === 'scene.patch'
+          ? copilotScenePatchPayloadSchema.safeParse(target.payload)
+          : null;
+      const fillFormScenePatch =
+        parsedScenePatch?.success &&
+        useCopilotPanelController.getState().openSceneId === parsedScenePatch.data.sceneSessionId
+          ? parsedScenePatch.data
+          : null;
+
+      const { proposal } = await window.infinity.copilot.applyProposal({
+        projectId,
+        proposalId,
+        ...(fillFormScenePatch ? { fillForm: true } : {}),
+      });
       updateProposal(proposalId, () => proposal);
 
-      // attribute-template.create — особый случай (направление «Принять заполняет форму»): apply
-      // на сервере больше не пишет шаблон в БД, а лишь помечает предложение принятым. Реальные
-      // данные для экрана библиотеки — сам черновик из payload'а; кладём его в staged-слот
-      // контроллера, экран (StoryAttributeLibraryTemplateScreen) заберёт и подставит в форму.
-      // notifyProposalApplied здесь НЕ зовём — экран не должен перечитывать список шаблонов, в БД
-      // ничего не появилось.
-      if (proposal.kind === 'attribute-template.create') {
+      if (fillFormScenePatch) {
+        // Правку заберёт открытая форма сцены (StorySceneScreen) и вольёт в черновик; в БД ничего
+        // не ушло, поэтому notifyProposalApplied не зовём.
+        useCopilotPanelController.getState().stageScenePatch(fillFormScenePatch);
+      } else if (proposal.kind === 'attribute-template.create') {
+        // attribute-template.create — особый случай (направление «Принять заполняет форму»): apply
+        // на сервере больше не пишет шаблон в БД, а лишь помечает предложение принятым. Реальные
+        // данные для экрана библиотеки — сам черновик из payload'а; кладём его в staged-слот
+        // контроллера, экран (StoryAttributeLibraryTemplateScreen) заберёт и подставит в форму.
+        // notifyProposalApplied здесь НЕ зовём — экран не должен перечитывать список шаблонов, в БД
+        // ничего не появилось.
         const parsed = copilotAttributeTemplatePayloadSchema.safeParse(proposal.payload);
 
         if (parsed.success) {

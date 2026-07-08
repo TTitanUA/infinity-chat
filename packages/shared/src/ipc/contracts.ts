@@ -1067,6 +1067,12 @@ export const applyCopilotProposalInputSchema = z
   .object({
     projectId: entityIdSchema,
     proposalId: entityIdSchema,
+    // Направление «Принять заполняет форму» для scene.patch (2026-07-08): когда правка сцены
+    // предложена в контексте ОТКРЫТОЙ формы этой сцены, клиент шлёт fillForm=true — сервер
+    // помечает предложение принятым, но НЕ пишет правку в сцену (как no-op у attribute-template.
+    // create). Правку применяет открытая форма в локальный черновик, а в БД она попадает лишь по
+    // «Сохранить». Без флага (сцена не открыта / батч) — прежнее поведение: apply пишет в БД.
+    fillForm: z.boolean().optional(),
   })
   .strict();
 

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCopilotScenePatchToDraft,
   buildStoryScenePreparationPayload,
   collectStorySceneCastEntityIds,
   deriveStoryScenePreparationDraft,
+  emptyStoryScenePreparationDraft,
   evaluateStoryScenePreparationReadiness,
   parseStorySceneTextList,
   resolveStoryScenePresentEntities,
   validateStoryScenePreparationDraft,
 } from '@features/projects/story-scene-preparation-model';
+import type { CopilotScenePatchPayload } from '@shared/story-copilot';
 import type { IpcResponse } from '@shared/ipc';
 import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 
@@ -789,5 +792,102 @@ describe('evaluateStoryScenePreparationReadiness', () => {
     const items = evaluateStoryScenePreparationReadiness(draft, [mila]);
 
     expect(items.find((item) => item.id === 'cast')?.ready).toBe(true);
+  });
+});
+
+describe('applyCopilotScenePatchToDraft', () => {
+  const milaRef = storyEntity({ id: 'mila', refSlug: 'CH_MILA_1', label: 'Мила' });
+  const dorn = storyEntity({ id: 'dorn', refSlug: 'CH_DORN_1', label: 'Дорн' });
+  const references = [milaRef, dorn];
+
+  function patch(overrides: Partial<CopilotScenePatchPayload> = {}): CopilotScenePatchPayload {
+    return { sceneSessionId: 'scene-1', ...overrides };
+  }
+
+  it('замещает опенинг и место, не трогая прочие поля', () => {
+    const draft = {
+      ...emptyStoryScenePreparationDraft,
+      openingSituation: 'Старый опенинг.',
+      location: 'Старое место',
+      participantsText: 'CH_MILA_1',
+    };
+
+    const next = applyCopilotScenePatchToDraft(
+      draft,
+      patch({ openingSituation: 'Новый опенинг.', location: 'Новое место' }),
+      references,
+    );
+
+    expect(next.openingSituation).toBe('Новый опенинг.');
+    expect(next.location).toBe('Новое место');
+    // participants не в патче — остались как были.
+    expect(next.participantsText).toBe('CH_MILA_1');
+  });
+
+  it('добавляет участников из id-патча refSlug-ами без дублей с уже имеющимися', () => {
+    const draft = { ...emptyStoryScenePreparationDraft, participantsText: 'CH_MILA_1' };
+
+    const next = applyCopilotScenePatchToDraft(
+      draft,
+      // mila уже есть (по refSlug), dorn — новый (по id).
+      patch({ participantEntityIds: ['mila', 'dorn'] }),
+      references,
+    );
+
+    expect(parseStorySceneTextList(next.participantsText)).toEqual(['CH_MILA_1', 'CH_DORN_1']);
+  });
+
+  it('вливает пер-актёрные цели/состояние/позу и гарантирует присутствие актёра в составе', () => {
+    const next = applyCopilotScenePatchToDraft(
+      emptyStoryScenePreparationDraft,
+      patch({
+        actors: [
+          {
+            entityId: 'dorn',
+            goals: ['узнать правду', 'не выдать себя'],
+            conditions: ['встревожен', 'в плаще'],
+            position: 'у окна',
+          },
+        ],
+      }),
+      references,
+    );
+
+    // Актёр, которого не было в участниках, добавлен своим refSlug-ом.
+    expect(parseStorySceneTextList(next.participantsText)).toEqual(['CH_DORN_1']);
+    expect(next.sceneGoalsByEntityId.dorn).toBe('узнать правду\nне выдать себя');
+    expect(next.sceneConditionsByEntityId.dorn).toBe('встревожен; в плаще');
+    expect(next.scenePositionByEntityId.dorn).toEqual({ pose: 'у окна' });
+  });
+
+  it('замещает возможные развития и переносит nullable locationEntityId', () => {
+    const draft = {
+      ...emptyStoryScenePreparationDraft,
+      possibleDevelopmentsText: 'старое развитие',
+      locationEntityId: 'loc-old',
+    };
+
+    const next = applyCopilotScenePatchToDraft(
+      draft,
+      patch({ possibleDevelopments: ['поворот A', 'поворот B'], locationEntityId: null }),
+      references,
+    );
+
+    expect(next.possibleDevelopmentsText).toBe('поворот A\nповорот B');
+    expect(next.locationEntityId).toBeNull();
+  });
+
+  it('пустой патч (только sceneSessionId) не меняет черновик', () => {
+    const draft = {
+      ...emptyStoryScenePreparationDraft,
+      openingSituation: 'Опенинг.',
+      participantsText: 'CH_MILA_1',
+    };
+
+    const next = applyCopilotScenePatchToDraft(draft, patch(), references);
+
+    expect(next.openingSituation).toBe('Опенинг.');
+    expect(next.participantsText).toBe('CH_MILA_1');
+    expect(next.locationEntityId).toBe(draft.locationEntityId);
   });
 });

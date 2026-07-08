@@ -368,6 +368,9 @@ export function createCopilotService(input: CopilotServiceDependencies): Copilot
           row,
           // Ручной «Принять»: attribute-template.create — no-op, черновик уходит в форму библиотеки.
           false,
+          // scene.patch: fillForm=true из клиента (открыта форма этой сцены) → apply не пишет в
+          // сцену, правку применит форма и сохранит автор.
+          parsed.fillForm ?? false,
         );
         const applied = await repositories.copilotProposals.updateStatus({
           id: row.id,
@@ -1365,6 +1368,7 @@ async function tryAutoApplyProposal(input: {
   try {
     // Доверенный авто-режим (интерактивной формы у автора нет) применяет attribute-template.create
     // СРАЗУ в БД — потому autoApply=true, в отличие от ручного «Принять» на экране библиотеки.
+    // fillForm=false: у авто-режима нет открытой формы, scene.patch должен писаться в БД как обычно.
     const entityId = await applyPendingProposal(
       repositories,
       storyCodex,
@@ -1373,6 +1377,7 @@ async function tryAutoApplyProposal(input: {
       projects,
       row,
       true,
+      false,
     );
 
     await repositories.copilotProposals.updateStatus({
@@ -1403,6 +1408,9 @@ async function applyPendingProposal(
   projects: ProjectsService,
   row: CopilotProposalRow,
   autoApply: boolean,
+  // «Принять заполняет форму» для scene.patch: помечаем принятым, но НЕ пишем правку в сцену —
+  // её применит открытая форма и запишет по «Сохранить» (см. applyCopilotProposalInputSchema).
+  fillForm: boolean,
 ): Promise<string | null> {
   const payload = decodeJson<unknown>(row.payload_json);
 
@@ -1435,7 +1443,9 @@ async function applyPendingProposal(
   }
 
   if (row.kind === 'scene.patch') {
-    return applyScenePatchProposal(repositories, storyScenes, row.project_id, payload);
+    // fillForm: no-op записи — правку принимает открытая форма сцены (локальный черновик), в БД
+    // она уйдёт только по «Сохранить». Помечаем предложение принятым без entityId.
+    return fillForm ? null : applyScenePatchProposal(repositories, storyScenes, row.project_id, payload);
   }
 
   if (row.kind === 'profile-field.create') {
