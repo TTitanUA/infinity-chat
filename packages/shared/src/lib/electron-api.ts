@@ -184,6 +184,9 @@ export type StoryScenesBridge = {
   readonly updateSceneDirection: (
     input: IpcRequest<'storyScenes:updateSceneDirection'>,
   ) => Promise<IpcResponse<'storyScenes:updateSceneDirection'>>;
+  readonly updateSceneActorTuning: (
+    input: IpcRequest<'storyScenes:updateSceneActorTuning'>,
+  ) => Promise<IpcResponse<'storyScenes:updateSceneActorTuning'>>;
   readonly confirmPreparation: (
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>;

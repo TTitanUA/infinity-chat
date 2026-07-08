@@ -57,6 +57,7 @@ function sessionDto() {
 function setupBridge() {
   const applyGmStateEdit = vi.fn(async () => liveSceneState());
   const addSceneCharacter = vi.fn(async () => ({ live: liveSceneState(), session: sessionDto() }));
+  const updateSceneActorTuning = vi.fn(async () => sessionDto());
   const memoryUpdate = vi.fn(async () => memoryItem());
   const memoryDelete = vi.fn(async () => undefined);
 
@@ -67,6 +68,7 @@ function setupBridge() {
         getLiveSceneState: vi.fn(async () => liveSceneState()),
         applyGmStateEdit,
         addSceneCharacter,
+        updateSceneActorTuning,
       },
       memory: {
         listProjectMemory: vi.fn(async () => [memoryItem()]),
@@ -76,7 +78,7 @@ function setupBridge() {
     } as unknown as ElectronBridge,
   });
 
-  return { addSceneCharacter, applyGmStateEdit, memoryDelete, memoryUpdate };
+  return { addSceneCharacter, applyGmStateEdit, memoryDelete, memoryUpdate, updateSceneActorTuning };
 }
 
 function renderDialog(props: Partial<{ onCastChanged: (session: unknown) => void }> = {}) {
@@ -85,7 +87,7 @@ function renderDialog(props: Partial<{ onCastChanged: (session: unknown) => void
   return render(
     <QueryClientProvider client={queryClient}>
       <StorySceneControlDialog
-        npcs={[{ entityId: 'anna', label: 'Анна' }]}
+        npcs={[{ entityId: 'anna', label: 'Анна', initiative: 'med', voice: 'natural' }]}
         onClose={() => undefined}
         projectId="project-1"
         sessionId="scene-1"
@@ -108,6 +110,7 @@ describe('StorySceneControlDialog', () => {
     renderDialog();
 
     expect(await screen.findByText('Присутствие')).toBeInTheDocument();
+    expect(screen.getByText('Инициатива и голос')).toBeInTheDocument();
     expect(screen.getByText('Поза / расположение')).toBeInTheDocument();
     expect(screen.getByText('Состояние')).toBeInTheDocument();
     expect(screen.getByText('Цели в сцене')).toBeInTheDocument();
@@ -132,6 +135,46 @@ describe('StorySceneControlDialog', () => {
         projectId: 'project-1',
         sessionId: 'scene-1',
         present: [],
+      });
+    });
+  });
+
+  it('applies an initiative change immediately and lifts the fresh session up', async () => {
+    const { updateSceneActorTuning } = setupBridge();
+    const onCastChanged = vi.fn();
+    renderDialog({ onCastChanged });
+
+    await screen.findByText('Инициатива и голос');
+    fireEvent.click(screen.getByRole('tab', { name: 'Активная' }));
+
+    await waitFor(() => {
+      expect(updateSceneActorTuning).toHaveBeenCalledWith({
+        entityId: 'anna',
+        initiative: 'high',
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        voice: 'natural',
+      });
+    });
+    await waitFor(() => {
+      expect(onCastChanged).toHaveBeenCalledWith(expect.objectContaining({ id: 'scene-1' }));
+    });
+  });
+
+  it('applies a voice change immediately, always sending both fields', async () => {
+    const { updateSceneActorTuning } = setupBridge();
+    renderDialog();
+
+    await screen.findByText('Инициатива и голос');
+    fireEvent.click(screen.getByRole('tab', { name: 'Развёрнутая' }));
+
+    await waitFor(() => {
+      expect(updateSceneActorTuning).toHaveBeenCalledWith({
+        entityId: 'anna',
+        initiative: 'med',
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        voice: 'verbose',
       });
     });
   });

@@ -17,7 +17,10 @@ import {
   selectSceneEntityPositions,
   setScenePerceptionText,
   toggleScenePerceptionPin,
+  STORY_SCENE_ACTOR_INITIATIVE_OPTIONS,
+  STORY_SCENE_ACTOR_VOICE_OPTIONS,
   type ScenePerceptionEntry,
+  type SceneControlNpc,
 } from '@features/story/session/story-scene-control-model';
 
 type LiveSceneState = IpcResponse<'storyScenes:getLiveSceneState'>;
@@ -177,5 +180,27 @@ describe('story scene control model', () => {
     // Returned entries are cloned, not the live references.
     expect(perception[0]).not.toBe(state.perceptionLog.anna?.[0]);
     expect(selectSceneEntityPerception(state, 'max')).toEqual([]);
+  });
+
+  it('exposes initiative/voice option lists covering the full scale and a tuned SceneControlNpc shape', () => {
+    expect(STORY_SCENE_ACTOR_INITIATIVE_OPTIONS.map((option) => option.value)).toEqual([
+      'low',
+      'med',
+      'high',
+    ]);
+    expect(STORY_SCENE_ACTOR_VOICE_OPTIONS.map((option) => option.value)).toEqual([
+      'terse',
+      'natural',
+      'verbose',
+    ]);
+
+    const npc: SceneControlNpc = {
+      entityId: 'anna',
+      label: 'Анна',
+      initiative: 'high',
+      voice: 'terse',
+    };
+    expect(npc.initiative).toBe('high');
+    expect(npc.voice).toBe('terse');
   });
 });

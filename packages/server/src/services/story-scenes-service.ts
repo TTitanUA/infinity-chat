@@ -147,6 +147,9 @@ export type StoryScenesService = {
   updateSceneDirection(
     input: IpcRequest<'storyScenes:updateSceneDirection'>,
   ): Promise<IpcResponse<'storyScenes:updateSceneDirection'>>;
+  updateSceneActorTuning(
+    input: IpcRequest<'storyScenes:updateSceneActorTuning'>,
+  ): Promise<IpcResponse<'storyScenes:updateSceneActorTuning'>>;
   confirmPreparation(
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ): Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
@@ -546,6 +549,44 @@ export function createStoryScenesService(
             notes: parsed.notes,
             maxReactors: parsed.maxReactors,
           },
+        },
+      });
+
+      return mapSession(
+        await repositories.sessions.updateSession({
+          id: session.id,
+          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        }),
+      );
+    },
+
+    async updateSceneActorTuning(input) {
+      const parsed = ipcContracts['storyScenes:updateSceneActorTuning'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
+      const storySettings = requireStorySceneSession(session);
+
+      if (storySettings.phase === 'completed') {
+        throw new RangeError('Инициативу и голос нельзя менять в завершенной сцене.');
+      }
+
+      const sceneSetup = storyScenePreparationSchema.parse(storySettings.sceneSetup ?? {});
+
+      if (!sceneSetup.actors.some((actor) => actor.entityId === parsed.entityId)) {
+        throw new RangeError('Персонаж не участвует в сцене.');
+      }
+
+      const actors = sceneSetup.actors.map((actor) =>
+        actor.entityId === parsed.entityId
+          ? { ...actor, initiative: parsed.initiative, voice: parsed.voice }
+          : actor,
+      );
+
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        sceneSetup: {
+          ...sceneSetup,
+          actors,
         },
       });
 

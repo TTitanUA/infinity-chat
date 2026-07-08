@@ -1,3 +1,4 @@
+import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
 import type { StorySession } from '../story-session-model';
 
 export type ScenePlayerRoleMode = 'character' | 'director';
@@ -64,6 +65,32 @@ export function getSceneNpcActorEntityIds(session: StorySession): string[] {
   }
 
   return entityIds;
+}
+
+export type SceneActorTuning = {
+  readonly initiative: StoryInitiativeScale;
+  readonly voice: StoryVoiceScale;
+};
+
+// Инициатива/голос конкретного актёра сцены — читаются из той же raw sceneSetup.actors, что и
+// getSceneNpcActorEntityIds. Дефолты повторяют сервер (`buildStoryNpcPersona`): 'med' / 'natural'.
+export function getSceneActorTuning(session: StorySession, entityId: string): SceneActorTuning {
+  const sceneSetup = getSceneSetup(session);
+  const actors = Array.isArray(sceneSetup.actors) ? sceneSetup.actors : [];
+  const actor = actors.find((candidate) => isRecord(candidate) && candidate.entityId === entityId);
+
+  return {
+    initiative: normalizeInitiative(isRecord(actor) ? actor.initiative : undefined),
+    voice: normalizeVoice(isRecord(actor) ? actor.voice : undefined),
+  };
+}
+
+function normalizeInitiative(value: unknown): StoryInitiativeScale {
+  return value === 'low' || value === 'med' || value === 'high' ? value : 'med';
+}
+
+function normalizeVoice(value: unknown): StoryVoiceScale {
+  return value === 'terse' || value === 'natural' || value === 'verbose' ? value : 'natural';
 }
 
 export function getSceneComposerPlaceholder(role: ScenePlayerRoleDraft): string {

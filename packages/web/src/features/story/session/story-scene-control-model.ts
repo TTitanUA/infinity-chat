@@ -6,6 +6,7 @@ import type {
   StoryScenePersistedPerceptionLogEntry,
   StoryScenePosition,
 } from '@shared/story-state';
+import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
 import type { GmSceneEdit } from './story-gm-panel-model';
 
 /**
@@ -22,9 +23,33 @@ type LiveSceneState = IpcResponse<'storyScenes:getLiveSceneState'>;
 export type SceneControlNpc = {
   readonly entityId: string;
   readonly label: string;
+  readonly initiative: StoryInitiativeScale;
+  readonly voice: StoryVoiceScale;
 };
 
 export type ScenePerceptionEntry = StoryScenePersistedPerceptionLogEntry;
+
+// ── Behavior (initiative / voice) ───────────────────────────────────────────────────────────────
+// Тот же канонический список лейблов, что в StorySceneActorSetupDialog.tsx (подготовка сцены) —
+// общий источник сюда намеренно не заводим, чтобы не раздувать рефактор ради двух коротких списков.
+
+export const STORY_SCENE_ACTOR_INITIATIVE_OPTIONS: readonly {
+  readonly value: StoryInitiativeScale;
+  readonly label: string;
+}[] = [
+  { value: 'low', label: 'Пассивная' },
+  { value: 'med', label: 'Обычная' },
+  { value: 'high', label: 'Активная' },
+];
+
+export const STORY_SCENE_ACTOR_VOICE_OPTIONS: readonly {
+  readonly value: StoryVoiceScale;
+  readonly label: string;
+}[] = [
+  { value: 'terse', label: 'Краткая' },
+  { value: 'natural', label: 'Обычная' },
+  { value: 'verbose', label: 'Развёрнутая' },
+];
 
 // ── Presence ────────────────────────────────────────────────────────────────────────────────────
 

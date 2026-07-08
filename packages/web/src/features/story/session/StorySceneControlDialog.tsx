@@ -2,6 +2,7 @@ import { Pin, PinOff, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
 import {
   Badge,
   Button,
@@ -41,6 +42,8 @@ import {
   selectSceneEntityPositions,
   setScenePerceptionText,
   toggleScenePerceptionPin,
+  STORY_SCENE_ACTOR_INITIATIVE_OPTIONS,
+  STORY_SCENE_ACTOR_VOICE_OPTIONS,
   type SceneCodexOption,
   type SceneControlNpc,
   type ScenePerceptionEntry,
@@ -139,6 +142,19 @@ export function StorySceneControlDialog({
       // Сразу выделяем добавленного персонажа в списке.
       setSelectedEntityId(entityId);
     },
+  });
+  const tuningMutation = useMutation({
+    mutationFn: (vars: { initiative: StoryInitiativeScale; voice: StoryVoiceScale }) =>
+      window.infinity.storyScenes.updateSceneActorTuning({
+        entityId: activeEntityId,
+        initiative: vars.initiative,
+        projectId,
+        sessionId,
+        voice: vars.voice,
+      }),
+    // Инициатива/голос живут в настройках сессии (sceneSetup.actors), как и каст — та же ниточка
+    // onCastChanged обновляет sessionOverride наверху, откуда samplingNpcs пересчитает новые значения.
+    onSuccess: (session) => onCastChanged?.(session),
   });
   const memoryUpdateMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
@@ -271,6 +287,15 @@ export function StorySceneControlDialog({
                           entityId={activeEntityId}
                           live={live}
                           onApply={(edit) => editMutation.mutate(edit)}
+                        />
+
+                        <BehaviorSection
+                          busy={tuningMutation.isPending}
+                          error={tuningMutation.isError}
+                          initiative={selected.initiative}
+                          key={`behavior:${activeEntityId}`}
+                          onApply={(next) => tuningMutation.mutate(next)}
+                          voice={selected.voice}
                         />
 
                         <PositionSection
@@ -505,6 +530,66 @@ function PresenceSection({
         Ручной контрол поверх OOC-присутствия: уберите галочку, чтобы персонаж не реагировал, пока вы
         не вернёте его.
       </p>
+    </section>
+  );
+}
+
+// Оркестрационные ручки хода — initiative/voice патчат sceneSetup.actors (не live-снапшот), поэтому
+// эффект виден со СЛЕДУЮЩЕГО хода, а не мгновенно в текущем состоянии сцены.
+function BehaviorSection({
+  busy,
+  error,
+  initiative,
+  onApply,
+  voice,
+}: {
+  readonly busy: boolean;
+  readonly error: boolean;
+  readonly initiative: StoryInitiativeScale;
+  readonly onApply: (next: { initiative: StoryInitiativeScale; voice: StoryVoiceScale }) => void;
+  readonly voice: StoryVoiceScale;
+}): JSX.Element {
+  const initiativeSegments = STORY_SCENE_ACTOR_INITIATIVE_OPTIONS.map((option) => ({
+    disabled: busy,
+    id: option.value,
+    label: option.label,
+  }));
+  const voiceSegments = STORY_SCENE_ACTOR_VOICE_OPTIONS.map((option) => ({
+    disabled: busy,
+    id: option.value,
+    label: option.label,
+  }));
+
+  return (
+    <section className={styles.section}>
+      <h4 className={styles.sectionTitle}>Инициатива и голос</h4>
+      <div className={styles.form}>
+        <span className={styles.hint}>Инициатива</span>
+        <SegmentedControl
+          ariaLabel="Инициатива"
+          onSelect={(id) => onApply({ initiative: id as StoryInitiativeScale, voice })}
+          segments={initiativeSegments}
+          selectedId={initiative}
+        />
+      </div>
+      <div className={styles.form}>
+        <span className={styles.hint}>Многословность</span>
+        <SegmentedControl
+          ariaLabel="Многословность"
+          onSelect={(id) => onApply({ initiative, voice: id as StoryVoiceScale })}
+          segments={voiceSegments}
+          selectedId={voice}
+        />
+      </div>
+      <p className={styles.hint}>
+        Влияет на то, как охотно НПС берёт слово и насколько длинно отвечает. Применяется со
+        следующего хода.
+      </p>
+      {error ? (
+        <StatusChip dotLabel="Ошибка" role="alert" tone="warning">
+          Не удалось применить инициативу/голос.
+        </StatusChip>
+      ) : null}
     </section>
   );
 }

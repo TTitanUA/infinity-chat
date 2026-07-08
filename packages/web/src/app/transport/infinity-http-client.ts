@@ -122,6 +122,8 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       revertScene: (input) => invokeDomain('storyScenes:revertScene', input),
       updatePlayerRole: (input) => invokeDomain('storyScenes:updatePlayerRole', input),
       updateSceneDirection: (input) => invokeDomain('storyScenes:updateSceneDirection', input),
+      updateSceneActorTuning: (input) =>
+        invokeDomain('storyScenes:updateSceneActorTuning', input),
       confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
     },
     storySceneCheckpoints: {

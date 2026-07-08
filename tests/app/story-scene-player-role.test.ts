@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getSceneActorTuning,
   getSceneComposerPlaceholder,
   getScenePlayerRole,
   getSceneRoleModeLabel,
@@ -95,5 +96,28 @@ describe('story scene player role model', () => {
   it('labels every supported role mode', () => {
     expect(getSceneRoleModeLabel('character')).toBe('За персонажа');
     expect(getSceneRoleModeLabel('director')).toBe('Режиссер');
+  });
+
+  it('reads per-actor initiative/voice tuning, defaulting to med/natural when unset or unknown', () => {
+    const withActors = session({
+      story: {
+        sceneSetup: {
+          actors: [
+            { entityId: 'anna', controller: 'ai-personal', initiative: 'high', voice: 'terse' },
+            { entityId: 'max', controller: 'ai-personal' },
+            { entityId: 'bob', controller: 'ai-personal', initiative: 'bogus', voice: 'bogus' },
+          ],
+        },
+      },
+    });
+
+    expect(getSceneActorTuning(withActors, 'anna')).toEqual({ initiative: 'high', voice: 'terse' });
+    // Missing fields on a known actor fall back to the server's own defaults.
+    expect(getSceneActorTuning(withActors, 'max')).toEqual({ initiative: 'med', voice: 'natural' });
+    // Unrecognized scale values (corrupt/legacy data) are not trusted as-is.
+    expect(getSceneActorTuning(withActors, 'bob')).toEqual({ initiative: 'med', voice: 'natural' });
+    // Entity not in the cast at all — same safe default.
+    expect(getSceneActorTuning(withActors, 'ghost')).toEqual({ initiative: 'med', voice: 'natural' });
+    expect(getSceneActorTuning(session(), 'anna')).toEqual({ initiative: 'med', voice: 'natural' });
   });
 });

@@ -9,6 +9,8 @@ import {
   storySceneDraftPreparationInputSchema,
   storyScenePlayerRoleModeSchema,
   storySceneTempoSchema,
+  storyInitiativeScaleSchema,
+  storyVoiceScaleSchema,
   STORY_SCENE_MAX_REACTORS_DEFAULT,
   STORY_SCENE_MAX_REACTORS_MAX,
   STORY_SCENE_MAX_REACTORS_MIN,
@@ -924,6 +926,16 @@ export const updateStorySceneDirectionInputSchema = z
       .min(STORY_SCENE_MAX_REACTORS_MIN)
       .max(STORY_SCENE_MAX_REACTORS_MAX)
       .default(STORY_SCENE_MAX_REACTORS_DEFAULT),
+  })
+  .strict();
+
+export const updateStorySceneActorTuningInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    entityId: entityIdSchema,
+    initiative: storyInitiativeScaleSchema,
+    voice: storyVoiceScaleSchema,
   })
   .strict();
 
@@ -2762,6 +2774,10 @@ export const ipcContracts = {
   },
   'storyScenes:updateSceneDirection': {
     input: updateStorySceneDirectionInputSchema,
+    output: sessionDtoSchema,
+  },
+  'storyScenes:updateSceneActorTuning': {
+    input: updateStorySceneActorTuningInputSchema,
     output: sessionDtoSchema,
   },
   'storyScenes:confirmPreparation': {

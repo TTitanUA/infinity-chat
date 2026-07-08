@@ -154,6 +154,96 @@ describe('story scenes service', () => {
     expect(sessions.updateSession).not.toHaveBeenCalled();
   });
 
+  it('persists initiative and voice tuning for the targeted actor without touching others', async () => {
+    const session = readySceneSessionRow({
+      settings_json: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'playing',
+          preparationRequired: false,
+          readyAt: timestamp,
+          sceneSetup: {
+            ...preparedSceneSetup(),
+            actors: [
+              {
+                entityId: 'character-bob',
+                controller: 'ai-personal',
+                initiative: 'med',
+                voice: 'natural',
+              },
+              {
+                entityId: 'character-anna',
+                controller: 'ai-personal',
+                initiative: 'low',
+                voice: 'terse',
+              },
+            ],
+          },
+        },
+      },
+    });
+    const { repositories, sessions } = createRepositoriesMock({ session });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.updateSceneActorTuning({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      entityId: 'character-bob',
+      initiative: 'high',
+      voice: 'verbose',
+    });
+
+    expect(sessions.updateSession).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      settings: {
+        story: {
+          sceneSetup: {
+            actors: [
+              { entityId: 'character-bob', initiative: 'high', voice: 'verbose' },
+              { entityId: 'character-anna', initiative: 'low', voice: 'terse' },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it('rejects actor tuning changes on a completed scene', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      session: completedSceneSessionRow(completionReviewPacket()),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.updateSceneActorTuning({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        entityId: 'hero',
+        initiative: 'high',
+        voice: 'verbose',
+      }),
+    ).rejects.toThrow('Инициативу и голос нельзя менять в завершенной сцене.');
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects actor tuning for a character not in the scene cast', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.updateSceneActorTuning({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        entityId: 'character-ghost',
+        initiative: 'high',
+        voice: 'verbose',
+      }),
+    ).rejects.toThrow('Персонаж не участвует в сцене.');
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
   it('rejects scene creation when preparation references another project file', async () => {
     const { repositories, sessions } = createRepositoriesMock({
       fileProjectId: 'other-project',

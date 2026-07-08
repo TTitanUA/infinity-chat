@@ -246,6 +246,12 @@ export function createHandlers(
           ipcContracts['storyScenes:updateSceneDirection'].input.parse(payload),
         ),
       ),
+    'storyScenes:updateSceneActorTuning': async (payload) =>
+      ok(
+        await services.storyScenes.updateSceneActorTuning(
+          ipcContracts['storyScenes:updateSceneActorTuning'].input.parse(payload),
+        ),
+      ),
     'storyScenes:confirmPreparation': async (payload) =>
       ok(
         await services.storyScenes.confirmPreparation(

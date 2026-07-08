@@ -31,6 +31,7 @@ import {
 import { toStorySessionUserFacingError } from './session/story-session-screen-errors';
 import {
   getScenePlayerRole,
+  getSceneActorTuning,
   getSceneNpcActorEntityIds,
   type ScenePlayerRoleDraft,
 } from './session/story-scene-player-role';
@@ -200,10 +201,16 @@ export function StorySessionScreen({
       (charactersQuery.data ?? []).map((character) => [character.id, character.label] as const),
     );
 
-    return getSceneNpcActorEntityIds(currentSession).map((entityId) => ({
-      entityId,
-      label: labelByEntityId.get(entityId) ?? storyEntityLabelById.get(entityId) ?? entityId,
-    }));
+    return getSceneNpcActorEntityIds(currentSession).map((entityId) => {
+      const tuning = getSceneActorTuning(currentSession, entityId);
+
+      return {
+        entityId,
+        label: labelByEntityId.get(entityId) ?? storyEntityLabelById.get(entityId) ?? entityId,
+        initiative: tuning.initiative,
+        voice: tuning.voice,
+      };
+    });
   }, [currentSession, charactersQuery.data, storyEntityLabelById]);
   // Имена для @-автодополнения в композере: сначала каст текущей сцены (релевантнее всего), затем
   // роль игрока, затем остальной ростер проекта. Дедуп и фильтр по регистру — в модели меншена.
