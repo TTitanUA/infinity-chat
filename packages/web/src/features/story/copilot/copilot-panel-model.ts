@@ -15,6 +15,7 @@ import {
 import type {
   CopilotProposalDto,
   CopilotProposalKind,
+  CopilotScenePatchPayload,
   CopilotThreadDto,
   CopilotThreadScope,
 } from '@shared/story-copilot';
@@ -336,10 +337,18 @@ export function describeCopilotProposal(
     }
 
     const { data } = parsed;
-    const patchKeys = Object.keys(data).filter((key) => key !== 'sceneSessionId');
-    const title = data.title ?? entityLabelById.get(data.sceneSessionId) ?? data.sceneSessionId;
+    const lines = buildScenePatchLines(data, entityLabelById);
+    // Название сцены недоступно карточке (сцены — сессии, а не сущности кодекса → их нет в
+    // entityLabelById). Не показываем сырой sceneSessionId-UUID: имя сцены автор и так видит в
+    // реплике соавтора над карточкой. Заголовок — НОВОЕ имя, если патч переименовывает сцену,
+    // иначе нейтральный лейбл вида (как draft.patch/parameters.patch, а не голый id).
+    const title = data.title ?? kindLabel;
 
-    return { ...base, title, lines: [`Изменённые поля: ${patchKeys.join(', ')}`] };
+    return {
+      ...base,
+      title,
+      lines: lines.length > 0 ? lines : ['Изменённые поля не распознаны.'],
+    };
   }
 
   if (proposal.kind === 'profile-field.create') {
@@ -367,6 +376,95 @@ export function describeCopilotProposal(
     title: data.template.label,
     lines: [`Ключ: ${data.template.key}`, `Вид сущности: ${data.template.kindId}`],
   };
+}
+
+/**
+ * Строки карточки правки сцены (scene.patch): показываем СОДЕРЖИМОЕ каждого меняемого поля, а не
+ * только их имена — автор должен видеть, что именно предлагает соавтор (полный текст опенинга,
+ * участников по именам, направление, актёров), прежде чем принять. Пустые/отсутствующие поля
+ * пропускаем — в патче только реально меняющееся.
+ */
+function buildScenePatchLines(
+  data: CopilotScenePatchPayload,
+  entityLabelById: ReadonlyMap<string, string>,
+): string[] {
+  const lines: string[] = [];
+
+  if (data.title !== undefined) {
+    lines.push(`Название: ${data.title}`);
+  }
+
+  if (data.location !== undefined && data.location.length > 0) {
+    lines.push(`Место: ${data.location}`);
+  }
+
+  if (data.participantEntityIds !== undefined && data.participantEntityIds.length > 0) {
+    const labels = data.participantEntityIds.map((id) => entityLabelById.get(id) ?? id);
+    lines.push(`Участники: ${labels.join(', ')}`);
+  }
+
+  if (data.openingSituation !== undefined && data.openingSituation.length > 0) {
+    lines.push(`Опенинг: ${data.openingSituation}`);
+  }
+
+  if (data.possibleDevelopments !== undefined && data.possibleDevelopments.length > 0) {
+    lines.push(`Возможные развития: ${data.possibleDevelopments.join('; ')}`);
+  }
+
+  if (data.direction !== undefined) {
+    const parts: string[] = [];
+
+    if (data.direction.tempo !== undefined) {
+      parts.push(`темп ${data.direction.tempo}`);
+    }
+
+    if (data.direction.toneTags !== undefined && data.direction.toneTags.length > 0) {
+      parts.push(`тон ${data.direction.toneTags.join(', ')}`);
+    }
+
+    if (data.direction.maxReactors !== undefined) {
+      parts.push(`реакторов ≤ ${data.direction.maxReactors}`);
+    }
+
+    if (data.direction.notes !== undefined && data.direction.notes.length > 0) {
+      parts.push(`заметка: ${data.direction.notes}`);
+    }
+
+    if (parts.length > 0) {
+      lines.push(`Направление: ${parts.join(', ')}`);
+    }
+  }
+
+  if (data.actors !== undefined) {
+    for (const actor of data.actors) {
+      const label = entityLabelById.get(actor.entityId) ?? actor.entityId;
+      const parts: string[] = [];
+
+      if (actor.roleLabel !== undefined && actor.roleLabel.length > 0) {
+        parts.push(`роль «${actor.roleLabel}»`);
+      }
+
+      if (actor.goals !== undefined && actor.goals.length > 0) {
+        parts.push(`цели: ${actor.goals.join('; ')}`);
+      }
+
+      if (actor.conditions !== undefined && actor.conditions.length > 0) {
+        parts.push(`состояние: ${actor.conditions.join('; ')}`);
+      }
+
+      if (actor.position !== undefined && actor.position.length > 0) {
+        parts.push(`поза: ${actor.position}`);
+      }
+
+      if (actor.instructions !== undefined && actor.instructions.length > 0) {
+        parts.push(`заметка: ${actor.instructions}`);
+      }
+
+      lines.push(`Актёр ${label}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`);
+    }
+  }
+
+  return lines;
 }
 
 /**

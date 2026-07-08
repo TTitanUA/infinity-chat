@@ -404,7 +404,7 @@ describe('describeCopilotProposal', () => {
     expect(card.lines).toEqual(['pace: Быстрый', 'toneTags: Тревожный']);
   });
 
-  it('scene.patch — заголовок из title (или резолв по entityLabelById), строка изменённых полей', () => {
+  it('scene.patch — заголовок из title при переименовании + строки с СОДЕРЖИМЫМ полей', () => {
     const card = describeCopilotProposal(
       proposal({
         kind: 'scene.patch',
@@ -419,10 +419,14 @@ describe('describeCopilotProposal', () => {
 
     expect(card.kindLabel).toBe('Правка сцены');
     expect(card.title).toBe('Новое название сцены');
-    expect(card.lines).toEqual(['Изменённые поля: title, openingSituation']);
+    // Показываем текст полей, а не имена ключей — автор должен видеть, что предлагается.
+    expect(card.lines).toEqual([
+      'Название: Новое название сцены',
+      'Опенинг: Новая опенинг-ситуация.',
+    ]);
   });
 
-  it('scene.patch — без title заголовок падает на sceneSessionId (нет резолва в entityLabelById)', () => {
+  it('scene.patch — без переименования заголовок = лейбл вида (не сырой sceneSessionId-UUID)', () => {
     const card = describeCopilotProposal(
       proposal({
         kind: 'scene.patch',
@@ -431,8 +435,39 @@ describe('describeCopilotProposal', () => {
       entityLabelById,
     );
 
-    expect(card.title).toBe('scene-unknown');
-    expect(card.lines).toEqual(['Изменённые поля: location']);
+    // Раньше падало на 'scene-unknown' (UUID); теперь — читаемый лейбл вида.
+    expect(card.title).toBe('Правка сцены');
+    expect(card.lines).toEqual(['Место: Новое место']);
+  });
+
+  it('scene.patch — участники/направление/актёры разворачиваются в содержательные строки', () => {
+    const card = describeCopilotProposal(
+      proposal({
+        kind: 'scene.patch',
+        payload: {
+          sceneSessionId: 'scene-1',
+          participantEntityIds: ['char-1', 'char-2'],
+          direction: { tempo: 'steady', toneTags: ['Тревожный', 'Напряжённый'] },
+          actors: [
+            {
+              entityId: 'char-2',
+              roleLabel: 'Свидетель',
+              goals: ['узнать правду'],
+              conditions: ['встревожен'],
+              position: 'у окна',
+            },
+          ],
+        },
+      }),
+      entityLabelById,
+    );
+
+    expect(card.title).toBe('Правка сцены');
+    expect(card.lines).toEqual([
+      'Участники: Мастер Корвин, Дорн',
+      'Направление: темп steady, тон Тревожный, Напряжённый',
+      'Актёр Дорн: роль «Свидетель», цели: узнать правду, состояние: встревожен, поза: у окна',
+    ]);
   });
 
   it('profile-field.create — заголовок из label, строки ключа и вида сущности', () => {
