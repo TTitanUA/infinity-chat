@@ -138,6 +138,10 @@ export function StoryAttributeLibraryTemplateScreen({
     }
 
     if (templateId === undefined) {
+      // Легитимный one-shot приём внешнего сигнала стора (staged-черновик соавтора) в локальную
+      // форму — не каскадная синхронизация: consumeStagedLibraryTemplateDraft ниже гасит источник,
+      // эффект не зациклится. Тот же осознанный disable, что и в StorySceneScreen (scene.patch → форма).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setForm(createLibraryTemplateFormFromCopilotDraft(stagedLibraryTemplateDraft));
       setIsKeyTouched(true);
       setSaveError('');
