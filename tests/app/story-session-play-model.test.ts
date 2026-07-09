@@ -50,6 +50,7 @@ function lengthSignals(overrides: Partial<SceneLengthSignals> = {}): SceneLength
     assistantCharCount: 42,
     assistantWordCount: 7,
     durationMinutes: 3,
+    isPartialCount: false,
     stateDeltaCount: 1,
     status: 'watch',
     targetUnit: 'turns',
@@ -124,6 +125,12 @@ describe('story-session-play-model', () => {
       label: 'Можно завершать',
       tone: 'warning',
       metrics: ['Ходов: 2', 'Слов: 7'],
+    });
+  });
+
+  it('Fix 3: помечает счётчик нижней границей, пока старые страницы не догружены', () => {
+    expect(getSceneLengthPresentation(lengthSignals({ isPartialCount: true }))).toMatchObject({
+      metrics: ['Ходов: 2+', 'Слов: 7+'],
     });
   });
 

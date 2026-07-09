@@ -198,6 +198,18 @@
   animation: story-session-spin 900ms linear infinite;
 }
 
+/* Fix 4: индикатор догрузки более ранних ходов у верха транскрипта. */
+.loadingOlder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  align-self: center;
+  padding: 4px 10px;
+  color: var(--color-text-muted, rgb(238 243 248 / 55%));
+  font-size: 0.78rem;
+}
+
 .choicePanel {
   display: grid;
   gap: 8px;

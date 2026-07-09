@@ -195,6 +195,12 @@ export function StorySessionScreen({
     [storyEntitiesQuery.data],
   );
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
+  // Fix 4: догрузка более ранних страниц транскрипта (у верха скролла). fetchNextPage дедупится
+  // React Query, поэтому обёртка тривиальна — как в чате (ChatScreen.handleLoadOlder).
+  const { fetchNextPage } = messagesQuery;
+  const handleLoadOlder = useCallback((): void => {
+    void fetchNextPage();
+  }, [fetchNextPage]);
   const playerRole = useMemo(() => getScenePlayerRole(currentSession), [currentSession]);
   // Список НПС для настроек генерации = НПС-каст ТЕКУЩЕЙ сцены (актёры ai-personal из подготовки —
   // тот же источник, что и рантайм хода), а не весь ростер проекта. Хранятся настройки проектно
@@ -232,8 +238,11 @@ export function StorySessionScreen({
   }, [samplingNpcs, playerRole.playerRoleLabel, charactersQuery.data]);
   const sceneDirection = useMemo(() => getSceneDirection(currentSession), [currentSession]);
   const lengthSignals = useMemo(
-    () => getSceneLengthSignals(messages, currentSession),
-    [messages, currentSession],
+    () =>
+      getSceneLengthSignals(messages, currentSession, {
+        hasMoreOlder: messagesQuery.hasNextPage,
+      }),
+    [messages, currentSession, messagesQuery.hasNextPage],
   );
   const latestAssistantId =
     messages
@@ -1092,6 +1101,7 @@ export function StorySessionScreen({
         title: session.title,
       }}
       transcript={{
+        canLoadOlder: messagesQuery.hasNextPage,
         choicePendingForMessageId: choicesMutation.isPending
           ? (choicesMutation.variables?.id ?? null)
           : null,
@@ -1099,8 +1109,10 @@ export function StorySessionScreen({
           ? (editTurnMutation.variables?.message.id ?? null)
           : null,
         isLoading: messagesQuery.isPending,
+        isLoadingOlder: messagesQuery.isFetchingNextPage,
         isReadOnly,
         isTurnBusy,
+        onLoadOlder: handleLoadOlder,
         latestAssistantId,
         latestUserId,
         messages,

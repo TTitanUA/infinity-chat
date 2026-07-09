@@ -47,6 +47,10 @@ export type StorySubjectiveProposalsDebug = z.output<typeof storySubjectivePropo
 export type SceneLengthSignals = {
   readonly assistantCharCount: number;
   readonly assistantWordCount: number;
+  // Fix 3 (00plans/story-fixes-plan.md): счётчик считается по ЗАГРУЖЕННЫМ сообщениям. Если старые
+  // страницы транскрипта ещё не подтянуты (Fix 4), реальные числа больше — помечаем счётчик нижней
+  // границей («+»), чтобы он не врал недосчётом на длинных сценах.
+  readonly isPartialCount: boolean;
   readonly durationMinutes: number;
   readonly stateDeltaCount: number;
   readonly status: 'neutral' | 'watch' | 'wrap';
@@ -331,6 +335,7 @@ export function getStoryNarrativeQualitySummary(
 export function getSceneLengthSignals(
   messages: readonly StoryMessage[],
   session: StorySession,
+  options?: { readonly hasMoreOlder?: boolean },
 ): SceneLengthSignals {
   const state = getStorySessionState(session);
   const target = state.sceneSetup?.softLengthTarget;
@@ -349,6 +354,7 @@ export function getSceneLengthSignals(
     durationMinutes: calculateDurationMinutes(messages),
     stateDeltaCount: assistantMessages.filter((message) => getStoryMechanicsDebug(message)?.deltaId)
       .length,
+    isPartialCount: options?.hasMoreOlder ?? false,
     status: calculateLengthStatus({ currentValue, targetValue }),
     targetUnit,
     targetValue,

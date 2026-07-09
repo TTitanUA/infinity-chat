@@ -115,9 +115,15 @@ export function getSceneLengthPresentation(signals: SceneLengthSignals): SceneLe
     wrap: { label: 'Можно завершать', tone: 'warning' },
   };
 
+  // Fix 3: пока старые страницы не догружены, числа — нижняя граница (суффикс «+»), а не факт.
+  const partial = signals.isPartialCount ? '+' : '';
+
   return {
     ...statusPresentation[signals.status],
-    metrics: [`Ходов: ${signals.userTurnCount}`, `Слов: ${signals.assistantWordCount}`],
+    metrics: [
+      `Ходов: ${signals.userTurnCount}${partial}`,
+      `Слов: ${signals.assistantWordCount}${partial}`,
+    ],
   };
 }
 

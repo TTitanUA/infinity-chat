@@ -21,16 +21,22 @@ import {
 import styles from '../StorySessionScreen.module.css';
 
 const STORY_TRANSCRIPT_STICK_THRESHOLD_PX = 96;
+// Fix 4 (00plans/story-fixes-plan.md): подтягиваем старые страницы, когда пользователь доскроллил
+// почти до верха. Порог с запасом, чтобы догрузка начиналась ДО того, как упрёшься в самый верх.
+const STORY_TRANSCRIPT_LOAD_OLDER_THRESHOLD_PX = 240;
 
 type StorySessionTranscriptProps = {
+  readonly canLoadOlder?: boolean;
   readonly choicePendingForMessageId: string | null;
   readonly editPendingForMessageId?: string | null;
   readonly isLoading: boolean;
+  readonly isLoadingOlder?: boolean;
   readonly isReadOnly: boolean;
   readonly isTurnBusy?: boolean;
   readonly latestAssistantId: string | null;
   readonly latestUserId?: string | null;
   readonly messages: readonly ChatMessage[];
+  readonly onLoadOlder?: () => void;
   readonly onEditUserTurn?: (message: ChatMessage) => void;
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
@@ -43,14 +49,17 @@ type StorySessionTranscriptProps = {
 };
 
 export function StorySessionTranscript({
+  canLoadOlder = false,
   choicePendingForMessageId,
   editPendingForMessageId = null,
   isLoading,
+  isLoadingOlder = false,
   isReadOnly,
   isTurnBusy = false,
   latestAssistantId,
   latestUserId = null,
   messages,
+  onLoadOlder = () => undefined,
   onEditUserTurn = () => undefined,
   onGenerateChoices,
   onOpenDebug,
@@ -64,6 +73,9 @@ export function StorySessionTranscript({
   const emptyState = getStoryTranscriptEmptyState({ isLoading, isReadOnly });
   const scrollerRef = useRef<HTMLDivElement>(null);
   const shouldStickToBottomRef = useRef(true);
+  // Fix 4: якорь позиции при догрузке старых страниц. Список не виртуализирован, поэтому вставка
+  // сообщений СВЕРХУ сдвигает вьюпорт — запоминаем высоту/скролл до подгрузки и восстанавливаем после.
+  const olderLoadAnchorRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null);
   const lastMessage = messages.at(-1);
   const transcriptSignature =
     isLoading || lastMessage === undefined
@@ -79,7 +91,46 @@ export function StorySessionTranscript({
 
     const distanceToBottom = element.scrollHeight - element.clientHeight - element.scrollTop;
     shouldStickToBottomRef.current = distanceToBottom <= STORY_TRANSCRIPT_STICK_THRESHOLD_PX;
-  }, []);
+
+    // Fix 4: у верха — подтягиваем более раннюю страницу. Якорь ставим один раз до подгрузки;
+    // fetchNextPage в React Query дедупит параллельные вызовы, поэтому доп. защиты не нужно.
+    if (
+      canLoadOlder &&
+      !isLoadingOlder &&
+      olderLoadAnchorRef.current === null &&
+      element.scrollTop <= STORY_TRANSCRIPT_LOAD_OLDER_THRESHOLD_PX
+    ) {
+      olderLoadAnchorRef.current = {
+        scrollHeight: element.scrollHeight,
+        scrollTop: element.scrollTop,
+      };
+      onLoadOlder();
+    }
+  }, [canLoadOlder, isLoadingOlder, onLoadOlder]);
+
+  // Fix 4: после вставки старой страницы восстанавливаем визуальную позицию (scrollTop += прирост
+  // высоты сверху). Срабатывает только когда якорь выставлен догрузкой — обычный аппенд снизу его
+  // не трогает (там работает стик-к-низу ниже).
+  useLayoutEffect(() => {
+    const anchor = olderLoadAnchorRef.current;
+
+    if (anchor === null) {
+      return;
+    }
+
+    olderLoadAnchorRef.current = null;
+    const element = scrollerRef.current;
+
+    if (element === null) {
+      return;
+    }
+
+    const delta = element.scrollHeight - anchor.scrollHeight;
+
+    if (delta > 0) {
+      element.scrollTop = anchor.scrollTop + delta;
+    }
+  }, [messages.length]);
 
   useLayoutEffect(() => {
     if (transcriptSignature === '' || !shouldStickToBottomRef.current) {
@@ -116,7 +167,14 @@ export function StorySessionTranscript({
           title={emptyState.title}
         />
       ) : (
-        messages.map((message, index) =>
+        <>
+          {isLoadingOlder ? (
+            <div className={styles.loadingOlder} role="status">
+              <RefreshCw aria-hidden="true" className={styles.messageActionSpinner} size={14} />
+              Загружаю ранние ходы…
+            </div>
+          ) : null}
+          {messages.map((message, index) =>
           // B4/А1: ambient-ход — синтетическое user-сообщение с пустым вводом. Вместо пузыря «Ход
           // игрока» показываем тонкий разделитель «время идёт»; следующая за ним проза нарратора
           // (НПС двигают сцену сами) рендерится обычным ассистент-сообщением.
@@ -144,7 +202,8 @@ export function StorySessionTranscript({
               retryPendingForMessageId={retryPendingForMessageId}
             />
           ),
-        )
+          )}
+        </>
       )}
     </div>
   );

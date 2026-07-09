@@ -95,7 +95,13 @@
   счётчик ходов/слов в метаданных сессии. Не полагаться на `messages.filter` по client-странице.
 - **Файлы.** `packages/web/src/features/story/story-session-model.ts` (`getSceneLengthSignals`),
   `StorySessionScreen.tsx` (прокинуть полный счётчик/сессию), возможно серверный count.
-- **Статус.** TODO. Косметика/метрика — данные не теряются. Корень недосчёта — Fix 4.
+- **Статус.** ✅ СДЕЛАНО (честная нижняя граница). С Fix 4 счётчик догоняет реальность по мере
+  докрутки; чтобы не врал недосчётом на ещё-не-догруженных страницах, добавлен флаг
+  `SceneLengthSignals.isPartialCount` (= `messagesQuery.hasNextPage`) → презентация рисует суффикс
+  «+» («Ходов: 25+ / Слов: N+»), пока не всё загружено; при полной загрузке — точное число. Серверный
+  тотал сознательно НЕ добавлял (нет дешёвого count; после Fix 4+Fix 5 сцена ≤50 ходов точна сразу).
+  Файлы: `story-session-model.ts` (тип+флаг), `story-session-play-model.ts` («+»),
+  `StorySessionScreen.tsx` (`hasMoreOlder`). Тест на «+» добавлен; web tsc + app-тесты зелёные.
 
 ## Fix 4 — Story-транскрипт не догружает старые сообщения (начало длинной сцены недостижимо в UI)
 
@@ -120,7 +126,15 @@
 - **Файлы.** `packages/web/src/features/story/StorySessionScreen.tsx` (вызов `fetchNextPage` +
   прокидка флагов), `packages/web/src/features/story/session/StorySessionTranscript.tsx` (scroll-top
   триггер + сохранение позиции); возможно вынести общий с чатом хук.
-- **Статус.** TODO. Серьёзнее Fix 3 (начало сцены недоступно в UI), но данные не теряются.
+- **Статус.** ✅ СДЕЛАНО. `StorySessionScreen`: `handleLoadOlder = () => fetchNextPage()`, в транскрипт
+  прокинуты `canLoadOlder = hasNextPage` / `isLoadingOlder = isFetchingNextPage` / `onLoadOlder`.
+  `StorySessionTranscript.handleScroll`: у верха (`scrollTop ≤ 240px`) зовёт `onLoadOlder`; **якорение
+  позиции** — `olderLoadAnchorRef` запоминает `scrollHeight`/`scrollTop` до вставки, `useLayoutEffect`
+  по `messages.length` восстанавливает `scrollTop += прирост` (список не виртуализирован); индикатор
+  «Загружаю ранние ходы…» сверху. Паттерн зеркалит чат. web tsc + app-тесты зелёные. ⚠️ Живьём догрузку
+  2-й страницы НЕ прогнал (полигонная «Не сезон» = 60 сообщений < лимит 100 = одна страница); нужна
+  сцена >50 ходов для live-демо — no-regression в браузере подтверждён (30 ходов рендерятся, счётчик
+  «Ходов: 30» без «+», индикатора нет).
 
 ## Fix 5 — Поднять размер первой страницы транскрипта до 100 сообщений (стоп-гэп)
 
