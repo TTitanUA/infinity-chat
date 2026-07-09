@@ -164,7 +164,7 @@ describe('buildStoryDashboardCards', () => {
     );
   });
 
-  it('summarizes playing/completed scenes on the play card and drops the preparation card', () => {
+  it('summarizes scenes across all phases on the play card and drops the preparation card', () => {
     const cards = buildStoryDashboardCards({
       layerStats,
       sessions: [
@@ -180,7 +180,7 @@ describe('buildStoryDashboardCards', () => {
     expect(cards.some((card) => card.id === 'preparation')).toBe(false);
     expect(cards.map((card) => card.id)).toEqual(['concept', 'world', 'play']);
     expect(cards.find((card) => card.id === 'play')).toMatchObject({
-      meta: '1 идёт · 1 завершено.',
+      meta: '1 в черновике · 1 готово к игре · 1 идёт · 1 завершено.',
       badge: { label: 'ревью ждёт: 1', tone: 'warning' },
     });
   });

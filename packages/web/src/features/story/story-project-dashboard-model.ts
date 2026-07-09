@@ -159,7 +159,10 @@ export function buildStoryDashboardCards(input: {
     {
       id: 'play',
       title: 'Игра и последствия',
-      meta: `${scenesByPhase.playing.length} идёт · ${scenesByPhase.completed.length} завершено.`,
+      // Плитка «Подготовка» снесена — черновики и готовые к игре сцены считаем здесь же, чтобы они
+      // не терялись на пульте (в фазах idle играющих/завершённых их не видно). Порядок = жизненный
+      // цикл сцены: черновик → готова → идёт → завершена.
+      meta: `${scenesByPhase.draft.length} в черновике · ${scenesByPhase.ready.length} готово к игре · ${scenesByPhase.playing.length} идёт · ${scenesByPhase.completed.length} завершено.`,
       badge:
         pendingReviewCount > 0
           ? { label: `ревью ждёт: ${pendingReviewCount}`, tone: 'warning' }
