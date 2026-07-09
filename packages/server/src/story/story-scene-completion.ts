@@ -331,7 +331,7 @@ function candidateToPromotion(
   };
 }
 
-function inferStoryCompletionMemorySubject(
+export function inferStoryCompletionMemorySubject(
   content: string,
   metadata: unknown,
   characterEntities: readonly StoryEntityRow[],
@@ -421,8 +421,16 @@ function entitySubjectTerms(entity: StoryEntityRow): readonly string[] {
   const terms = [name, entity.label, entity.ref_slug]
     .filter((term): term is string => term !== undefined && term.trim().length > 1)
     .map((term) => term.trim());
+  // Fix 8 (00plans/story-fixes-plan.md): локальная модель пишет память ПЕРВЫМ именем («Лика убеждена…»),
+  // а name/label — полные («Лика Верес»); containsStandaloneTerm по полному имени с пробелом не даёт
+  // склонений и не матчит «Лику»/«Лике» → всё уходило в «мир». Добавляем ПЕРВЫЙ токен имени/label как
+  // отдельный терм: одно слово → entityTermForms порождает и падежи. refSlug (CH_*) не дробим.
+  const firstNameTerms = [name, entity.label]
+    .filter((term): term is string => term !== undefined)
+    .map((term) => term.trim().split(/\s+/u)[0] ?? '')
+    .filter((token) => token.length > 1);
 
-  return [...new Set(terms)];
+  return [...new Set([...terms, ...firstNameTerms])];
 }
 
 function containsStandaloneTerm(content: string, term: string): boolean {
