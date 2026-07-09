@@ -11,6 +11,7 @@ import {
   type CopilotDirectoryEntry,
   type CopilotSceneDirectoryEntry,
 } from '@main/story/copilot-project-snapshot';
+import { completionReviewPacket } from '../services/story-scenes-service-test-utils';
 
 function project(overrides: Partial<ProjectRow> = {}): ProjectRow {
   return {
@@ -313,6 +314,44 @@ describe('buildCopilotProjectSnapshot', () => {
       'scene-playing',
       'scene-completed',
     ]);
+  });
+
+  it('Fix 7: attaches the completion summary of a completed scene for copilot continuity', async () => {
+    const completed = sceneSession({
+      id: 'scene-completed',
+      title: 'Финал',
+      settings_json: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'completed',
+          preparationRequired: false,
+          completedAt: '2026-06-02T00:00:00.000Z',
+          // Полный валидный packet: строгая схема сцены иначе отбросит сессию (и она пропадёт из
+          // директории целиком). Итог переопределяем нужным текстом.
+          completionReview: completionReviewPacket({
+            sceneSummary: {
+              text: 'Лика ушла на маяк, Марта осталась в панике.',
+              decision: 'approved',
+            },
+          }),
+        },
+      },
+    });
+    const draft = sceneSession({ id: 'scene-draft', title: 'Черновик', phase: 'draft' });
+
+    const snapshot = await buildCopilotProjectSnapshot({
+      repositories: createRepositories({ sessions: [completed, draft] }),
+      project: project(),
+    });
+
+    expect(snapshot.sceneDirectory.find((entry) => entry.id === 'scene-completed')?.summary).toBe(
+      'Лика ушла на маяк, Марта осталась в панике.',
+    );
+    // У черновика итога нет — поле не выставляется.
+    expect(snapshot.sceneDirectory.find((entry) => entry.id === 'scene-draft')?.summary).toBeUndefined();
+    expect(formatCopilotProjectSnapshot(snapshot)).toContain(
+      'scene-completed | Финал | completed — итог: Лика ушла на маяк, Марта осталась в панике.',
+    );
   });
 
   it('caps the scene directory at 20 entries', async () => {

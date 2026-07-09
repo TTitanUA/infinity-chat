@@ -194,7 +194,13 @@
 - **Файлы.** `packages/server/src/story/copilot-project-snapshot.ts` (расширить
   `CopilotSceneDirectoryEntry` + `formatCopilotSceneDirectory`; возможно подмешать канон/storyline),
   строитель снимка в `copilot-service.ts`.
-- **Статус.** TODO. Связан с Fix 6.
+- **Статус.** ✅ СДЕЛАНО (v1 — итог завершённых сцен). `CopilotSceneDirectoryEntry.summary?` наполняется
+  из уже-провалидированного `session.story.completionReview.sceneSummary.text` (кап 240),
+  `formatCopilotSceneDirectory` дописывает `— итог: …` для завершённых → соавтор видит, чем кончились
+  прошлые сцены (континуити при `scene.propose`). draft/ready/playing — без итога. Богатый рекап
+  (канон-факты/storyline) сознательно НЕ добавлял (объём промпта локалки); качество итога вырастет с
+  Fix 6. Тест на итог завершённой сцены добавлен; server tsc + snapshot/scene-patch тесты зелёные (41).
+  ⚠️ Нужен ребилд dev-докера (серверная правка).
 
 ## Fix 8 — Вся память сцены сваливается в «мир» (matcher по ПОЛНОМУ имени vs память на ПЕРВОМ)
 

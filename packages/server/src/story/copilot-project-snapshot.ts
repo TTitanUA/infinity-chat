@@ -33,6 +33,9 @@ const COPILOT_DRAFT_EXCERPT_MAX = 280;
 // раздуваться на проекте с десятками сцен). 20 достаточно даже для активно играемого проекта: черновики
 // (обычно то, что автор просит доработать через scene.patch) сортируются первыми внутри капа.
 const COPILOT_SCENE_DIRECTORY_LIMIT = 20;
+// Fix 7 (00plans/story-fixes-plan.md): краткий итог ЗАВЕРШЁННОЙ сцены в директории сцен, чтобы
+// соавтор при предложении НОВОЙ сцены видел, что уже произошло (континуити), а не только id|title|phase.
+const COPILOT_SCENE_SUMMARY_MAX = 240;
 
 export type CopilotDirectoryEntry = {
   readonly id: string;
@@ -84,6 +87,9 @@ export type CopilotSceneDirectoryEntry = {
   readonly id: string;
   readonly title: string;
   readonly phase: StorySceneSessionSettings['phase'];
+  // Fix 7: краткий итог сцены (для завершённых) — из completionReview.sceneSummary.text. Пусто/undefined
+  // для draft/ready/playing (итога ещё нет). Даёт соавтору континуити при предложении новой сцены.
+  readonly summary?: string;
 };
 
 export async function buildCopilotProjectSnapshot(input: {
@@ -131,7 +137,20 @@ function buildCopilotSceneDirectory(
   sceneSessions: readonly StoryReadinessSceneSession[],
 ): readonly CopilotSceneDirectoryEntry[] {
   const entries = sceneSessions
-    .map((session) => ({ id: session.id, title: session.title, phase: session.story.phase }))
+    .map((session) => {
+      // Fix 7: итог завершённой сцены берём из уже провалидированного story.completionReview (та же
+      // распарсенная схема сцены, что и для чек-листа) — типизировано, без повторного raw-чтения.
+      const summary = session.story.completionReview?.sceneSummary.text.trim() ?? '';
+
+      return {
+        id: session.id,
+        title: session.title,
+        phase: session.story.phase,
+        ...(summary.length > 0
+          ? { summary: truncateText(summary, COPILOT_SCENE_SUMMARY_MAX) }
+          : {}),
+      };
+    })
     .sort((left, right) => COPILOT_SCENE_PHASE_ORDER[left.phase] - COPILOT_SCENE_PHASE_ORDER[right.phase]);
 
   return entries.slice(0, COPILOT_SCENE_DIRECTORY_LIMIT);
@@ -382,7 +401,14 @@ function formatCopilotSceneDirectory(sceneDirectory: readonly CopilotSceneDirect
     return ['Сцен пока нет.'];
   }
 
-  return sceneDirectory.map((entry) => `${entry.id} | ${entry.title} | ${entry.phase}`);
+  // Fix 7: для завершённой сцены дописываем её итог — соавтор видит, что произошло, и может
+  // предложить продолжение с континуити (а не в вакууме). Для draft/ready/playing итога нет.
+  return sceneDirectory.map((entry) => {
+    const base = `${entry.id} | ${entry.title} | ${entry.phase}`;
+    const summary = entry.summary?.trim() ?? '';
+
+    return summary.length > 0 ? `${base} — итог: ${summary}` : base;
+  });
 }
 
 // Резолв ссылки локальной модели на сцену директории (Ф7c): тот же дух, что resolveCopilotEntityRef
