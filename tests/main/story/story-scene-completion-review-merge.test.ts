@@ -58,13 +58,6 @@ function reviewPacket(
         decision: 'approved',
       },
     ],
-    patchNotes: [
-      {
-        id: 'patch-1',
-        summary: 'Лор: записка была написана заранее.',
-        decision: 'rejected',
-      },
-    ],
     applied: {
       memoryItemIds: [],
       storyEventIds: [],
@@ -104,7 +97,6 @@ function applyInput(
     reviewId: 'review-1',
     memoryPromotions: [],
     canonEvents: [],
-    patchNotes: [],
     ...overrides,
   };
 }
@@ -138,13 +130,6 @@ describe('story scene completion review merge', () => {
             entityLinks: [],
           },
         ],
-        patchNotes: [
-          {
-            id: 'patch-1',
-            decision: 'approved',
-            summary: 'Лор: записка была написана до рассвета.',
-          },
-        ],
       }),
     );
 
@@ -170,11 +155,6 @@ describe('story scene completion review merge', () => {
       storyTime: null,
       sceneKey: null,
       entityLinks: [],
-    });
-    expect(merged.patchNotes[0]).toMatchObject({
-      id: 'patch-1',
-      decision: 'approved',
-      summary: 'Лор: записка была написана до рассвета.',
     });
   });
 

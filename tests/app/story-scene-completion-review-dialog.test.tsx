@@ -25,13 +25,9 @@ describe('StorySceneCompletionReviewDialog', () => {
     expect(within(dialog).getByText('Итог сцены: 1/1 выбрано')).toBeInTheDocument();
     expect(within(dialog).getByText('Память: 1/2 выбрано')).toBeInTheDocument();
     expect(within(dialog).getByText('Канон: 1/1 выбрано')).toBeInTheDocument();
-    expect(within(dialog).getByText('Patch notes: 0/1 выбрано')).toBeInTheDocument();
 
     expect(
       within(dialog).getByDisplayValue('Анна не готова доверить вторую записку.'),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByDisplayValue('Оставить спорный слух в черновиках.'),
     ).toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByLabelText('Итог сцены'), {
@@ -66,13 +62,6 @@ describe('StorySceneCompletionReviewDialog', () => {
           id: 'canon-approved',
           summary: 'Анна оставила герою записку.',
           decision: 'approved',
-        }),
-      ],
-      patchNotes: [
-        expect.objectContaining({
-          id: 'patch-rejected',
-          summary: 'Оставить спорный слух в черновиках.',
-          decision: 'rejected',
         }),
       ],
     });
@@ -168,13 +157,6 @@ function completionReview(): StoryCompletionReviewPacket {
         sceneKey: 'Утро на кухне',
         entityLinks: [],
         decision: 'approved',
-      },
-    ],
-    patchNotes: [
-      {
-        id: 'patch-rejected',
-        summary: 'Оставить спорный слух в черновиках.',
-        decision: 'rejected',
       },
     ],
     applied: {

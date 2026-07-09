@@ -1946,17 +1946,6 @@ function createCompletionReviewStepPlan(input: {
           )
         : item,
     ),
-    patchNotes: input.review.patchNotes.map((item) =>
-      shouldApplyCompletionReviewStep(input.step, 'patch-notes')
-        ? applyPatchNoteStep(
-            input.review,
-            input.review.sessionId,
-            input.sessionTitle,
-            item,
-            storyEvents,
-          )
-        : item,
-    ),
   });
 
   return {
@@ -2125,36 +2114,6 @@ function applyCanonEventStep(
   };
 }
 
-function applyPatchNoteStep(
-  review: StoryCompletionReviewPacket,
-  sessionId: string,
-  sessionTitle: string,
-  item: StoryCompletionReviewPacket['patchNotes'][number],
-  storyEvents: StoryCompletionEventInput[],
-): StoryCompletionReviewPacket['patchNotes'][number] {
-  if (item.decision !== 'approved' || item.appliedStoryEventId !== undefined) {
-    return item;
-  }
-
-  const storyEventId = createId();
-
-  storyEvents.push({
-    id: storyEventId,
-    summary: item.summary,
-    sceneKey: sessionTitle,
-    attributes: {
-      kind: 'canon-patch-note',
-      sourceReviewId: review.id,
-      sourceSessionId: sessionId,
-    },
-  });
-
-  return {
-    ...item,
-    appliedStoryEventId: storyEventId,
-  };
-}
-
 function collectCompletionReviewAppliedIds(
   review: StoryCompletionReviewPacket,
 ): StoryCompletionReviewPacket['applied'] {
@@ -2168,7 +2127,6 @@ function collectCompletionReviewAppliedIds(
       ...review.applied.storyEventIds,
       review.sceneSummary.appliedStoryEventId,
       ...review.canonEvents.map((item) => item.appliedStoryEventId),
-      ...review.patchNotes.map((item) => item.appliedStoryEventId),
     ]),
     storyEntityIds: uniqueIds([
       ...review.applied.storyEntityIds,
@@ -2205,9 +2163,6 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
     ...listIncompleteCompletionAttributeItems(review),
     ...listIncompleteCompletionBeliefItems(review),
     ...listIncompleteCompletionPhantomItems(review),
-    ...review.patchNotes
-      .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
-      .map((item) => `patch:${item.id}`),
   ];
 }
 
@@ -2300,19 +2255,6 @@ function assertNoAppliedCompletionReviewEdits(
         isChangedJson(update.entityLinks, item.entityLinks))
     ) {
       throw new RangeError('Applied completion canon event cannot be edited.');
-    }
-  }
-
-  const patchNotesById = new Map(review.patchNotes.map((item) => [item.id, item]));
-
-  for (const update of input.patchNotes) {
-    const item = patchNotesById.get(update.id);
-
-    if (
-      item?.appliedStoryEventId !== undefined &&
-      (update.decision !== item.decision || isChanged(update.summary, item.summary))
-    ) {
-      throw new RangeError('Applied completion patch note cannot be edited.');
     }
   }
 }

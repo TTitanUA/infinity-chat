@@ -56,7 +56,6 @@ type StorySceneCompletionReviewApplyPayload = Pick<
   | 'canonFacts'
   | 'memoryPromotions'
   | 'memoryReflections'
-  | 'patchNotes'
   | 'relationChanges'
   | 'sceneSummary'
   | 'storylineUpdates'
@@ -77,9 +76,6 @@ type CompletionReviewDraftMemoryReflectionResult = NonNullable<
 type CompletionReviewDraftCanonEvents = NonNullable<
   StorySceneCompletionReviewApplyPayload['canonEvents']
 >;
-type CompletionReviewDraftPatchNotes = NonNullable<
-  StorySceneCompletionReviewApplyPayload['patchNotes']
->;
 
 type CompletionReviewDurableDecision = {
   readonly id: string;
@@ -97,7 +93,6 @@ type CompletionReviewDraft = {
   readonly attributeChanges: CompletionReviewDurableDecision[];
   readonly beliefChanges: CompletionReviewDurableDecision[];
   readonly phantomChanges: CompletionReviewDurableDecision[];
-  readonly patchNotes: CompletionReviewDraftPatchNotes;
 };
 
 type CompletionReviewDurableChannel =
@@ -812,16 +807,6 @@ function StorySceneCompletionReviewStepEditor({
     setStorylineInstructions({ ...storylineInstructions, [id]: instructions });
   }
 
-  function updatePatchNote(
-    id: string,
-    update: Partial<CompletionReviewDraft['patchNotes'][number]>,
-  ) {
-    setDraft({
-      ...draft,
-      patchNotes: draft.patchNotes.map((item) => (item.id === id ? { ...item, ...update } : item)),
-    });
-  }
-
   function updateDurableDecision(
     channel: CompletionReviewDurableChannel,
     id: string,
@@ -1203,40 +1188,6 @@ function StorySceneCompletionReviewStepEditor({
               })}
             </div>
           </StepSection>
-        ) : null}
-
-        {activeSection === 'patch-notes' ? (
-        <StepSection
-          actionLabel="Сохранить правки"
-          disabled={isApplying || draft.patchNotes.length === 0}
-          isComplete={isPatchNotesComplete(review, draft)}
-          onApply={() => onApplyStep('patch-notes', { patchNotes: draft.patchNotes })}
-          statusLabel={getPatchNotesStatus(review, draft)}
-          title="Заметки правок"
-        >
-          {draft.patchNotes.length === 0 ? (
-            <p className={styles.quiet}>Нет заметок правок.</p>
-          ) : (
-            draft.patchNotes.map((item) => {
-              const source = review.patchNotes.find((entry) => entry.id === item.id);
-              const applied = source?.appliedStoryEventId !== undefined;
-
-              return (
-                <ReviewItem
-                  checked={item.decision === 'approved'}
-                  disabled={isApplying || applied}
-                  key={item.id}
-                  label="Заметка правки"
-                  meta={['Владелец: история', 'Тип: служебная заметка']}
-                  onCheckedChange={(decision) => updatePatchNote(item.id, { decision })}
-                  onTextChange={(summary) => updatePatchNote(item.id, { summary })}
-                  textAreaLabel={`Заметка правки: ${item.summary}`}
-                  value={item.summary ?? ''}
-                />
-              );
-            })
-          )}
-        </StepSection>
         ) : null}
       </div>
       <div className={styles.footer}>
@@ -2081,11 +2032,6 @@ function createCompletionReviewDraft(review: CompletionReview): CompletionReview
       id: item.id,
       decision: item.decision,
     })),
-    patchNotes: review.patchNotes.map((item) => ({
-      id: item.id,
-      decision: item.decision,
-      summary: item.summary,
-    })),
   };
 }
 
@@ -2146,7 +2092,6 @@ function getCompletionReviewDraftKey(review: CompletionReview): string {
       item.appliedStateId ?? null,
       item.decision,
     ]),
-    patchNotes: review.patchNotes.map((item) => [item.id, item.appliedStoryEventId ?? null]),
     applied: review.applied,
   });
 }
@@ -2308,9 +2253,6 @@ function hasIncompleteApprovedItems(review: CompletionReview): boolean {
     (review.phantomChanges ?? []).some(
       (item) =>
         item.decision === 'approved' && item.action !== 'skip' && item.appliedStateId === undefined,
-    ) ||
-    review.patchNotes.some(
-      (item) => item.decision === 'approved' && item.appliedStoryEventId === undefined,
     )
   );
 }
@@ -2347,15 +2289,6 @@ function isCanonComplete(review: CompletionReview, draft: CompletionReviewDraft)
   return (
     !hasCanonDraftChanges(review, draft) &&
     review.canonEvents.every(
-      (item) => item.decision === 'rejected' || item.appliedStoryEventId !== undefined,
-    )
-  );
-}
-
-function isPatchNotesComplete(review: CompletionReview, draft: CompletionReviewDraft): boolean {
-  return (
-    !hasPatchNotesDraftChanges(review, draft) &&
-    review.patchNotes.every(
       (item) => item.decision === 'rejected' || item.appliedStoryEventId !== undefined,
     )
   );
@@ -2401,18 +2334,6 @@ function getCanonStatus(review: CompletionReview, draft: CompletionReviewDraft):
   }
 
   return isCanonComplete(review, draft) ? 'Канон применён' : 'Ожидает применения';
-}
-
-function getPatchNotesStatus(review: CompletionReview, draft: CompletionReviewDraft): string {
-  if (hasPatchNotesDraftChanges(review, draft)) {
-    return 'Есть несохранённые правки';
-  }
-
-  if (review.patchNotes.length === 0) {
-    return 'Нет предложений';
-  }
-
-  return isPatchNotesComplete(review, draft) ? 'Правки сохранены' : 'Ожидает применения';
 }
 
 function getFinalizeStatus(review: CompletionReview, draft: CompletionReviewDraft): string {
@@ -2496,15 +2417,5 @@ function hasStorylinesDraftChanges(
   return (
     JSON.stringify(createStorylineDrafts(review.storylineUpdates)) !==
     JSON.stringify(draft.storylineUpdates)
-  );
-}
-
-function hasPatchNotesDraftChanges(
-  review: CompletionReview,
-  draft: CompletionReviewDraft,
-): boolean {
-  return (
-    JSON.stringify(createCompletionReviewDraft(review).patchNotes) !==
-    JSON.stringify(draft.patchNotes)
   );
 }

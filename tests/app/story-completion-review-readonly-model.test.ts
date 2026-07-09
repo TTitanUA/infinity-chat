@@ -19,7 +19,6 @@ describe('buildCompletionReviewReadOnlyView', () => {
       'canon-events',
       'canon-facts',
       'storylines',
-      'patch-notes',
     ]);
 
     const memory = view.sections.find((section) => section.id === 'memory');
@@ -42,13 +41,6 @@ describe('buildCompletionReviewReadOnlyView', () => {
         memoryPromotions: [],
         canonFacts: [],
         storylineUpdates: [],
-        patchNotes: [
-          {
-            id: 'patch-1',
-            summary: 'Отклонённый patch note.',
-            decision: 'rejected',
-          },
-        ],
       }),
     );
 
@@ -190,13 +182,6 @@ function appliedReview(
         },
         decision: 'approved',
         appliedEntityId: 'entity-storyline-1',
-      },
-    ],
-    patchNotes: [
-      {
-        id: 'patch-1',
-        summary: 'Лор: записка была написана заранее.',
-        decision: 'approved',
       },
     ],
     applied: {

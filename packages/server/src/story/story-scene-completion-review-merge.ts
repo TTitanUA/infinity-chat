@@ -11,7 +11,6 @@ export function mergeStoryCompletionReview(
 ): StoryCompletionReviewPacket {
   const memoryUpdates = new Map(input.memoryPromotions.map((item) => [item.id, item]));
   const canonUpdates = new Map(input.canonEvents.map((item) => [item.id, item]));
-  const patchUpdates = new Map(input.patchNotes.map((item) => [item.id, item]));
   assertKnownIds(
     [...memoryUpdates.keys()],
     new Set(review.memoryPromotions.map((item) => item.id)),
@@ -21,11 +20,6 @@ export function mergeStoryCompletionReview(
     [...canonUpdates.keys()],
     new Set(review.canonEvents.map((item) => item.id)),
     'canon event',
-  );
-  assertKnownIds(
-    [...patchUpdates.keys()],
-    new Set(review.patchNotes.map((item) => item.id)),
-    'patch note',
   );
 
   return storyCompletionReviewPacketSchema.parse({
@@ -67,19 +61,6 @@ export function mergeStoryCompletionReview(
         ...(update.storyTime === undefined ? {} : { storyTime: update.storyTime }),
         ...(update.sceneKey === undefined ? {} : { sceneKey: update.sceneKey }),
         ...(update.entityLinks === undefined ? {} : { entityLinks: update.entityLinks }),
-      };
-    }),
-    patchNotes: review.patchNotes.map((item) => {
-      const update = patchUpdates.get(item.id);
-
-      if (update === undefined) {
-        return item;
-      }
-
-      return {
-        ...item,
-        decision: update.decision,
-        ...(update.summary === undefined ? {} : { summary: update.summary }),
       };
     }),
   });

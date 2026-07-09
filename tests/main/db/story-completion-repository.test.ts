@@ -815,7 +815,6 @@ function completionReviewPacket(
     memoryPromotions: [],
     memoryReflections: [],
     canonEvents: [],
-    patchNotes: [],
     applied: {
       memoryItemIds: [],
       storyEventIds: [],

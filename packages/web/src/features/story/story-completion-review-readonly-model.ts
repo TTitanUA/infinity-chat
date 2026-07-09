@@ -8,7 +8,7 @@ export type CompletionReviewReadOnlyEntry = {
 };
 
 export type CompletionReviewReadOnlySection = {
-  readonly id: 'memory' | 'canon-events' | 'canon-facts' | 'storylines' | 'patch-notes';
+  readonly id: 'memory' | 'canon-events' | 'canon-facts' | 'storylines';
   readonly title: string;
   readonly entries: readonly CompletionReviewReadOnlyEntry[];
 };
@@ -91,19 +91,6 @@ export function buildCompletionReviewReadOnlyView(
 
   if (storylineEntries.length > 0) {
     sections.push({ id: 'storylines', title: 'Сюжетные линии', entries: storylineEntries });
-  }
-
-  const patchNoteEntries: CompletionReviewReadOnlyEntry[] = review.patchNotes
-    .filter((item) => item.decision === 'approved')
-    .map((item) => ({
-      id: item.id,
-      primary: item.summary,
-      secondary: null,
-      meta: [] as readonly string[],
-    }));
-
-  if (patchNoteEntries.length > 0) {
-    sections.push({ id: 'patch-notes', title: 'Patch notes', entries: patchNoteEntries });
   }
 
   return {

@@ -232,7 +232,6 @@ export function completionReview(overrides: Partial<CompletionReview> = {}): Com
     ],
     canonFacts: [],
     storylineUpdates: [],
-    patchNotes: [],
     codexExtractionIssues: [],
     applied: {
       memoryItemIds: [],

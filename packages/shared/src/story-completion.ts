@@ -168,15 +168,6 @@ export const storyCompletionCanonEventSchema = z
   })
   .strict();
 
-export const storyCompletionPatchNoteSchema = z
-  .object({
-    id: storyIdSchema,
-    summary: nonEmptyTextSchema,
-    decision: storyCompletionDecisionSchema.default('approved'),
-    appliedStoryEventId: storyIdSchema.optional(),
-  })
-  .strict();
-
 const canonFactTextSchema = trimmedStringSchema.max(storyCompletionTextMaxLength);
 const codexFieldTextSchema = trimmedStringSchema.max(2000);
 
@@ -441,7 +432,7 @@ export const storyCompletionAppliedSchema = z
     storyRelationIds: [],
   });
 
-export const storyCompletionReviewPacketSchema = z
+const storyCompletionReviewPacketObjectSchema = z
   .object({
     version: z.literal(1),
     id: storyIdSchema,
@@ -490,10 +481,6 @@ export const storyCompletionReviewPacketSchema = z
       .array(storyCompletionPhantomChangeSchema)
       .max(storyCompletionCollectionMaxItems)
       .default([]),
-    patchNotes: z
-      .array(storyCompletionPatchNoteSchema)
-      .max(storyCompletionCollectionMaxItems)
-      .default([]),
     codexExtractionIssues: z
       .array(storyCompletionCodexExtractionIssueSchema)
       .max(storyCompletionCollectionMaxItems)
@@ -510,6 +497,19 @@ export const storyCompletionReviewPacketSchema = z
       });
     }
   });
+
+// Data-safe (Fix 12): старые завершённые сцены хранят completionReview.patchNotes:[] в settings
+// (мёртвая фича «Заметки правок» — без единого производителя, всегда 0/0 — снесена целиком). Снимаем
+// легаси-ключ ПЕРЕД strict-парсом, чтобы не уронить загрузку старых сцен ZodError'ом
+// «Unrecognized key patchNotes». Поле снесено из типа — preprocess только защищает старые данные.
+export const storyCompletionReviewPacketSchema = z.preprocess((value) => {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value) && 'patchNotes' in value) {
+    const { patchNotes: _legacyPatchNotes, ...rest } = value as Record<string, unknown>;
+    return rest;
+  }
+
+  return value;
+}, storyCompletionReviewPacketObjectSchema);
 
 export const storyCompletionReviewApplySceneSummarySchema = z
   .object({
@@ -547,14 +547,6 @@ export const storyCompletionReviewApplyCanonEventSchema = z
     storyTime: trimmedStringSchema.max(500).nullable().optional(),
     sceneKey: trimmedStringSchema.max(500).nullable().optional(),
     entityLinks: z.array(storyCompletionEventLinkSchema).max(200).optional(),
-  })
-  .strict();
-
-export const storyCompletionReviewApplyPatchNoteSchema = z
-  .object({
-    id: storyIdSchema,
-    decision: storyCompletionDecisionSchema,
-    summary: nonEmptyTextSchema.optional(),
   })
   .strict();
 
@@ -654,10 +646,6 @@ export const storyCompletionReviewApplyInputSchema = z
       .array(storyCompletionReviewApplyPhantomChangeSchema)
       .max(storyCompletionCollectionMaxItems)
       .default([]),
-    patchNotes: z
-      .array(storyCompletionReviewApplyPatchNoteSchema)
-      .max(storyCompletionCollectionMaxItems)
-      .default([]),
   })
   .strict()
   .superRefine((input, ctx) => {
@@ -706,11 +694,6 @@ export const storyCompletionReviewApplyInputSchema = z
       ctx,
       ['phantomChanges'],
     );
-    addDuplicateIdIssues(
-      input.patchNotes.map((item) => item.id),
-      ctx,
-      ['patchNotes'],
-    );
   });
 
 export const storyCompletionReviewStepSchema = z.enum([
@@ -724,7 +707,6 @@ export const storyCompletionReviewStepSchema = z.enum([
   'attributes',
   'beliefs',
   'durable',
-  'patch-notes',
 ]);
 
 export const storyCompletionReviewApplyStepInputSchema =
@@ -906,7 +888,6 @@ export type StoryCompletionPhantomChangeResult = z.output<
 export type StoryCompletionPhantomSubjectKind = z.output<
   typeof storyCompletionPhantomSubjectKindSchema
 >;
-export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;
 export type StoryCompletionCodexExtractionIssue = z.output<
   typeof storyCompletionCodexExtractionIssueSchema
 >;

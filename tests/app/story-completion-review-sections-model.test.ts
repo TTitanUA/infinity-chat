@@ -28,7 +28,6 @@ describe('story completion review sections model', () => {
       'memory-promotions',
       'canon',
       'storylines',
-      'patch-notes',
     ] satisfies readonly CompletionReviewSectionId[];
 
     const sections = buildCompletionReviewSections(review);
@@ -69,14 +68,6 @@ describe('story completion review sections model', () => {
           'Одобренные линии создадут или обновят записи сюжетных линий в кодексе истории.',
         counterLabel: 'Сюжетные линии: 0/0 выбрано',
       },
-      {
-        id: 'patch-notes',
-        title: 'Patch notes',
-        approvedCount: 0,
-        totalCount: 1,
-        description: 'Patch notes не становятся каноном, но сохраняют объяснение правок.',
-        counterLabel: 'Patch notes: 0/1 выбрано',
-      },
     ] satisfies readonly CompletionReviewSectionSummary[]);
     expect(countApprovedCompletionReviewItems(review)).toBe(3);
     expect(JSON.stringify(review)).toBe(before);
@@ -116,14 +107,12 @@ describe('story completion review sections model', () => {
       sceneSummary: { decision: 'approved' },
       memoryPromotions: [],
       canonEvents: [],
-      patchNotes: [],
     });
 
     expect(sections.map((section) => section.id)).toEqual([
       'scene-summary',
       'memory-promotions',
       'canon',
-      'patch-notes',
     ]);
     expect(sections.find((section) => section.id === 'canon')).toMatchObject({
       approvedCount: 0,
@@ -255,13 +244,6 @@ function reviewPacket(
         sceneKey: 'Кухня',
         entityLinks: [{ entityId: 'character-anna', role: 'actor' }],
         decision: 'approved',
-      },
-    ],
-    patchNotes: [
-      {
-        id: 'patch-1',
-        summary: 'Лор: записка была написана заранее.',
-        decision: 'rejected',
       },
     ],
     applied: {

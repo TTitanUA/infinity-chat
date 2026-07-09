@@ -842,7 +842,6 @@ describe('story scenes service completion', () => {
       ],
       memoryReflections: [reflectionOne, reflectionTwo],
       canonEvents: [],
-      patchNotes: [],
     });
     const { repositories, sessions, storyCompletion } = createRepositoriesMock({
       session: readySceneSessionRow({
@@ -1644,13 +1643,6 @@ describe('story scenes service completion', () => {
         },
       ],
       canonEvents: [{ id: 'canon-proposal-1', decision: 'rejected' }],
-      patchNotes: [
-        {
-          id: 'patch-note-1',
-          decision: 'approved',
-          summary: 'Лор: записка была написана заранее.',
-        },
-      ],
     });
 
     expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
@@ -1680,9 +1672,6 @@ describe('story scenes service completion', () => {
           expect.objectContaining({
             attributes: expect.objectContaining({ kind: 'scene-summary' }),
           }),
-          expect.objectContaining({
-            attributes: expect.objectContaining({ kind: 'canon-patch-note' }),
-          }),
         ],
       }),
     );
@@ -1690,7 +1679,7 @@ describe('story scenes service completion', () => {
       status: 'applied',
       applied: {
         memoryItemIds: [expect.any(String)],
-        storyEventIds: [expect.any(String), expect.any(String)],
+        storyEventIds: [expect.any(String)],
       },
     });
     expect(result.promotedMemory).toEqual([
@@ -1700,8 +1689,8 @@ describe('story scenes service completion', () => {
         sessionId: null,
       }),
     ]);
-    expect(result.approvedCanonEvents).toHaveLength(2);
-    expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledTimes(2);
+    expect(result.approvedCanonEvents).toHaveLength(1);
+    expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledTimes(1);
     expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'canon',
@@ -1756,7 +1745,6 @@ describe('story scenes service completion', () => {
         },
       ],
       canonEvents: [],
-      patchNotes: [],
     });
     const { repositories, storyCompletion } = createRepositoriesMock({
       session: readySceneSessionRow({
@@ -2397,7 +2385,6 @@ describe('story scenes service completion', () => {
         },
       ],
       canonEvents: [],
-      patchNotes: [],
     });
     const { repositories, sessions, storyCompletion } = createRepositoriesMock({
       session: readySceneSessionRow({
@@ -2494,7 +2481,6 @@ describe('story scenes service completion', () => {
         },
       ],
       canonEvents: [],
-      patchNotes: [],
     });
     const { repositories, sessions } = createRepositoriesMock({
       session: readySceneSessionRow({
@@ -2564,7 +2550,6 @@ describe('story scenes service completion', () => {
         },
       ],
       canonEvents: [],
-      patchNotes: [],
     });
     const { repositories, sessions, storyCompletion } = createRepositoriesMock({
       session: readySceneSessionRow({

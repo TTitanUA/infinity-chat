@@ -514,13 +514,6 @@ export function completionReviewPacket(
         decision: 'approved',
       },
     ],
-    patchNotes: [
-      {
-        id: 'patch-note-1',
-        summary: 'Лор: записка была написана заранее.',
-        decision: 'rejected',
-      },
-    ],
     applied: {
       memoryItemIds: [],
       storyEventIds: [],

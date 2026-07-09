@@ -15,7 +15,7 @@ export type StorySceneCompletionReview = NonNullable<
 >;
 export type StorySceneCompletionReviewApplyPayload = Pick<
   IpcRequest<'storyScenes:applyCompletionReview'>,
-  'canonEvents' | 'memoryPromotions' | 'patchNotes' | 'sceneSummary'
+  'canonEvents' | 'memoryPromotions' | 'sceneSummary'
 >;
 type Decision = 'approved' | 'rejected';
 
@@ -100,21 +100,13 @@ export function StorySceneCompletionReviewEditor({
       summary: item.summary,
     })),
   );
-  const [patchNotes, setPatchNotes] = useState(() =>
-    review.patchNotes.map((item) => ({
-      id: item.id,
-      decision: item.decision,
-      summary: item.summary,
-    })),
-  );
   const reviewDraft = useMemo(
     () => ({
       sceneSummary,
       memoryPromotions,
       canonEvents,
-      patchNotes,
     }),
-    [canonEvents, memoryPromotions, patchNotes, sceneSummary],
+    [canonEvents, memoryPromotions, sceneSummary],
   );
   const sections = useMemo(
     () =>
@@ -133,7 +125,6 @@ export function StorySceneCompletionReviewEditor({
       sceneSummary,
       memoryPromotions,
       canonEvents,
-      patchNotes,
     });
   }
 
@@ -213,36 +204,6 @@ export function StorySceneCompletionReviewEditor({
                 textAreaLabel={`Текст канона: ${item.summary}`}
                 onTextChange={(summary) =>
                   setCanonEvents((current) =>
-                    current.map((entry) =>
-                      entry.id === item.id ? { ...entry, summary } : entry,
-                    ),
-                  )
-                }
-                value={item.summary}
-              />
-            ))
-          )}
-        </CompletionSection>
-        <CompletionSection section={sections.get('patch-notes')}>
-          {patchNotes.length === 0 ? (
-            <p className={styles.quiet}>Нет patch notes.</p>
-          ) : (
-            patchNotes.map((item) => (
-              <ReviewItem
-                checked={item.decision === 'approved'}
-                disabled={isApplying}
-                key={item.id}
-                label={`Patch note: ${item.summary}`}
-                onCheckedChange={(decision) =>
-                  setPatchNotes((current) =>
-                    current.map((entry) =>
-                      entry.id === item.id ? { ...entry, decision } : entry,
-                    ),
-                  )
-                }
-                textAreaLabel={`Patch note: ${item.summary}`}
-                onTextChange={(summary) =>
-                  setPatchNotes((current) =>
                     current.map((entry) =>
                       entry.id === item.id ? { ...entry, summary } : entry,
                     ),

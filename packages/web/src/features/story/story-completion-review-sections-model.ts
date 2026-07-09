@@ -43,8 +43,7 @@ export type CompletionReviewSectionId =
   | 'memory-promotions'
   | 'canon'
   | 'storylines'
-  | 'durable'
-  | 'patch-notes';
+  | 'durable';
 
 export type CompletionReviewSectionSummary = {
   readonly id: CompletionReviewSectionId;
@@ -69,7 +68,6 @@ export type CompletionReviewSectionInput = {
   readonly attributeChanges?: readonly CompletionReviewDecisionItem[];
   readonly beliefChanges?: readonly CompletionReviewDecisionItem[];
   readonly phantomChanges?: readonly CompletionReviewDecisionItem[];
-  readonly patchNotes: readonly CompletionReviewDecisionItem[];
 };
 
 type SectionDefinition = {
@@ -103,10 +101,6 @@ const sectionDefinitions = {
     title: 'Живой мир',
     description:
       'Одобренные изменения атрибутов, связей и мнений персонажей запишутся в durable-данные мира.',
-  },
-  'patch-notes': {
-    title: 'Patch notes',
-    description: 'Patch notes не становятся каноном, но сохраняют объяснение правок.',
   },
 } satisfies Record<CompletionReviewSectionId, SectionDefinition>;
 
@@ -146,10 +140,6 @@ export function buildCompletionReviewSections(
     sections.push(createSection('durable', countApprovedItems(durableItems), durableItems.length));
   }
 
-  sections.push(
-    createSection('patch-notes', countApprovedItems(review.patchNotes), review.patchNotes.length),
-  );
-
   return sections;
 }
 
@@ -160,8 +150,7 @@ export function countApprovedCompletionReviewItems(review: CompletionReviewSecti
     countApprovedItems(review.canonEvents) +
     countApprovedItems(review.canonFacts ?? []) +
     countApprovedItems(review.storylineUpdates ?? []) +
-    countApprovedItems(collectDurableItems(review)) +
-    countApprovedItems(review.patchNotes)
+    countApprovedItems(collectDurableItems(review))
   );
 }
 

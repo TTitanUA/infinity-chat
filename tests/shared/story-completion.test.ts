@@ -70,6 +70,23 @@ describe('story completion review codex extraction issues', () => {
   });
 });
 
+describe('story completion review — снос patch notes (Fix 12, data-safety)', () => {
+  it('снимает легаси-ключ patchNotes у старых сохранённых ревью, не падая strict-парсом', () => {
+    // Завершённые до Fix 12 сцены хранят completionReview.patchNotes:[] в settings.story. Пакет-схема
+    // .strict(), поэтому без data-safe снятия ключа парс старого ревью упал бы ZodError'ом
+    // «Unrecognized key patchNotes» на загрузке (sessions:get / complete). Preprocess должен снять ключ.
+    const legacy = {
+      ...buildPacket(1),
+      patchNotes: [{ id: 'patch-note-1', summary: 'Лор: записка написана заранее.', decision: 'approved' }],
+    };
+
+    const result = storyCompletionReviewPacketSchema.safeParse(legacy);
+
+    expect(result.success).toBe(true);
+    expect(result.success && 'patchNotes' in result.data).toBe(false);
+  });
+});
+
 describe('story completion review collection limits', () => {
   it('accepts long scenes whose change plan exceeds the legacy 100-item cap', () => {
     // Сцена на ~58 ходов накопила 113 кандидатов памяти — прежний кап в 100 ронял

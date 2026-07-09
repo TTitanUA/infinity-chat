@@ -132,7 +132,6 @@ describe('story session model', () => {
                 },
                 memoryPromotions: [],
                 canonEvents: [],
-                patchNotes: [],
                 applied: {
                   memoryItemIds: [],
                   storyEventIds: [],

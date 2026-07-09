@@ -1029,7 +1029,6 @@ describe('StorySceneCompletionReviewScreen', () => {
       'Память1/1',
       'Канон3/3',
       'Сюжетные линии1/1',
-      'Patch notes0/0',
     ]);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
   });

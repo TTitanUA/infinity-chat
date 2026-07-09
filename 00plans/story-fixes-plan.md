@@ -541,5 +541,16 @@
   apply — `story-scenes-service.ts:1839,2014-2042` (`applyPatchNoteStep`); merge —
   `story-scene-completion-review-merge.ts:14,72`; UI — `StorySceneCompletionReviewScreen.tsx:1210-1233`,
   `story-completion-review-sections-model.ts:150`.
-- **Статус.** РЕШЕНО = снести (вариант b), НЕ реализовано — отложено отдельным шагом (data-safe снос).
-  Мёртвая фича (поле + apply + UI без производителя). Родня Fix 9 (общий канал записи canon-событий).
+- **Статус.** ✅ СДЕЛАНО (вариант b — снос целиком, data-safe). Фича «Заметки правок» снесена из всего
+  стека (20 файлов): shared-схема (`storyCompletionPatchNoteSchema`, `storyCompletionReviewApplyPatchNoteSchema`,
+  поле `patchNotes` пакета + apply-input, шаг `'patch-notes'`, тип `StoryCompletionPatchNote`), сервер
+  (`applyPatchNoteStep` + его вызовы в apply-плане/collect/incomplete/assert, `patchNotes:[]` базового ревью,
+  patch-ветка merge), web (вкладка «Заметки правок» + секция + `updatePatchNote`/`isPatchNotesComplete`/
+  `getPatchNotesStatus` в ReviewScreen/Dialog, секция в sections/readonly-моделях). **Data-safety решена
+  через `z.preprocess`**: пакет-схема (`storyCompletionReviewPacketSchema`) обёрнута препроцессором, снимающим
+  легаси-ключ `patchNotes` ПЕРЕД strict-парсом → старые завершённые сцены (хранят `completionReview.patchNotes:[]`
+  в settings) грузятся без ZodError. Реализовано Sonnet-субагентом, **верифицировано независимо** (свой grep =
+  0 вхождений кроме data-safety-коммента; tsc node+web зелёные; полная story-сюита зелёная; +добавил свой
+  регресс-тест «легаси patchNotes снимается» в `tests/shared/story-completion.test.ts`). Родня Fix 9: patchNotes
+  был одним из немногих путей записи `canonEvents`, но мёртвым — Fix 9 закрыл канон авто-писателем событий, так
+  что снос дыру не расширяет.

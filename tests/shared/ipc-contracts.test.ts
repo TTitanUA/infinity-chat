@@ -1121,13 +1121,6 @@ describe('shared IPC contracts', () => {
           decision: 'approved',
         },
       ],
-      patchNotes: [
-        {
-          id: 'patch-note-1',
-          summary: 'Уточнить в лоре, что записка была написана заранее.',
-          decision: 'rejected',
-        },
-      ],
       applied: {
         memoryItemIds: [],
         storyEventIds: [],
@@ -1256,7 +1249,6 @@ describe('shared IPC contracts', () => {
             entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
           },
         ],
-        patchNotes: [{ id: 'patch-note-1', decision: 'rejected' }],
       }),
     ).toMatchObject({
       reviewId: 'review-1',

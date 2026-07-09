@@ -378,7 +378,7 @@ describe('Shared UI primitives', () => {
           { id: 'summary', label: 'Итог' },
           { id: 'canon', label: 'Канон', disabled: true },
           { id: 'memory', label: 'Память' },
-          { id: 'patch-notes', label: 'Patch notes' },
+          { id: 'notes', label: 'Заметки' },
         ]}
         onChange={onChange}
       />,
@@ -386,7 +386,7 @@ describe('Shared UI primitives', () => {
 
     const summaryTab = screen.getByRole('tab', { name: 'Итог' });
     const memoryTab = screen.getByRole('tab', { name: 'Память' });
-    const patchNotesTab = screen.getByRole('tab', { name: 'Patch notes' });
+    const notesTab = screen.getByRole('tab', { name: 'Заметки' });
 
     summaryTab.focus();
     fireEvent.keyDown(summaryTab, { key: 'ArrowRight' });
@@ -396,10 +396,10 @@ describe('Shared UI primitives', () => {
 
     fireEvent.keyDown(memoryTab, { key: 'End' });
 
-    expect(onChange).toHaveBeenLastCalledWith('patch-notes');
-    expect(patchNotesTab).toHaveFocus();
+    expect(onChange).toHaveBeenLastCalledWith('notes');
+    expect(notesTab).toHaveFocus();
 
-    fireEvent.keyDown(patchNotesTab, { key: 'Home' });
+    fireEvent.keyDown(notesTab, { key: 'Home' });
 
     expect(onChange).toHaveBeenLastCalledWith('summary');
     expect(summaryTab).toHaveFocus();
