@@ -61,6 +61,7 @@ import { createStorySceneCheckpointSummarizer } from '@main/story/story-scene-ch
 import { createStorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
 import { createStorySceneMemoryReflectionRegenerator } from '@main/story/story-scene-memory-reflection-regenerator';
 import { createStorySceneCanonExtractor } from '@main/story/story-scene-canon-extractor';
+import { createStorySceneCanonEventExtractor } from '@main/story/story-scene-canon-event-extractor';
 import { createStorySceneGoalDraftGenerator } from '@main/story/story-scene-goal-draft';
 import { createStoryAttributeLibraryAssistant } from '@main/story/story-attribute-library-assistant';
 import { createStorySceneStorylineExtractor } from '@main/story/story-scene-storyline-extractor';
@@ -391,6 +392,13 @@ export function createBackendServices(
     repositories,
     adapterRegistry: providerAdapters,
   });
+  // Fix 9 (00plans/story-fixes-plan.md): продюсер кандидатов НОВЫХ событий канона (таймлайна) —
+  // до этого канон-события ревью завершения были всегда пустыми (см. story-scene-canon-event-
+  // extractor.ts).
+  const storySceneCanonEventExtractor = createStorySceneCanonEventExtractor({
+    repositories,
+    adapterRegistry: providerAdapters,
+  });
   const storySceneStorylineExtractor = createStorySceneStorylineExtractor({
     repositories,
     adapterRegistry: providerAdapters,
@@ -446,6 +454,7 @@ export function createBackendServices(
     storySceneCompletionSummaryRegenerator,
     storySceneCompletionMemoryReflectionRegenerator,
     storySceneCanonExtractor,
+    storySceneCanonEventExtractor,
     storySceneStorylineExtractor,
     storySceneRelationExtractor,
     storySceneAttributeExtractor,

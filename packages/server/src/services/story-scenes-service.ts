@@ -22,6 +22,7 @@ import { selectStorySceneCheckpointRange } from '@main/story/story-scene-checkpo
 import type { StorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
 import type { StorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
 import type { StorySceneCanonExtractor } from '@main/story/story-scene-canon-extractor';
+import type { StorySceneCanonEventExtractor } from '@main/story/story-scene-canon-event-extractor';
 import type { StorySceneStorylineExtractor } from '@main/story/story-scene-storyline-extractor';
 import type { StorySceneGoalDraftGenerator } from '@main/story/story-scene-goal-draft';
 import type { StorySceneCodexExtractorInput } from '@main/story/story-scene-codex-extraction';
@@ -201,6 +202,7 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneCompletionSummaryRegenerator?: StorySceneCompletionSummaryRegenerator;
   readonly storySceneCompletionMemoryReflectionRegenerator?: StorySceneMemoryReflectionRegenerator;
   readonly storySceneCanonExtractor?: StorySceneCanonExtractor;
+  readonly storySceneCanonEventExtractor?: StorySceneCanonEventExtractor;
   readonly storySceneStorylineExtractor?: StorySceneStorylineExtractor;
   readonly storySceneRelationExtractor?: StorySceneRelationExtractor;
   readonly storySceneAttributeExtractor?: StorySceneAttributeExtractor;
@@ -745,6 +747,18 @@ export function createStoryScenesService(
           checkpointSummaries,
           fallback: builtReview.sceneSummary.text,
         });
+        // Fix 9 (00plans/story-fixes-plan.md): авто-извлечение НОВЫХ событий канона (таймлайна)
+        // сцены — до этого канон-события ревью были ВСЕГДА пустыми (buildStorySceneCompletionReview
+        // только маппит уже существующие story_events сессии, а во время игры их никто не писал).
+        // Извлечённые события ДОБАВЛЯЮТСЯ к builtReview.canonEvents, а не заменяют их.
+        const extractedCanonEvents = await resolveCompletionCanonEvents(dependencies, {
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          sessionTitle: session.title,
+          storySettings,
+          checkpointSummaries,
+          sceneSummary: sceneSummaryText,
+        });
         const codexCandidates = await extractCompletionCodexCandidates(dependencies, {
           projectId: parsed.projectId,
           sessionId: session.id,
@@ -756,6 +770,7 @@ export function createStoryScenesService(
         const review = storyCompletionReviewPacketSchema.parse({
           ...builtReview,
           sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
+          canonEvents: [...builtReview.canonEvents, ...extractedCanonEvents],
           canonFacts: codexCandidates.canonFacts,
           storylineUpdates: codexCandidates.storylineUpdates,
           relationChanges: codexCandidates.relationChanges,
@@ -1651,6 +1666,46 @@ async function resolveCompletionSceneSummary(
     );
 
     return input.fallback;
+  }
+}
+
+// Fix 9 (00plans/story-fixes-plan.md): авто-извлечение НОВЫХ событий канона (таймлайна) сцены на
+// завершении. Зеркалит resolveCompletionSceneSummary: graceful degradation — extractor не
+// сконфигурирован или бросил (кривой JSON локалки) → пустой список, завершение сцены НИКОГДА не
+// роняем. Извлечённые события ДОБАВЛЯЮТСЯ к уже смэппленным существующим story_events сессии
+// (buildStorySceneCompletionReview), а не заменяют их.
+async function resolveCompletionCanonEvents(
+  dependencies: StoryScenesServiceDependencies,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly sessionTitle: string;
+    readonly storySettings: StorySceneSessionSettings;
+    readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
+    readonly sceneSummary: string;
+  },
+): Promise<readonly StoryCompletionCanonEvent[]> {
+  const extractor = dependencies.storySceneCanonEventExtractor;
+
+  if (extractor === undefined) {
+    return [];
+  }
+
+  try {
+    const extracted = await extractor.extract({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    });
+
+    return extracted.canonEvents;
+  } catch (error) {
+    console.warn('Fix 9: авто-извлечение событий канона упало — пропускаю.', error);
+
+    return [];
   }
 }
 

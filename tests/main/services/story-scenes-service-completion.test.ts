@@ -178,6 +178,62 @@ describe('story scenes service completion', () => {
     expect(result.review.codexExtractionIssues).toHaveLength(3);
   });
 
+  it('Fix 9: добавляет новые события канона из injected storySceneCanonEventExtractor поверх смэппленных existing событий сессии', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonEventExtractor = {
+      extract: vi.fn().mockResolvedValue({
+        canonEvents: [
+          {
+            id: 'ev-1',
+            summary: 'Лика ушла на маяк.',
+            storyTime: null,
+            sceneKey: null,
+            entityLinks: [],
+            decision: 'approved',
+          },
+        ],
+      }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonEventExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(storySceneCanonEventExtractor.extract).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 'story-project-1', sessionId: 'scene-1' }),
+    );
+    expect(result.review.canonEvents).toEqual(
+      expect.arrayContaining([expect.objectContaining({ summary: 'Лика ушла на маяк.' })]),
+    );
+    // Existing session story-event (fixture, see readySceneSessionRow/createRepositoriesMock) must
+    // still be present alongside the newly extracted one — extraction ADDS to it, not replaces it.
+    expect(result.review.canonEvents).toEqual(
+      expect.arrayContaining([expect.objectContaining({ sourceEventId: 'event-session-1' })]),
+    );
+  });
+
+  it('Fix 9: падение storySceneCanonEventExtractor не роняет завершение сцены (пустой список новых событий)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonEventExtractor = {
+      extract: vi.fn().mockRejectedValue(new Error('provider down')),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonEventExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.canonEvents).toEqual(
+      expect.arrayContaining([expect.objectContaining({ sourceEventId: 'event-session-1' })]),
+    );
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('degrades to empty extraction arrays when an extractor throws', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });

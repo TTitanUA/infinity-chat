@@ -1,0 +1,231 @@
+import { z } from 'zod';
+import { createId } from '@main/db/ids';
+import { decodeJson } from '@main/db/json';
+import type { Repositories } from '@main/db/repositories';
+import type { JsonValue } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderChatMessage } from '@main/providers/types';
+import {
+  storyCompletionCanonEventSchema,
+  type StoryCompletionCanonEvent,
+} from '@shared/story-completion';
+import {
+  completeStoryCodexExtractionText,
+  formatStoryCodexDirectoryForPrompt,
+  formatStorySceneExtractionContext,
+  matchStoryCodexDirectoryEntry,
+  parseStoryCodexExtractionJson,
+  pickExtractionArray,
+  projectStoryCodexDirectory,
+  type StorySceneCodexDirectoryEntry,
+  type StorySceneCodexExtractorInput,
+} from './story-scene-codex-extraction';
+import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
+
+/**
+ * Fix 9 (00plans/story-fixes-plan.md): scene-completion canon EVENT extractor. «События канона» —
+ * дискретные пункты таймлайна сыгранной сцены (что произошло, в хронологическом порядке), в отличие
+ * от `story-scene-canon-extractor.ts`, который извлекает устойчивые ФАКТЫ о мире. До этого файла
+ * продюсера кандидатов-событий не было вовсе: вкладка «События канона» в ревью завершения всегда
+ * показывала 0/0, потому что `buildStorySceneCompletionReview` (story-scene-completion.ts) только
+ * маппит УЖЕ существующие `story_events` сессии, а во время игры их никто не писал. Путь ПРИМЕНЕНИЯ
+ * новых событий уже существовал (`applyCanonEventStep` в story-scenes-service.ts, создаёт событие
+ * независимо от sourceEventId) — этот файл закрывает единственный пробел: продюсер кандидатов.
+ */
+
+export type StorySceneCanonEventExtractorResult = {
+  readonly canonEvents: readonly StoryCompletionCanonEvent[];
+  readonly rawText?: string;
+};
+
+export type StorySceneCanonEventExtractor = {
+  readonly extract: (
+    input: StorySceneCodexExtractorInput,
+  ) => Promise<StorySceneCanonEventExtractorResult>;
+};
+
+const canonEventExtractionEntitySchema = z
+  .object({
+    entity: z.string().trim().optional(),
+    role: z.string().trim().optional(),
+  })
+  .passthrough();
+
+const canonEventExtractionSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(2000),
+    storyTime: z.string().trim().max(500).optional(),
+    entities: z.array(canonEventExtractionEntitySchema).optional(),
+  })
+  .passthrough();
+
+export function createStorySceneCanonEventExtractor(input: {
+  readonly repositories: Repositories;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+}): StorySceneCanonEventExtractor {
+  return {
+    async extract(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      // В отличие от canon-facts (только `rule`), участником события может быть персонаж, локация,
+      // группа и т.д. — берём ВЕСЬ справочник сущностей проекта, без фильтра по kindId.
+      const existing = await input.repositories.storyCodex.listEntities({
+        projectId: request.projectId,
+      });
+      // detailAttributeKey='description': projectStoryCodexDirectory кладёт в `detail` значение
+      // attributes.<key>. У сущностей описание лежит в attributes.description — так строки справочника
+      // в промпте несут «кто это», а не только имя (пустой detail безвреден для видов без description).
+      const directory = projectStoryCodexDirectory(existing, 'description');
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneCanonEventExtractionMessages({ request, directory }),
+      });
+
+      return {
+        canonEvents: parseStorySceneCanonEventExtraction(rawText, directory),
+        rawText,
+      };
+    },
+  };
+}
+
+export function buildStorySceneCanonEventExtractionMessages(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+}): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и извлекаешь события канона (таймлайн) из завершенной сцены.',
+        'Событие канона — атомарный пункт хронологии: что объективно произошло в сцене, кратко и по фактам.',
+        'Качество важнее экономии токенов. Не выдумывай события, которых нет в данных сцены.',
+        'Пиши только по-русски. Верни строго JSON без markdown, пояснений до или после JSON.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneCanonEventExtractionPrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneCanonEventExtractionPrompt(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+}): string {
+  const instructions = input.request.instructions?.trim();
+
+  return [
+    'Извлеки из завершенной сцены дискретные события канона — хронологию того, что произошло.',
+    'Каждое событие — объективный факт в прошедшем времени, 1-2 фразы, без домыслов и оценок персонажей.',
+    'Порядок событий в ответе должен соответствовать хронологии сцены.',
+    'Не возвращай персонажей, факты канона, связи или сюжетные линии: для них есть отдельные слои — верни только события таймлайна.',
+    'Для каждого события укажи storyTime — внутримировую метку времени (например, "вечер того же дня"), если её можно определить из сцены; иначе оставь поле пустым.',
+    'Для каждого события укажи entities — список участников: имя персонажа/локации СТРОГО из справочника ниже и короткую роль в событии (например, "инициатор", "свидетель", "место").',
+    'Верни не более 12 событий. Если сцена не содержит различимых событий (например, чисто описательная зарисовка без действий), верни {"events":[]}.',
+    'Формат ответа строго JSON:',
+    '{"events":[{"summary":"что произошло","storyTime":"внутримировая метка времени или пусто","entities":[{"entity":"имя или refSlug из справочника","role":"роль в событии"}]}]}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.request.sessionTitle,
+      storySettings: input.request.storySettings,
+      checkpointSummaries: input.request.checkpointSummaries,
+      sceneSummary: input.request.sceneSummary,
+    }),
+    '',
+    'Справочник сущностей (персонажи, локации, группы и т.д.):',
+    formatStoryCodexDirectoryForPrompt(input.directory, 'сущность'),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneCanonEventExtraction(
+  rawText: string,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+): StoryCompletionCanonEvent[] {
+  const rawEvents = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
+    'events',
+    'canonEvents',
+    'candidates',
+  ]);
+  const result: StoryCompletionCanonEvent[] = [];
+
+  for (const rawEvent of rawEvents) {
+    const parsed = canonEventExtractionSchema.safeParse(rawEvent);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    result.push(buildCanonEventCandidate(parsed.data, directory));
+  }
+
+  return result;
+}
+
+function buildCanonEventCandidate(
+  data: z.output<typeof canonEventExtractionSchema>,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+): StoryCompletionCanonEvent {
+  const entityLinks = dedupeEntityLinksById(
+    (data.entities ?? []).flatMap((entry) => {
+      const matched = matchStoryCodexDirectoryEntry({
+        directory,
+        refSlugHint: entry.entity,
+        nameHint: entry.entity,
+        candidateName: entry.entity ?? '',
+      });
+
+      if (matched === null) {
+        return [];
+      }
+
+      const role = entry.role !== undefined && entry.role.length > 0 ? entry.role : 'участник';
+
+      return [{ entityId: matched.id, role }];
+    }),
+  );
+
+  return storyCompletionCanonEventSchema.parse({
+    id: createId(),
+    // Новое событие: нет sourceEventId — это НЕ уже существующий story_event сессии.
+    summary: data.summary,
+    storyTime:
+      data.storyTime !== undefined && data.storyTime.length > 0 ? data.storyTime : null,
+    sceneKey: null,
+    entityLinks,
+    decision: 'approved',
+  });
+}
+
+function dedupeEntityLinksById(
+  links: readonly { readonly entityId: string; readonly role: string }[],
+): { readonly entityId: string; readonly role: string }[] {
+  const seen = new Set<string>();
+  const result: { readonly entityId: string; readonly role: string }[] = [];
+
+  for (const link of links) {
+    if (seen.has(link.entityId)) {
+      continue;
+    }
+
+    seen.add(link.entityId);
+    result.push(link);
+  }
+
+  return result;
+}
