@@ -733,16 +733,29 @@ export function createStoryScenesService(
           completedAt,
           checkpointSummaries,
         });
+        // Fix 6: детерминированный итог = стич first+last чекпоинта (куцый, теряет середину). Заменяем
+        // на LLM-синтез ВСЕХ чекпоинтов (graceful: упал/не сконфигурирован → fallback на стич, завершение
+        // не роняем). Улучшенный итог идёт И в ревью, И в контекст экстракторов (канон/связи), И в рекап
+        // соавтора (Fix 7 читает completionReview.sceneSummary.text).
+        const sceneSummaryText = await resolveCompletionSceneSummary(dependencies, {
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          sessionTitle: session.title,
+          storySettings,
+          checkpointSummaries,
+          fallback: builtReview.sceneSummary.text,
+        });
         const codexCandidates = await extractCompletionCodexCandidates(dependencies, {
           projectId: parsed.projectId,
           sessionId: session.id,
           sessionTitle: session.title,
           storySettings,
           checkpointSummaries,
-          sceneSummary: builtReview.sceneSummary.text,
+          sceneSummary: sceneSummaryText,
         });
         const review = storyCompletionReviewPacketSchema.parse({
           ...builtReview,
+          sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
           canonFacts: codexCandidates.canonFacts,
           storylineUpdates: codexCandidates.storylineUpdates,
           relationChanges: codexCandidates.relationChanges,
@@ -1599,6 +1612,47 @@ type PendingCompletionReviewContext = {
   readonly storySettings: StorySceneSessionSettings;
   readonly review: StoryCompletionReviewPacket;
 };
+
+// Fix 6 (00plans/story-fixes-plan.md): авто-синтез итога сцены на завершении. Регенератор берёт ВСЕ
+// чекпоинты и отдаёт связный итог (3-6 предложений). Graceful: не сконфигурирован / бросил (кривой
+// JSON локалки) / вернул пусто → детерминированный fallback (стич), НИКОГДА не роняет завершение сцены.
+async function resolveCompletionSceneSummary(
+  dependencies: StoryScenesServiceDependencies,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly sessionTitle: string;
+    readonly storySettings: StorySceneSessionSettings;
+    readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
+    readonly fallback: string;
+  },
+): Promise<string> {
+  const regenerator = dependencies.storySceneCompletionSummaryRegenerator;
+
+  if (regenerator === undefined) {
+    return input.fallback;
+  }
+
+  try {
+    const generated = await regenerator.regenerate({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+    });
+    const content = generated.content.trim();
+
+    return content.length > 0 ? content : input.fallback;
+  } catch (error) {
+    console.warn(
+      'Fix 6: авто-регенерация итога сцены упала — использую детерминированный fallback.',
+      error,
+    );
+
+    return input.fallback;
+  }
+}
 
 async function extractCompletionCodexCandidates(
   dependencies: StoryScenesServiceDependencies,

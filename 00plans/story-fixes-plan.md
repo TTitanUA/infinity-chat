@@ -176,7 +176,15 @@
   (`buildSceneSummary`/`buildCompactCheckpointSummary`), `story-scenes-service.ts`
   (авто-путь `buildStorySceneCompletionReview` — подмешать регенератор),
   `packages/server/src/story/story-scene-completion-summary-regenerator.ts`.
-- **Статус.** TODO. С этого начинаем (запрос автора).
+- **Статус.** ✅ СДЕЛАНО (вариант «а» — авто-LLM). `complete()` теперь зовёт
+  `resolveCompletionSceneSummary` (helper в `story-scenes-service.ts`): LLM-регенератор синтезирует итог
+  из ВСЕХ чекпоинтов (3-6 предложений), **graceful** — не сконфигурирован / бросил (кривой JSON
+  локалки) / вернул пусто → fallback на детерминированный стич, завершение НИКОГДА не роняется.
+  Улучшенный итог идёт И в `review.sceneSummary.text`, И в контекст экстракторов (канон/связи — Fix 9),
+  И в рекап соавтора (Fix 7). Детерминированный first+last стич (`buildCompactCheckpointSummary`)
+  оставлен как degraded-fallback (не трогал — на нормальном пути больше не используется). Ручная кнопка
+  «Перегенерировать итог» осталась для правок. 2 теста (авто-итог + fallback при падении); server tsc +
+  40 completion-тестов зелёные. ⚠️ Нужен ребилд dev-докера. Живой прогон качества итога — после ребилда.
 
 ## Fix 7 — Соавтор слеп к прошлым сценам при предложении новой (нет рекапа в снимке)
 

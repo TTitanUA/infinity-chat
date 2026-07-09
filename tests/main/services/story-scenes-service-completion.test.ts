@@ -80,6 +80,40 @@ describe('story scenes service completion', () => {
     expect(result.review.storylineUpdates).toEqual([]);
   });
 
+  it('Fix 6: авто-регенерирует итог сцены LLM-регенератором при завершении', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCompletionSummaryRegenerator = {
+      regenerate: vi.fn().mockResolvedValue({ content: 'Сжатый LLM-итог всей сцены.' }),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCompletionSummaryRegenerator,
+    });
+
+    const result = await service.complete({ projectId: 'story-project-1', sessionId: 'scene-1' });
+
+    expect(storySceneCompletionSummaryRegenerator.regenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'scene-1' }),
+    );
+    expect(result.review.sceneSummary.text).toBe('Сжатый LLM-итог всей сцены.');
+  });
+
+  it('Fix 6: падение регенератора итога не роняет завершение (fallback на детерминированный стич)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCompletionSummaryRegenerator = {
+      regenerate: vi.fn().mockRejectedValue(new Error('bad json')),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCompletionSummaryRegenerator,
+    });
+
+    const result = await service.complete({ projectId: 'story-project-1', sessionId: 'scene-1' });
+
+    expect(result.review.sceneSummary.text).toContain('Анна ставит чашку на стол.');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('populates canon facts and storylines from injected extractors', async () => {
     const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
     const storySceneCanonExtractor = {
