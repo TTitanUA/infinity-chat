@@ -176,11 +176,15 @@ function attributeItem(change: StoryCompletionAttributeChange): StoryEntityRevie
 }
 
 function relationItem(change: StoryCompletionRelationChange): StoryEntityReviewItem {
+  // Fix 11 (00plans/story-fixes-plan.md): раньше карточка показывала только тип-слово («союзник») —
+  // суть связи (note: «Лика ищет встречи обсудить ритм маяка») терялась. Дописываем note в detail.
+  const note = change.result.note.trim();
+
   return {
     channel: 'relation',
     id: change.id,
     title: `Связь → ${change.result.targetLabel}`,
-    detail: change.result.relationType,
+    detail: note.length > 0 ? `${change.result.relationType} — ${note}` : change.result.relationType,
     decision: change.decision,
     applied: change.appliedRelationId !== undefined,
     skipped: change.action === 'skip',

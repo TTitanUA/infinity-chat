@@ -267,6 +267,34 @@ describe('buildStoryDurableChannelGroups', () => {
     expect(phantom?.items[0]?.verdict).toBe('wrong');
   });
 
+  it('Fix 11: включает note связи в detail карточки (не только тип-слово)', () => {
+    const groups = buildStoryDurableChannelGroups(
+      input({
+        relationChanges: [
+          {
+            id: 'r1',
+            relation: 'refinement',
+            action: 'update',
+            existingRelation: null,
+            result: {
+              sourceEntityId: 'anna',
+              targetEntityId: 'ben',
+              sourceLabel: 'Анна',
+              targetLabel: 'Бен',
+              relationType: 'союзник',
+              reachJson: { all: true, holders: [] },
+              note: 'Анна ищет встречи с Беном.',
+            },
+            decision: 'approved',
+          },
+        ],
+      }),
+    );
+
+    const relation = groups.find((group) => group.channel === 'relation');
+    expect(relation?.items[0]).toMatchObject({ detail: 'союзник — Анна ищет встречи с Беном.' });
+  });
+
   it('counts a proposition phantom in the phantom channel alongside attribute phantoms', () => {
     const groups = buildStoryDurableChannelGroups(
       input({

@@ -77,6 +77,57 @@ describe('parseStorySceneRelationExtraction', () => {
     });
   });
 
+  it('Fix 11: matches an existing relation by directed pair even when the model drifts the type-word', () => {
+    const existing: StoryRelationRow[] = [
+      relationRow({ id: 'rel-1', source_entity_id: 'anna', target_entity_id: 'ben', relation_type: 'союзник' }),
+    ];
+    // Модель эмитит ДРУГОЙ тип на ту же направленную пару (раньше тройка не совпадала → create/дубль).
+    const raw = JSON.stringify({
+      relations: [{ source: 'Анна', target: 'Бен', relationType: 'наследник', note: 'Бен — наследник Анны.', relation: 'new' }],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, existing);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      relation: 'refinement',
+      action: 'update',
+      existingRelation: { id: 'rel-1' },
+      result: { sourceEntityId: 'anna', targetEntityId: 'ben', relationType: 'наследник' },
+    });
+  });
+
+  it('Fix 11: collapses multiple candidates for the same directed pair into one (keeps the last)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'союзник', note: 'Союзники.', relation: 'new' },
+        { source: 'Анна', target: 'Бен', relationType: 'наследник', note: 'Бен — наследник.', relation: 'new' },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, []);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.result).toMatchObject({
+      sourceEntityId: 'anna',
+      targetEntityId: 'ben',
+      relationType: 'наследник',
+    });
+  });
+
+  it('Fix 11: keeps A→B and B→A as separate directed relations (bidirectional = two sides)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'наставник', note: 'Анна учит Бена.', relation: 'new' },
+        { source: 'Бен', target: 'Анна', relationType: 'ученик', note: 'Бен учится у Анны.', relation: 'new' },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, []);
+
+    expect(changes).toHaveLength(2);
+  });
+
   it('skips relations whose endpoints do not resolve to known entities', () => {
     const raw = JSON.stringify({
       relations: [

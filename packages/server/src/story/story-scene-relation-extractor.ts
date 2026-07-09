@@ -207,8 +207,13 @@ export function parseStorySceneRelationExtraction(
     'relationChanges',
     'candidates',
   ]);
-  const existingByTriple = indexRelationsByTriple(relations);
-  const result: StoryCompletionRelationChange[] = [];
+  const existingByPair = indexRelationsByPair(relations);
+  // Fix 11 (00plans/story-fixes-plan.md): идентичность связи = НАПРАВЛЕННАЯ пара (source→target).
+  // Двусторонность моделируется двумя отдельными связями (А→Б и Б→А), а тип-слово в идентичность НЕ
+  // входит. Поэтому кандидаты дедупим по паре: модель нередко выдаёт несколько типов на одну пару
+  // («союзник» + «наследница») — это ОДНА связь, выраженная дважды. Оставляем последний кандидат
+  // (обычно уточнённый); эволюция типа по сценам копится в story_relation_history через apply-update.
+  const byPair = new Map<string, StoryCompletionRelationChange>();
 
   for (const rawItem of rawItems) {
     const parsed = relationExtractionItemSchema.safeParse(rawItem);
@@ -217,14 +222,14 @@ export function parseStorySceneRelationExtraction(
       continue;
     }
 
-    const change = buildRelationChangeCandidate(parsed.data, directory, existingByTriple);
+    const change = buildRelationChangeCandidate(parsed.data, directory, existingByPair);
 
     if (change !== null) {
-      result.push(change);
+      byPair.set(`${change.result.sourceEntityId}|${change.result.targetEntityId}`, change);
     }
   }
 
-  return result;
+  return [...byPair.values()];
 }
 
 export function buildStorySceneRelationRegenerateMessages(
@@ -329,7 +334,7 @@ export function parseStorySceneRelationRegeneration(
 function buildRelationChangeCandidate(
   data: z.output<typeof relationExtractionItemSchema>,
   directory: readonly StorySceneCodexDirectoryEntry[],
-  existingByTriple: ReadonlyMap<string, StoryRelationRow>,
+  existingByPair: ReadonlyMap<string, StoryRelationRow>,
 ): StoryCompletionRelationChange | null {
   const source = matchStoryCodexDirectoryEntry({
     directory,
@@ -357,7 +362,11 @@ function buildRelationChangeCandidate(
     return null;
   }
 
-  const existing = existingByTriple.get(relationTripleKey(source.id, target.id, data.relationType));
+  // Fix 11: матчим существующую связь по НАПРАВЛЕННОЙ паре (source→target), НЕ по тройке с тип-словом.
+  // Модель слепа к существующим связям и дрейфует тип-слово — раньше тройка почти никогда не совпадала
+  // → всё уходило в create (связи плодились). Теперь совпавшая пара → classifyRelationChange даёт update
+  // (даже если модель написала relation:"new"), apply обновляет строку и аппендит историю.
+  const existing = existingByPair.get(relationPairKey(source.id, target.id));
   const { relation, action } = classifyRelationChange(data.relation, existing !== undefined);
 
   return storyCompletionRelationChangeSchema.parse({
@@ -410,7 +419,7 @@ function classifyRelationChange(
   return { relation, action };
 }
 
-function indexRelationsByTriple(
+function indexRelationsByPair(
   relations: readonly StoryRelationRow[],
 ): Map<string, StoryRelationRow> {
   const map = new Map<string, StoryRelationRow>();
@@ -420,17 +429,18 @@ function indexRelationsByTriple(
       continue;
     }
 
-    map.set(
-      relationTripleKey(relation.source_entity_id, relation.target_entity_id, relation.relation_type),
-      relation,
-    );
+    // При наличии дублей одной пары (наследие бага «связи плодятся») последний перезаписывает — на
+    // любую из строк ляжет update; новые завершения так сходятся к одной связи на направленную пару.
+    map.set(relationPairKey(relation.source_entity_id, relation.target_entity_id), relation);
   }
 
   return map;
 }
 
-function relationTripleKey(sourceId: string, targetId: string, relationType: string): string {
-  return `${sourceId}|${targetId}|${relationType.trim().toLocaleLowerCase('ru')}`;
+// Fix 11: идентичность связи — направленная пара (source→target). Тип-слово в ключ НЕ входит (модель
+// его дрейфует). А→Б и Б→А — разные ключи (две стороны двусторонней связи сосуществуют).
+function relationPairKey(sourceId: string, targetId: string): string {
+  return `${sourceId}|${targetId}`;
 }
 
 function formatStoryRelationEntityDirectory(
