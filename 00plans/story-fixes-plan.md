@@ -36,8 +36,12 @@
   живёт на предлагающем слое, поэтому предпочтителен tool-layer фикс.
 - **Файлы.** `packages/story-cli/src/flows.ts` (`sceneNew`), возможно `client.ts`; тест в
   `packages/story-cli`. (Альтернатива — ещё `packages/server/src/services/story-scenes-service.ts`.)
-- **Статус.** TODO. Обход при прогоне: `storyScenes:updatePreparation` со всеми полями по UUID
-  (`participants`, `actors[].entityId`, `locationEntityId`, `playerRoleEntityId`) → `confirmPreparation`.
+- **Статус.** ✅ СДЕЛАНО (tool-layer резолв). `sceneNew` (`packages/story-cli/src/flows.ts`) теперь
+  подтягивает `storyCodex:listEntities` и резолвит `--present`/`--location` имена→entity-id
+  (`resolveSceneEntityId`: id→refSlug→label→name, регистр значений учитывается) ДО `create`, проставляет
+  `participants`/`actors[].entityId`/`locationEntityId`, падает явной ошибкой на нерезолвнутом имени.
+  Чинит и CLI, и MCP (story-mcp — адаптер над теми же flows). server tsc зелёный; живой прогон — этот батч
+  (создаю сцену по именам → ход не падает). Обход `updatePreparation` больше не нужен.
 
 ## Fix 2 — Фаза сцены никогда не переходит `ready`→`playing` (мёртвое значение `playing`)
 
@@ -72,8 +76,11 @@
 - **Файлы.** `packages/server/src/services/story-runtime-service.ts` (тело хода) или
   `story-scenes-service.ts`; тесты `tests/main/services/story-scenes-service*.test.ts` /
   `tests/main/story/*`.
-- **Статус.** TODO. Обход: открывать сцену прямым `/#/projects/<pid>/sessions/<sid>` — там
-  рендерится полный транскрипт + кнопка «Завершить сцену» независимо от фазы `ready`.
+- **Статус.** ✅ СДЕЛАНО (server-side). `runStoryTurn` (`packages/server/src/services/story-runtime-service.ts`)
+  после успешного хода зовёт `advanceScenePhaseToPlayingIfReady` → переводит ТОЛЬКО `ready`→`playing`
+  (draft/playing/completed не трогает), не фейлит ход при ошибке перевода. Теперь список сцен роутит
+  сыгранную сцену в транскрипт, а не в подготовку. server tsc + 19 turn-тестов зелёные; живой прогон —
+  этот батч. Обход (прямой session-роут) больше не нужен.
 
 ## Fix 3 — Счётчик «Ходов»/«Слов» в шапке сцены недосчитывает (считает по загруженной странице)
 

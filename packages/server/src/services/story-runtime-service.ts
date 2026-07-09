@@ -32,6 +32,10 @@ import {
   listPendingStorySubjectiveProposals,
   rejectStorySubjectiveProposal,
 } from '@main/story/story-runtime-subjective-proposals';
+import { decodeJson } from '@main/db/json';
+import type { SessionRow } from '@main/db/schema';
+import { mergeSessionStorySettings } from '@main/projects/session-configuration';
+import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 
 export type {
   StoryRuntimeContextDependencies,
@@ -165,6 +169,16 @@ export function createStoryRuntimeService(
         sessionId: opts.sessionId,
         runId: result.runId,
       });
+
+      // Fix 2 (00plans/story-fixes-plan.md): после первого успешного хода двигаем фазу сцены
+      // ready→playing (раньше её не двигал НИ ОДИН путь → список сцен роутил сыгранную ready-сцену
+      // обратно в экран подготовки, наигранные ходы/«Завершить» были не видны). Не фейлим ход, если
+      // перевод не удался — сам ход уже прошёл.
+      try {
+        await advanceScenePhaseToPlayingIfReady(repositories, preparedTurn.session);
+      } catch (error) {
+        console.warn('Fix 2: не удалось перевести фазу сцены в playing.', error);
+      }
 
       return result;
     } catch (error) {
@@ -453,4 +467,31 @@ async function enqueueStorySceneCheckpointSafely(
       error,
     });
   }
+}
+
+// Fix 2 (00plans/story-fixes-plan.md): перевод фазы сцены ready→playing после успешного хода. Раньше
+// фазу не двигал ни один путь (confirmPreparation оставляет 'ready', сам ход её не трогал), из-за чего
+// сыгранная сцена роутилась в списке как «подготовка», скрывая наигранные ходы и кнопку «Завершить».
+// Трогаем ТОЛЬКО ready→playing: draft ещё не подтверждён, playing уже идёт, completed завершён.
+async function advanceScenePhaseToPlayingIfReady(
+  repositories: Repositories,
+  session: SessionRow,
+): Promise<void> {
+  const decoded = decodeJson<unknown>(session.settings_json);
+  const storySettings =
+    decoded !== null && typeof decoded === 'object'
+      ? (decoded as { readonly story?: unknown }).story
+      : undefined;
+  const parsed = storySceneSessionSettingsSchema.safeParse(storySettings);
+
+  if (!parsed.success || parsed.data.phase !== 'ready') {
+    return;
+  }
+
+  const nextStory = storySceneSessionSettingsSchema.parse({ ...parsed.data, phase: 'playing' });
+
+  await repositories.sessions.updateSession({
+    id: session.id,
+    settings: mergeSessionStorySettings(session.settings_json, nextStory),
+  });
 }

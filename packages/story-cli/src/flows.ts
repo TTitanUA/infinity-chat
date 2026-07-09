@@ -186,20 +186,70 @@ export type SceneNewArgs = {
 };
 
 /**
+ * Fix 1 (00plans/story-fixes-plan.md): резолв ссылки на сущность (имя/refSlug/id) в entity-id по
+ * директории кодекса. Локальная модель и человек в CLI называют участников/локацию ПО ИМЕНИ, а сервер
+ * валидирует preparation.participants / actors[].entityId / locationEntityId как id сущностей — без
+ * резолва первый же ход падает «Unknown story entity id». Порядок матчинга от точного к мягкому,
+ * как в resolveCopilotEntityRef на серверном (соавторском) слое.
+ */
+function resolveSceneEntityId(
+  entities: IpcResponse<'storyCodex:listEntities'>,
+  ref: string,
+): string | null {
+  const normalized = ref.trim();
+
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  const lower = normalized.toLocaleLowerCase('ru');
+
+  return (
+    entities.find((entity) => entity.id === normalized)?.id ??
+    entities.find((entity) => entity.refSlug === normalized)?.id ??
+    entities.find((entity) => entity.label.trim().toLocaleLowerCase('ru') === lower)?.id ??
+    entities.find((entity) => (entity.name ?? '').trim().toLocaleLowerCase('ru') === lower)?.id ??
+    null
+  );
+}
+
+/**
  * Creates a scene (draft preparation with participants/actors) and immediately
  * confirms it (`storyScenes:confirmPreparation` requires location + at least one
  * participant + opening situation to already be set — see
  * `addConfirmedPreparationIssues` in `packages/shared/src/story-scene-settings.ts`).
  * Returns the confirmed session; `session.id` is the `sessionId` for `play`.
+ *
+ * Fix 1: `--present`/`--location` приходят ИМЕНАМИ — резолвим их в entity-id перед `create`, иначе
+ * сцена «выглядит» готовой, но первый ход падает валидацией id.
  */
 export async function sceneNew(client: RpcClient, args: SceneNewArgs) {
+  const entities = await client.rpc('storyCodex:listEntities', { projectId: args.projectId });
+  const resolveOrThrow = (ref: string, field: string): string => {
+    const id = resolveSceneEntityId(entities, ref);
+
+    if (id === null) {
+      throw new Error(
+        `Не удалось сопоставить ${field} «${ref}» с сущностью проекта. Проверь имя/refSlug (учитывается регистр значений, но не языка).`,
+      );
+    }
+
+    return id;
+  };
+
+  const participantIds = args.present.map((ref) => resolveOrThrow(ref, 'участника'));
+  const trimmedLocation = args.location?.trim() ?? '';
+  const locationEntityId =
+    trimmedLocation.length === 0 ? undefined : resolveOrThrow(trimmedLocation, 'локацию');
+
   const created = await client.rpc('storyScenes:create', {
     projectId: args.projectId,
     title: args.title,
     preparation: {
       location: args.location ?? '',
-      participants: [...args.present],
-      actors: args.present.map((entityId) => ({
+      ...(locationEntityId === undefined ? {} : { locationEntityId }),
+      participants: participantIds,
+      actors: participantIds.map((entityId) => ({
         entityId,
         controller: 'ai-personal' as const,
       })),
