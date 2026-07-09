@@ -82,6 +82,29 @@ describe('parseStorySceneAttributeExtraction', () => {
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ result: { attributeKey: 'mood' } });
   });
+
+  it('Fix 10-real (A): keeps a non-field key that already exists on the entity (e.g. secret)', () => {
+    const raw = JSON.stringify({
+      changes: [{ entity: 'Анна', attributeKey: 'secret', value: 'новая тайна' }],
+    });
+    const withSecret = new Map<string, Record<string, JsonValue>>([
+      ['anna', { mood: 'спокойная', secret: 'старая тайна' }],
+    ]);
+
+    const changes = parseStorySceneAttributeExtraction(
+      raw,
+      directory,
+      withSecret,
+      new Set(['mood']),
+    );
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      action: 'update',
+      existingAttributeValue: 'старая тайна',
+      result: { attributeKey: 'secret', value: 'новая тайна' },
+    });
+  });
 });
 
 describe('isRelationshipAttributeKey', () => {

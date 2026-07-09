@@ -2,11 +2,18 @@
 
 > **Статус:** **ШАГ 1 (D+C.1+A) РЕАЛИЗОВАН** (2026-07-09, commit `4426598d`). Временный гейт СНЯТ —
 > `extractCompletionCodexCandidates` снова зовёт `safeExtractCompletionCodex(storySceneAttributeExtractor)`.
-> Durable-канал атрибутов работает, но чисто: (A) allowlist профильных полей (`buildAttributeAllowlistFromFields`
-> из `storyProfileFields.listFields`, storagePath `attributes.<key>`; опциональный param у
-> `parseStorySceneAttributeExtraction`/`buildAttributeChangeCandidate`), (C.1) `isRelationshipAttributeKey`
-> дропает `отношение_к_/чувства_к_/мнение_о_…` ВСЕГДА, промпт-роутер («отношение/мнение о другом — НЕ атрибут»).
-> Тесты: completion 3→4/5→6 + 5 unit; tsc node+web+e2e зелёные; story-сюита 224/2018. Живой прогон pending.
+> Durable-канал атрибутов работает, но чисто: (A) allowlist «существующих» атрибутов = профильные поля
+> (`buildAttributeAllowlistFromFields` из `storyProfileFields.listFields`, storagePath `attributes.<key>`)
+> **∪ ключи, уже присутствующие на самой сущности** (напр. `secret`: не профильное поле, но промпт
+> экстрактора прямо приглашает его извлекать → живой прогон показал бы молчаливый дроп; уточнено
+> `4426598d`→refine). Опциональный param у `parseStorySceneAttributeExtraction`/`buildAttributeChangeCandidate`.
+> (C.1) `isRelationshipAttributeKey` дропает `отношение_к_/чувства_к_/мнение_о_…` ВСЕГДА (первым, до allowlist),
+> промпт-роутер («отношение/мнение о другом — НЕ атрибут»). Тесты: completion 3→4/5→6 + 6 unit; tsc
+> node+web+e2e зелёные; story-сюита 224/2018+. **✅ LIVE-VALIDATED 2026-07-09** (сцена «Проверка атрибутов —
+> маяк» session `c933dbb3`, Лика↔Гордей, 3 хода, завершена): 2 attributeChanges (`personality`+`role`
+> Гордея, allowlisted, update) извлечены — гейт OFF (`codexExtractionIssues:[]`, до Шага 1 было бы
+> принудительно пусто); теплеющая связь ушла в relationChanges(«друг» пара)/beliefs/phantoms, НИ ОДНОГО
+> `отношение_к_X` в атрибутах.
 > **ОСТАЛОСЬ: Шаг 2 (B — история атрибутов) + Шаг 3 (C.2 — форвард в память/связи).**
 > **Ветка:** `v2`. Связан с Fix 10 и Fix 11 (`00plans/story-fixes-plan.md`).
 

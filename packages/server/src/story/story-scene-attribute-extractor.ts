@@ -376,9 +376,16 @@ function buildAttributeChangeCandidate(
     return null;
   }
 
-  // Fix 10-real (A): принимаем только определённые профильные атрибуты, не выдуманные ключи.
-  if (allowedKeys !== undefined && !allowedKeys.has(data.attributeKey.trim())) {
-    return null;
+  // Fix 10-real (A): принимаем только «существующие» атрибуты — определённое профильное поле ИЛИ
+  // ключ, который уже есть на самой сущности (напр. `secret`: промпт экстрактора прямо приглашает
+  // его извлекать, но это не профильное поле). Выдуманные новые ключи (не поле и не на сущности) —
+  // дропаем; их место в памяти (Шаг 3). Relationship-ключи уже отсеяны выше (C.1).
+  if (allowedKeys !== undefined && !allowedKeys.has(data.attributeKey)) {
+    const entityAttributes = attributesById.get(entity.id) ?? {};
+
+    if (!Object.prototype.hasOwnProperty.call(entityAttributes, data.attributeKey)) {
+      return null;
+    }
   }
 
   const existingValue = readAttributeString(attributesById.get(entity.id), data.attributeKey);
