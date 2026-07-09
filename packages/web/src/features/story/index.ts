@@ -10,4 +10,5 @@ export { StoryProfileFieldsScreen } from './StoryProfileFieldsScreen';
 export { StoryRelationScreen } from './StoryRelationScreen';
 export { StorySceneCompletionReviewScreen } from './StorySceneCompletionReviewScreen';
 export { StorySceneScreen } from './StorySceneScreen';
+export { StoryScenesScreen } from './StoryScenesScreen';
 export { StoryProjectHub } from './StoryProjectHub';

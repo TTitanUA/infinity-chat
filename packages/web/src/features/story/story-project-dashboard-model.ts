@@ -68,7 +68,9 @@ export function countPendingCompletionReviews(sessions: readonly StoryHubSession
   return sessions.filter(hasPendingCompletionReview).length;
 }
 
-function hasPendingCompletionReview(session: StoryHubSession): boolean {
+// Экспортирован для списка сцен (story-scenes-screen-model): строка завершённой сцены подсвечивает
+// «итоги ждут ревью» тем же признаком, что и бейдж плитки «Игра и последствия».
+export function hasPendingCompletionReview(session: StoryHubSession): boolean {
   const settings = session.settings;
 
   if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
@@ -258,7 +260,6 @@ export function resolveStoryReadinessChecklistNavigation(
 
 export type StoryDashboardCardTarget =
   | { readonly type: 'scene'; readonly sceneId: string }
-  | { readonly type: 'completion-review'; readonly sessionId: string }
   | { readonly type: 'none' };
 
 /**
@@ -281,30 +282,6 @@ export function resolveStoryPreparationCardTarget(
 
   if (readyScene !== undefined) {
     return { type: 'scene', sceneId: readyScene.id };
-  }
-
-  return { type: 'none' };
-}
-
-/**
- * Куда ведёт карточка «Игра и последствия»: сцена, которая сейчас идёт, иначе первая завершённая
- * сцена с ревью последствий в статусе pending (существующий путь completion review). Ни того ни
- * другого нет → 'none'.
- */
-export function resolveStoryPlayCardTarget(
-  sessions: readonly StoryHubSession[],
-): StoryDashboardCardTarget {
-  const scenesByPhase = groupStorySceneSessionsByPhase(sessions);
-  const playingScene = scenesByPhase.playing[0];
-
-  if (playingScene !== undefined) {
-    return { type: 'scene', sceneId: playingScene.id };
-  }
-
-  const pendingReviewScene = scenesByPhase.completed.find(hasPendingCompletionReview);
-
-  if (pendingReviewScene !== undefined) {
-    return { type: 'completion-review', sessionId: pendingReviewScene.id };
   }
 
   return { type: 'none' };

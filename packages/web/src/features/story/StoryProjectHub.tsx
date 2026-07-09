@@ -11,22 +11,17 @@ import { StoryArchivePanel } from './StoryArchivePanel';
 import { StoryProjectDashboard } from './StoryProjectDashboard';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
-  resolveStoryPlayCardTarget,
   resolveStoryPreparationCardTarget,
   resolveStoryWorldCardTarget,
   type StoryDashboardCardId,
   type StoryDashboardChecklistNavigation,
   type StoryProjectDashboardStorySetup,
 } from './story-project-dashboard-model';
+import { COPILOT_FIRST_SCENE_PROMPT } from './story-scenes-screen-model';
 import { type StoryMapLoadState } from './story-project-hub-map-state';
 import styles from './StoryProjectHub.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-
-// Префилл соавтора для пустых карточек «Подготовка»/«Игра» (сцен ещё нет): просим предложить первую
-// сцену. Диспетчер соавтора роутит такую просьбу в операцию scene.propose (участники/место/завязка).
-const COPILOT_FIRST_SCENE_PROMPT =
-  'Предложи первую сцену истории: участников, место и завязку, чтобы можно было начать играть.';
 
 // Плитка «Замысел» и параметры дашборда живут в project.storySetup. Пульт грузит их вместе со
 // снимком мира (одним эффектом), чтобы «Принять» draft.patch/parameters.patch освежал плитку без
@@ -79,11 +74,12 @@ export function StoryProjectHub({
   // «Принять» в панели соавтора меняет сущности/сцены/черновик/параметры проекта — без подписки
   // плитки пульта и чек-лист показывали старьё до F5, и apply выглядел как «ничего не произошло».
   const appliedStoryDataSeq = useCopilotPanelController(selectCopilotStoryDataAppliedSeq);
-  // Карточки «Подготовка»/«Игра» при пустом проекте (сцен ещё нет) вели в 'none' → клик по большой
+  // Карточка «Подготовка» при пустом проекте (сцен ещё нет) вела в 'none' → клик по большой
   // кнопке молча ничего не делал (пользователь заполнил мир и не мог перейти к первой сцене).
   // Ручного создания сцены в UI нет — сцены рождает соавтор (scene.propose), поэтому пустая
   // карточка открывает панель соавтора с просьбой предложить первую сцену (тот же путь, что кнопка
-  // «Соавтору» в чек-листе «Что дальше»).
+  // «Соавтору» в чек-листе «Что дальше»). «Игра и последствия» этим больше не пользуется — она
+  // всегда ведёт на список сцен, копилот-фолбэк живёт в пустом состоянии самого списка.
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const storySetup = project.storySetup ?? {
     draftMarkdown: '',
@@ -200,24 +196,10 @@ export function StoryProjectHub({
       return;
     }
 
-    // cardId === 'play'
-    const target = resolveStoryPlayCardTarget(mapLoadState.sessions);
-
-    if (target.type === 'scene') {
-      routeActions.openScene(target.sceneId);
-      return;
-    }
-
-    if (target.type === 'completion-review') {
-      void navigate({
-        to: projectSessionCompletionReviewPath(project.id, target.sessionId),
-      });
-      return;
-    }
-
-    // target.type === 'none': ни идущей, ни ждущей ревью сцены нет — играть пока негде. Ведём тем
-    // же путём, что «Подготовка»: просим соавтора предложить первую сцену (без неё играть нельзя).
-    openCopilotPanel({ prompt: COPILOT_FIRST_SCENE_PROMPT });
+    // cardId === 'play': всегда список сцен (просмотр идущих/завершённых и их итогов). Раньше
+    // плитка прыгала в «умную» цель (идущая сцена/pending-ревью/соавтор) — при 0 идущих и всех
+    // закрытых ревью клик молча открывал соавтора, а завершённые сцены были недостижимы.
+    routeActions.openScenes();
   }
 
   function handleNavigateChecklistTarget(

@@ -5,7 +5,7 @@ import {
   countPendingCompletionReviews,
   countStoryDraftWords,
   groupStorySceneSessionsByPhase,
-  resolveStoryPlayCardTarget,
+  hasPendingCompletionReview,
   resolveStoryPreparationCardTarget,
   resolveStoryReadinessChecklistNavigation,
   resolveStoryWorldCardTarget,
@@ -346,29 +346,13 @@ describe('resolveStoryPreparationCardTarget', () => {
   });
 });
 
-describe('resolveStoryPlayCardTarget', () => {
-  it('prefers the first playing scene', () => {
-    const target = resolveStoryPlayCardTarget([
-      completedSceneWithReviewStatus('pending'),
-      scene({ id: 'playing-1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
-    ]);
-
-    expect(target).toEqual({ type: 'scene', sceneId: 'playing-1' });
-  });
-
-  it('falls back to a completed scene with a pending completion review', () => {
-    const target = resolveStoryPlayCardTarget([
-      completedSceneWithReviewStatus('applied'),
-      completedSceneWithReviewStatus('pending'),
-    ]);
-
-    expect(target).toEqual({ type: 'completion-review', sessionId: 'scene-pending' });
-  });
-
-  it('returns none when nothing is playing and no review is pending', () => {
-    expect(resolveStoryPlayCardTarget([])).toEqual({ type: 'none' });
-    expect(resolveStoryPlayCardTarget([completedSceneWithReviewStatus('applied')])).toEqual({
-      type: 'none',
-    });
+// Карточка «Игра и последствия» больше не резолвит «умную» цель — она всегда ведёт на список сцен
+// (StoryScenesScreen); признак pending-ревью, который раньше проверял resolveStoryPlayCardTarget,
+// остался публичным для строк списка.
+describe('hasPendingCompletionReview', () => {
+  it('detects a pending completion review and rejects applied/absent ones', () => {
+    expect(hasPendingCompletionReview(completedSceneWithReviewStatus('pending'))).toBe(true);
+    expect(hasPendingCompletionReview(completedSceneWithReviewStatus('applied'))).toBe(false);
+    expect(hasPendingCompletionReview(scene())).toBe(false);
   });
 });

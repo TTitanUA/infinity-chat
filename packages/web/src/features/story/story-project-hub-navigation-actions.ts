@@ -10,6 +10,7 @@ import {
   projectStoryParametersPath,
   projectStoryRelationPath,
   projectStoryScenePath,
+  projectStoryScenesPath,
   projectStoryStorylineWikiPath,
   projectStoryWorldWikiPath,
 } from '@app/routing/routePaths';
@@ -36,6 +37,8 @@ export type StoryProjectHubRouteActions = {
   readonly openParameters: () => void;
   readonly openRelation: (relationId: string) => void;
   readonly openScene: (sceneId: string) => void;
+  // Список сцен проекта — landing плитки «Игра и последствия» (просмотр сцен и их итогов).
+  readonly openScenes: () => void;
   readonly openStoryline: (storylineId: string) => void;
 };
 
@@ -82,6 +85,9 @@ export function createStoryProjectHubRouteActions({
     },
     openScene: (sceneId) => {
       void navigate({ to: projectStoryScenePath(projectId, sceneId) });
+    },
+    openScenes: () => {
+      void navigate({ to: projectStoryScenesPath(projectId) });
     },
     openStoryline: (storylineId) => {
       void navigate({ to: projectStoryStorylineWikiPath(projectId, storylineId) });

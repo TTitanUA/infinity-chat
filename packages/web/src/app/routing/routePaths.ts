@@ -91,6 +91,12 @@ export function projectStoryMagicSystemWikiPath(projectId: string, magicSystemId
   return `/projects/${projectId}/story/magic-systems/${magicSystemId}/wiki`;
 }
 
+// Список сцен проекта («Игра и последствия»): статический путь без sceneId — TanStack ранжирует
+// его выше динамического /story/scenes/$sceneId, конфликта нет.
+export function projectStoryScenesPath(projectId: string): string {
+  return `/projects/${projectId}/story/scenes`;
+}
+
 export function projectStoryScenePath(projectId: string, sceneId: string): string {
   return `/projects/${projectId}/story/scenes/${sceneId}`;
 }

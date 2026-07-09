@@ -24,6 +24,7 @@ import {
   projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
   projectStoryRelationPath,
+  projectStoryScenePath,
   projectStorySpeciesWikiPath,
   projectStoryStorylineWikiPath,
   routePaths,
@@ -51,6 +52,7 @@ import {
   StoryRelationScreen,
   StorySceneCompletionReviewScreen,
   StorySceneScreen,
+  StoryScenesScreen,
 } from '@features/story';
 
 const rootRoute = createRootRoute({
@@ -202,6 +204,14 @@ const projectStoryMagicSystemWikiRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/magic-systems/$magicSystemId/wiki',
   component: ProjectStoryMagicSystemWikiRouteScreen,
+});
+
+// Список сцен («Игра и последствия») — статический путь ранжируется выше динамического
+// /story/scenes/$sceneId, конфликта маршрутов нет.
+const projectStoryScenesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/scenes',
+  component: ProjectStoryScenesRouteScreen,
 });
 
 const projectStorySceneRoute = createRoute({
@@ -898,6 +908,39 @@ function ProjectStoryMagicSystemWikiRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStoryScenesRouteScreen(): JSX.Element {
+  const { projectId } = projectStoryScenesRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  // Черновик/готовая сцена продолжают подготовку, идущая/завершённая — транскрипт сессии,
+  // итоги — существующий completion-review роут (read-only для применённого ревью).
+  async function handleOpenScenePreparation(sceneId: string): Promise<void> {
+    await navigate({ to: projectStoryScenePath(projectId, sceneId) });
+  }
+
+  async function handleOpenSceneSession(sceneId: string): Promise<void> {
+    await navigate({ to: projectSessionPath(projectId, sceneId) });
+  }
+
+  async function handleOpenCompletionReview(sessionId: string): Promise<void> {
+    await navigate({ to: projectSessionCompletionReviewPath(projectId, sessionId) });
+  }
+
+  return (
+    <StoryScenesScreen
+      onBackToProject={handleBackToProject}
+      onOpenCompletionReview={handleOpenCompletionReview}
+      onOpenScenePreparation={handleOpenScenePreparation}
+      onOpenSceneSession={handleOpenSceneSession}
+      projectId={projectId}
+    />
+  );
+}
+
 function ProjectStorySceneRouteScreen(): JSX.Element {
   const { projectId, sceneId } = projectStorySceneRoute.useParams();
   const navigate = useNavigate();
@@ -1008,6 +1051,7 @@ export const routeTree = rootRoute.addChildren([
   projectStoryItemWikiRoute,
   projectStorySpeciesWikiRoute,
   projectStoryMagicSystemWikiRoute,
+  projectStoryScenesRoute,
   projectStorySceneRoute,
   projectSessionRoute,
   projectSessionCompletionReviewRoute,

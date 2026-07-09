@@ -81,7 +81,9 @@ export function resolveCopilotThreadScopeFromMatches(
 
   if (section === 'scenes') {
     const sceneId = typeof params.sceneId === 'string' ? params.sceneId : undefined;
-    return sceneId === undefined ? { surface: 'scene' } : { surface: 'scene', sceneId };
+    // /story/scenes без id — обзорный список сцен («Игра и последствия»): проектная поверхность
+    // (все операции, включая scene.propose), а не «подготовка сцены» без открытой сцены.
+    return sceneId === undefined ? { surface: 'project' } : { surface: 'scene', sceneId };
   }
 
   if (section === 'world' && storyRest[1] === 'wiki') {
