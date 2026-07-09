@@ -164,18 +164,19 @@ describe('story scenes service completion', () => {
     );
     expect(result.review.canonFacts).toMatchObject([{ result: { name: 'Цель обряда' } }]);
     expect(result.review.storylineUpdates).toMatchObject([{ result: { name: 'Обряд деревни' } }]);
-    // Оба extractor'а сконфигурированы и отработали успешно — из остальных relations/beliefs/phantoms
-    // не переданы в зависимости, поэтому должны быть отмечены 'skipped', а не молча пропущены без следа.
-    // attributeChanges НЕ в списке: durable-атрибуты сейчас гейтятся временным Fix 10 в 'ok' (пусто),
-    // а не 'skipped' — модель для них не зовётся вовсе.
+    // Оба extractor'а сконфигурированы и отработали успешно — из остальных relations/attributes/beliefs/
+    // phantoms не переданы в зависимости, поэтому должны быть отмечены 'skipped', а не молча пропущены
+    // без следа. Fix 10-real: временный гейт снят, attributeChanges теперь честный 'skipped' наравне
+    // с остальными незаданными экстракторами.
     expect(result.review.codexExtractionIssues).toEqual(
       expect.arrayContaining([
         { section: 'relationChanges', status: 'skipped' },
+        { section: 'attributeChanges', status: 'skipped' },
         { section: 'beliefChanges', status: 'skipped' },
         { section: 'phantomChanges', status: 'skipped' },
       ]),
     );
-    expect(result.review.codexExtractionIssues).toHaveLength(3);
+    expect(result.review.codexExtractionIssues).toHaveLength(4);
   });
 
   it('Fix 9: добавляет новые события канона из injected storySceneCanonEventExtractor поверх смэппленных existing событий сессии', async () => {
@@ -268,18 +269,19 @@ describe('story scenes service completion', () => {
       sessionId: 'scene-1',
     });
 
-    // attributeChanges НЕ среди issues: durable-атрибуты гейтятся временным Fix 10 в 'ok' (пусто),
-    // модель для них не вызывается — остальные пять честно 'failed'/'skipped'.
+    // Fix 10-real: временный гейт снят — attributeChanges тоже не сконфигурирован в этом тесте,
+    // поэтому честно 'skipped' наравне с остальными; итого шесть issues.
     expect(result.review.codexExtractionIssues).toEqual(
       expect.arrayContaining([
         { section: 'canonFacts', status: 'failed' },
         { section: 'storylineUpdates', status: 'skipped' },
         { section: 'relationChanges', status: 'skipped' },
+        { section: 'attributeChanges', status: 'skipped' },
         { section: 'beliefChanges', status: 'skipped' },
         { section: 'phantomChanges', status: 'skipped' },
       ]),
     );
-    expect(result.review.codexExtractionIssues).toHaveLength(5);
+    expect(result.review.codexExtractionIssues).toHaveLength(6);
     warn.mockRestore();
   });
 
@@ -291,8 +293,7 @@ describe('story scenes service completion', () => {
         extract: vi.fn().mockResolvedValue({ storylineUpdates: [] }),
       },
       storySceneRelationExtractor: { extract: vi.fn().mockResolvedValue({ relationChanges: [] }) },
-      // Инертен: durable-атрибуты гейтятся временным Fix 10 (extract не вызывается), но issues всё
-      // равно пусты, т.к. attributeChanges помечается 'ok'. Мок оставлен на случай снятия гейта.
+      // Fix 10-real: гейт снят — extract реально вызывается наравне с остальными экстракторами.
       storySceneAttributeExtractor: {
         extract: vi.fn().mockResolvedValue({ attributeChanges: [] }),
       },

@@ -54,6 +54,48 @@ export type StorySceneAttributeExtractor = {
   ) => Promise<StorySceneAttributeRegenerateResult>;
 };
 
+const RELATIONSHIP_ATTRIBUTE_KEY_PREFIXES = [
+  'отношение_к_',
+  'отношения_к_',
+  'отношение_с_',
+  'отношения_с_',
+  'чувства_к_',
+  'чувство_к_',
+  'мнение_о_',
+  'мнение_об_',
+] as const;
+
+/**
+ * Fix 10-real (C.1): ключ вида «отношение_к_X» / «чувства_к_X» / «мнение_о_X» кодирует ПАРУ
+ * (держатель, о_ком) — это слой Связей/Мнений, а не атрибут сущности. Такие ключи всегда
+ * дропаются из durable-атрибутов (их независимо подхватывают relation/belief-экстракторы).
+ */
+export function isRelationshipAttributeKey(key: string): boolean {
+  const normalized = key.trim().toLocaleLowerCase('ru').replace(/[\s-]+/gu, '_');
+  return RELATIONSHIP_ATTRIBUTE_KEY_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+}
+
+/**
+ * Fix 10-real (A): allowlist «существующих/определённых» атрибутов — ключи включённых профильных
+ * полей персонажа (storagePath вида `attributes.<key>`). Кандидаты с ключом ВНЕ allowlist —
+ * «кастомные/выдуманные», их durable-канал больше не принимает (место такого контента — память).
+ */
+export function buildAttributeAllowlistFromFields(
+  fields: readonly { readonly storage_path: string }[],
+): Set<string> {
+  const prefix = 'attributes.';
+  const allowed = new Set<string>();
+  for (const field of fields) {
+    if (field.storage_path.startsWith(prefix)) {
+      const key = field.storage_path.slice(prefix.length).trim();
+      if (key.length > 0) {
+        allowed.add(key);
+      }
+    }
+  }
+  return allowed;
+}
+
 const attributeExtractionItemSchema = z
   .object({
     entity: z.string().trim().min(1).max(200),
@@ -87,6 +129,11 @@ export function createStorySceneAttributeExtractor(input: {
       });
       const directory = projectStoryCodexDirectory(entities, 'summary');
       const attributesById = indexEntityAttributes(entities);
+      const profileFields = await input.repositories.storyProfileFields.listFields({
+        projectId: request.projectId,
+        kindId: 'character',
+      });
+      const allowedKeys = buildAttributeAllowlistFromFields(profileFields);
       const rawText = await completeStoryCodexExtractionText({
         adapter,
         providerId: provider.id,
@@ -96,7 +143,7 @@ export function createStorySceneAttributeExtractor(input: {
       });
 
       return {
-        attributeChanges: parseStorySceneAttributeExtraction(rawText, directory, attributesById),
+        attributeChanges: parseStorySceneAttributeExtraction(rawText, directory, attributesById, allowedKeys),
         rawText,
       };
     },
@@ -157,11 +204,12 @@ export function buildStorySceneAttributeExtractionPrompt(input: {
 
   return [
     'Извлеки из завершённой сцены новые и изменившиеся долговременные атрибуты персонажей.',
-    'entity — имя или refSlug персонажа строго из справочника. attributeKey — ключ атрибута (можно существующий или новый).',
+    'entity — имя или refSlug персонажа строго из справочника. attributeKey — ключ СУЩЕСТВУЮЩЕГО атрибута персонажа из справочника ниже (например: характер, роль, цели). Не выдумывай новые ключи.',
     'value — новое значение атрибута одной строкой. Если атрибут уже точно такой — не возвращай его.',
     'Если изменений атрибутов нет, верни {"changes":[]}.',
     'Формат строго JSON:',
-    '{"changes":[{"entity":"имя или refSlug","attributeKey":"например, отношение_к_деревне","value":"новое значение","visibility":"public","note":"почему/контекст"}]}',
+    '{"changes":[{"entity":"имя или refSlug","attributeKey":"например, характер","value":"новое значение","visibility":"public","note":"почему/контекст"}]}',
+    'Отношение, чувство или мнение о ДРУГОМ персонаже — это НЕ атрибут (это связь). Не возвращай ключи вида «отношение_к_…».',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -184,6 +232,7 @@ export function parseStorySceneAttributeExtraction(
   rawText: string,
   directory: readonly StorySceneCodexDirectoryEntry[],
   attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
+  allowedKeys?: ReadonlySet<string>,
 ): StoryCompletionAttributeChange[] {
   const rawItems = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
     'changes',
@@ -200,7 +249,7 @@ export function parseStorySceneAttributeExtraction(
       continue;
     }
 
-    const change = buildAttributeChangeCandidate(parsed.data, directory, attributesById);
+    const change = buildAttributeChangeCandidate(parsed.data, directory, attributesById, allowedKeys);
 
     if (change !== null) {
       result.push(change);
@@ -241,7 +290,7 @@ export function buildStorySceneAttributeRegeneratePrompt(
     'attributeKey — ключ атрибута (можно оставить или уточнить). value — новое значение одной строкой.',
     'visibility: public (видно игроку) или private (скрытая черта).',
     'Формат строго JSON:',
-    '{"change":{"attributeKey":"отношение_к_деревне","value":"новое значение","visibility":"public","note":"почему/контекст"}}',
+    '{"change":{"attributeKey":"характер","value":"новое значение","visibility":"public","note":"почему/контекст"}}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -309,6 +358,7 @@ function buildAttributeChangeCandidate(
   data: z.output<typeof attributeExtractionItemSchema>,
   directory: readonly StorySceneCodexDirectoryEntry[],
   attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
+  allowedKeys?: ReadonlySet<string>,
 ): StoryCompletionAttributeChange | null {
   const entity = matchStoryCodexDirectoryEntry({
     directory,
@@ -318,6 +368,16 @@ function buildAttributeChangeCandidate(
   });
 
   if (entity === null) {
+    return null;
+  }
+
+  // Fix 10-real (C.1): отношение/чувство/мнение о другом персонаже — это связь, не атрибут.
+  if (isRelationshipAttributeKey(data.attributeKey)) {
+    return null;
+  }
+
+  // Fix 10-real (A): принимаем только определённые профильные атрибуты, не выдуманные ключи.
+  if (allowedKeys !== undefined && !allowedKeys.has(data.attributeKey.trim())) {
     return null;
   }
 

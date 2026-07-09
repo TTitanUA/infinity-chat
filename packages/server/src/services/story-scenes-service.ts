@@ -1754,16 +1754,11 @@ async function extractCompletionCodexCandidates(
       (result) => result.relationChanges,
       'relations',
     ),
-    // ВРЕМЕННЫЙ ГЕЙТ (Fix 10): кастомные атрибуты «Живого мира» пока запрещены. Durable-экстрактор
-    // атрибутов чеканит СВЯЗЬ как атрибут (ключи вида «отношение_к_X» — это slой Связей/Мнений, не
-    // атрибут). Пока не переучен/не переведён на маршрутизацию — не зовём модель вовсе: всегда пусто
-    // + status 'ok' (а не 'skipped'/'failed'), чтобы ревьюер не видел ложный баннер «пропущено».
-    // Экстрактор, его проводка, схема и apply-путь оставлены нетронутыми — гейт снимается удалением
-    // этого блока (вернуть safeExtractCompletionCodex(... storySceneAttributeExtractor ...)).
-    Promise.resolve({
-      items: [] as readonly StoryCompletionAttributeChange[],
-      status: 'ok' as CompletionCodexExtractionStatus,
-    }),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneAttributeExtractor?.extract(request),
+      (result) => result.attributeChanges,
+      'attributes',
+    ),
     safeExtractCompletionCodex(
       () => dependencies.storySceneBeliefExtractor?.extract(request),
       (result) => result.beliefChanges,

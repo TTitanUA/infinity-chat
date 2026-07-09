@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonValue } from '@main/db/schema';
 import {
+  buildAttributeAllowlistFromFields,
+  isRelationshipAttributeKey,
   parseStorySceneAttributeExtraction,
   parseStorySceneAttributeRegeneration,
 } from '@main/story/story-scene-attribute-extractor';
@@ -50,6 +52,64 @@ describe('parseStorySceneAttributeExtraction', () => {
 
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ action: 'skip', result: { entityId: 'anna' } });
+  });
+
+  it('Fix 10-real (C.1): drops a relationship-shaped key even without an allowlist', () => {
+    const raw = JSON.stringify({
+      changes: [{ entity: 'Анна', attributeKey: 'отношение_к_деревне', value: 'тёплое' }],
+    });
+
+    const changes = parseStorySceneAttributeExtraction(raw, directory, attributesById);
+
+    expect(changes).toHaveLength(0);
+  });
+
+  it('Fix 10-real (A): with an allowlist, keeps allowed keys and drops keys outside it', () => {
+    const raw = JSON.stringify({
+      changes: [
+        { entity: 'Анна', attributeKey: 'mood', value: 'встревоженная' },
+        { entity: 'Анна', attributeKey: 'секрет', value: 'x' },
+      ],
+    });
+
+    const changes = parseStorySceneAttributeExtraction(
+      raw,
+      directory,
+      attributesById,
+      new Set(['mood']),
+    );
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ result: { attributeKey: 'mood' } });
+  });
+});
+
+describe('isRelationshipAttributeKey', () => {
+  it('matches relationship-shaped keys regardless of case', () => {
+    expect(isRelationshipAttributeKey('отношение_к_деревне')).toBe(true);
+    expect(isRelationshipAttributeKey('чувства_к_Анне')).toBe(true);
+    expect(isRelationshipAttributeKey('Мнение_о_Борисе')).toBe(true);
+  });
+
+  it('does not match ordinary attribute keys', () => {
+    expect(isRelationshipAttributeKey('personality')).toBe(false);
+    expect(isRelationshipAttributeKey('mood')).toBe(false);
+    expect(isRelationshipAttributeKey('роль')).toBe(false);
+  });
+});
+
+describe('buildAttributeAllowlistFromFields', () => {
+  it('collects keys only from attributes.* storage paths', () => {
+    const allowed = buildAttributeAllowlistFromFields([
+      { storage_path: 'attributes.personality' },
+      { storage_path: 'entity.label' },
+      { storage_path: 'attributes.role' },
+    ]);
+
+    expect(allowed.has('personality')).toBe(true);
+    expect(allowed.has('role')).toBe(true);
+    expect(allowed.has('label')).toBe(false);
+    expect(allowed.size).toBe(2);
   });
 });
 
