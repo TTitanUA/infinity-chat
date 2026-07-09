@@ -45,7 +45,10 @@ function sceneSession(
 function stubInfinity(
   sessions: SessionsListResult,
   project: ProjectGetResult = storyProject(),
-): void {
+  createResult: SessionsListResult[number] = sceneSession('new-scene', 'draft'),
+): { create: ReturnType<typeof vi.fn> } {
+  const create = vi.fn().mockResolvedValue(createResult);
+
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
@@ -55,8 +58,13 @@ function stubInfinity(
       sessions: {
         list: vi.fn().mockResolvedValue(sessions),
       },
+      storyScenes: {
+        create,
+      },
     } satisfies Partial<ElectronBridge>,
   });
+
+  return { create };
 }
 
 function renderScreen(overrides: Partial<Parameters<typeof StoryScenesScreen>[0]> = {}) {
@@ -150,6 +158,58 @@ describe('StoryScenesScreen', () => {
       );
     });
     expect(screen.queryByRole('button', { name: /Предложить первую сцену/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Создать сцену/ })).toBeNull();
+  });
+
+  it('creates a draft scene manually from the empty state and opens the preparation editor', async () => {
+    const { create } = stubInfinity([]);
+
+    const handlers = renderScreen();
+
+    await screen.findByText('Сцен пока нет.');
+    fireEvent.click(screen.getByRole('button', { name: /Создать сцену/ }));
+
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledWith({ projectId: 'project-1', title: 'Новая сцена' });
+    });
+    // Ручная сцена открывается в редакторе подготовки — тем же маршрутом, что и «Открыть» у черновика.
+    expect(handlers.onOpenScenePreparation).toHaveBeenCalledWith('new-scene');
+  });
+
+  it('offers a manual create action in the header when scenes already exist', async () => {
+    const { create } = stubInfinity([sceneSession('playing-1', 'playing')]);
+
+    const handlers = renderScreen();
+
+    await screen.findByRole('region', { name: 'Идут' });
+    fireEvent.click(screen.getByRole('button', { name: /Создать сцену/ }));
+
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledWith({ projectId: 'project-1', title: 'Новая сцена' });
+    });
+    expect(handlers.onOpenScenePreparation).toHaveBeenCalledWith('new-scene');
+  });
+
+  it('surfaces an error and stays on the list when manual scene creation fails', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('boom'));
+    Object.defineProperty(window, 'infinity', {
+      configurable: true,
+      value: {
+        projects: { get: vi.fn().mockResolvedValue(storyProject()) },
+        sessions: { list: vi.fn().mockResolvedValue([]) },
+        storyScenes: { create },
+      } satisfies Partial<ElectronBridge>,
+    });
+
+    const handlers = renderScreen();
+
+    await screen.findByText('Сцен пока нет.');
+    fireEvent.click(screen.getByRole('button', { name: /Создать сцену/ }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Не удалось создать сцену.');
+    });
+    expect(handlers.onOpenScenePreparation).not.toHaveBeenCalled();
   });
 
   it('reloads the list after the copilot applies a scene proposal', async () => {

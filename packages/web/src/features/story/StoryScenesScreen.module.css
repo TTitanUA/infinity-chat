@@ -97,6 +97,20 @@
   line-height: 1.45;
 }
 
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.createError {
+  margin: 0;
+  color: var(--color-danger);
+  line-height: 1.45;
+}
+
 .sectionList {
   display: grid;
   gap: 20px;

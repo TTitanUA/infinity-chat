@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react';
-import { ArrowLeft, ClipboardCheck, PlayCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, PlayCircle, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { Badge, Button, IconButton } from '@shared/ui';
 import {
   selectCopilotStoryDataAppliedSeq,
@@ -55,6 +55,9 @@ export function StoryScenesScreen({
   // «Принять» в панели соавтора создаёт сцену (scene.propose) — без подписки экран продолжал бы
   // показывать «Сцен пока нет.» до F5, ровно как плитки пульта до той же подписки в StoryProjectHub.
   const appliedStoryDataSeq = useCopilotPanelController(selectCopilotStoryDataAppliedSeq);
+  // Ручное создание сцены (без соавтора): создаёт черновик и сразу открывает его в редакторе подготовки.
+  const [isCreatingScene, setIsCreatingScene] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,6 +111,23 @@ export function StoryScenesScreen({
     void onOpenSceneSession(sceneId);
   }
 
+  async function handleCreateScene(): Promise<void> {
+    setIsCreatingScene(true);
+    setCreateError(null);
+
+    try {
+      // Ручное создание без соавтора: создаём черновик сцены и открываем его в редакторе подготовки
+      // (тот же экран, что и «Открыть» у строки-черновика). Заполнение участников/места/завязки и
+      // подтверждение живут в StorySceneScreen — здесь только точка входа. При успехе экран
+      // размонтируется навигацией, поэтому busy-флаг сбрасываем только на ошибке.
+      const scene = await window.infinity.storyScenes.create({ projectId, title: 'Новая сцена' });
+      await onOpenScenePreparation(scene.id);
+    } catch {
+      setCreateError('Не удалось создать сцену.');
+      setIsCreatingScene(false);
+    }
+  }
+
   return (
     <section aria-labelledby="story-scenes-title" className={styles.screen}>
       <header className={styles.header}>
@@ -120,11 +140,27 @@ export function StoryScenesScreen({
           <p>Идущие и завершённые сцены проекта, их итоги и заготовки к игре.</p>
         </div>
         <div className={styles.actions}>
+          {loadState.status === 'loaded' && loadState.sections.length > 0 ? (
+            <Button
+              disabled={isCreatingScene}
+              onClick={() => void handleCreateScene()}
+              variant="primary"
+            >
+              <Plus aria-hidden="true" size={16} />
+              Создать сцену
+            </Button>
+          ) : null}
           <IconButton label="Назад к пульту" onClick={() => void onBackToProject()}>
             <ArrowLeft aria-hidden="true" size={17} />
           </IconButton>
         </div>
       </header>
+
+      {createError !== null ? (
+        <p className={styles.createError} role="alert">
+          {createError}
+        </p>
+      ) : null}
 
       {renderContent()}
     </section>
@@ -163,11 +199,27 @@ export function StoryScenesScreen({
       return (
         <div className={styles.emptyPanel}>
           <h2>Сцен пока нет.</h2>
-          <p>Попросите соавтора предложить первую сцену — участников, место и завязку.</p>
-          <Button onClick={() => openCopilotPanel({ prompt: COPILOT_FIRST_SCENE_PROMPT })}>
-            <Sparkles aria-hidden="true" size={16} />
-            Предложить первую сцену
-          </Button>
+          <p>
+            Создайте сцену вручную — участников, место и завязку — или попросите соавтора предложить
+            первую.
+          </p>
+          <div className={styles.emptyActions}>
+            <Button
+              disabled={isCreatingScene}
+              onClick={() => void handleCreateScene()}
+              variant="primary"
+            >
+              <Plus aria-hidden="true" size={16} />
+              Создать сцену
+            </Button>
+            <Button
+              onClick={() => openCopilotPanel({ prompt: COPILOT_FIRST_SCENE_PROMPT })}
+              variant="secondary"
+            >
+              <Sparkles aria-hidden="true" size={16} />
+              Предложить первую сцену
+            </Button>
+          </div>
         </div>
       );
     }
