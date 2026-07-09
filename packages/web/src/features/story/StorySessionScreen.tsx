@@ -138,7 +138,10 @@ export function StorySessionScreen({
     queryFn: ({ pageParam }) =>
       window.infinity.messages.listPage({
         sessionId,
-        limit: 50,
+        // Стоп-гэп (Fix 5, 00plans/story-fixes-plan.md): страница 100 сообщений (≈50 ходов), пока
+        // не починена догрузка старых страниц (fetchNextPage не вызывается — Fix 4). Сцены длиннее
+        // 50 ходов всё ещё обрежутся началом; полноценное решение — Fix 4.
+        limit: 100,
         ...(pageParam === undefined ? {} : { beforeOrderIndex: pageParam }),
       }),
     getNextPageParam: (lastPage) =>
