@@ -14,6 +14,7 @@ import { mergeSessionStorySettings } from '@main/projects/session-configuration'
 import {
   buildCompactCheckpointSummary,
   buildStorySceneCompletionReview,
+  dedupeCanonFactsAgainstEvents,
   mapStorySceneCheckpointSummariesForCompletion,
   reachFromStoryCompletionMemorySubject,
 } from '@main/story/story-scene-completion';
@@ -760,6 +761,9 @@ export function createStoryScenesService(
           checkpointSummaries,
           sceneSummary: sceneSummaryText,
         });
+        // Fix 9 качество: факты-канона деривируются ИЗ извлечённых событий (не отдельным «холодным»
+        // проходом) — прокидываем summary новых событий факт-экстрактору; остальные экстракторы
+        // это поле игнорируют (общий request-тип на всю codex-экстракцию).
         const codexCandidates = await extractCompletionCodexCandidates(dependencies, {
           projectId: parsed.projectId,
           sessionId: session.id,
@@ -767,12 +771,17 @@ export function createStoryScenesService(
           storySettings,
           checkpointSummaries,
           sceneSummary: sceneSummaryText,
+          canonEvents: extractedCanonEvents.map((event) => ({ summary: event.summary })),
         });
+        // Уже существующие события сессии (builtReview.canonEvents) + вновь извлечённые — полный набор
+        // событий сцены для пост-дедупа фактов (Fix 9 качество: факт не должен дублировать формулировку
+        // события ни одного из двух источников).
+        const mergedCanonEvents = [...builtReview.canonEvents, ...extractedCanonEvents];
         const review = storyCompletionReviewPacketSchema.parse({
           ...builtReview,
           sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
-          canonEvents: [...builtReview.canonEvents, ...extractedCanonEvents],
-          canonFacts: codexCandidates.canonFacts,
+          canonEvents: mergedCanonEvents,
+          canonFacts: dedupeCanonFactsAgainstEvents(codexCandidates.canonFacts, mergedCanonEvents),
           storylineUpdates: codexCandidates.storylineUpdates,
           relationChanges: codexCandidates.relationChanges,
           attributeChanges: codexCandidates.attributeChanges,

@@ -134,6 +134,36 @@ describe('story scene canon extractor', () => {
 
       expect(prompt).toContain('Дополнительная инструкция пользователя: Сфокусируйся на тайнах.');
     });
+
+    it('Fix 9 качество: без canonEvents строит холодный промпт (fallback)', () => {
+      const prompt = buildStorySceneCanonExtractionPrompt({ request: extractorInput(), directory });
+
+      expect(prompt).toContain('Извлеки из завершенной сцены новые и уточняющие факты канона.');
+      expect(prompt).not.toContain('Тебе даны СОБЫТИЯ завершённой сцены');
+      expect(prompt).not.toContain('События сцены:');
+    });
+
+    it('Fix 9 качество: с canonEvents строит деривационный промпт с нумерованным списком событий', () => {
+      const prompt = buildStorySceneCanonExtractionPrompt({
+        request: extractorInput({
+          canonEvents: [
+            { summary: 'Гордей рассказал, что Осип сам погасил свет.' },
+            { summary: 'Лика решила плыть к островам одна.' },
+          ],
+        }),
+        directory,
+      });
+
+      expect(prompt).toContain('Тебе даны СОБЫТИЯ завершённой сцены');
+      expect(prompt).toContain('Выведи из них устойчивые ФАКТЫ');
+      expect(prompt).toContain('События сцены:');
+      expect(prompt).toContain('1. Гордей рассказал, что Осип сам погасил свет.');
+      expect(prompt).toContain('2. Лика решила плыть к островам одна.');
+      // Общий хвост (relation/status/JSON-формат/существующие факты) сохраняется и в дериве.
+      expect(prompt).toContain('"relation":"new"');
+      expect(prompt).toContain('Цель обряда (CN_RITUAL_1)');
+      expect(prompt).not.toContain('Извлеки из завершенной сцены новые и уточняющие факты канона.');
+    });
   });
 
   describe('parseStorySceneCanonRegeneration', () => {

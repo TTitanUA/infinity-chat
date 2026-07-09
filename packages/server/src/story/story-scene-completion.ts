@@ -11,6 +11,7 @@ import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import { storySceneCheckpointMetadataSchema } from '@shared/story-scene-checkpoints';
 import type {
   StoryCompletionCanonEvent,
+  StoryCompletionCanonFact,
   StoryCompletionMemoryPromotion,
   StoryCompletionMemorySubject,
   StoryCompletionReviewPacket,
@@ -22,7 +23,10 @@ import {
   type StoryReach,
 } from '@shared/story-knowledge-reach';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
-import { buildStorySceneMemoryReflections } from './story-scene-memory-reflection';
+import {
+  areStoryTextsNearDuplicate,
+  buildStorySceneMemoryReflections,
+} from './story-scene-memory-reflection';
 import { projectStoryMessageForMemoryVisible } from './story-message-projection';
 
 export type BuildStorySceneCompletionReviewInput = {
@@ -393,6 +397,34 @@ export function reachFromStoryCompletionMemorySubject(
 
   // Вырожденный не-world без держателей → приватно (никому вне, НЕ в мир): не течь важнее видимости.
   return reachPrivate();
+}
+
+// Fix 9 качество: пост-дедуп по смыслу. Дериват фактов не должен ДУБЛИРОВАТЬ формулировку события
+// (один смысл в двух канон-слоях). Дропаем факт, near-duplicate любому событию, и дубли внутри фактов.
+export function dedupeCanonFactsAgainstEvents(
+  facts: readonly StoryCompletionCanonFact[],
+  events: readonly StoryCompletionCanonEvent[],
+): StoryCompletionCanonFact[] {
+  const accepted: StoryCompletionCanonFact[] = [];
+  const acceptedTexts: string[] = [];
+
+  for (const fact of facts) {
+    const text = fact.result.fact.trim() || fact.result.summary.trim();
+    const duplicatesEvent =
+      text.length > 0 && events.some((event) => areStoryTextsNearDuplicate(text, event.summary));
+    const duplicatesAcceptedFact =
+      text.length > 0 &&
+      acceptedTexts.some((acceptedText) => areStoryTextsNearDuplicate(text, acceptedText));
+
+    if (duplicatesEvent || duplicatesAcceptedFact) {
+      continue;
+    }
+
+    accepted.push(fact);
+    acceptedTexts.push(text);
+  }
+
+  return accepted;
 }
 
 function readStoryCompletionMemorySubjectFromMetadata(

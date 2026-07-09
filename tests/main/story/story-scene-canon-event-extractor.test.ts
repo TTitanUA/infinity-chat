@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStorySceneCanonEventExtractionPrompt,
   parseStorySceneCanonEventExtraction,
+  STORY_CANON_EVENT_MAX,
 } from '@main/story/story-scene-canon-event-extractor';
 import type { StorySceneCodexDirectoryEntry } from '@main/story/story-scene-codex-extraction';
 import type { StorySceneCodexExtractorInput } from '@main/story/story-scene-codex-extraction';
@@ -118,6 +119,21 @@ describe('story scene canon event extractor', () => {
       expect(events).toHaveLength(1);
       expect(events[0]?.summary).toBe('Событие в другом ключе.');
     });
+
+    it('Fix 9 качество: caps events at STORY_CANON_EVENT_MAX even when the model returns more', () => {
+      const rawEvents = Array.from({ length: 10 }, (_, index) => ({
+        summary: `Событие номер ${index + 1}.`,
+      }));
+      const events = parseStorySceneCanonEventExtraction(
+        JSON.stringify({ events: rawEvents }),
+        directory,
+      );
+
+      expect(STORY_CANON_EVENT_MAX).toBe(6);
+      expect(events).toHaveLength(STORY_CANON_EVENT_MAX);
+      expect(events[0]?.summary).toBe('Событие номер 1.');
+      expect(events[5]?.summary).toBe('Событие номер 6.');
+    });
   });
 
   describe('buildStorySceneCanonEventExtractionPrompt', () => {
@@ -142,6 +158,17 @@ describe('story scene canon event extractor', () => {
       });
 
       expect(prompt).toContain('Дополнительная инструкция пользователя: Сфокусируйся на маяке.');
+    });
+
+    it('Fix 9 качество: просит только ключевые вехи, не летопись, кап ≤6', () => {
+      const prompt = buildStorySceneCanonEventExtractionPrompt({
+        request: extractorInput(),
+        directory,
+      });
+
+      expect(prompt).toContain('КЛЮЧЕВЫЕ вехи');
+      expect(prompt).toContain('НЕ более 6');
+      expect(prompt).not.toContain('не более 12 событий');
     });
   });
 });

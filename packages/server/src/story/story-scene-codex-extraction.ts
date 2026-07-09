@@ -21,6 +21,10 @@ export type StorySceneCodexExtractorInput = {
   readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
   readonly sceneSummary: string;
   readonly instructions?: string;
+  // Fix 9 качество (00plans/story-canon-refinement-plan.md): извлечённые события канона сцены —
+  // подаётся факт-экстрактору, чтобы деривировать факты ИЗ событий, а не отдельным «холодным» проходом.
+  // Остальные экстракторы (storyline/relation/belief/phantom) это поле игнорируют.
+  readonly canonEvents?: readonly { readonly summary: string }[];
 };
 
 export type StorySceneCodexDirectoryEntry = {
