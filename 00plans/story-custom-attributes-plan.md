@@ -1,9 +1,13 @@
 # План: durable-атрибуты «Живого мира» — разделить, а не запрещать (Fix 10-real)
 
-> **Статус:** отложенный план (по решению автора 2026-07-09). Сейчас действует **временный гейт**
-> (Fix 10 в `story-fixes-plan.md`): весь durable-канал атрибутов на завершении сцены выключен
-> (`extractCompletionCodexCandidates` → `Promise.resolve({items:[],status:'ok'})`,
-> `story-scenes-service.ts` ≈:1638). Этот план снимает гейт и заменяет «запрет» на **разделение**.
+> **Статус:** **ШАГ 1 (D+C.1+A) РЕАЛИЗОВАН** (2026-07-09, commit `4426598d`). Временный гейт СНЯТ —
+> `extractCompletionCodexCandidates` снова зовёт `safeExtractCompletionCodex(storySceneAttributeExtractor)`.
+> Durable-канал атрибутов работает, но чисто: (A) allowlist профильных полей (`buildAttributeAllowlistFromFields`
+> из `storyProfileFields.listFields`, storagePath `attributes.<key>`; опциональный param у
+> `parseStorySceneAttributeExtraction`/`buildAttributeChangeCandidate`), (C.1) `isRelationshipAttributeKey`
+> дропает `отношение_к_/чувства_к_/мнение_о_…` ВСЕГДА, промпт-роутер («отношение/мнение о другом — НЕ атрибут»).
+> Тесты: completion 3→4/5→6 + 5 unit; tsc node+web+e2e зелёные; story-сюита 224/2018. Живой прогон pending.
+> **ОСТАЛОСЬ: Шаг 2 (B — история атрибутов) + Шаг 3 (C.2 — форвард в память/связи).**
 > **Ветка:** `v2`. Связан с Fix 10 и Fix 11 (`00plans/story-fixes-plan.md`).
 
 ## Интент автора (дословно по смыслу)
@@ -66,10 +70,10 @@
   атрибут».
 
 ## Порядок реализации (когда возьмёмся)
-1. D + C.1 (снять гейт + промпт + дроп relationship-ключей + allowlist A) — durable-атрибуты снова
-   работают, но чисто (без связей-как-атрибутов). Это уже закрывает жалобу.
-2. B (история атрибутов) — отдельная миграция + UI, зеркало relation-history.
-3. C.2 (форвард в связи/память) — если дропа окажется мало на живых прогонах.
+1. ✅ **СДЕЛАНО `4426598d`** — D + C.1 (снять гейт + промпт + дроп relationship-ключей + allowlist A) —
+   durable-атрибуты снова работают, но чисто (без связей-как-атрибутов). Это уже закрывает жалобу.
+2. ⏳ B (история атрибутов) — отдельная миграция + UI, зеркало relation-history.
+3. ⏳ C.2 (форвард в связи/память) — если дропа окажется мало на живых прогонах.
 
 ## Файлы (карта)
 - Экстрактор/промпт/гард: `packages/server/src/story/story-scene-attribute-extractor.ts`.
