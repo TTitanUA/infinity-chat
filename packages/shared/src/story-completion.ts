@@ -73,6 +73,11 @@ export const storyCompletionMemorySubjectSchema = z
     entityId: storyIdSchema.nullable().default(null),
     label: trimmedStringSchema.min(1).max(200).default('мир'),
     refSlug: trimmedStringSchema.max(160).nullable().default(null),
+    // Держатели знания памяти (Fix 8-reach, вариант A «subject = держатель»): у character — сам
+    // субъект, у group — участники. Из них выводится reach памяти на применении
+    // (reachFromStoryCompletionMemorySubject). Data-safe: старые сохранённые ревью без поля получают
+    // []. Кап 50 — страховка от мусора.
+    memberEntityIds: z.array(storyIdSchema).max(50).default([]),
   })
   .strict()
   .default({
@@ -80,6 +85,7 @@ export const storyCompletionMemorySubjectSchema = z
     entityId: null,
     label: 'мир',
     refSlug: null,
+    memberEntityIds: [],
   });
 
 export const storyCompletionSceneSummarySchema = z

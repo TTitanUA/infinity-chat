@@ -69,6 +69,8 @@ describe('story completion repository', () => {
             pinned: true,
             confidence: 0.9,
             metadata: { sourceReviewId: pendingReview.id },
+            // Fix 8-reach: держатель знания приходит write-side → должен персиститься в reach_json.
+            reach: { all: false, holders: ['npc-anna'] },
           },
         ],
         storyEvents: [
@@ -115,6 +117,8 @@ describe('story completion repository', () => {
           scope_type: 'project',
           session_id: null,
           content: 'Анна доверяет герою записку.',
+          // Fix 8-reach: узкий reach доехал write-side (не дефолт-мир) → приватное не течёт всем.
+          reach_json: { all: false, holders: ['npc-anna'] },
         }),
       ]);
       await expect(repos.storyCodex.listEvents({ projectId: project.id })).resolves.toEqual([

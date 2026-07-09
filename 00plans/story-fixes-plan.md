@@ -246,16 +246,28 @@
   (`entitySubjectTerms`/`inferStoryCompletionMemorySubject`/`contentMentionsEntity`); экстрактор
   памяти (`packages/server/src/memory/memory-candidate-extractor.ts` и/или storySceneExtraction —
   писать holder/reach в метаданные кандидата).
-- **Статус.** ⏳ ЧАСТИЧНО. **Быстрый фикс СДЕЛАН** (`ff` см. коммит): `entitySubjectTerms` теперь добавляет
-  ПЕРВЫЙ токен имени/label как отдельный терм → «Лика убеждена…» матчит сущность «Лика Верес»
+- **Статус.** ✅ СДЕЛАНО ПОЛНОСТЬЮ (атрибуция + reach). **Быстрый фикс (атрибуция):** `entitySubjectTerms`
+  добавляет ПЕРВЫЙ токен имени/label как отдельный терм → «Лика убеждена…» матчит сущность «Лика Верес»
   (+ падежи через `entityTermForms`); refSlug `CH_*` не дробим. Атрибуция памяти персонажам восстановлена
-  (вкладка «Память» больше не «всё мир»). `inferStoryCompletionMemorySubject` экспортирован; 5 юнит-тестов
-  (первое имя / падеж / полное имя / мир / группа); server tsc + тесты зелёные.
-  **ОСТАЁТСЯ (настоящий фикс, TODO):** утечка reach. `applyMemoryPromotionStep`
-  (`story-scenes-service.ts:1946`) кладёт `subject` только в metadata, `reachJson` НЕ ставит по субъекту →
-  приватные состояния/секреты по-прежнему могут быть reach=world. Правильно: экстрактор памяти пишет
-  ДЕРЖАТЕЛЯ+reach на этапе извлечения (по перспективе), субъективное/секретное не должно дефолтиться в мир.
-  Живой прогон атрибуции — после ребилда докера.
+  (вкладка «Память» больше не «всё мир»).
+  **Fix 8-reach (настоящий фикс, решение автора 2026-07-09 «subject = держатель»):** утечка reach закрыта
+  на write-side. Раньше completion-память вставлялась БЕЗ `reach_json` → `normalizeStoryReach(null)` = мир
+  = приватное/секретное текло всем НПС (firewall на чтении был готов, но голодал). Теперь reach выводится
+  из субъекта памяти: **world → мирознаемо (reach.all); character → знает только сам субъект; group →
+  знают участники группы**; вырожденный не-world без держателей → приватно (НЕ в мир). Subject обогащён
+  полем `memberEntityIds` (data-safe `.default([])`), конструкторы (character/group/world + метадата-путь +
+  reflection-билдер) его заполняют; character-fallback на `entityId` при пустом members (авторская правка /
+  старый persisted). Проводка: `reachFromStoryCompletionMemorySubject` (экспорт из `story-scene-completion.ts`)
+  → `applyMemoryPromotionStep`/`applyMemoryReflectionStep` → `reach?` в repo-инпутах → `reach_json` на вставке
+  (`insertMemoryPromotion`/`insertMemoryReflection`). Тесты: reach-хелпер (world/character/group/fallback/
+  вырожденный), персист `reach_json` в репо (PG), обновлены service-completion + ipc-contracts. server+web tsc
+  зелёные; целевые сюиты (55 subject/completion, 50 reflection/pool/merge/app, 7 repo-PG, 58 ipc) зелёные.
+  ⚠️ Нужен ребилд dev-докера; живой прогон firewall'а (приватная память доходит ТОЛЬКО до держателя) — после.
+  **Файлы reach:** `packages/shared/src/story-completion.ts` (схема +`memberEntityIds`),
+  `packages/server/src/story/story-scene-completion.ts` (конструкторы +`reachFromStoryCompletionMemorySubject`),
+  `packages/server/src/story/story-scene-memory-reflection.ts` (конструкторы),
+  `packages/server/src/db/repositories/story-completion.ts` (`reach?`→`reach_json`),
+  `packages/server/src/services/story-scenes-service.ts` (apply-шаги).
 
 ---
 

@@ -15,6 +15,12 @@ import type {
   StoryCompletionMemorySubject,
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
+import {
+  reachPrivate,
+  reachSharedWith,
+  reachWorldKnown,
+  type StoryReach,
+} from '@shared/story-knowledge-reach';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 import { buildStorySceneMemoryReflections } from './story-scene-memory-reflection';
 import { projectStoryMessageForMemoryVisible } from './story-message-projection';
@@ -357,6 +363,39 @@ export function inferStoryCompletionMemorySubject(
   return groupMemorySubject(orderEntitiesByMention(content, matchedEntities));
 }
 
+/**
+ * Reach памяти из её субъекта (Fix 8-reach, решение автора «subject = держатель», 2026-07-09):
+ * - `world` → мирознаемо (reach.all) — объективный факт мира, не секрет;
+ * - `character`/`group` → знают ТОЛЬКО держатели (сам субъект / участники группы); приватное
+ *   состояние остаётся приватным, в мир не течёт.
+ * Вырожденный кейс (не-world без резолвнутых держателей) → приватно (никому вне, НЕ в мир):
+ * приоритет — безопасность от утечки, а не «видно всем». Сюда попадает только мёртвый метадата-путь
+ * group без участников. `reach_json` не выставлялся вовсе → `normalizeStoryReach(null)` = мир = лик
+ * секретов; эта функция закрывает write-side дыру (firewall на чтении уже готов, Ф-M3).
+ */
+export function reachFromStoryCompletionMemorySubject(
+  subject: StoryCompletionMemorySubject,
+): StoryReach {
+  if (subject.kind === 'world') {
+    return reachWorldKnown();
+  }
+
+  const holders = subject.memberEntityIds.filter((id) => id.trim().length > 0);
+
+  if (holders.length > 0) {
+    return reachSharedWith(holders);
+  }
+
+  // character несёт держателя в entityId, даже если memberEntityIds пуст (авторская правка субъекта /
+  // старый persisted-субъект без поля) — не роняем в приватно-невидимое, держим scope на самом субъекте.
+  if (subject.kind === 'character' && subject.entityId !== null && subject.entityId.trim().length > 0) {
+    return reachSharedWith([subject.entityId]);
+  }
+
+  // Вырожденный не-world без держателей → приватно (никому вне, НЕ в мир): не течь важнее видимости.
+  return reachPrivate();
+}
+
 function readStoryCompletionMemorySubjectFromMetadata(
   metadata: unknown,
 ): StoryCompletionMemorySubject | null {
@@ -388,6 +427,9 @@ function readStoryCompletionMemorySubjectFromMetadata(
       entityId: null,
       label,
       refSlug: null,
+      // Метадата не несёт id участников группы → держатели неизвестны; reach упадёт в приватный
+      // (не в мир). Путь мёртв (storyMemorySubject никто не пишет), держим ради безопасности.
+      memberEntityIds: [],
     };
   }
 
@@ -408,6 +450,8 @@ function readStoryCompletionMemorySubjectFromMetadata(
     entityId,
     label,
     refSlug: refSlug.length === 0 ? null : refSlug,
+    // Fix 8-reach: держатель — сам субъект (метадата character всегда несёт entityId).
+    memberEntityIds: [entityId],
   };
 }
 
@@ -513,6 +557,8 @@ function characterMemorySubject(entity: StoryEntityRow): StoryCompletionMemorySu
     entityId: entity.id,
     label: name ?? entity.label,
     refSlug: entity.ref_slug,
+    // Fix 8-reach: держатель памяти о персонаже — сам персонаж (из него выводится reach).
+    memberEntityIds: [entity.id],
   };
 }
 
@@ -522,6 +568,7 @@ function worldMemorySubject(): StoryCompletionMemorySubject {
     entityId: null,
     label: 'мир',
     refSlug: null,
+    memberEntityIds: [],
   };
 }
 
@@ -531,6 +578,8 @@ function groupMemorySubject(entities: readonly StoryEntityRow[]): StoryCompletio
     entityId: null,
     label: formatGroupSubjectLabel(entities),
     refSlug: null,
+    // Fix 8-reach: держатели групповой памяти — все её участники (из них выводится reach).
+    memberEntityIds: entities.map((entity) => entity.id),
   };
 }
 

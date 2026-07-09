@@ -2,7 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 import type { StoryEntityRow } from '@main/db/schema';
-import { inferStoryCompletionMemorySubject } from '@main/story/story-scene-completion';
+import {
+  inferStoryCompletionMemorySubject,
+  reachFromStoryCompletionMemorySubject,
+} from '@main/story/story-scene-completion';
+import type { StoryCompletionMemorySubject } from '@shared/story-completion';
 
 function characterEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
   return {
@@ -72,5 +76,87 @@ describe('inferStoryCompletionMemorySubject (Fix 8: атрибуция по пе
     );
 
     expect(subject.kind).toBe('group');
+  });
+
+  it('character-субъект несёт держателя в memberEntityIds', () => {
+    const subject = inferStoryCompletionMemorySubject('Лика убеждена в правде.', null, [
+      characterEntity(),
+    ]);
+
+    expect(subject).toMatchObject({ kind: 'character', memberEntityIds: ['char-lika'] });
+  });
+
+  it('group-субъект несёт id всех участников в memberEntityIds', () => {
+    const subject = inferStoryCompletionMemorySubject(
+      'Лика и Марта договорились не тревожить Гордея.',
+      null,
+      [
+        characterEntity(),
+        characterEntity({ id: 'char-marta', label: 'Марта Соловьёва', ref_slug: 'CH_marta', attributes_json: { name: 'Марта Соловьёва' } }),
+      ],
+    );
+
+    expect(subject.kind).toBe('group');
+    expect([...subject.memberEntityIds].sort()).toEqual(['char-lika', 'char-marta']);
+  });
+
+  it('world-субъект: держателей нет (memberEntityIds пуст)', () => {
+    const subject = inferStoryCompletionMemorySubject('Гостиница закрывается на зиму.', null, [
+      characterEntity(),
+    ]);
+
+    expect(subject).toMatchObject({ kind: 'world', memberEntityIds: [] });
+  });
+});
+
+describe('reachFromStoryCompletionMemorySubject (Fix 8-reach: subject = держатель)', () => {
+  function subject(overrides: Partial<StoryCompletionMemorySubject>): StoryCompletionMemorySubject {
+    return {
+      kind: 'world',
+      entityId: null,
+      label: 'мир',
+      refSlug: null,
+      memberEntityIds: [],
+      ...overrides,
+    };
+  }
+
+  it('world → мирознаемо (reach.all)', () => {
+    expect(reachFromStoryCompletionMemorySubject(subject({ kind: 'world' }))).toEqual({
+      all: true,
+      holders: [],
+    });
+  });
+
+  it('character → знает только сам субъект', () => {
+    const reach = reachFromStoryCompletionMemorySubject(
+      subject({ kind: 'character', entityId: 'char-lika', memberEntityIds: ['char-lika'] }),
+    );
+
+    expect(reach).toEqual({ all: false, holders: ['char-lika'] });
+  });
+
+  it('group → знают только участники группы', () => {
+    const reach = reachFromStoryCompletionMemorySubject(
+      subject({ kind: 'group', memberEntityIds: ['char-lika', 'char-gordey'] }),
+    );
+
+    expect(reach).toEqual({ all: false, holders: ['char-lika', 'char-gordey'] });
+  });
+
+  it('character с пустым memberEntityIds, но заданным entityId → держатель из entityId', () => {
+    const reach = reachFromStoryCompletionMemorySubject(
+      subject({ kind: 'character', entityId: 'char-lika', memberEntityIds: [] }),
+    );
+
+    expect(reach).toEqual({ all: false, holders: ['char-lika'] });
+  });
+
+  it('вырожденный не-world без держателей → приватно (НЕ в мир: утечки нет)', () => {
+    const reach = reachFromStoryCompletionMemorySubject(
+      subject({ kind: 'group', memberEntityIds: [] }),
+    );
+
+    expect(reach).toEqual({ all: false, holders: [] });
   });
 });

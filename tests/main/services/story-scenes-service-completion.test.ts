@@ -360,6 +360,7 @@ describe('story scenes service completion', () => {
       entityId: 'character-alina',
       label: 'Алина',
       refSlug: 'CH_ALINA_1',
+      memberEntityIds: ['character-alina'],
     };
     const { repositories, memory } = createRepositoriesMock({
       session: readySceneSessionRow(),
@@ -484,6 +485,7 @@ describe('story scenes service completion', () => {
             entityId: 'character-alina',
             label: 'Алина',
             refSlug: 'CH_SESTRA_1',
+            memberEntityIds: ['character-alina'],
           },
         }),
         expect.objectContaining({
@@ -494,6 +496,7 @@ describe('story scenes service completion', () => {
             entityId: 'character-artem',
             label: 'Артем',
             refSlug: 'CH_PROTAGONIST_1',
+            memberEntityIds: ['character-artem'],
           },
         }),
         expect.objectContaining({
@@ -504,6 +507,7 @@ describe('story scenes service completion', () => {
             entityId: 'character-artem',
             label: 'Артем',
             refSlug: 'CH_PROTAGONIST_1',
+            memberEntityIds: ['character-artem'],
           },
         }),
         expect.objectContaining({
@@ -514,6 +518,7 @@ describe('story scenes service completion', () => {
             entityId: null,
             label: 'Артем и Алина',
             refSlug: null,
+            memberEntityIds: ['character-artem', 'character-alina'],
           },
         }),
       ]),
@@ -775,6 +780,7 @@ describe('story scenes service completion', () => {
       entityId: 'character-anna',
       label: 'Анна',
       refSlug: 'CH_ANNA_1',
+      memberEntityIds: ['character-anna'],
     };
     const reflectionOne = {
       id: 'memory-reflection-1',
@@ -1663,8 +1669,11 @@ describe('story scenes service completion', () => {
                 entityId: 'character-anna',
                 label: 'Анна',
                 refSlug: 'CH_ANNA_1',
+                memberEntityIds: ['character-anna'],
               },
             }),
+            // Fix 8-reach: reach выведен из субъекта (character → только он).
+            reach: { all: false, holders: ['character-anna'] },
           }),
         ],
         storyEvents: [
@@ -1711,6 +1720,7 @@ describe('story scenes service completion', () => {
       entityId: 'character-anna',
       label: 'Анна',
       refSlug: 'CH_ANNA_1',
+      memberEntityIds: ['character-anna'],
     };
     const review = completionReviewPacket({
       sceneSummary: {
@@ -1943,8 +1953,11 @@ describe('story scenes service completion', () => {
                 entityId: 'character-anna',
                 label: 'Анна',
                 refSlug: 'CH_ANNA_1',
+                memberEntityIds: ['character-anna'],
               },
             }),
+            // Fix 8-reach: reach выведен из субъекта (character → только он).
+            reach: { all: false, holders: ['character-anna'] },
           }),
         ],
         storyEvents: [],
@@ -2348,6 +2361,7 @@ describe('story scenes service completion', () => {
       entityId: 'character-anna',
       label: 'Анна',
       refSlug: 'CH_ANNA_1',
+      memberEntityIds: ['character-anna'],
     };
     const review = completionReviewPacket({
       sceneSummary: {
@@ -2444,6 +2458,7 @@ describe('story scenes service completion', () => {
       entityId: 'character-anna',
       label: 'Анна',
       refSlug: 'CH_ANNA_1',
+      memberEntityIds: ['character-anna'],
     };
     const review = completionReviewPacket({
       sceneSummary: {
@@ -2512,6 +2527,7 @@ describe('story scenes service completion', () => {
       entityId: 'character-anna',
       label: 'Анна',
       refSlug: 'CH_ANNA_1',
+      memberEntityIds: ['character-anna'],
     };
     const review = completionReviewPacket({
       sceneSummary: {

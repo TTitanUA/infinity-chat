@@ -498,6 +498,7 @@ export function completionReviewPacket(
           entityId: 'character-anna',
           label: 'Анна',
           refSlug: 'CH_ANNA_1',
+          memberEntityIds: ['character-anna'],
         },
       },
     ],

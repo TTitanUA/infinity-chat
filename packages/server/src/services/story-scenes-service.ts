@@ -15,6 +15,7 @@ import {
   buildCompactCheckpointSummary,
   buildStorySceneCompletionReview,
   mapStorySceneCheckpointSummariesForCompletion,
+  reachFromStoryCompletionMemorySubject,
 } from '@main/story/story-scene-completion';
 import type { StorySceneCompletionCheckpointSummary } from '@main/story/story-scene-completion';
 import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
@@ -2025,6 +2026,8 @@ function applyMemoryPromotionStep(
       sourceMemoryItemId: item.sourceMemoryItemId ?? null,
       subject: item.subject,
     },
+    // Fix 8-reach: reach выводим из субъекта (subject = держатель) — приватное/секретное не течёт в мир.
+    reach: reachFromStoryCompletionMemorySubject(item.subject),
   });
 
   return {
@@ -2072,6 +2075,8 @@ function applyMemoryReflectionStep(
     relation: item.relation,
     action: item.action,
     supersededMemoryItemIds,
+    // Fix 8-reach: reach выводим из субъекта (subject = держатель) — приватное/секретное не течёт в мир.
+    reach: reachFromStoryCompletionMemorySubject(item.subject),
   });
 
   return {

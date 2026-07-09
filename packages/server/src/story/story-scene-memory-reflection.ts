@@ -476,6 +476,7 @@ function readStoryCompletionMemorySubject(value: unknown): StoryCompletionMemory
       entityId: null,
       label,
       refSlug: null,
+      memberEntityIds: readSubjectMemberEntityIds(value.memberEntityIds),
     };
   }
 
@@ -496,6 +497,7 @@ function readStoryCompletionMemorySubject(value: unknown): StoryCompletionMemory
     entityId,
     label,
     refSlug,
+    memberEntityIds: readSubjectMemberEntityIds(value.memberEntityIds, [entityId]),
   };
 }
 
@@ -563,11 +565,29 @@ function inferCoordinatedGroupSubject(
       continue;
     }
 
+    // Fix 8-reach: держатели группы = резолвнутые по корням имён character-субъекты (их entityId).
+    const memberEntityIds = [
+      ...new Set(
+        subjects
+          .filter(
+            (subject): subject is StoryCompletionMemorySubject & { entityId: string } =>
+              subject.kind === 'character' && subject.entityId !== null,
+          )
+          .filter((subject) => {
+            const roots = subjectLabelRoots(subject);
+
+            return roots.includes(firstRoot) || roots.includes(secondRoot);
+          })
+          .map((subject) => subject.entityId),
+      ),
+    ];
+
     return {
       kind: 'group',
       entityId: null,
       label: `${firstName} и ${secondName}`,
       refSlug: null,
+      memberEntityIds,
     };
   }
 
@@ -809,7 +829,24 @@ function worldMemorySubject(): StoryCompletionMemorySubject {
     entityId: null,
     label: 'мир',
     refSlug: null,
+    memberEntityIds: [],
   };
+}
+
+// Fix 8-reach: держатели знания субъекта из персистентного значения (round-trip нового поля).
+// Не массив/пусто → fallback (у character — [entityId], у group — []).
+function readSubjectMemberEntityIds(value: unknown, fallback: readonly string[] = []): string[] {
+  if (!Array.isArray(value)) {
+    return [...fallback];
+  }
+
+  const ids = [
+    ...new Set(
+      value.filter((id): id is string => typeof id === 'string' && id.trim().length > 0),
+    ),
+  ];
+
+  return ids.length > 0 ? ids : [...fallback];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

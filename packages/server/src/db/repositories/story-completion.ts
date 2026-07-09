@@ -11,6 +11,7 @@ import type {
 } from '@main/db/schema';
 import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import type { StoryCompletionMemoryReflection } from '@shared/story-completion';
+import type { StoryReach } from '@shared/story-knowledge-reach';
 import { supersedeMemoryItemsInExecutor } from './memory';
 import { appendStoryRelationHistoryInExecutor } from './story-relation-history';
 import type { StoryCodexEventLinkInput, StoryCodexEventWithLinks } from './story-codex';
@@ -23,6 +24,8 @@ export type StoryCompletionMemoryPromotionInput = {
   readonly pinned: boolean;
   readonly confidence?: number | null;
   readonly metadata: unknown;
+  // Модель знания памяти (Fix 8-reach): кто этот факт знает. undefined → дефолт БД (мирознаемо).
+  readonly reach?: StoryReach;
 };
 
 export type StoryCompletionMemoryReflectionInput = {
@@ -38,6 +41,8 @@ export type StoryCompletionMemoryReflectionInput = {
   readonly relation: StoryCompletionMemoryReflection['relation'];
   readonly action: StoryCompletionMemoryReflection['action'];
   readonly supersededMemoryItemIds: readonly string[];
+  // Модель знания памяти (Fix 8-reach): кто этот факт знает. undefined → дефолт БД (мирознаемо).
+  readonly reach?: StoryReach;
 };
 
 export type StoryCompletionEventInput = {
@@ -277,6 +282,8 @@ async function insertMemoryPromotion(
       pinned: promotion.pinned,
       confidence: promotion.confidence ?? null,
       metadata_json: jsonb(promotion.metadata),
+      // undefined → колонка берёт дефолт БД (мирознаемо); reach задаёт write-side политика (Fix 8-reach).
+      reach_json: promotion.reach === undefined ? undefined : jsonb(promotion.reach),
       story_time_ordinal: storyTimeOrdinal,
       created_at: timestamp,
       updated_at: timestamp,
@@ -319,6 +326,8 @@ async function insertMemoryReflection(
         relation: reflection.relation,
         action: reflection.action,
       }),
+      // undefined → колонка берёт дефолт БД (мирознаемо); reach задаёт write-side политика (Fix 8-reach).
+      reach_json: reflection.reach === undefined ? undefined : jsonb(reflection.reach),
       created_at: timestamp,
       updated_at: timestamp,
     })

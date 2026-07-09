@@ -28,7 +28,8 @@ describe('StorySessionScreen', () => {
     expect(screen.getByText('Анна ставит чашку на стол.')).toBeInTheDocument();
     expect(window.infinity.messages.listPage).toHaveBeenCalledWith({
       sessionId: 'scene-1',
-      limit: 50,
+      // Fix 5: первая страница транскрипта поднята до 100 сообщений (≈50 ходов) — стоп-гэп до Fix 4.
+      limit: 100,
     });
     expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
     expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
