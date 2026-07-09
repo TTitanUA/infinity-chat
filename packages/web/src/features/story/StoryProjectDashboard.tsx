@@ -5,7 +5,6 @@ import {
   Brain,
   CircleAlert,
   CircleCheck,
-  ClipboardCheck,
   Map,
   PenLine,
   PlayCircle,
@@ -40,7 +39,6 @@ type ReadinessLoadState =
 const dashboardCardIcons: Record<StoryDashboardCardId, typeof PenLine> = {
   concept: PenLine,
   world: BookOpen,
-  preparation: ClipboardCheck,
   play: PlayCircle,
 };
 
@@ -248,9 +246,13 @@ function StoryDashboardActivityCard({
   readonly onOpen: () => void;
 }): JSX.Element {
   const Icon = dashboardCardIcons[card.id];
+  // «Игра и последствия» — единственная плитка нижнего ряда после сноса «Подготовки»: тянем её на
+  // обе колонки, чтобы ряд не оставался наполовину пустым.
+  const className =
+    card.id === 'play' ? `${styles.activityCard} ${styles.activityCardWide}` : styles.activityCard;
 
   return (
-    <button className={styles.activityCard} onClick={onOpen} type="button">
+    <button className={className} onClick={onOpen} type="button">
       <span className={styles.activityHead}>
         <Icon aria-hidden="true" size={17} />
         <span className={styles.activityName}>{card.title}</span>

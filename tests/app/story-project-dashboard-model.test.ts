@@ -6,7 +6,6 @@ import {
   countStoryDraftWords,
   groupStorySceneSessionsByPhase,
   hasPendingCompletionReview,
-  resolveStoryPreparationCardTarget,
   resolveStoryReadinessChecklistNavigation,
   resolveStoryWorldCardTarget,
   type StoryDashboardLayerStat,
@@ -165,7 +164,7 @@ describe('buildStoryDashboardCards', () => {
     );
   });
 
-  it('splits scenes between preparation and play cards by phase', () => {
+  it('summarizes playing/completed scenes on the play card and drops the preparation card', () => {
     const cards = buildStoryDashboardCards({
       layerStats,
       sessions: [
@@ -177,10 +176,9 @@ describe('buildStoryDashboardCards', () => {
       storySetup: { draftMarkdown: '' },
     });
 
-    expect(cards.find((card) => card.id === 'preparation')).toMatchObject({
-      meta: '1 в черновике · 1 готово к игре.',
-      badge: { label: '2', tone: 'default' },
-    });
+    // «Подготовка» снесена с пульта — draft/ready-сцены достижимы через список сцен «Игра и последствия».
+    expect(cards.some((card) => card.id === 'preparation')).toBe(false);
+    expect(cards.map((card) => card.id)).toEqual(['concept', 'world', 'play']);
     expect(cards.find((card) => card.id === 'play')).toMatchObject({
       meta: '1 идёт · 1 завершено.',
       badge: { label: 'ревью ждёт: 1', tone: 'warning' },
@@ -315,34 +313,6 @@ describe('buildStoryDashboardLayerStats', () => {
 
     expect(stats.find((stat) => stat.layer.id === 'canon')?.count).toBe(2);
     expect(stats.find((stat) => stat.layer.id === 'items')?.count).toBe(0);
-  });
-});
-
-describe('resolveStoryPreparationCardTarget', () => {
-  it('prefers the first draft-phase scene', () => {
-    const target = resolveStoryPreparationCardTarget([
-      scene({ id: 'ready-1', settings: { story: { sessionKind: 'scene', phase: 'ready', preparationRequired: true } } }),
-      scene({ id: 'draft-1' }),
-    ]);
-
-    expect(target).toEqual({ type: 'scene', sceneId: 'draft-1' });
-  });
-
-  it('falls back to the first ready-phase scene when there is no draft', () => {
-    const target = resolveStoryPreparationCardTarget([
-      scene({ id: 'ready-1', settings: { story: { sessionKind: 'scene', phase: 'ready', preparationRequired: true } } }),
-    ]);
-
-    expect(target).toEqual({ type: 'scene', sceneId: 'ready-1' });
-  });
-
-  it('returns none when there are no scenes to prepare', () => {
-    expect(resolveStoryPreparationCardTarget([])).toEqual({ type: 'none' });
-    expect(
-      resolveStoryPreparationCardTarget([
-        scene({ id: 'playing-1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
-      ]),
-    ).toEqual({ type: 'none' });
   });
 });
 

@@ -13,7 +13,7 @@ export type StoryProjectDashboardStorySetup = {
   readonly parameters?: { readonly genres: readonly string[] } | undefined;
 };
 
-export type StoryDashboardCardId = 'concept' | 'world' | 'preparation' | 'play';
+export type StoryDashboardCardId = 'concept' | 'world' | 'play';
 
 export type StoryDashboardCard = {
   readonly id: StoryDashboardCardId;
@@ -138,7 +138,6 @@ export function buildStoryDashboardCards(input: {
   );
   const worldTotal = worldCounts.reduce((sum, count) => sum + count, 0);
   const scenesByPhase = groupStorySceneSessionsByPhase(input.sessions);
-  const preparationCount = scenesByPhase.draft.length + scenesByPhase.ready.length;
   const pendingReviewCount = countPendingCompletionReviews(scenesByPhase.completed);
 
   return [
@@ -156,12 +155,6 @@ export function buildStoryDashboardCards(input: {
       title: 'Мир',
       meta: `${worldCounts[0]} персонажей · ${worldCounts[1]} групп · ${worldCounts[2]} локаций · ${worldCounts[3]} предметов · ${worldCounts[4]} фактов канона · ${worldCounts[5]} линий.`,
       badge: worldTotal === 0 ? { label: 'пусто', tone: 'warning' } : null,
-    },
-    {
-      id: 'preparation',
-      title: 'Подготовка',
-      meta: `${scenesByPhase.draft.length} в черновике · ${scenesByPhase.ready.length} готово к игре.`,
-      badge: preparationCount === 0 ? null : { label: `${preparationCount}`, tone: 'default' },
     },
     {
       id: 'play',
@@ -256,33 +249,4 @@ export function resolveStoryReadinessChecklistNavigation(
   }
 
   return { type: 'entity', kindId: entity.kindId, entityId: entity.id };
-}
-
-export type StoryDashboardCardTarget =
-  | { readonly type: 'scene'; readonly sceneId: string }
-  | { readonly type: 'none' };
-
-/**
- * Куда ведёт карточка «Подготовка» (Ф5-снос hubView): первая сцена в черновике, иначе первая
- * готовая к игре — обе открываются как обычная сцена (StorySceneScreen продолжает подготовку).
- * Сцен нет вовсе → 'none' (карты для этого больше нет — чек-лист и так предложит создать сцену
- * через соавтора).
- */
-export function resolveStoryPreparationCardTarget(
-  sessions: readonly StoryHubSession[],
-): StoryDashboardCardTarget {
-  const scenesByPhase = groupStorySceneSessionsByPhase(sessions);
-  const draftScene = scenesByPhase.draft[0];
-
-  if (draftScene !== undefined) {
-    return { type: 'scene', sceneId: draftScene.id };
-  }
-
-  const readyScene = scenesByPhase.ready[0];
-
-  if (readyScene !== undefined) {
-    return { type: 'scene', sceneId: readyScene.id };
-  }
-
-  return { type: 'none' };
 }

@@ -11,13 +11,11 @@ import { StoryArchivePanel } from './StoryArchivePanel';
 import { StoryProjectDashboard } from './StoryProjectDashboard';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
-  resolveStoryPreparationCardTarget,
   resolveStoryWorldCardTarget,
   type StoryDashboardCardId,
   type StoryDashboardChecklistNavigation,
   type StoryProjectDashboardStorySetup,
 } from './story-project-dashboard-model';
-import { COPILOT_FIRST_SCENE_PROMPT } from './story-scenes-screen-model';
 import { type StoryMapLoadState } from './story-project-hub-map-state';
 import styles from './StoryProjectHub.module.css';
 
@@ -74,13 +72,6 @@ export function StoryProjectHub({
   // «Принять» в панели соавтора меняет сущности/сцены/черновик/параметры проекта — без подписки
   // плитки пульта и чек-лист показывали старьё до F5, и apply выглядел как «ничего не произошло».
   const appliedStoryDataSeq = useCopilotPanelController(selectCopilotStoryDataAppliedSeq);
-  // Карточка «Подготовка» при пустом проекте (сцен ещё нет) вела в 'none' → клик по большой
-  // кнопке молча ничего не делал (пользователь заполнил мир и не мог перейти к первой сцене).
-  // Ручного создания сцены в UI нет — сцены рождает соавтор (scene.propose), поэтому пустая
-  // карточка открывает панель соавтора с просьбой предложить первую сцену (тот же путь, что кнопка
-  // «Соавтору» в чек-листе «Что дальше»). «Игра и последствия» этим больше не пользуется — она
-  // всегда ведёт на список сцен, копилот-фолбэк живёт в пустом состоянии самого списка.
-  const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const storySetup = project.storySetup ?? {
     draftMarkdown: '',
     setupPhase: 'template-pending',
@@ -178,21 +169,6 @@ export function StoryProjectHub({
         routeActions.openLocation(worldTarget.entityId);
       }
 
-      return;
-    }
-
-    if (cardId === 'preparation') {
-      const target = resolveStoryPreparationCardTarget(mapLoadState.sessions);
-
-      if (target.type === 'scene') {
-        routeActions.openScene(target.sceneId);
-        return;
-      }
-
-      // target.type === 'none': сцен ещё нет. Ручного создания сцены в UI нет (сцены создаёт
-      // соавтор), поэтому открываем панель соавтора с просьбой предложить первую сцену — иначе
-      // клик по карточке молча ничего не делал.
-      openCopilotPanel({ prompt: COPILOT_FIRST_SCENE_PROMPT });
       return;
     }
 
