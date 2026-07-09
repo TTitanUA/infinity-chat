@@ -1,0 +1,76 @@
+# План фиксов (баги с плейтест-полигона)
+
+> **Статус:** живой беклог, наполняется по мере находок. **Дата старта:** 2026-07-09. **Ветка:** `v2`.
+> Повод: прогон тест-полигона «Тихая Гавань» (проект `71998ee6-da03-4fba-bc72-19c9117ac640` на dev
+> 17010) — ручное создание сцен и 30-ходовый headless-прогон сцены «Не сезон» вскрыли баги
+> инфраструктуры сцен/рантайма. Документ самодостаточен (переживает сжатие контекста).
+>
+> **Формат пункта:** Симптом / Репро / Корень / Фикс / Файлы / Статус. Новые фиксы — В КОНЕЦ,
+> нумерация сквозная, не перенумеровывать. Найдено во время работы над Story Hub
+> (снос «Подготовки» → плитка «Игра и последствия» на 2 колонки + счётчики фаз; ручное создание сцены).
+
+---
+
+## Fix 1 — Сцена из `story_scene_new` (CLI/MCP) не играбельна: участники по ИМЕНИ, не по UUID
+
+- **Симптом.** Первый же ход сцены, созданной через `story_scene_new` (story-mcp) или
+  `story scene new` (story-cli), падает:
+  `[validation] Unknown story entity id in prepared scene participants: <Имя>`.
+  Сцена при этом выглядит `ready` и проходит чек-лист готовности — обманчиво «играбельна».
+- **Репро.** `story_scene_new --present "Марта Соловьёва,Лика Верес,Тимофей Ковач"` →
+  `storyRuntime:playTurnSync`/`sendTurn` → ошибка. (Проверено на «Не сезон» 2026-07-09.)
+- **Корень.** `sceneNew` в `packages/story-cli/src/flows.ts` (≈стр. 195–214) кладёт `args.present`
+  (сырые имена из `--present`) прямо в `preparation.participants` и в `actors[].entityId`, а
+  `location` — как свободный текст без `locationEntityId`. Турн-луп строит контекст и валидирует эти
+  поля как id сущностей кодекса: бросок в `packages/server/src/story/story-runtime-context.ts:275`
+  (`Unknown story entity id in prepared scene ${field}: ${missingId}`). Путь СОАВТОРА резолвит
+  имена→refSlug→id перед сохранением (коммит `8dc5ab0e` «резолв участников/локаций по полному
+  кодексу»), CLI/MCP-путь — НЕТ. story-mcp — тонкий адаптер над теми же `flows.ts`, поэтому баг общий.
+- **Фикс (основной).** Резолвить имена→entity-id ВНУТРИ `sceneNew` (story-cli) до `create`:
+  подтянуть `storyCodex:listEntities`, смапить каждое имя из `present` и `location` на id
+  (+ проставить `locationEntityId`; если появится `--player <имя>` — `playerRoleEntityId` +
+  `playerRoleMode:"character"`), падать явной ошибкой на нерезолвнутом имени. Чинит и CLI, и MCP разом.
+  Держим строгий контракт сервера (только id) — резолв на слое инструмента, как у соавтора.
+- **Фикс (альтернатива).** Серверный резолв label→id в `storyScenes:create`/`updatePreparation`
+  (принимать имена ИЛИ id). Шире, но ломает «строго-id» контракт; по паттерну кодовой базы резолв
+  живёт на предлагающем слое, поэтому предпочтителен tool-layer фикс.
+- **Файлы.** `packages/story-cli/src/flows.ts` (`sceneNew`), возможно `client.ts`; тест в
+  `packages/story-cli`. (Альтернатива — ещё `packages/server/src/services/story-scenes-service.ts`.)
+- **Статус.** TODO. Обход при прогоне: `storyScenes:updatePreparation` со всеми полями по UUID
+  (`participants`, `actors[].entityId`, `locationEntityId`, `playerRoleEntityId`) → `confirmPreparation`.
+
+## Fix 2 — Фаза сцены никогда не переходит `ready`→`playing` (мёртвое значение `playing`)
+
+- **Симптом.** После N ходов `sessions:get` держит `settings.story.phase:"ready"` (проверено:
+  30 ходов «Не сезон», транскрипт из 60 сообщений на месте, накопление идёт — 14 сводок, 214 ревью
+  психики). Секция «Идут» на пульте и счётчик «N идёт» плитки «Игра и последствия» всегда 0.
+  Сцена-в-процессе висит в «Готовы к игре» и из списка сцен ведёт в ЭКРАН ПОДГОТОВКИ
+  (StorySceneScreen), а не в транскрипт.
+- **Репро.** `confirmPreparation` (→ready) → сыграть ход (UI-`sendTurn` ИЛИ headless-`playTurnSync`)
+  → `sessions:get` всё ещё `phase:"ready"`.
+- **Корень.** В проде НИКТО не пишет `phase:"playing"` (grep по `packages/**/src` — только чтения/
+  сравнения и объявление в union-типе):
+  - `story-scenes-service.ts` пишет только `'draft'` (create/updatePreparation), `'ready'`
+    (confirmPreparation), `'completed'` (complete);
+  - общее тело хода `packages/server/src/services/story-runtime-service.ts` (для sendTurn/
+    playTurnSync/advanceScene) фазу НЕ трогает вовсе;
+  - `handleStartScene` («Запустить сцену», `StorySceneScreen.tsx:443`) зовёт `confirmPreparation`
+    (→ready) + навигацию — тоже без записи `playing`;
+  - фронтовый `getStoryScenePhase` (`story-scene-screen-model.ts:131`) читает `story.phase` буквально,
+    без вывода `playing` из наличия сообщений.
+  Итог: `playing` — мёртвое значение enum. **Это не headless-специфика — так для всех путей.**
+- **Следствие.** «N идёт» всегда 0; единственные пути к транскрипту сыгранной сцены — из подготовки
+  через «Запустить сцену» либо прямой session-URL.
+- **Фикс.** Переводить `ready`→`playing` на ПЕРВОМ ходе игрока — в общем теле хода
+  (`story-runtime-service.ts`), когда персистится первый user-ход scene-сессии; гейт «только
+  ready→playing» (не даунгрейдить, не трогать completed). Писать той же settings-writer, что и
+  confirmPreparation. Покрыть тестом; проверить, что список сцен теперь роутит сыгранную сцену в
+  транскрипт и «N идёт» её видит.
+- **Хранить vs выводить.** Предпочтительно ХРАНИТЬ (единый источник, живой enum). Альтернатива —
+  выводить `playing` в `getStoryScenePhase` при `phase==='ready' && lastMessageAt!=null` (только фронт,
+  без миграции), но это раздваивает правду. Выбор — за исполнителем.
+- **Файлы.** `packages/server/src/services/story-runtime-service.ts` (тело хода) или
+  `story-scenes-service.ts`; тесты `tests/main/services/story-scenes-service*.test.ts` /
+  `tests/main/story/*`.
+- **Статус.** TODO. Обход: открывать сцену прямым `/#/projects/<pid>/sessions/<sid>` — там
+  рендерится полный транскрипт + кнопка «Завершить сцену» независимо от фазы `ready`.
