@@ -604,6 +604,12 @@ export function createHandlers(
           ipcContracts['storyCodex:listRelationHistory'].input.parse(payload),
         ),
       ),
+    'storyCodex:listAttributeHistory': async (payload) =>
+      ok(
+        await services.storyCodex.listAttributeHistory(
+          ipcContracts['storyCodex:listAttributeHistory'].input.parse(payload),
+        ),
+      ),
     'copilot:ensureLibraryScope': async (payload) => {
       ipcContracts['copilot:ensureLibraryScope'].input.parse(payload);
       return ok(await services.copilot.ensureLibraryScope());

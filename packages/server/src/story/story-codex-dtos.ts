@@ -3,6 +3,7 @@ import { decodeJson } from '@main/db/json';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories';
 import type {
   JsonValue as DatabaseJsonValue,
+  StoryAttributeHistoryRow,
   StoryAttributeLibraryGroupRow,
   StoryAttributeLibraryRow,
   StoryEntityKindRow,
@@ -228,6 +229,25 @@ export function mapStoryRelationHistoryEntry(
     relationType: row.relation_type,
     reachJson: { all: reach.all, holders: [...reach.holders] },
     summary: row.summary,
+    createdAt: timestampToIso(row.created_at),
+  };
+}
+
+export function mapStoryAttributeHistoryEntry(
+  row: StoryAttributeHistoryRow,
+): IpcResponse<'storyCodex:listAttributeHistory'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    entityId: row.entity_id,
+    attributeKey: row.attribute_key,
+    storyTimeOrdinal: row.story_time_ordinal,
+    sourceSessionId: row.source_session_id,
+    sourceSceneKey: row.source_scene_key,
+    op: row.op,
+    value: row.value,
+    visibility: row.visibility,
+    note: row.note,
     createdAt: timestampToIso(row.created_at),
   };
 }

@@ -190,6 +190,7 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
         invokeDomain('storyCodex:reorderProfileFieldGroups', input),
       listRelations: (input) => invokeDomain('storyCodex:listRelations', input),
       listRelationHistory: (input) => invokeDomain('storyCodex:listRelationHistory', input),
+      listAttributeHistory: (input) => invokeDomain('storyCodex:listAttributeHistory', input),
       updateEntity: (input) => invokeDomain('storyCodex:updateEntity', input),
       updateEvent: (input) => invokeDomain('storyCodex:updateEvent', input),
       updateProfileField: (input) => invokeDomain('storyCodex:updateProfileField', input),

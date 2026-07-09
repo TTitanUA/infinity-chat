@@ -13,6 +13,7 @@ import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import type { StoryCompletionMemoryReflection } from '@shared/story-completion';
 import type { StoryReach } from '@shared/story-knowledge-reach';
 import { supersedeMemoryItemsInExecutor } from './memory';
+import { appendStoryAttributeHistoryInExecutor } from './story-attribute-history';
 import { appendStoryRelationHistoryInExecutor } from './story-relation-history';
 import type { StoryCodexEventLinkInput, StoryCodexEventWithLinks } from './story-codex';
 
@@ -67,6 +68,20 @@ export type StoryCompletionRelationHistoryInput = {
   readonly summary: string | null;
 };
 
+// Снимок правки атрибута, который сцена применила (Fix 10-real Шаг 2). Создаётся attribute-apply (он
+// знает sourceSceneKey и sourceSessionId); ординал хребта добавляет уже транзакция завершения, где он
+// резолвлен. Зеркалит StoryCompletionRelationHistoryInput.
+export type StoryCompletionAttributeHistoryInput = {
+  readonly entityId: string;
+  readonly attributeKey: string;
+  readonly sourceSessionId: string;
+  readonly sourceSceneKey: string;
+  readonly op: 'create' | 'update';
+  readonly value: string;
+  readonly visibility: 'public' | 'private';
+  readonly note: string | null;
+};
+
 export type ApplyStoryCompletionReviewPersistenceInput = {
   readonly projectId: string;
   readonly sessionId: string;
@@ -80,6 +95,9 @@ export type ApplyStoryCompletionReviewPersistenceInput = {
   readonly storyTimeLabel?: string | null;
   // Снимки правок связей этой сцены (Ф2b) — пишутся в историю со штампом ординала хребта.
   readonly relationHistory?: readonly StoryCompletionRelationHistoryInput[];
+  // Снимки правок durable-атрибутов этой сцены (Fix 10-real Шаг 2) — пишутся в историю со штампом
+  // ординала хребта.
+  readonly attributeHistory?: readonly StoryCompletionAttributeHistoryInput[];
 };
 
 export type ApplyStoryCompletionReviewPersistenceResult = {
@@ -152,6 +170,21 @@ export function createStoryCompletionRepository(
             relationType: historyInput.relationType,
             reachJson: historyInput.reachJson,
             summary: historyInput.summary,
+          });
+        }
+
+        for (const historyInput of input.attributeHistory ?? []) {
+          await appendStoryAttributeHistoryInExecutor(trx, {
+            projectId: input.projectId,
+            entityId: historyInput.entityId,
+            attributeKey: historyInput.attributeKey,
+            storyTimeOrdinal,
+            sourceSessionId: historyInput.sourceSessionId,
+            sourceSceneKey: historyInput.sourceSceneKey,
+            op: historyInput.op,
+            value: historyInput.value,
+            visibility: historyInput.visibility,
+            note: historyInput.note,
           });
         }
 

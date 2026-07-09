@@ -1,6 +1,10 @@
 import { decodeJson } from '@main/db/json';
 import type { JsonValue, StoryEntityRow } from '@main/db/schema';
-import type { RecordStoryRevisionInput, UpdateStoryCodexEntityInput } from '@main/db/repositories';
+import type {
+  RecordStoryRevisionInput,
+  StoryCompletionAttributeHistoryInput,
+  UpdateStoryCodexEntityInput,
+} from '@main/db/repositories';
 import { buildStoryEntityRevisionSlice } from '@main/db/repositories/story-entity-revisions';
 import {
   storyCompletionReviewPacketSchema,
@@ -40,13 +44,16 @@ export async function applyStoryCompletionAttributeChanges(input: {
   readonly step: StoryCompletionReviewStep | 'all';
 }): Promise<{
   readonly indexedEntities: readonly StoryEntityRow[];
+  // Снимки изменённых атрибутов для истории (Fix 10-real Шаг 2) — ординал хребта добавит транзакция
+  // завершения.
+  readonly attributeHistory: readonly StoryCompletionAttributeHistoryInput[];
   readonly review: StoryCompletionReviewPacket;
 }> {
   const apply =
     input.step === 'all' || input.step === 'attributes' || input.step === 'durable';
 
   if (!apply) {
-    return { indexedEntities: [], review: input.review };
+    return { indexedEntities: [], attributeHistory: [], review: input.review };
   }
 
   const revision: AttributeRevisionContext = {
@@ -55,6 +62,7 @@ export async function applyStoryCompletionAttributeChanges(input: {
     sceneKey: input.sceneKey,
   };
   const indexedEntities: StoryEntityRow[] = [];
+  const attributeHistory: StoryCompletionAttributeHistoryInput[] = [];
   const nextAttributeChanges: StoryCompletionAttributeChange[] = [];
   let workingRows: Map<string, StoryEntityRow> | null = null;
 
@@ -77,9 +85,10 @@ export async function applyStoryCompletionAttributeChanges(input: {
       continue;
     }
 
-    const updated = await applyAttributeChange(input.deps, revision, change, target);
+    const { updated, op } = await applyAttributeChange(input.deps, revision, change, target);
     workingRows.set(updated.id, updated);
     indexedEntities.push(updated);
+    attributeHistory.push(buildAttributeHistoryEntry(revision, change, updated, op));
     nextAttributeChanges.push({ ...change, appliedEntityId: updated.id });
   }
 
@@ -88,7 +97,7 @@ export async function applyStoryCompletionAttributeChanges(input: {
     attributeChanges: nextAttributeChanges,
   });
 
-  return { indexedEntities, review };
+  return { indexedEntities, attributeHistory, review };
 }
 
 async function applyAttributeChange(
@@ -96,9 +105,17 @@ async function applyAttributeChange(
   revision: AttributeRevisionContext,
   change: StoryCompletionAttributeChange,
   target: StoryEntityRow,
-): Promise<StoryEntityRow> {
+): Promise<{ readonly updated: StoryEntityRow; readonly op: 'create' | 'update' }> {
+  const currentAttributes = asRecord(decodeJson<JsonValue>(target.attributes_json));
+  // op ДО мёржа: ключ уже был в attributes_json → update, иначе это первое значение → create.
+  const op: 'create' | 'update' = Object.prototype.hasOwnProperty.call(
+    currentAttributes,
+    change.result.attributeKey,
+  )
+    ? 'update'
+    : 'create';
   const attributes = {
-    ...asRecord(decodeJson<JsonValue>(target.attributes_json)),
+    ...currentAttributes,
     [change.result.attributeKey]: change.result.value,
   };
   const attributeVisibility = {
@@ -123,7 +140,30 @@ async function applyAttributeChange(
     after: buildStoryEntityRevisionSlice(updated),
   });
 
-  return updated;
+  return { updated, op };
+}
+
+// Снимок значения атрибута на момент правки сценой (Fix 10-real Шаг 2). Берём ровно то, что только
+// что записали в story_entities (value/visibility/note из change.result), чтобы не зависеть от
+// формата вернувшегося json.
+function buildAttributeHistoryEntry(
+  revision: AttributeRevisionContext,
+  change: StoryCompletionAttributeChange,
+  updated: StoryEntityRow,
+  op: 'create' | 'update',
+): StoryCompletionAttributeHistoryInput {
+  const note = change.result.note.trim();
+
+  return {
+    entityId: updated.id,
+    attributeKey: change.result.attributeKey,
+    sourceSessionId: revision.sessionId,
+    sourceSceneKey: revision.sceneKey,
+    op,
+    value: change.result.value,
+    visibility: change.result.visibility,
+    note: note.length > 0 ? note : null,
+  };
 }
 
 export function applyCompletionAttributeMergeUpdates(

@@ -46,6 +46,7 @@ import {
   storyScenePositionSchema,
 } from '../story-state';
 import {
+  storyAttributeHistoryEntryDtoSchema,
   storyAttributeVisibilityMapSchema,
   storyCodexEntityDtoSchema,
   storyCodexEntityKindDtoSchema,
@@ -1390,6 +1391,13 @@ export const listStoryRelationHistoryInputSchema = z
   .object({
     projectId: entityIdSchema,
     relationId: entityIdSchema,
+  })
+  .strict();
+
+export const listStoryAttributeHistoryInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    entityId: entityIdSchema,
   })
   .strict();
 
@@ -3015,6 +3023,10 @@ export const ipcContracts = {
   'storyCodex:listRelationHistory': {
     input: listStoryRelationHistoryInputSchema,
     output: z.array(storyRelationHistoryEntryDtoSchema),
+  },
+  'storyCodex:listAttributeHistory': {
+    input: listStoryAttributeHistoryInputSchema,
+    output: z.array(storyAttributeHistoryEntryDtoSchema),
   },
   'copilot:ensureLibraryScope': {
     input: emptyPayloadSchema,

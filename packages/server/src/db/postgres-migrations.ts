@@ -45,6 +45,7 @@ import storySpeciesMagicSystemProfileSeedsSql from '../../../../migrations/postg
 import dropRelationsSummaryProfileFieldSql from '../../../../migrations/postgres/0044_drop_relations_summary_profile_field.sql?raw';
 import seedCharacterBoundariesFieldSql from '../../../../migrations/postgres/0045_seed_character_boundaries_field.sql?raw';
 import dropStoryCharacterAgentsSql from '../../../../migrations/postgres/0046_drop_story_character_agents.sql?raw';
+import storyAttributeHistorySql from '../../../../migrations/postgres/0047_story_attribute_history.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -276,5 +277,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0046_drop_story_character_agents',
     name: 'drop the durable per-character agent-card tables (orchestration moved to the scene actor + attributes)',
     sql: dropStoryCharacterAgentsSql,
+  },
+  {
+    id: '0047_story_attribute_history',
+    name: 'story attribute history: append-on-change value snapshots stamped with the time spine',
+    sql: storyAttributeHistorySql,
   },
 ];

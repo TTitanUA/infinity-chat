@@ -130,6 +130,27 @@ export const storyRelationHistoryEntryDtoSchema = z
   })
   .strict();
 
+// История атрибута (Fix 10-real Шаг 2): снапшот значения durable-атрибута сущности в точке
+// хронологии, где сцена его изменила. Зеркалит storyRelationHistoryEntryDtoSchema, но ключ снимка —
+// (entityId, attributeKey), а поля-значения обычный текст (без jsonb-reach).
+export const storyAttributeHistoryEntryDtoSchema = z
+  .object({
+    id: storyIdSchema,
+    projectId: storyIdSchema,
+    entityId: storyIdSchema,
+    attributeKey: trimmedStringSchema.min(1).max(160),
+    // Структурная позиция правки в хронологии (= ординал сцены, Ф0).
+    storyTimeOrdinal: z.number().int(),
+    sourceSessionId: storyIdSchema,
+    sourceSceneKey: trimmedStringSchema.max(500),
+    op: storyRelationHistoryOpSchema,
+    value: trimmedStringSchema.min(1).max(2000),
+    visibility: storyAttributeVisibilitySchema,
+    note: trimmedStringSchema.max(5000).nullable().default(null),
+    createdAt: isoTimestampSchema,
+  })
+  .strict();
+
 export type StoryEntityKindId = z.output<typeof storyEntityKindIdSchema>;
 
 /**
@@ -160,3 +181,4 @@ export type StoryCodexEventDto = z.output<typeof storyCodexEventDtoSchema>;
 export type StoryCodexRelationDto = z.output<typeof storyCodexRelationDtoSchema>;
 export type StoryRelationHistoryOp = z.output<typeof storyRelationHistoryOpSchema>;
 export type StoryRelationHistoryEntryDto = z.output<typeof storyRelationHistoryEntryDtoSchema>;
+export type StoryAttributeHistoryEntryDto = z.output<typeof storyAttributeHistoryEntryDtoSchema>;

@@ -325,6 +325,9 @@ export type StoryCodexBridge = {
   readonly listRelationHistory: (
     input: IpcRequest<'storyCodex:listRelationHistory'>,
   ) => Promise<IpcResponse<'storyCodex:listRelationHistory'>>;
+  readonly listAttributeHistory: (
+    input: IpcRequest<'storyCodex:listAttributeHistory'>,
+  ) => Promise<IpcResponse<'storyCodex:listAttributeHistory'>>;
   readonly updateEntity: (
     input: IpcRequest<'storyCodex:updateEntity'>,
   ) => Promise<IpcResponse<'storyCodex:updateEntity'>>;

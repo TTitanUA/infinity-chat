@@ -53,6 +53,19 @@ describe('story scene completion attribute apply', () => {
     );
     expect(result.review.attributeChanges[0]?.appliedEntityId).toBe('anna');
     expect(collectCompletionAttributeAppliedEntityIds(result.review)).toEqual(['anna']);
+    // Снимок для истории атрибута (Fix 10-real Шаг 2): ключ уже был в attributes_json → op=update.
+    expect(result.attributeHistory).toEqual([
+      expect.objectContaining({
+        entityId: 'anna',
+        attributeKey: 'mood',
+        sourceSessionId: 'session-1',
+        sourceSceneKey: 'Деревня',
+        op: 'update',
+        value: 'встревоженная',
+        visibility: 'public',
+        note: null,
+      }),
+    ]);
   });
 
   it('chains multiple changes to the same entity onto the prior result', async () => {
@@ -75,7 +88,7 @@ describe('story scene completion attribute apply', () => {
       ],
     });
 
-    await applyStoryCompletionAttributeChanges({
+    const result = await applyStoryCompletionAttributeChanges({
       deps,
       projectId: 'project-1',
       sceneKey: 'Деревня',
@@ -91,12 +104,24 @@ describe('story scene completion attribute apply', () => {
         attributeVisibility: { mood: 'public', secret: 'private' },
       }),
     );
+    // История атрибутов (Fix 10-real Шаг 2): 'mood' уже существовал → update, 'secret' — новый ключ →
+    // create (op считается ДО мёржа, по снимку на момент правки, не по итоговому накопленному состоянию).
+    expect(result.attributeHistory).toEqual([
+      expect.objectContaining({ entityId: 'anna', attributeKey: 'mood', op: 'update', value: 'злая' }),
+      expect.objectContaining({
+        entityId: 'anna',
+        attributeKey: 'secret',
+        op: 'create',
+        value: 'шпион',
+        visibility: 'private',
+      }),
+    ]);
   });
 
   it('skips when the step is not attributes or all', async () => {
     const deps = stubDeps({});
 
-    await applyStoryCompletionAttributeChanges({
+    const result = await applyStoryCompletionAttributeChanges({
       deps,
       projectId: 'project-1',
       sceneKey: 'Деревня',
@@ -105,6 +130,7 @@ describe('story scene completion attribute apply', () => {
     });
 
     expect(deps.updateEntity).not.toHaveBeenCalled();
+    expect(result.attributeHistory).toEqual([]);
   });
 });
 

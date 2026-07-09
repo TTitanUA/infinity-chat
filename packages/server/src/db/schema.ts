@@ -55,6 +55,7 @@ export interface InfinityDatabase {
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
   story_relation_history: StoryRelationHistoryTable;
+  story_attribute_history: StoryAttributeHistoryTable;
   story_state_snapshots: StoryStateSnapshotsTable;
   story_state_deltas: StoryStateDeltasTable;
   story_entity_revisions: StoryEntityRevisionsTable;
@@ -489,6 +490,25 @@ export interface StoryRelationHistoryTable {
   created_at: TimestampColumn;
 }
 
+// История атрибута (Fix 10-real Шаг 2): снапшот значения durable-атрибута сущности в точке, где сцена
+// его изменила, со штампом ординала хребта времени. story_entities.attributes_json держит текущее
+// значение; эта таблица — цепочку прошлых значений. Зеркалит StoryRelationHistoryTable, но ключ
+// снимка — (entity_id, attribute_key) и поля-значения обычный текст (без jsonb-reach).
+export interface StoryAttributeHistoryTable {
+  id: string;
+  project_id: string;
+  entity_id: string;
+  attribute_key: string;
+  story_time_ordinal: number;
+  source_session_id: string;
+  source_scene_key: string;
+  op: 'create' | 'update';
+  value: string;
+  visibility: 'public' | 'private';
+  note: string | null;
+  created_at: TimestampColumn;
+}
+
 export interface StoryStateSnapshotsTable {
   id: string;
   project_id: string;
@@ -680,6 +700,8 @@ export type StoryRelationRow = Selectable<StoryRelationsTable>;
 export type NewStoryRelationRow = Insertable<StoryRelationsTable>;
 export type StoryRelationHistoryRow = Selectable<StoryRelationHistoryTable>;
 export type NewStoryRelationHistoryRow = Insertable<StoryRelationHistoryTable>;
+export type StoryAttributeHistoryRow = Selectable<StoryAttributeHistoryTable>;
+export type NewStoryAttributeHistoryRow = Insertable<StoryAttributeHistoryTable>;
 export type StoryStateSnapshotRow = Selectable<StoryStateSnapshotsTable>;
 export type NewStoryStateSnapshotRow = Insertable<StoryStateSnapshotsTable>;
 export type StoryStateDeltaRow = Selectable<StoryStateDeltasTable>;

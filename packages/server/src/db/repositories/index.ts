@@ -10,6 +10,7 @@ import { createMessagesRepository } from './messages';
 import { createProjectAiChatSettingsRepository } from './project-ai-chat-settings';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
+import { createStoryAttributeHistoryRepository } from './story-attribute-history';
 import { createStoryAttributeLibraryRepository } from './story-attribute-library';
 import { createStoryAttributeLibraryGroupsRepository } from './story-attribute-library-groups';
 import { createStoryCodexRepository } from './story-codex';
@@ -38,6 +39,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     projectAiChatSettings: createProjectAiChatSettingsRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
+    storyAttributeHistory: createStoryAttributeHistoryRepository(db),
     storyAttributeLibrary: createStoryAttributeLibraryRepository(db),
     storyAttributeLibraryGroups: createStoryAttributeLibraryGroupsRepository(db),
     storyCodex: createStoryCodexRepository(db),
@@ -192,6 +194,7 @@ export type {
 export type {
   ApplyStoryCompletionReviewPersistenceInput,
   ApplyStoryCompletionReviewPersistenceResult,
+  StoryCompletionAttributeHistoryInput,
   StoryCompletionEventInput,
   StoryCompletionMemoryPromotionInput,
   StoryCompletionRelationHistoryInput,
@@ -216,6 +219,12 @@ export type {
   ListStoryRelationHistoryInput,
   StoryRelationHistoryRepository,
 } from './story-relation-history';
+export type {
+  AppendStoryAttributeHistoryInput,
+  DeleteStoryAttributeHistoryForSceneInput,
+  ListStoryAttributeHistoryInput,
+  StoryAttributeHistoryRepository,
+} from './story-attribute-history';
 export type {
   ResetStorySceneGeneratedDataInput,
   StorySceneResetRepository,

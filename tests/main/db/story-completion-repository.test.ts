@@ -337,6 +337,107 @@ describe('story completion repository', () => {
     }
   });
 
+  it('writes attribute history stamped with the story-time ordinal and clears it on scene revert', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Тихая Гавань',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const anna = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Анна',
+      });
+
+      const pendingReview = completionReviewPacket(project.id, 'scene-тревоги', 'pending');
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Тревога',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: pendingReview,
+          },
+        },
+      });
+
+      await repos.storyCompletion.applyCompletionReview({
+        projectId: project.id,
+        sessionId: session.id,
+        reviewId: pendingReview.id,
+        expectedReviewUpdatedAt: pendingReview.updatedAt,
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: { ...pendingReview, status: 'applied', appliedAt: timestamp },
+          },
+        },
+        memoryPromotions: [],
+        storyEvents: [],
+        attributeHistory: [
+          {
+            entityId: anna.id,
+            attributeKey: 'mood',
+            sourceSessionId: session.id,
+            sourceSceneKey: session.title,
+            op: 'create',
+            value: 'встревоженная',
+            visibility: 'public',
+            note: null,
+          },
+        ],
+      });
+
+      const history = await repos.storyAttributeHistory.listAttributeHistory({
+        projectId: project.id,
+        entityId: anna.id,
+      });
+
+      expect(history).toEqual([
+        expect.objectContaining({
+          entity_id: anna.id,
+          attribute_key: 'mood',
+          // Сцена продвинула хребет с 0 на 1 — её правка атрибута штампуется этим ординалом.
+          story_time_ordinal: 1,
+          source_session_id: session.id,
+          source_scene_key: 'Тревога',
+          op: 'create',
+          value: 'встревоженная',
+          visibility: 'public',
+          note: null,
+        }),
+      ]);
+
+      // Откат сцены инвертирует её durable-вклад — историю правок атрибутов этой сцены тоже снимаем.
+      await repos.storyEntityRevisions.revertScene({
+        projectId: project.id,
+        sourceSceneKey: session.title,
+      });
+
+      await expect(
+        repos.storyAttributeHistory.listAttributeHistory({
+          projectId: project.id,
+          entityId: anna.id,
+        }),
+      ).resolves.toEqual([]);
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
   it('persists reflection memory and softly supersedes selected old memory', async () => {
     const fixture = await createPostgresTestDb();
     const db = createPostgresKysely(fixture.pool);

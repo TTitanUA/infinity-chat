@@ -15,6 +15,7 @@ import {
 import type { StoryProfileFieldGenderScope } from '@shared/story-profile-fields';
 import {
   createStoryProfileFieldGroupKey,
+  mapStoryAttributeHistoryEntry,
   mapStoryCodexEntity,
   mapStoryCodexEntityKind,
   mapStoryCodexEvent,
@@ -125,6 +126,9 @@ export type StoryCodexService = {
   listRelationHistory(
     input: IpcRequest<'storyCodex:listRelationHistory'>,
   ): Promise<IpcResponse<'storyCodex:listRelationHistory'>>;
+  listAttributeHistory(
+    input: IpcRequest<'storyCodex:listAttributeHistory'>,
+  ): Promise<IpcResponse<'storyCodex:listAttributeHistory'>>;
 };
 
 export type StoryCodexServiceDependencies = {
@@ -855,6 +859,18 @@ export function createStoryCodexService(
           relationId: parsed.relationId,
         })
       ).map(mapStoryRelationHistoryEntry);
+    },
+
+    async listAttributeHistory(input) {
+      const parsed = ipcContracts['storyCodex:listAttributeHistory'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      return (
+        await repositories.storyAttributeHistory.listAttributeHistory({
+          projectId: parsed.projectId,
+          entityId: parsed.entityId,
+        })
+      ).map(mapStoryAttributeHistoryEntry);
     },
   };
 }

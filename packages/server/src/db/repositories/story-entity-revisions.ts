@@ -1,6 +1,7 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
+import { deleteStoryAttributeHistoryForSceneInExecutor } from './story-attribute-history';
 import { deleteStoryRelationHistoryForSceneInExecutor } from './story-relation-history';
 import type {
   InfinityDatabase,
@@ -289,6 +290,12 @@ export function createStoryEntityRevisionsRepository(
 
         // Снимаем историю правок связей этой сцены (Ф2b) — её durable-вклад только что инвертирован.
         await deleteStoryRelationHistoryForSceneInExecutor(trx, {
+          projectId: input.projectId,
+          sourceSceneKey: input.sourceSceneKey,
+        });
+
+        // То же для истории атрибутов (Fix 10-real Шаг 2) — её durable-вклад тоже инвертирован.
+        await deleteStoryAttributeHistoryForSceneInExecutor(trx, {
           projectId: input.projectId,
           sourceSceneKey: input.sourceSceneKey,
         });
