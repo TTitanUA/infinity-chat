@@ -13,6 +13,7 @@ import type {
   StoryCompletionCanonEvent,
   StoryCompletionCanonFact,
   StoryCompletionMemoryPromotion,
+  StoryCompletionMemoryReflection,
   StoryCompletionMemorySubject,
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
@@ -28,6 +29,7 @@ import {
   buildStorySceneMemoryReflections,
 } from './story-scene-memory-reflection';
 import { projectStoryMessageForMemoryVisible } from './story-message-projection';
+import type { StoryAttributeForward } from './story-scene-attribute-extractor';
 
 export type BuildStorySceneCompletionReviewInput = {
   readonly projectId: string;
@@ -425,6 +427,61 @@ export function dedupeCanonFactsAgainstEvents(
   }
 
   return accepted;
+}
+
+/**
+ * Fix 10-real Шаг 3 (C.2): контент, который attribute-экстрактор форвардит вместо дропа (relationship-
+ * ключи `отношение_к_X` + не-allowlisted/не-существующие ключи), превращаем в create-рефлексии памяти,
+ * скоупленные на держателя (subject.kind='character', entityId держателя → его же memberEntityIds).
+ *
+ * КРИТИЧНО (см. hasMemoryReflectionApplyPath в story-scenes-service): применение памяти на завершении
+ * сцены — это ЛИБО рефлексии, ЛИБО промоушены, никогда оба сразу (промоушены применяются только когда
+ * рефлексий вообще нет). Поэтому форвард ОБЯЗАН влиться как create-рефлексия в review.memoryReflections,
+ * а не как memoryPromotion — промоушен просто проигнорируется, если рефлексии уже есть.
+ */
+export function buildForwardedMemoryReflections(
+  forwards: readonly StoryAttributeForward[],
+  existingMemoryContents: readonly string[],
+): StoryCompletionMemoryReflection[] {
+  const result: StoryCompletionMemoryReflection[] = [];
+  const seen: string[] = [...existingMemoryContents];
+
+  for (const fwd of forwards) {
+    const humanKey = fwd.attributeKey.replace(/[_-]+/gu, ' ').trim();
+    const value = fwd.value.trim();
+
+    if (value.length === 0) {
+      continue;
+    }
+
+    const content = `${fwd.holderLabel}: ${humanKey.length > 0 ? `${humanKey} — ` : ''}${value}`;
+
+    if (seen.some((existing) => areStoryTextsNearDuplicate(content, existing))) {
+      continue;
+    }
+
+    seen.push(content);
+    result.push({
+      id: createId(),
+      subject: {
+        kind: 'character',
+        entityId: fwd.holderEntityId,
+        label: fwd.holderLabel,
+        refSlug: fwd.holderRefSlug,
+        memberEntityIds: [fwd.holderEntityId],
+      },
+      topic: humanKey.length > 0 ? humanKey.slice(0, 500) : 'атрибут',
+      relation: 'new',
+      action: 'create',
+      existingMemory: [],
+      candidatePromotionIds: [],
+      result: { content, type: 'note', priority: 0, pinned: false, confidence: 0.6 },
+      decision: 'approved',
+      supersededMemoryItemIds: [],
+    });
+  }
+
+  return result;
 }
 
 function readStoryCompletionMemorySubjectFromMetadata(

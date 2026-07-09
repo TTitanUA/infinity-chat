@@ -25,10 +25,15 @@ describe('parseStorySceneAttributeExtraction', () => {
       ],
     });
 
-    const changes = parseStorySceneAttributeExtraction(raw, directory, attributesById);
+    const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
+      raw,
+      directory,
+      attributesById,
+    );
 
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({
+    expect(attributeChanges).toHaveLength(1);
+    expect(forwards).toHaveLength(0);
+    expect(attributeChanges[0]).toMatchObject({
       action: 'update',
       existingAttributeValue: 'спокойная',
       result: {
@@ -40,7 +45,7 @@ describe('parseStorySceneAttributeExtraction', () => {
     });
   });
 
-  it('marks an unchanged value as skip and drops unknown entities', () => {
+  it('marks unchanged as skip and drops unknown entities', () => {
     const raw = JSON.stringify({
       changes: [
         { entity: 'CH_ANNA', attributeKey: 'mood', value: 'спокойная' },
@@ -48,23 +53,41 @@ describe('parseStorySceneAttributeExtraction', () => {
       ],
     });
 
-    const changes = parseStorySceneAttributeExtraction(raw, directory, attributesById);
+    const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
+      raw,
+      directory,
+      attributesById,
+    );
 
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({ action: 'skip', result: { entityId: 'anna' } });
+    // Unknown entity resolves to nothing (no holder to forward to) — not in either bucket.
+    expect(attributeChanges).toHaveLength(1);
+    expect(attributeChanges[0]).toMatchObject({ action: 'skip', result: { entityId: 'anna' } });
+    expect(forwards).toHaveLength(0);
   });
 
-  it('Fix 10-real (C.1): drops a relationship-shaped key even without an allowlist', () => {
+  it('Fix 10-real (C.2): forwards a relationship-shaped key to holder-scoped memory instead of dropping it', () => {
     const raw = JSON.stringify({
       changes: [{ entity: 'Анна', attributeKey: 'отношение_к_деревне', value: 'тёплое' }],
     });
 
-    const changes = parseStorySceneAttributeExtraction(raw, directory, attributesById);
+    const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
+      raw,
+      directory,
+      attributesById,
+    );
 
-    expect(changes).toHaveLength(0);
+    expect(attributeChanges).toHaveLength(0);
+    expect(forwards).toHaveLength(1);
+    expect(forwards[0]).toMatchObject({
+      holderEntityId: 'anna',
+      holderLabel: 'Анна',
+      holderRefSlug: 'CH_ANNA',
+      attributeKey: 'отношение_к_деревне',
+      value: 'тёплое',
+    });
   });
 
-  it('Fix 10-real (A): with an allowlist, keeps allowed keys and drops keys outside it', () => {
+  it('Fix 10-real (A/C.2): with an allowlist, keeps allowed keys and forwards keys outside it', () => {
     const raw = JSON.stringify({
       changes: [
         { entity: 'Анна', attributeKey: 'mood', value: 'встревоженная' },
@@ -72,15 +95,21 @@ describe('parseStorySceneAttributeExtraction', () => {
       ],
     });
 
-    const changes = parseStorySceneAttributeExtraction(
+    const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
       raw,
       directory,
       attributesById,
       new Set(['mood']),
     );
 
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({ result: { attributeKey: 'mood' } });
+    expect(attributeChanges).toHaveLength(1);
+    expect(attributeChanges[0]).toMatchObject({ result: { attributeKey: 'mood' } });
+    expect(forwards).toHaveLength(1);
+    expect(forwards[0]).toMatchObject({
+      holderEntityId: 'anna',
+      attributeKey: 'секрет',
+      value: 'x',
+    });
   });
 
   it('Fix 10-real (A): keeps a non-field key that already exists on the entity (e.g. secret)', () => {
@@ -91,15 +120,16 @@ describe('parseStorySceneAttributeExtraction', () => {
       ['anna', { mood: 'спокойная', secret: 'старая тайна' }],
     ]);
 
-    const changes = parseStorySceneAttributeExtraction(
+    const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
       raw,
       directory,
       withSecret,
       new Set(['mood']),
     );
 
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({
+    expect(attributeChanges).toHaveLength(1);
+    expect(forwards).toHaveLength(0);
+    expect(attributeChanges[0]).toMatchObject({
       action: 'update',
       existingAttributeValue: 'старая тайна',
       result: { attributeKey: 'secret', value: 'новая тайна' },

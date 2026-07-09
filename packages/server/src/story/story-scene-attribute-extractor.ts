@@ -32,7 +32,24 @@ import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime
 
 export type StorySceneAttributeExtractorResult = {
   readonly attributeChanges: readonly StoryCompletionAttributeChange[];
+  readonly forwards: readonly StoryAttributeForward[];
   readonly rawText?: string;
+};
+
+/**
+ * Fix 10-real Шаг 3 (C.2): контент, который классификатор считает НЕ атрибутом сущности (связь-ключ
+ * `отношение_к_X` или кастомный ключ вне allowlist/сущности), больше не дропается молча — он
+ * форвардится в holder-scoped память (см. `buildForwardedMemoryReflections` в story-scene-completion).
+ * Держатель резолвнут детерминированно (как у обычного attribute-кандидата), чтобы форвард нёс тот же
+ * reach, что и остальная память субъекта.
+ */
+export type StoryAttributeForward = {
+  readonly holderEntityId: string;
+  readonly holderLabel: string;
+  readonly holderRefSlug: string | null;
+  readonly attributeKey: string;
+  readonly value: string;
+  readonly note: string;
 };
 
 export type StorySceneAttributeRegenerateInput = StorySceneCodexExtractorInput & {
@@ -142,10 +159,14 @@ export function createStorySceneAttributeExtractor(input: {
         messages: buildStorySceneAttributeExtractionMessages({ request, directory, attributesById }),
       });
 
-      return {
-        attributeChanges: parseStorySceneAttributeExtraction(rawText, directory, attributesById, allowedKeys),
+      const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
         rawText,
-      };
+        directory,
+        attributesById,
+        allowedKeys,
+      );
+
+      return { attributeChanges, forwards, rawText };
     },
 
     async regenerate(request) {
@@ -233,14 +254,18 @@ export function parseStorySceneAttributeExtraction(
   directory: readonly StorySceneCodexDirectoryEntry[],
   attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
   allowedKeys?: ReadonlySet<string>,
-): StoryCompletionAttributeChange[] {
+): {
+  readonly attributeChanges: StoryCompletionAttributeChange[];
+  readonly forwards: StoryAttributeForward[];
+} {
   const rawItems = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
     'changes',
     'attributeChanges',
     'attributes',
     'candidates',
   ]);
-  const result: StoryCompletionAttributeChange[] = [];
+  const attributeChanges: StoryCompletionAttributeChange[] = [];
+  const forwards: StoryAttributeForward[] = [];
 
   for (const rawItem of rawItems) {
     const parsed = attributeExtractionItemSchema.safeParse(rawItem);
@@ -249,14 +274,16 @@ export function parseStorySceneAttributeExtraction(
       continue;
     }
 
-    const change = buildAttributeChangeCandidate(parsed.data, directory, attributesById, allowedKeys);
+    const classification = classifyAttributeCandidate(parsed.data, directory, attributesById, allowedKeys);
 
-    if (change !== null) {
-      result.push(change);
+    if (classification.kind === 'attribute') {
+      attributeChanges.push(classification.change);
+    } else if (classification.kind === 'forward') {
+      forwards.push(classification.forward);
     }
   }
 
-  return result;
+  return { attributeChanges, forwards };
 }
 
 export function buildStorySceneAttributeRegenerateMessages(
@@ -354,12 +381,23 @@ export function parseStorySceneAttributeRegeneration(
   };
 }
 
-function buildAttributeChangeCandidate(
+type AttributeCandidateClassification =
+  | { readonly kind: 'attribute'; readonly change: StoryCompletionAttributeChange }
+  | { readonly kind: 'forward'; readonly forward: StoryAttributeForward }
+  | { readonly kind: 'reject' };
+
+/**
+ * Fix 10-real Шаг 3 (C.2): экстрактор больше не дропает молча то, что не проходит durable-атрибутные
+ * гейты — relationship-ключи (C.1) и не-allowlisted/не-существующие ключи (A) форвардятся в
+ * holder-scoped память (см. `buildForwardedMemoryReflections`). Держателя без резолва (entity===null)
+ * форвардить некуда — это единственный настоящий reject.
+ */
+function classifyAttributeCandidate(
   data: z.output<typeof attributeExtractionItemSchema>,
   directory: readonly StorySceneCodexDirectoryEntry[],
   attributesById: ReadonlyMap<string, Record<string, JsonValue>>,
   allowedKeys?: ReadonlySet<string>,
-): StoryCompletionAttributeChange | null {
+): AttributeCandidateClassification {
   const entity = matchStoryCodexDirectoryEntry({
     directory,
     refSlugHint: data.entity,
@@ -368,23 +406,33 @@ function buildAttributeChangeCandidate(
   });
 
   if (entity === null) {
-    return null;
+    return { kind: 'reject' };
   }
 
-  // Fix 10-real (C.1): отношение/чувство/мнение о другом персонаже — это связь, не атрибут.
+  const buildForward = (): StoryAttributeForward => ({
+    holderEntityId: entity.id,
+    holderLabel: entity.name.trim() || entity.label,
+    holderRefSlug: entity.refSlug ?? null,
+    attributeKey: data.attributeKey,
+    value: data.value,
+    note: data.note ?? '',
+  });
+
+  // Fix 10-real (C.1): отношение/чувство/мнение о другом персонаже — это связь, не атрибут. Раньше
+  // дропалось; теперь форвардится держателю в память (связь всё равно держит relation/belief-пайплайн).
   if (isRelationshipAttributeKey(data.attributeKey)) {
-    return null;
+    return { kind: 'forward', forward: buildForward() };
   }
 
   // Fix 10-real (A): принимаем только «существующие» атрибуты — определённое профильное поле ИЛИ
   // ключ, который уже есть на самой сущности (напр. `secret`: промпт экстрактора прямо приглашает
   // его извлекать, но это не профильное поле). Выдуманные новые ключи (не поле и не на сущности) —
-  // дропаем; их место в памяти (Шаг 3). Relationship-ключи уже отсеяны выше (C.1).
+  // форвардятся в память (Шаг 3, C.2), а не дропаются. Relationship-ключи уже отсеяны выше (C.1).
   if (allowedKeys !== undefined && !allowedKeys.has(data.attributeKey)) {
     const entityAttributes = attributesById.get(entity.id) ?? {};
 
     if (!Object.prototype.hasOwnProperty.call(entityAttributes, data.attributeKey)) {
-      return null;
+      return { kind: 'forward', forward: buildForward() };
     }
   }
 
@@ -393,20 +441,23 @@ function buildAttributeChangeCandidate(
   // No durable change if the value is unchanged — drop as a skip.
   const action = existingValue !== null && existingValue === data.value.trim() ? 'skip' : 'update';
 
-  return storyCompletionAttributeChangeSchema.parse({
-    id: createId(),
-    action,
-    existingAttributeValue: existingValue,
-    result: {
-      entityId: entity.id,
-      entityLabel: entity.name.trim() || entity.label,
-      attributeKey: data.attributeKey,
-      value: data.value,
-      visibility: normalizeAttributeVisibility(data.visibility),
-      note: data.note ?? '',
-    },
-    decision: 'approved',
-  });
+  return {
+    kind: 'attribute',
+    change: storyCompletionAttributeChangeSchema.parse({
+      id: createId(),
+      action,
+      existingAttributeValue: existingValue,
+      result: {
+        entityId: entity.id,
+        entityLabel: entity.name.trim() || entity.label,
+        attributeKey: data.attributeKey,
+        value: data.value,
+        visibility: normalizeAttributeVisibility(data.visibility),
+        note: data.note ?? '',
+      },
+      decision: 'approved',
+    }),
+  };
 }
 
 function normalizeAttributeVisibility(

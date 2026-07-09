@@ -309,6 +309,54 @@ describe('story scenes service completion', () => {
     expect(result.review.codexExtractionIssues).toEqual([]);
   });
 
+  it('Fix 10-real Шаг 3 (C.2): attribute forwards land as create-memoryReflections, not dropped', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      storyEntities: [storyEntityRow()],
+    });
+    const service = createStoryScenesService(repositories, {
+      storySceneAttributeExtractor: {
+        extract: vi.fn().mockResolvedValue({
+          attributeChanges: [],
+          forwards: [
+            {
+              holderEntityId: 'character-anna',
+              holderLabel: 'Анна',
+              holderRefSlug: 'CH_ANNA_1',
+              attributeKey: 'отношение_к_X',
+              value: 'Настороженное, но уважительное.',
+              note: '',
+            },
+          ],
+        }),
+      },
+    });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.memoryReflections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'create',
+          relation: 'new',
+          subject: expect.objectContaining({
+            kind: 'character',
+            entityId: 'character-anna',
+            memberEntityIds: ['character-anna'],
+          }),
+          result: expect.objectContaining({
+            content: expect.stringContaining('Настороженное, но уважительное.'),
+          }),
+        }),
+      ]),
+    );
+    // Forwarded content is not an attribute change — the extractor's own attributeChanges stayed empty.
+    expect(result.review.attributeChanges).toEqual([]);
+  });
+
   it('completion review includes only current scene session-scoped memory candidates', async () => {
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),

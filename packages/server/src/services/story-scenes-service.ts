@@ -13,6 +13,7 @@ import type { Repositories } from '@main/db/repositories';
 import { mergeSessionStorySettings } from '@main/projects/session-configuration';
 import {
   buildCompactCheckpointSummary,
+  buildForwardedMemoryReflections,
   buildStorySceneCompletionReview,
   dedupeCanonFactsAgainstEvents,
   mapStorySceneCheckpointSummariesForCompletion,
@@ -75,7 +76,10 @@ import {
   type StoryCompletionPhantomApplyDependencies,
 } from '@main/story/story-scene-completion-phantom-apply';
 import type { StorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
-import type { StorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
+import type {
+  StoryAttributeForward,
+  StorySceneAttributeExtractor,
+} from '@main/story/story-scene-attribute-extractor';
 import type { StorySceneBeliefExtractor } from '@main/story/story-scene-belief-extractor';
 import type { StoryScenePhantomExtractor } from '@main/story/story-scene-phantom-extractor';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
@@ -788,6 +792,18 @@ export function createStoryScenesService(
           beliefChanges: codexCandidates.beliefChanges,
           phantomChanges: codexCandidates.phantomChanges,
           codexExtractionIssues: codexCandidates.codexExtractionIssues,
+          // Fix 10-real Шаг 3 (C.2): контент, который attribute-экстрактор форвардил вместо дропа
+          // (relationship-ключи + не-allowlisted ключи), доливаем как create-рефлексии памяти.
+          // ОБЯЗАТЕЛЬНО в memoryReflections, а не memoryPromotions — применение памяти на завершении
+          // сцены переключается на путь рефлексий, как только они не пусты, и промоушены тогда
+          // игнорируются (см. hasMemoryReflectionApplyPath).
+          memoryReflections: [
+            ...builtReview.memoryReflections,
+            ...buildForwardedMemoryReflections(codexCandidates.attributeForwards, [
+              ...builtReview.memoryPromotions.map((promotion) => promotion.content),
+              ...builtReview.memoryReflections.map((reflection) => reflection.result.content),
+            ]),
+          ],
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -1729,6 +1745,7 @@ async function extractCompletionCodexCandidates(
   readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
   readonly relationChanges: readonly StoryCompletionRelationChange[];
   readonly attributeChanges: readonly StoryCompletionAttributeChange[];
+  readonly attributeForwards: readonly StoryAttributeForward[];
   readonly beliefChanges: readonly StoryCompletionBeliefChange[];
   readonly phantomChanges: readonly StoryCompletionPhantomChange[];
   readonly codexExtractionIssues: readonly StoryCompletionCodexExtractionIssue[];
@@ -1737,7 +1754,7 @@ async function extractCompletionCodexCandidates(
     canonFacts,
     storylineUpdates,
     relationChanges,
-    attributeChanges,
+    attributeExtraction,
     beliefChanges,
     phantomChanges,
   ] = await Promise.all([
@@ -1756,11 +1773,7 @@ async function extractCompletionCodexCandidates(
       (result) => result.relationChanges,
       'relations',
     ),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneAttributeExtractor?.extract(request),
-      (result) => result.attributeChanges,
-      'attributes',
-    ),
+    safeExtractCompletionCodexFull(() => dependencies.storySceneAttributeExtractor?.extract(request)),
     safeExtractCompletionCodex(
       () => dependencies.storySceneBeliefExtractor?.extract(request),
       (result) => result.beliefChanges,
@@ -1772,6 +1785,11 @@ async function extractCompletionCodexCandidates(
       'phantoms',
     ),
   ]);
+  const attributeChanges = {
+    items: attributeExtraction.value?.attributeChanges ?? [],
+    status: attributeExtraction.status,
+  };
+  const attributeForwards = attributeExtraction.value?.forwards ?? [];
 
   // Наблюдаемость (Ф-observability): `safeExtractCompletionCodex` глотает «не сконфигурировано» и
   // «упало» в одинаковый пустой массив ради graceful degradation — но ревьюер должен видеть разницу
@@ -1804,6 +1822,7 @@ async function extractCompletionCodexCandidates(
     storylineUpdates: storylineUpdates.items,
     relationChanges: relationChanges.items,
     attributeChanges: attributeChanges.items,
+    attributeForwards,
     beliefChanges: beliefChanges.items,
     phantomChanges: phantomChanges.items,
     codexExtractionIssues,
@@ -1828,6 +1847,27 @@ async function safeExtractCompletionCodex<TResult, TItem>(
   } catch (error) {
     console.warn(`Story completion ${label} extraction failed.`, error);
     return { items: [], status: 'failed' };
+  }
+}
+
+// Fix 10-real Шаг 3 (C.2): attribute-экстрактор теперь возвращает не только `attributeChanges`, но и
+// `forwards` (контент, форвардящийся в память вместо дропа) — общая `safeExtractCompletionCodex`
+// проецирует только один срез через `select` и потеряла бы forwards. Эта обёртка отдаёт результат
+// экстрактора целиком, сохраняя тот же graceful-degradation контракт (skipped/failed/ok).
+async function safeExtractCompletionCodexFull<T>(
+  run: () => Promise<T> | undefined,
+): Promise<{ readonly value: T | null; readonly status: CompletionCodexExtractionStatus }> {
+  const pending = run();
+
+  if (pending === undefined) {
+    return { value: null, status: 'skipped' };
+  }
+
+  try {
+    return { value: await pending, status: 'ok' };
+  } catch (error) {
+    console.warn('Story completion attributes extraction failed.', error);
+    return { value: null, status: 'failed' };
   }
 }
 
