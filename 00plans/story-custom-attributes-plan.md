@@ -1,0 +1,83 @@
+# План: durable-атрибуты «Живого мира» — разделить, а не запрещать (Fix 10-real)
+
+> **Статус:** отложенный план (по решению автора 2026-07-09). Сейчас действует **временный гейт**
+> (Fix 10 в `story-fixes-plan.md`): весь durable-канал атрибутов на завершении сцены выключен
+> (`extractCompletionCodexCandidates` → `Promise.resolve({items:[],status:'ok'})`,
+> `story-scenes-service.ts` ≈:1638). Этот план снимает гейт и заменяет «запрет» на **разделение**.
+> **Ветка:** `v2`. Связан с Fix 10 и Fix 11 (`00plans/story-fixes-plan.md`).
+
+## Интент автора (дословно по смыслу)
+
+> «Можно изменять текущие атрибуты (желательно с механизмом истории). Остальное нужно распределить
+> между памятью и связями.»
+
+То есть durable-канал атрибутов НЕ убиваем — а разбиваем на три судьбы:
+
+1. **Существующий/определённый атрибут** (ключ есть в профиле сущности: personality/goals/role/… +
+   пользовательские поля) → **можно обновлять**, желательно с **историей изменений** (как у связей —
+   `story_relation_history`).
+2. **«отношение_к_X» / чувство / мнение о другом названном персонаже** → это **Связь** (объективная
+   сторона) и/или **Мнение** (субъективная) → маршрутизировать в relation/belief-экстракторы
+   (Fix 11 уже дал матч-по-НАПРАВЛЕННОЙ-паре, апдейт+история).
+3. **Прочее субъективное/наблюдательное, не привязанное к паре** («Лика встревожена», «узнала о
+   билетах») → **Память** (memory), а не атрибут сущности.
+
+## Почему это отдельный план (объём)
+
+Три независимых куска, каждый нетривиален:
+
+### A. Allowlist существующих полей (только их можно менять как атрибут)
+- `buildAttributeChangeCandidate` (`packages/server/src/story/story-scene-attribute-extractor.ts:308-343`):
+  загрузить включённые ключи профиля сущности-держателя (storagePath `attributes.<key>` из
+  `story-profile-field-seeds-character.ts` + пользовательские поля проекта), дропать кандидатов с
+  ключом ВНЕ allowlist (это и есть «кастомные/выдуманные»).
+- Тонкость: экстрактор грузит директорию `kindId:'character'` только; allowlist ключей — из полей
+  профиля персонажа (+ библиотека атрибутов, migration 0028).
+
+### B. История атрибутов (механизм, которого сейчас НЕТ)
+- У связей есть `story_relation_history` (migration 0033) + спайн `story_time_ordinal` (0031). У
+  атрибутов durable-истории НЕТ — `applyAttributeChange`
+  (`story-scene-completion-attribute-apply.ts:100-107`) мёржит значение в `attributes_json` и
+  ПЕРЕЗАТИРАЕТ (текущее значение, без цепочки).
+- Нужна **новая таблица** `story_attribute_history` (зеркало relation-history): `entity_id`,
+  `attribute_key`, `story_time_ordinal`, `source_session_id`/`source_scene_key`, `op`, `value`,
+  `visibility`, `note`, `created_at`; запись в completion-транзакции (как
+  `appendStoryRelationHistoryInExecutor`), read-путь `listAttributeHistory` + IPC + рендер на
+  вики-странице сущности (как «История связи»). → миграция + репозиторий + сервис + IPC + UI.
+
+### C. Маршрутизация не-атрибутов в Связи/Мнения/Память
+- Детект «отношение_к_X»: снять префикс `отношение_к_`/`чувства_к_`/… ИЛИ резолвнуть остаток ключа
+  через `matchStoryCodexDirectoryEntry` по ПОЛНОМУ (не только character) справочнику → если резолвится
+  в сущность, ключ кодирует пару (holder, about) → это связь/мнение.
+- Способы (по возрастанию сложности):
+  1. **Дроп** relationship-ключей в атрибутах (Fix 11 relation/belief-экстракторы независимо
+     подхватят тот же тон) — дёшево, но не гарантирует захват.
+  2. **Форвард** дропнутого в relation/belief-кандидаты того же ревью (межэкстракторная сшивка) —
+     точнее, дороже.
+- «Прочее субъективное» → в memory-кандидаты (как completion memoryPromotions), а не в атрибут.
+
+### D. Снять временный гейт
+- Вернуть `safeExtractCompletionCodex(() => dependencies.storySceneAttributeExtractor?.extract(...))`
+  в `extractCompletionCodexCandidates` (`story-scenes-service.ts` ≈:1638), убрать
+  `Promise.resolve({items:[],status:'ok'})`. Вернуть 2 ассерта completion-теста (attributeChanges снова
+  в issues при отсутствии экстрактора; длины 3→4 и 5→6).
+- Удалить `отношение_к_*`-примеры из промпта атрибутов (`story-scene-attribute-extractor.ts:164,244`),
+  заменить на не-реляционный пример; добавить строку «отношение/чувство/мнение о другом персонаже — НЕ
+  атрибут».
+
+## Порядок реализации (когда возьмёмся)
+1. D + C.1 (снять гейт + промпт + дроп relationship-ключей + allowlist A) — durable-атрибуты снова
+   работают, но чисто (без связей-как-атрибутов). Это уже закрывает жалобу.
+2. B (история атрибутов) — отдельная миграция + UI, зеркало relation-history.
+3. C.2 (форвард в связи/память) — если дропа окажется мало на живых прогонах.
+
+## Файлы (карта)
+- Экстрактор/промпт/гард: `packages/server/src/story/story-scene-attribute-extractor.ts`.
+- Гейт/тесты/allowlist-загрузка: `packages/server/src/services/story-scenes-service.ts`,
+  `tests/main/services/story-scenes-service-completion.test.ts`.
+- Apply/история: `packages/server/src/story/story-scene-completion-attribute-apply.ts`, новая миграция
+  `story_attribute_history`, `packages/server/src/db/repositories/*`, IPC-контракт, вики сущности.
+- Поля профиля (allowlist): `packages/server/src/story/story-profile-field-seeds-character.ts` +
+  библиотека атрибутов (migration 0028).
+- Каноничные дома маршрутизации: `story-scene-relation-extractor.ts` (Fix 11 — матч по паре),
+  `story-scene-belief-extractor.ts`, memory-кандидаты.

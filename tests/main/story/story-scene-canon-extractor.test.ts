@@ -120,6 +120,12 @@ describe('story scene canon extractor', () => {
       expect(prompt).toContain('Сводки чекпоинтов:');
     });
 
+    it('Fix 9: разрешает мягкий канон (устойчивые обстоятельства), а не только незыблемые правила', () => {
+      const prompt = buildStorySceneCanonExtractionPrompt({ request: extractorInput(), directory });
+
+      expect(prompt).toContain('устойчивые обстоятельства мира');
+    });
+
     it('adds the user instruction line when provided', () => {
       const prompt = buildStorySceneCanonExtractionPrompt({
         request: extractorInput({ instructions: 'Сфокусируйся на тайнах.' }),
