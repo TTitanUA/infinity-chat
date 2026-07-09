@@ -598,6 +598,39 @@
   color: var(--color-text-muted);
 }
 
+/* История атрибутов (Fix 10-real Шаг 2b): группа снимков одного ключа поля — тот же список-паттерн,
+   что .relList несёт для связей, плюс подзаголовок группы в духе .perspWho. */
+.attrHistoryGroup {
+  margin-bottom: 14px;
+}
+
+.attrHistoryGroup:last-child {
+  margin-bottom: 0;
+}
+
+.attrHistoryTitle {
+  margin: 0 0 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.attrHistoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.attrHistoryList li {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .agentLine {
   align-items: center;
   color: var(--color-text-muted);

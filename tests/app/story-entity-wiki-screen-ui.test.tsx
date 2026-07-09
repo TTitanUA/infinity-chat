@@ -7,13 +7,17 @@ import {
   StoryEntityWikiDocumentView,
 } from '@features/story/StoryEntityWikiScreen';
 import type { ProfileFieldSchema } from '@features/story/story-character-profile-model';
-import type { StoryEntityWikiDocument } from '@features/story/story-entity-wiki-model';
+import type {
+  StoryAttributeHistoryEntry,
+  StoryEntityWikiDocument,
+} from '@features/story/story-entity-wiki-model';
 import { buildStoryCodexToc } from '@features/story/story-entity-wiki-model';
 
 // Пропсы инлайн-редактирования сегмента (Ф3c), лида (Ф0-снос классики) и карточки перспективы
 // (Ф-perspectives-crud) обязательны у StoryEntityWikiDocumentView — большинство кейсов ниже ничего
 // не редактирует, поэтому используют один и тот же набор заглушек.
 function noEditProps(): {
+  readonly attributeHistory: readonly StoryAttributeHistoryEntry[];
   readonly editingFieldKey: string | null;
   readonly isLeadEditing: boolean;
   readonly leadSaveError: string;
@@ -53,6 +57,7 @@ function noEditProps(): {
   readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
 } {
   return {
+    attributeHistory: [],
     editingFieldKey: null,
     isLeadEditing: false,
     leadSaveError: '',
@@ -879,6 +884,66 @@ describe('StoryEntityWikiDocumentView', () => {
     // Редактор остаётся открытым: textarea всё ещё в документе.
     expect(screen.getByRole('textbox', { name: 'Цели' })).toBeInTheDocument();
   });
+
+  /* -------------------------------------------------------------- */
+  /* История атрибутов (Fix 10-real Шаг 2b)                          */
+  /* -------------------------------------------------------------- */
+
+  it('renders the attribute history section grouped by field, newest snapshot first', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({})}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+        attributeHistory={[
+          attributeHistoryEntry({
+            id: 'hist-1',
+            attributeKey: 'goals',
+            storyTimeOrdinal: 1,
+            op: 'create',
+            value: 'выжить в лесу',
+          }),
+          attributeHistoryEntry({
+            id: 'hist-2',
+            attributeKey: 'goals',
+            storyTimeOrdinal: 3,
+            op: 'update',
+            value: 'найти сестру',
+            note: 'узнала из письма',
+          }),
+        ]}
+        profileFieldsByKey={
+          new Map([['goals', profileFieldSchema({ key: 'goals', label: 'Цели' })]])
+        }
+      />,
+    );
+
+    expect(screen.getByText('История атрибутов')).toBeInTheDocument();
+    expect(screen.getByText('Цели')).toBeInTheDocument();
+    expect(screen.getByText('#3 · Изменён')).toBeInTheDocument();
+    expect(screen.getByText('найти сестру — узнала из письма')).toBeInTheDocument();
+    expect(screen.getByText('#1 · Создан')).toBeInTheDocument();
+    expect(screen.getByText('выжить в лесу')).toBeInTheDocument();
+
+    // Новейшее сверху: #3 идёт раньше #1 в разметке группы.
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('#3');
+    expect(items[1]).toHaveTextContent('#1');
+  });
+
+  it('does not render the attribute history section when there is no history', () => {
+    render(
+      <StoryEntityWikiDocumentView
+        document={wikiDocument({})}
+        onShowEmptyFieldsChange={vi.fn()}
+        showEmptyFields={false}
+        {...noEditProps()}
+      />,
+    );
+
+    expect(screen.queryByText('История атрибутов')).not.toBeInTheDocument();
+  });
 });
 
 describe('StoryCodexTocPanel', () => {
@@ -1013,6 +1078,25 @@ function textSection(
     groupKey: 'notes',
     label,
     segments: [{ fieldKey, isEmpty, label, text, visibility }],
+  };
+}
+
+function attributeHistoryEntry(
+  overrides: Partial<StoryAttributeHistoryEntry> & { readonly id: string },
+): StoryAttributeHistoryEntry {
+  return {
+    projectId: 'project-1',
+    entityId: 'ch-1',
+    attributeKey: 'goals',
+    storyTimeOrdinal: 1,
+    sourceSessionId: 'session-1',
+    sourceSceneKey: 'scene-1',
+    op: 'create',
+    value: 'значение',
+    visibility: 'public',
+    note: null,
+    createdAt: '2026-07-01T10:00:00.000Z',
+    ...overrides,
   };
 }
 

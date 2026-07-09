@@ -339,6 +339,7 @@ function setupInfinityMock(overrides: {
         authorRelationPerspective,
         createRelation,
         deleteEntityPerspective,
+        listAttributeHistory: vi.fn(async () => []),
         listEntities: vi.fn(async () => [entity, ...otherEntities]),
         listEntityPerspectives,
         listProfileFields,

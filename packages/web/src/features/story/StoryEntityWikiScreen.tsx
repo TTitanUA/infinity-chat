@@ -72,6 +72,9 @@ import {
   buildEntityLeadPatch,
   buildStoryCodexToc,
   buildStoryEntityWikiDocument,
+  formatAttributeHistoryOp,
+  groupAttributeHistoryByKey,
+  type StoryAttributeHistoryEntry,
   type StoryEntityWikiDocument,
   type StoryEntityWikiFieldSegment,
   type StoryEntityWikiLeadEditInput,
@@ -160,6 +163,9 @@ export function StoryEntityWikiScreen({
   const [archiveError, setArchiveError] = useState('');
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [attributeHistory, setAttributeHistory] = useState<readonly StoryAttributeHistoryEntry[]>(
+    [],
+  );
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
   const [entity, setEntity] = useState<CharacterEntity | null>(null);
   const [groups, setGroups] = useState<readonly StoryProfileFieldGroupDto[]>([]);
@@ -210,6 +216,7 @@ export function StoryEntityWikiScreen({
 
   type WikiScreenData = {
     readonly allEntities: readonly CharacterEntity[];
+    readonly attributeHistory: readonly StoryAttributeHistoryEntry[];
     readonly entity: CharacterEntity;
     readonly groups: readonly StoryProfileFieldGroupDto[];
     readonly perspectives: readonly PerspectiveState[];
@@ -245,21 +252,29 @@ export function StoryEntityWikiScreen({
     }
 
     const isRelationalKind = RELATIONAL_KIND_IDS.has(kindId);
-    const [loadedAllEntities, loadedRelations, loadedProfileFields, loadedGroups] =
-      await Promise.all([
-        window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
-        // rule/quest/species/magic-system исключены из связей по дизайну (RELATIONAL_KIND_IDS) —
-        // их вики не грузит и не рендерит секцию связей.
-        isRelationalKind
-          ? window.infinity.storyCodex.listRelations({ projectId })
-          : Promise.resolve([]),
-        // includeDisabled: ключи ВСЕХ полей вида (включая выключенные) нужны, чтобы атрибут
-        // выключенного поля не показывался «сиротой» в «Прочем» — сегменты выключенных полей
-        // модель отфильтровывает сама (bodyFields по isEnabled).
-        window.infinity.storyCodex.listProfileFields({ projectId, kindId, includeDisabled: true }),
-        // Ошибка любого канала — общий error-путь вызывающего эффекта (единый Promise.all/catch).
-        window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId }),
-      ]);
+    const [
+      loadedAllEntities,
+      loadedRelations,
+      loadedProfileFields,
+      loadedGroups,
+      loadedAttributeHistory,
+    ] = await Promise.all([
+      window.infinity.storyCodex.listEntities({ projectId, includeArchived: true }),
+      // rule/quest/species/magic-system исключены из связей по дизайну (RELATIONAL_KIND_IDS) —
+      // их вики не грузит и не рендерит секцию связей.
+      isRelationalKind
+        ? window.infinity.storyCodex.listRelations({ projectId })
+        : Promise.resolve([]),
+      // includeDisabled: ключи ВСЕХ полей вида (включая выключенные) нужны, чтобы атрибут
+      // выключенного поля не показывался «сиротой» в «Прочем» — сегменты выключенных полей
+      // модель отфильтровывает сама (bodyFields по isEnabled).
+      window.infinity.storyCodex.listProfileFields({ projectId, kindId, includeDisabled: true }),
+      // Ошибка любого канала — общий error-путь вызывающего эффекта (единый Promise.all/catch).
+      window.infinity.storyCodex.listProfileFieldGroups({ projectId, kindId }),
+      // История атрибутов (Fix 10-real Шаг 2b): не завязана на RELATIONAL_KIND_IDS — durable-
+      // атрибуты копят историю у любого вида сущности, не только у акторов сцены.
+      window.infinity.storyCodex.listAttributeHistory({ projectId, entityId }),
+    ]);
 
     const loadedEntity = loadedAllEntities.find((candidate) => candidate.id === entityId) ?? null;
 
@@ -282,6 +297,7 @@ export function StoryEntityWikiScreen({
       kind: 'ok',
       data: {
         allEntities: loadedAllEntities,
+        attributeHistory: loadedAttributeHistory,
         entity: loadedEntity,
         groups: loadedGroups,
         perspectives: loadedPerspectives,
@@ -294,6 +310,7 @@ export function StoryEntityWikiScreen({
 
   function applyWikiScreenData(data: WikiScreenData): void {
     setAllEntities(data.allEntities);
+    setAttributeHistory(data.attributeHistory);
     setEntity(data.entity);
     setGroups(data.groups);
     setPerspectiveStates(data.perspectives);
@@ -1009,6 +1026,7 @@ export function StoryEntityWikiScreen({
           toc={toc}
         />
         <StoryEntityWikiDocumentView
+          attributeHistory={attributeHistory}
           document={document}
           editingFieldKey={editingFieldKey}
           isLeadEditing={isLeadEditing}
@@ -1158,6 +1176,7 @@ export type StoryEntityWikiPerspectiveEditSaveInput = {
 };
 
 export function StoryEntityWikiDocumentView({
+  attributeHistory,
   document,
   editingFieldKey,
   isLeadEditing,
@@ -1184,6 +1203,7 @@ export function StoryEntityWikiDocumentView({
   profileFieldsByKey,
   showEmptyFields,
 }: {
+  readonly attributeHistory: readonly StoryAttributeHistoryEntry[];
   readonly document: StoryEntityWikiDocument;
   readonly editingFieldKey: string | null;
   readonly isLeadEditing: boolean;
@@ -1303,6 +1323,10 @@ export function StoryEntityWikiDocumentView({
         );
       })}
 
+      {attributeHistory.length > 0 ? (
+        <AttributeHistoryList entries={attributeHistory} profileFieldsByKey={profileFieldsByKey} />
+      ) : null}
+
       {isRelationalKind ? (
         <section className={styles.docSection}>
           <h2 className={styles.docH}>
@@ -1385,6 +1409,50 @@ export function StoryEntityWikiDocumentView({
         </section>
       ) : null}
     </article>
+  );
+}
+
+/** Секция «История атрибутов» (Fix 10-real Шаг 2b): зеркалит `RelationHistoryList`
+ * (story-relation-screen-ui.tsx) — снимки durable-атрибутов сущности, сгруппированные по ключу
+ * поля, новейшее сверху внутри группы. Рендерится родителем только когда entries.length > 0 —
+ * пустая история значит секции вовсе нет, а не пустая заглушка. */
+function AttributeHistoryList({
+  entries,
+  profileFieldsByKey,
+}: {
+  readonly entries: readonly StoryAttributeHistoryEntry[];
+  readonly profileFieldsByKey: ReadonlyMap<string, ProfileFieldSchema>;
+}): JSX.Element {
+  const groups = groupAttributeHistoryByKey(entries);
+
+  return (
+    <section className={styles.docSection}>
+      <h2 className={styles.docH}>История атрибутов</h2>
+      <p className={styles.fieldHintMuted}>
+        Как долговременные черты менялись по ходу истории — снимки со штампом времени (#N — позиция
+        сцены в хронологии), новейшее сверху. Текущее значение — в профиле выше.
+      </p>
+      {groups.map((group) => (
+        <div className={styles.attrHistoryGroup} key={group.attributeKey}>
+          <h3 className={styles.attrHistoryTitle}>
+            {profileFieldsByKey.get(group.attributeKey)?.label ?? group.attributeKey}
+          </h3>
+          <ul className={styles.attrHistoryList}>
+            {group.entries.map((entry) => (
+              <li key={entry.id}>
+                <strong>
+                  #{entry.storyTimeOrdinal} · {formatAttributeHistoryOp(entry.op)}
+                </strong>
+                <span>
+                  {entry.value}
+                  {entry.note === null ? '' : ` — ${entry.note}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
   );
 }
 

@@ -1,3 +1,4 @@
+import type { IpcResponse } from '@shared/ipc';
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryAttributeVisibility, StoryEntityKindId } from '@shared/story-codex';
 import {
@@ -26,6 +27,66 @@ import {
  * `buildEntityAttributePatch`, which builds the PATCH payload for inline edit but does not send
  * it — the screen calls `window.infinity.storyCodex.updateEntity` with the result).
  */
+
+/* ------------------------------------------------------------------ */
+/* История атрибутов (Fix 10-real Шаг 2b)                              */
+/* ------------------------------------------------------------------ */
+
+export type StoryAttributeHistoryEntry = IpcResponse<'storyCodex:listAttributeHistory'>[number];
+
+/**
+ * Хронологический показ истории атрибута: зеркалит `orderRelationHistoryForDisplay` из
+ * `story-relation-screen-model.ts` — новейшее сверху (storyTimeOrdinal desc, при равенстве
+ * createdAt desc).
+ */
+export function orderAttributeHistoryForDisplay(
+  entries: readonly StoryAttributeHistoryEntry[],
+): readonly StoryAttributeHistoryEntry[] {
+  return [...entries].sort((left, right) => {
+    if (left.storyTimeOrdinal !== right.storyTimeOrdinal) {
+      return right.storyTimeOrdinal - left.storyTimeOrdinal;
+    }
+
+    return right.createdAt.localeCompare(left.createdAt);
+  });
+}
+
+export type StoryAttributeHistoryGroup = {
+  readonly attributeKey: string;
+  readonly entries: readonly StoryAttributeHistoryEntry[];
+};
+
+/**
+ * Группирует снимки истории по ключу атрибута (одна сущность копит историю сразу нескольких
+ * durable-полей одновременно) — каждая группа отсортирована `orderAttributeHistoryForDisplay`,
+ * группы идут по attributeKey asc (стабильно).
+ */
+export function groupAttributeHistoryByKey(
+  entries: readonly StoryAttributeHistoryEntry[],
+): readonly StoryAttributeHistoryGroup[] {
+  const bucket = new Map<string, StoryAttributeHistoryEntry[]>();
+
+  for (const entry of entries) {
+    const existing = bucket.get(entry.attributeKey);
+
+    if (existing === undefined) {
+      bucket.set(entry.attributeKey, [entry]);
+    } else {
+      existing.push(entry);
+    }
+  }
+
+  return [...bucket.keys()]
+    .sort((left, right) => left.localeCompare(right))
+    .map((attributeKey) => ({
+      attributeKey,
+      entries: orderAttributeHistoryForDisplay(bucket.get(attributeKey) ?? []),
+    }));
+}
+
+export function formatAttributeHistoryOp(op: StoryAttributeHistoryEntry['op']): string {
+  return op === 'create' ? 'Создан' : 'Изменён';
+}
 
 export type StoryEntityWikiLead = {
   readonly age: string;

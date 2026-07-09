@@ -1277,6 +1277,7 @@ async function renderProjectRoute({
         createEvent: vi.fn(),
         createProfileField: storyCodexCreateProfileField,
         createRelation: storyCodexCreateRelation,
+        listAttributeHistory: vi.fn(async () => []),
         listEntities: storyCodexListEntities,
         listEntityKinds: vi.fn(async () => []),
         listEntityPerspectives: vi.fn(async () => []),
