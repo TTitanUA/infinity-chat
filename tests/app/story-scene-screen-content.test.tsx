@@ -44,6 +44,27 @@ describe('story scene screen content', () => {
     expect(onOpenScene).toHaveBeenCalledWith('scene-1');
   });
 
+  // Ready попадает в ту же !isEditable-ветку, что playing/completed, но сцена ещё НЕ начата —
+  // заголовок различается по фазе («Сцена уже запущена» здесь была бы ложью).
+  it('renders a ready scene as ready-to-play, not as already launched', () => {
+    const onOpenScene = vi.fn();
+
+    renderContent({
+      isEditable: false,
+      loadStatus: 'loaded',
+      onOpenScene,
+      scenePhase: 'ready',
+    });
+
+    expect(screen.getByText('Сцена готова к игре')).toBeInTheDocument();
+    expect(screen.queryByText('Сцена уже запущена')).not.toBeInTheDocument();
+    expect(screen.getByText('Готова')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть сцену' }));
+
+    expect(onOpenScene).toHaveBeenCalledWith('scene-1');
+  });
+
   it('renders editable form and emits field and submit callbacks', () => {
     const onActorControllerChange = vi.fn();
     const onClearValidationError = vi.fn();

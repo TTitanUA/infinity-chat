@@ -434,7 +434,9 @@ describe('ProjectSessionScreen runtime proof', () => {
       sessionId: 'session-1',
     });
     expect(onOpenScene).toHaveBeenCalledWith('session-1');
-    expect(await screen.findByText('Сцена уже запущена')).toBeInTheDocument();
+    // confirmPreparation переводит сцену в 'ready' — интерстишл подготовки различает фазы и для
+    // ещё не начатой сцены пишет про готовность, а не «уже запущена».
+    expect(await screen.findByText('Сцена готова к игре')).toBeInTheDocument();
     expect(window.infinity.storyRuntime.onStreamEvent).not.toHaveBeenCalled();
   });
 

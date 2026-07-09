@@ -112,13 +112,20 @@ export function StorySceneScreenContent({
   const readinessItems = evaluateStoryScenePreparationReadiness(form, characters);
 
   if (!isEditable) {
+    // В эту ветку попадают ready/playing/completed (isEditable = только draft). Ready-сцена ещё
+    // НЕ начата — «Сцена уже запущена» была бы ложью (ловилось со списка сцен: секция «Готовы к
+    // игре» вела на этот заголовок); для неё честный текст про готовность, для остальных — прежний.
+    const isReadyToPlay = scenePhase === 'ready';
+
     return (
       <main className={styles.layout}>
         <section className={styles.block}>
           <header>
-            <h2>Сцена уже запущена</h2>
+            <h2>{isReadyToPlay ? 'Сцена готова к игре' : 'Сцена уже запущена'}</h2>
             <p>
-              Подготовка сцены закрыта. Роль игрока во время сцены меняется на экране самой сцены.
+              {isReadyToPlay
+                ? 'Подготовка подтверждена и закрыта. Откройте сцену, чтобы начать игру — роль игрока меняется на экране самой сцены.'
+                : 'Подготовка сцены закрыта. Роль игрока во время сцены меняется на экране самой сцены.'}
             </p>
           </header>
           <Button onClick={() => void onOpenScene?.(sceneId)} variant="primary">
