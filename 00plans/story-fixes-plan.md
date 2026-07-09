@@ -84,8 +84,9 @@
 - **Корень.** `getSceneLengthSignals` (`packages/web/src/features/story/story-session-model.ts:337`)
   считает `userTurnCount = messages.filter(m => m.role === 'user').length` по ЗАГРУЖЕННОМУ массиву
   `messages`. Транскрипт грузит только последнюю страницу: `messages.listPage({ limit: 50 })`
-  (`StorySessionScreen.tsx:139-141`) = 50 сообщений = 25 ходов; старые догружаются по скроллу и до
-  того НЕ учтены. `assistantWordCount` («Слов») недосчитывает так же.
+  (`StorySessionScreen.tsx:139-141`) = 50 сообщений = 25 ходов; старые страницы вообще НЕ
+  догружаются (см. **Fix 4** — нет триггера `fetchNextPage`) → в счётчик не попадают.
+  `assistantWordCount` («Слов») недосчитывает так же.
 - **Следствие.** Вводит в заблуждение («кажется, ходы потерялись»); может искажать length-based
   нуджи темпа/завершения сцены, если они читают этот сигнал. Потери данных НЕТ (БД: 30+30, 0 ошибок;
   завершение сцены идёт server-side по полной истории, а не по client-странице).
@@ -94,4 +95,29 @@
   счётчик ходов/слов в метаданных сессии. Не полагаться на `messages.filter` по client-странице.
 - **Файлы.** `packages/web/src/features/story/story-session-model.ts` (`getSceneLengthSignals`),
   `StorySessionScreen.tsx` (прокинуть полный счётчик/сессию), возможно серверный count.
-- **Статус.** TODO. Косметика/метрика — данные не теряются.
+- **Статус.** TODO. Косметика/метрика — данные не теряются. Корень недосчёта — Fix 4.
+
+## Fix 4 — Story-транскрипт не догружает старые сообщения (начало длинной сцены недостижимо в UI)
+
+- **Симптом.** В сцене длиннее ~25 ходов начало нельзя посмотреть: прокрутка транскрипта
+  вверх/вниз НЕ подгружает старые сообщения (подтверждено вручную). Видны только последние
+  50 сообщений (25 ходов).
+- **Репро.** Сыграть >25 ходов → открыть сессию (`/sessions/<id>`) → крутить транскрипт вверх →
+  ранние ходы не появляются. (На «Не сезон»: в БД 30 ходов, в UI доступны 25.)
+- **Корень.** `StorySessionScreen.tsx` настраивает `useInfiniteQuery` с рабочим `getNextPageParam`
+  (`beforeOrderIndex`/`hasMoreBefore`, стр. 129–148), НО `fetchNextPage()` не зовётся нигде, и
+  `StorySessionTranscript.handleScroll` (`session/StorySessionTranscript.tsx:73`) отслеживает только
+  «прилипание к низу» — нет ни scroll-top / IntersectionObserver, ни кнопки «Загрузить старые».
+  В ЧАТЕ это реализовано и работает: `ChatScreen.tsx:483-486` (`fetchNextPage`) +
+  `canLoadOlder={messagesQuery.hasNextPage}` (стр. 599). Story-транскрипт эту часть не портировал.
+- **Следствие.** Начало длинной сцены недоступно; счётчик «Ходов/Слов» видит только страницу
+  (Fix 3). Данные целы; завершение идёт server-side по полной истории.
+- **Фикс.** Портировать паттерн чата в story-сессию: звать `messagesQuery.fetchNextPage()` при
+  достижении верха скролла (или кнопкой «Загрузить старые»), прокинуть `hasNextPage`/
+  `isFetchingNextPage` в `StorySessionTranscript`, сохранять позицию скролла при prepend старых
+  страниц (иначе прыжок вьюпорта). Заодно чинит Fix 3 (полный `messages` → верный счётчик), но
+  счётчик всё равно стоит сделать устойчивым к пагинации.
+- **Файлы.** `packages/web/src/features/story/StorySessionScreen.tsx` (вызов `fetchNextPage` +
+  прокидка флагов), `packages/web/src/features/story/session/StorySessionTranscript.tsx` (scroll-top
+  триггер + сохранение позиции); возможно вынести общий с чатом хук.
+- **Статус.** TODO. Серьёзнее Fix 3 (начало сцены недоступно в UI), но данные не теряются.
