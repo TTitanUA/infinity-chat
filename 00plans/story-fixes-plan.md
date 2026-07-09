@@ -138,3 +138,46 @@
 - **Файлы.** `packages/web/src/features/story/StorySessionScreen.tsx`.
 - **Статус.** СДЕЛАНО (стоп-гэп) на `v2`. Фронтовая правка — на dev подхватывает HMR; на manual —
   `git pull`.
+
+## Fix 6 — Авто-итог сцены = «первый + последний чекпоинт» (без LLM, середина выпадает, обрыв)
+
+- **Симптом.** Текстовый итог завершённой сцены = заголовок + `Старт:` + `Черновой итог по N сводкам
+  чекпоинтов` + `Начало: <первый чекпоинт>` + `Финал: <последний чекпоинт>`. Вся середина сцены
+  отсутствует, текст обрывается на «…». (На «Не сезон»: 15 чекпоинтов → в итоге только 1-й и 15-й;
+  выпали фото живого отца, разоблачение Тима-оценщика, исповедь Марты, зацепка «смена ритма».)
+- **Репро.** Сыграть сцену с >2 чекпоинтами → завершить → итог покрывает только первый и последний.
+- **Корень.** `buildSceneSummary` → `buildCompactCheckpointSummary`
+  (`packages/server/src/story/story-scene-completion.ts:228-248`) берёт ТОЛЬКО
+  `checkpointSummaries[0]` и `.at(-1)`, середину игнорирует; `compactSummarySnippet` (:250) режет
+  каждый сниппет до 560 симв. с «...». LLM-синтеза в авто-пути НЕТ. LLM-регенератор СУЩЕСТВУЕТ и
+  подключён в проде (`services/index.ts:381` → `createStorySceneCompletionSummaryRegenerator`), но
+  его зовёт ТОЛЬКО ручной канал `storyScenes:regenerateCompletionSummary`
+  (`story-scenes-service.ts:1026-1042`); авто-итог при завершении
+  (`buildStorySceneCompletionReview`) — никогда. «Черновой итог» = намеренный дешёвый черновик под
+  ручную регенерацию, но черновик искажает сцену и уходит в канон, если автор не нажал «регенерировать».
+- **Фикс.** (а) звать LLM-регенератор автоматически при завершении (лучший дефолт); или (б) как
+  минимум fallback по ВСЕМ чекпоинтам, а не first+last; или (в) явно подтолкнуть автора
+  «регенерировать» перед применением в канон. Плюс снять/поднять 560-обрезку для применяемого итога.
+- **Файлы.** `packages/server/src/story/story-scene-completion.ts`
+  (`buildSceneSummary`/`buildCompactCheckpointSummary`), `story-scenes-service.ts`
+  (авто-путь `buildStorySceneCompletionReview` — подмешать регенератор),
+  `packages/server/src/story/story-scene-completion-summary-regenerator.ts`.
+- **Статус.** TODO. С этого начинаем (запрос автора).
+
+## Fix 7 — Соавтор слеп к прошлым сценам при предложении новой (нет рекапа в снимке)
+
+- **Симптом/риск.** При создании новой сцены соавтор не знает, чем закончились прошлые → сцена
+  рождается «слепой», непрерывность рвётся.
+- **Корень.** `CopilotProjectSnapshot`
+  (`packages/server/src/story/copilot-project-snapshot.ts:62-81`) про прошлые сцены содержит только
+  `sceneDirectory` = `id | title | phase` (`formatCopilotSceneDirectory:380-385`). НЕ включает:
+  итоги завершённых сцен, чекпоинты, память/канон-факты, storyline. → `scene.propose` не видит
+  событий прошлых сцен. Частичная непрерывность есть только для РАНТАЙМА (применённый итог +
+  канон-факты → story-events/память, достаются RAG уже в ходе будущей сцены), но не соавтору.
+- **Фикс.** Добавить в снимок соавтора рекап прошлых сцен: минимум `summary` завершённых сцен
+  (`id | title | phase | summary`), в идеале свежие канон-факты/storyline. Зависит от Fix 6 (иначе
+  в рекап пойдёт куцый итог).
+- **Файлы.** `packages/server/src/story/copilot-project-snapshot.ts` (расширить
+  `CopilotSceneDirectoryEntry` + `formatCopilotSceneDirectory`; возможно подмешать канон/storyline),
+  строитель снимка в `copilot-service.ts`.
+- **Статус.** TODO. Связан с Fix 6.
