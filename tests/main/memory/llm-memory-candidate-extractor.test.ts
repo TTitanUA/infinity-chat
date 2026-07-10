@@ -159,4 +159,36 @@ describe('LLM memory candidate extractor', () => {
       String(vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages[0]?.content),
     ).toContain('Не возвращай кандидаты, которые уже есть');
   });
+
+  it('instructs the model to skip negotiation procedure and undecided intentions (Ф3/H-C prompt tightening)', async () => {
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: vi.fn(async () => []),
+      streamChat: vi.fn(() => {
+        throw new Error('hidden memory extraction must not use streaming');
+      }),
+      completeChat: vi.fn(async () => ({
+        content: '{"candidates":[]}',
+        finishReason: 'stop',
+      })),
+    };
+    const extractor = createLlmMemoryCandidateExtractor({
+      adapterRegistry: { get: vi.fn(() => adapter) },
+    });
+
+    await extractor.extract({
+      messages: [message({ id: 'message-user', role: 'user', content: 'Осип настаивает.' })],
+      scope: { projectId: 'project-1', sessionId: 'session-1' },
+      provider: provider(),
+      chatModel: chatModel(),
+    });
+
+    const systemContent = String(
+      vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages[0]?.content,
+    );
+
+    expect(systemContent).toContain('НЕ извлекай ход/тактику разговора');
+    expect(systemContent).toContain('намерения без принятого решения');
+    expect(systemContent).toContain('решения, раскрытия, обязательства');
+  });
 });

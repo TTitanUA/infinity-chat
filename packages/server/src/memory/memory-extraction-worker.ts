@@ -175,11 +175,13 @@ export async function claimAndRunMemoryExtractionJob(
     );
     const candidates = isStoryNarratorTurnJob(job.details_json)
       ? extractedCandidates.map((candidate) =>
-          normalizeStoryCandidate(
-            candidate,
-            scope,
-            storyValidation.fallbackSourceMessageId,
-            perceiverEntityIds,
+          downgradeStoryProceduralNoiseCandidate(
+            normalizeStoryCandidate(
+              candidate,
+              scope,
+              storyValidation.fallbackSourceMessageId,
+              perceiverEntityIds,
+            ),
           ),
         )
       : extractedCandidates;
@@ -352,6 +354,106 @@ function withStoryExtractionMetadata(metadata: unknown): unknown {
 
 function isUnknownRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Ф3 (H-C): ~25-30% memoryReflections на story-ходах — процедурный шум переговоров («проявляет
+// нетерпение», «планирует начать завтра»), а не исходы. Промпт запрещает это в тексте, но локалка
+// его игнорирует — нужна кодовая страховка. Словарь корней узкий/консервативный (лучше пропустить
+// шум, чем даунгрейдить легитимный исход) и НЕ импортирован из story/* (чужой скоуп) — префикс-
+// матчинг по нижнему регистру реализован здесь локально.
+const storyProceduralNoiseRootMarkers = [
+  'проявля',
+  'иниции',
+  'требу',
+  'настаива',
+  'обсужда',
+  'выража',
+] as const;
+const storyDecisionRootMarkers = [
+  'решил',
+  'договорил',
+  'согласил',
+  'пообещал',
+  'признал',
+] as const;
+
+function tokenizeMemoryCandidateContentWords(content: string): readonly string[] {
+  const normalized = content.toLocaleLowerCase('ru').replace(/ё/gu, 'е');
+
+  return normalized.match(/\p{L}+/gu) ?? [];
+}
+
+function hasWordStartingWithRoot(
+  words: readonly string[],
+  roots: readonly string[],
+): boolean {
+  return words.some((word) => roots.some((root) => word.startsWith(root)));
+}
+
+// «Планирует/собирается/намерен» — легитимное знание о намерении НПС само по себе (не дропаем!),
+// но БЕЗ маркера принятого решения рядом это тоже процедурный шум одного хода переговоров.
+// Формы сужены от ложных срабатываний: голый префикс «намерен» ловил наречие «намеренно»
+// («Осип намеренно погасил свет» — durable-истина о прошлом, не намерение), а префикс «собира» —
+// нерефлексивное «собирает» («Марта собирает слухи» — устойчивая привычка). Интенциональный смысл
+// у «собираться» всегда рефлексивен (собирается/собирался/собираюсь), у «намерен» — краткая форма.
+function isStoryUnresolvedIntentionWord(word: string): boolean {
+  if (word.startsWith('планир') || word.startsWith('намерева')) {
+    return true;
+  }
+
+  if (word === 'намерен' || word === 'намерена' || word === 'намерены') {
+    return true;
+  }
+
+  return word.startsWith('собира') && (word.endsWith('ся') || word.endsWith('сь'));
+}
+
+function classifyStoryProceduralNoiseDowngradeReason(content: string): string | null {
+  const words = tokenizeMemoryCandidateContentWords(content);
+
+  if (hasWordStartingWithRoot(words, storyProceduralNoiseRootMarkers)) {
+    return 'procedural-negotiation-marker';
+  }
+
+  if (
+    words.some(isStoryUnresolvedIntentionWord) &&
+    !hasWordStartingWithRoot(words, storyDecisionRootMarkers)
+  ) {
+    return 'unresolved-intention-without-decision';
+  }
+
+  return null;
+}
+
+// НЕ жёсткий дроп: даунгрейд оставляет кандидата видимым (низкий приоритет/заметка), потому что
+// «Осип планирует снести причал» — легитимное знание о намерениях НПС, просто не исход этого хода.
+function downgradeStoryProceduralNoiseCandidate(
+  candidate: CreateMemoryCandidateInput,
+): CreateMemoryCandidateInput {
+  const downgradeReason = classifyStoryProceduralNoiseDowngradeReason(candidate.content);
+
+  if (downgradeReason === null) {
+    return candidate;
+  }
+
+  return {
+    ...candidate,
+    type: 'note',
+    confidence: 0.3,
+    metadata: withProceduralNoiseDowngradeMetadata(candidate.metadata, downgradeReason),
+  };
+}
+
+function withProceduralNoiseDowngradeMetadata(
+  metadata: unknown,
+  downgradeReason: string,
+): unknown {
+  const base = isUnknownRecord(metadata) ? metadata : {};
+
+  return {
+    ...base,
+    downgradeReason,
+  };
 }
 
 async function extractCandidatesForJob(

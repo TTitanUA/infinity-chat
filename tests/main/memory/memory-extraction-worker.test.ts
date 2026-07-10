@@ -458,6 +458,564 @@ describe('memory extraction worker', () => {
     }
   });
 
+  it('downgrades procedural negotiation-noise story candidates instead of dropping them (Ф3/H-C)', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Story Procedural Noise Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Story Procedural Noise Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Осип настаивает на своём и обсуждает план с Ликой.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Лика слушает молча.',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          {
+            scopeType: 'session' as const,
+            projectId: project.id,
+            sessionId: session.id,
+            type: 'fact' as const,
+            content: 'Осип настаивает на своём и обсуждает план с Ликой.',
+            confidence: 0.9,
+            sourceType: 'message' as const,
+            sourceMessageId: userMessage.id,
+            metadata: { extractor: 'llm-memory-v1' },
+          },
+        ]),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue, llmExtractor }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      // Даунгрейд, НЕ дроп: кандидат сохраняется (не исчезает), но с пониженной confidence/типом
+      // и явной причиной в metadata — ревью-UI видит его, но с низким приоритетом.
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          type: 'note',
+          confidence: 0.3,
+          content: 'Осип настаивает на своём и обсуждает план с Ликой.',
+          metadata_json: expect.objectContaining({
+            extractor: 'llm-memory-v1',
+            downgradeReason: 'procedural-negotiation-marker',
+          }),
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('downgrades an unresolved intention candidate without a decision marker (Ф3/H-C)', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Story Unresolved Intention Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Story Unresolved Intention Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Осип планирует снести причал завтра.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Лика хмурится.',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          {
+            scopeType: 'session' as const,
+            projectId: project.id,
+            sessionId: session.id,
+            type: 'fact' as const,
+            content: 'Осип планирует снести причал завтра.',
+            confidence: 0.9,
+            sourceType: 'message' as const,
+            sourceMessageId: userMessage.id,
+            metadata: { extractor: 'llm-memory-v1' },
+          },
+        ]),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue, llmExtractor }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          type: 'note',
+          confidence: 0.3,
+          content: 'Осип планирует снести причал завтра.',
+          metadata_json: expect.objectContaining({
+            downgradeReason: 'unresolved-intention-without-decision',
+          }),
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('does not downgrade an intention candidate when a decision marker sits next to it (Ф3/H-C)', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Story Decided Intention Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Story Decided Intention Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Осип планирует снести причал: договорились начать завтра утром.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Лика кивает.',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          {
+            scopeType: 'session' as const,
+            projectId: project.id,
+            sessionId: session.id,
+            type: 'fact' as const,
+            content: 'Осип планирует снести причал: договорились начать завтра утром.',
+            confidence: 0.9,
+            sourceType: 'message' as const,
+            sourceMessageId: userMessage.id,
+            metadata: { extractor: 'llm-memory-v1' },
+          },
+        ]),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue, llmExtractor }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          type: 'fact',
+          confidence: 0.9,
+          content: 'Осип планирует снести причал: договорились начать завтра утром.',
+        }),
+      ]);
+      expect(candidates[0]?.metadata_json).not.toMatchObject({
+        downgradeReason: expect.any(String),
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  // Ф3 (H-C): узкие формы интенционального маркера. Голый префикс «намерен» ловил бы наречие
+  // «намеренно» (durable-истина о прошлом), а «собира» — нерефлексивное «собирает» (привычка);
+  // интенциональное «собирается» (рефлексив) обязано даунгрейдиться как раньше.
+  it('does not downgrade «намеренно»/«собирает» but still downgrades reflexive «собирается» (Ф3/H-C)', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Story Intention Forms Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Story Intention Forms Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Разговор о маяке и слухах.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Марта разливает кофе.',
+      });
+      const candidateBase = {
+        scopeType: 'session' as const,
+        projectId: project.id,
+        sessionId: session.id,
+        type: 'fact' as const,
+        confidence: 0.9,
+        sourceType: 'message' as const,
+        sourceMessageId: userMessage.id,
+        metadata: { extractor: 'llm-memory-v1' },
+      };
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          { ...candidateBase, content: 'Осип намеренно погасил свет маяка в ночь исчезновения.' },
+          { ...candidateBase, content: 'Марта собирает слухи со всего городка в кофейне «Соль».' },
+          { ...candidateBase, content: 'Гордей собирается продать свою лодку.' },
+        ]),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue, llmExtractor }),
+      ).resolves.toEqual({ candidateCount: 3, createdCount: 3, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const byContent = new Map(candidates.map((candidate) => [candidate.content, candidate]));
+
+      const deliberatePast = byContent.get('Осип намеренно погасил свет маяка в ночь исчезновения.');
+      expect(deliberatePast).toMatchObject({ type: 'fact', confidence: 0.9 });
+      expect(deliberatePast?.metadata_json).not.toMatchObject({
+        downgradeReason: expect.any(String),
+      });
+
+      const habit = byContent.get('Марта собирает слухи со всего городка в кофейне «Соль».');
+      expect(habit).toMatchObject({ type: 'fact', confidence: 0.9 });
+      expect(habit?.metadata_json).not.toMatchObject({
+        downgradeReason: expect.any(String),
+      });
+
+      expect(byContent.get('Гордей собирается продать свою лодку.')).toMatchObject({
+        type: 'note',
+        confidence: 0.3,
+        metadata_json: expect.objectContaining({
+          downgradeReason: 'unresolved-intention-without-decision',
+        }),
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('leaves a settled outcome candidate untouched (Ф3/H-C, regression)', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Story Outcome Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Story Outcome Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Лика и Марта заключили союз для защиты маяка.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Гордей одобрительно кивает.',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          {
+            scopeType: 'session' as const,
+            projectId: project.id,
+            sessionId: session.id,
+            type: 'fact' as const,
+            content: 'Лика и Марта заключили союз для защиты маяка.',
+            confidence: 0.88,
+            sourceType: 'message' as const,
+            sourceMessageId: userMessage.id,
+            metadata: { extractor: 'llm-memory-v1' },
+          },
+        ]),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue, llmExtractor }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          type: 'fact',
+          confidence: 0.88,
+          content: 'Лика и Марта заключили союз для защиты маяка.',
+        }),
+      ]);
+      expect(candidates[0]?.metadata_json).not.toMatchObject({
+        downgradeReason: expect.any(String),
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('does not apply the story procedural-noise classifier to chat (non-story) jobs (Ф3/H-C)', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Chat Procedural Noise Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Chat Procedural Noise Project',
+        type: 'chat',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Chat Session',
+      });
+      await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Пользователь настаивает на своём мнении.',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          {
+            scopeType: 'project' as const,
+            projectId: project.id,
+            sessionId: session.id,
+            type: 'fact' as const,
+            content: 'Пользователь настаивает на своём мнении.',
+            confidence: 0.9,
+            sourceType: 'message' as const,
+            metadata: { extractor: 'llm-memory-v1' },
+          },
+        ]),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue, llmExtractor }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      // Гейт по story-джобе обязателен: в chat-режиме классификатор не должен трогать кандидатов,
+      // даже если текст содержит те же корневые маркеры.
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          type: 'fact',
+          confidence: 0.9,
+          content: 'Пользователь настаивает на своём мнении.',
+        }),
+      ]);
+      expect(candidates[0]?.metadata_json).not.toMatchObject({
+        downgradeReason: expect.any(String),
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('does not duplicate candidates or candidate-created events across repeated extraction jobs', async () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 
