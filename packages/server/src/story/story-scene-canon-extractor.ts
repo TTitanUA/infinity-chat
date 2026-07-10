@@ -71,18 +71,23 @@ export type StorySceneCanonExtractor = {
 // пропустив `name`. Схема требовала name → safeParse молча проваливался, секция репортилась 'ok' с
 // пустым итогом. name теперь опционален; недостающее имя достраивается в buildCanonFactCandidate
 // (fallbackCanonFactName) из fact/summary — схема здесь только проверяет форму присланного значения.
+// Ф4-доводка №2 (G-B): все опциональные поля — .nullish(), не .optional(). Zod .optional()
+// принимает undefined, но НЕ null, а локалка честно пишет null в незаполненные поля
+// («"relation": null») — и safeParse убивал ВЕСЬ айтем с идеально заполненными name/fact/summary
+// (живой пример: ре-тест «признание Тимофея» 2026-07-10, warn-лог показал валидный факт,
+// отброшенный целиком). Даунстрим (buildCanonFactCandidate) и так всюду терпит null через `?? ''`.
 const canonExtractionFactSchema = z
   .object({
-    name: z.string().trim().max(200).optional(),
-    label: z.string().trim().max(200).optional(),
-    summary: z.string().trim().max(5000).optional(),
-    fact: z.string().trim().max(5000).optional(),
-    status: z.string().trim().max(120).optional(),
-    scope: z.string().trim().max(2000).optional(),
-    source: z.string().trim().max(2000).optional(),
-    implications: z.string().trim().max(2000).optional(),
-    contradictions: z.string().trim().max(2000).optional(),
-    relation: z.string().trim().optional(),
+    name: z.string().trim().max(200).nullish(),
+    label: z.string().trim().max(200).nullish(),
+    summary: z.string().trim().max(5000).nullish(),
+    fact: z.string().trim().max(5000).nullish(),
+    status: z.string().trim().max(120).nullish(),
+    scope: z.string().trim().max(2000).nullish(),
+    source: z.string().trim().max(2000).nullish(),
+    implications: z.string().trim().max(2000).nullish(),
+    contradictions: z.string().trim().max(2000).nullish(),
+    relation: z.string().trim().nullish(),
     existingRefSlug: z.string().trim().nullish(),
     existingName: z.string().trim().nullish(),
   })
@@ -122,7 +127,7 @@ export function createStorySceneCanonExtractor(input: {
       // пост-фактум невозможно — rawText нигде не персистится. Логируем сниппет ровно в этом случае.
       if (parsed.rawCount > 0 && parsed.keptCount === 0) {
         console.warn(
-          `Ф4 (G-B): все ${parsed.rawCount} сырых канон-фактов отброшены на парсе. Сниппет ответа: ${rawText.slice(0, 400)}`,
+          `Ф4 (G-B): все ${parsed.rawCount} сырых канон-фактов отброшены на парсе. Сниппет ответа: ${rawText.slice(0, 800)}`,
         );
       }
 
@@ -453,7 +458,7 @@ function buildCanonFactCandidate(
     candidateName: name,
   });
   const { relation, action } = resolveCodexCandidateClassification({
-    modelRelation: data.relation,
+    modelRelation: data.relation ?? undefined,
     matched: matched !== null,
     kind: 'canon',
   });

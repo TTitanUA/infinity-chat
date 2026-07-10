@@ -208,6 +208,35 @@ describe('story scene canon extractor', () => {
       expect(facts[0]!.result.summary).toBe('Раскрыт интерес девелопера к мысу.');
     });
 
+    it('Ф4-доводка №2 (G-B): null в незаполненных полях не убивает айтем (nullish, не optional)', () => {
+      const { facts, keptCount } = parseStorySceneCanonExtraction(
+        JSON.stringify({
+          facts: [
+            {
+              name: 'Связь Тимофея с «Мыс-Инвест»',
+              label: 'Связь Тимофея с «Мыс-Инвест»',
+              summary: 'Тимофей официально подтвердил свою работу на компанию «Мыс-Инвест».',
+              fact: 'Тимофей является сотрудником компании «Мыс-Инвест».',
+              status: 'принято',
+              scope: 'персонажи, организации',
+              source: null,
+              implications: null,
+              contradictions: null,
+              relation: null,
+              existingRefSlug: null,
+              existingName: null,
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(keptCount).toBe(1);
+      expect(facts[0]!.result.name).toBe('Связь Тимофея с «Мыс-Инвест»');
+      expect(facts[0]!.result.source).toBe('');
+      expect(facts[0]!.relation).toBe('new');
+    });
+
     it('Ф4-доводка (G-B): русский алиас не перетирает уже заполненный канонический ключ', () => {
       const { facts } = parseStorySceneCanonExtraction(
         JSON.stringify({
