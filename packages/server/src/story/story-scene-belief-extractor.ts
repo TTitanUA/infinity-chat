@@ -155,11 +155,11 @@ export function buildStorySceneBeliefExtractionPrompt(input: {
   return [
     'Извлеки из завершённой сцены новые и изменившиеся долговременные мнения/чувства персонажей о других.',
     'holder — носитель мнения, target — о ком мнение (имена или refSlug строго из справочника).',
-    'kind: belief (суждение) или sentiment (чувство). stateKey — короткий ключ темы (например about-player, доверие).',
+    'kind: belief (суждение) или sentiment (чувство). stateKey — короткий ключ темы (например доверие, страх).',
     'summary — формулировка мнения/чувства одной-двумя фразами. confidence — 0..1.',
     'Если новых устойчивых мнений нет, верни {"beliefs":[]}.',
     'Формат строго JSON:',
-    '{"beliefs":[{"holder":"имя или refSlug","target":"имя или refSlug","kind":"belief","stateKey":"about-player","summary":"...","confidence":0.7,"note":"контекст"}]}',
+    '{"beliefs":[{"holder":"имя или refSlug","target":"имя или refSlug","kind":"belief","stateKey":"about-<refSlug цели>","summary":"...","confidence":0.7,"note":"контекст"}]}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -234,10 +234,10 @@ export function buildStorySceneBeliefRegeneratePrompt(
   return [
     'Перегенерируй одно долговременное мнение/чувство на основе сцены и текущего черновика.',
     `Стороны зафиксированы: holder = ${result.holderLabel}, target = ${result.targetLabel}. Не меняй их.`,
-    'kind: belief (суждение) или sentiment (чувство). stateKey — короткий ключ темы. summary — формулировка одной-двумя фразами.',
+    'kind: belief (суждение) или sentiment (чувство). stateKey — короткий ключ темы (например доверие, страх). summary — формулировка одной-двумя фразами.',
     'confidence — 0..1.',
     'Формат строго JSON:',
-    '{"change":{"kind":"belief","stateKey":"about-player","summary":"...","confidence":0.7,"note":"контекст"}}',
+    '{"change":{"kind":"belief","stateKey":"about-<refSlug цели>","summary":"...","confidence":0.7,"note":"контекст"}}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -286,7 +286,7 @@ export function parseStorySceneBeliefRegeneration(
     result: {
       ...candidate.result,
       kind,
-      stateKey: (data.stateKey ?? '').trim() || candidate.result.stateKey,
+      stateKey: guardBeliefStateKey(data.stateKey, candidate.result.stateKey),
       summary: (data.summary ?? '').trim() || candidate.result.summary,
       confidence: data.confidence ?? candidate.result.confidence,
       note: data.note ?? candidate.result.note,
@@ -346,18 +346,36 @@ function normalizeBeliefStateKey(
   value: string | undefined,
   target: StorySceneCodexDirectoryEntry,
 ): string {
-  const trimmed = (value ?? '').trim();
+  return guardBeliefStateKey(value, computeAboutStateKey(target));
+}
 
-  if (trimmed.length > 0) {
-    return trimmed.slice(0, 120);
-  }
-
+function computeAboutStateKey(target: StorySceneCodexDirectoryEntry): string {
   const base = (target.refSlug ?? (target.name.trim() || target.label))
     .toLocaleLowerCase('en')
     .replace(/[^a-z0-9]+/gu, '-')
     .replace(/^-+|-+$/gu, '');
 
   return `about-${base.length === 0 ? 'target' : base}`.slice(0, 120);
+}
+
+// Локальная модель склонна повторять литеральный пример "about-player" из промпта в каждый item
+// независимо от реальной цели. Осмысленные тематические ключи («доверие», «страх») без префикса
+// about- пропускаются как есть; ключи с префиксом about- принимаются, только если совпадают с
+// детерминированно вычисленным about-<slug цели> — иначе подставляется этот вычисленный фолбэк.
+function guardBeliefStateKey(value: string | undefined, computedAboutKey: string): string {
+  const trimmed = (value ?? '').trim();
+
+  if (trimmed.length === 0) {
+    return computedAboutKey;
+  }
+
+  if (/^about-/i.test(trimmed)) {
+    return trimmed.toLocaleLowerCase('en') === computedAboutKey.toLocaleLowerCase('en')
+      ? trimmed.slice(0, 120)
+      : computedAboutKey;
+  }
+
+  return trimmed.slice(0, 120);
 }
 
 function formatStoryBeliefDirectory(directory: readonly StorySceneCodexDirectoryEntry[]): string {

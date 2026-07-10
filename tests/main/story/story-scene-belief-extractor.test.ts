@@ -64,6 +64,60 @@ describe('parseStorySceneBeliefExtraction', () => {
 
     expect(parseStorySceneBeliefExtraction(raw, directory)).toEqual([]);
   });
+
+  it('replaces a parroted example stateKey with the deterministic fallback for the actual target', () => {
+    const raw = JSON.stringify({
+      beliefs: [
+        {
+          holder: 'Анна',
+          target: 'Бен',
+          kind: 'belief',
+          stateKey: 'about-player',
+          summary: 'Анна считает Бена надёжным.',
+        },
+      ],
+    });
+
+    const changes = parseStorySceneBeliefExtraction(raw, directory);
+
+    expect(changes[0]).toMatchObject({ result: { stateKey: 'about-ch-ben' } });
+  });
+
+  it('keeps a model-provided about-<refSlug> key that already matches the target', () => {
+    const raw = JSON.stringify({
+      beliefs: [
+        {
+          holder: 'Анна',
+          target: 'Бен',
+          kind: 'belief',
+          stateKey: 'about-ch-ben',
+          summary: 'Анна считает Бена надёжным.',
+        },
+      ],
+    });
+
+    const changes = parseStorySceneBeliefExtraction(raw, directory);
+
+    expect(changes[0]).toMatchObject({ result: { stateKey: 'about-ch-ben' } });
+  });
+
+  it('keeps a thematic stateKey without the about- prefix', () => {
+    const raw = JSON.stringify({
+      beliefs: [
+        {
+          holder: 'Анна',
+          target: 'Бен',
+          kind: 'sentiment',
+          stateKey: 'доверие',
+          summary: 'Анна доверяет Бену.',
+        },
+      ],
+    });
+
+    const changes = parseStorySceneBeliefExtraction(raw, directory);
+
+    expect(changes[0]).toMatchObject({ result: { stateKey: 'доверие' } });
+  });
 });
 
 describe('parseStorySceneBeliefRegeneration', () => {
@@ -106,6 +160,21 @@ describe('parseStorySceneBeliefRegeneration', () => {
 
     expect(fallback.result.summary).toBe('Анна считает Бена надёжным.');
     expect(fallback.action).toBe('create');
+  });
+
+  it('rejects a parroted about-player stateKey and keeps the candidate stateKey computed for its target', () => {
+    const raw = JSON.stringify({
+      change: {
+        kind: 'belief',
+        stateKey: 'about-player',
+        summary: 'Анна снова считает Бена надёжным.',
+        confidence: 0.5,
+      },
+    });
+
+    const regenerated = parseStorySceneBeliefRegeneration(raw, beliefCandidate());
+
+    expect(regenerated.result.stateKey).toBe('about-ch-ben');
   });
 });
 
