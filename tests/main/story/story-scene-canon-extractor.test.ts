@@ -173,6 +173,51 @@ describe('story scene canon extractor', () => {
       expect(keptCount).toBe(2);
       expect(facts).toHaveLength(2);
     });
+
+    it('Ф4-доводка (G-B): элемент-строку принимает как {fact} с fallback-именем', () => {
+      const { facts, rawCount, keptCount } = parseStorySceneCanonExtraction(
+        JSON.stringify({
+          facts: ['За скупкой домов на мысу стоит компания «Мыс-Инвест».', '   '],
+        }),
+        directory,
+      );
+
+      expect(rawCount).toBe(2);
+      expect(keptCount).toBe(1);
+      expect(facts[0]!.result.fact).toBe('За скупкой домов на мысу стоит компания «Мыс-Инвест».');
+      expect(facts[0]!.result.name.length).toBeGreaterThan(0);
+    });
+
+    it('Ф4-доводка (G-B): русифицированные ключи (факт/название/сводка) нормализуются до канонических', () => {
+      const { facts, keptCount } = parseStorySceneCanonExtraction(
+        JSON.stringify({
+          facts: [
+            {
+              название: 'Интерес «Мыс-Инвест»',
+              факт: 'Компания «Мыс-Инвест» запросила выписки на причал.',
+              сводка: 'Раскрыт интерес девелопера к мысу.',
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(keptCount).toBe(1);
+      expect(facts[0]!.result.name).toBe('Интерес «Мыс-Инвест»');
+      expect(facts[0]!.result.fact).toBe('Компания «Мыс-Инвест» запросила выписки на причал.');
+      expect(facts[0]!.result.summary).toBe('Раскрыт интерес девелопера к мысу.');
+    });
+
+    it('Ф4-доводка (G-B): русский алиас не перетирает уже заполненный канонический ключ', () => {
+      const { facts } = parseStorySceneCanonExtraction(
+        JSON.stringify({
+          facts: [{ fact: 'Каноническое значение.', факт: 'Алиасное значение.', relation: 'new' }],
+        }),
+        directory,
+      );
+
+      expect(facts[0]!.result.fact).toBe('Каноническое значение.');
+    });
   });
 
   describe('buildStorySceneCanonExtractionPrompt', () => {

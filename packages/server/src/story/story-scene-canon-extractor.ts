@@ -117,6 +117,15 @@ export function createStorySceneCanonExtractor(input: {
 
       const parsed = parseStorySceneCanonExtraction(rawText, directory);
 
+      // Ф4-доводка (G-B): «сырых>0, выжило 0» уходит ревьюеру как all-rejected issue, но БЕЗ куска
+      // сырого ответа диагностировать ПРИЧИНУ (русские ключи? строки вместо объектов? мусор?)
+      // пост-фактум невозможно — rawText нигде не персистится. Логируем сниппет ровно в этом случае.
+      if (parsed.rawCount > 0 && parsed.keptCount === 0) {
+        console.warn(
+          `Ф4 (G-B): все ${parsed.rawCount} сырых канон-фактов отброшены на парсе. Сниппет ответа: ${rawText.slice(0, 400)}`,
+        );
+      }
+
       return {
         canonFacts: parsed.facts,
         rawCount: parsed.rawCount,
@@ -255,6 +264,45 @@ function buildCanonFactDerivationIntroLines(
   ];
 }
 
+// Ф4-доводка (G-B): локалка любит отдавать элементы массива НЕ по формату — голой строкой
+// («facts»: ["За скупкой стоит …"]) или объектом с русифицированными ключами («факт», «имя»).
+// До этой нормализации такие элементы молча падали на safeParse (строка не объект) либо давали
+// кандидата без единого текстового поля (все распознанные ключи пусты → null) — и весь урожай
+// сцены превращался в all-rejected. Нормализуем ДО схемы: строка → {fact}, русские ключи →
+// канонические (только если канонический ключ не занят). Живой пример: валидационная сцена
+// «отъезд Тимофея» (2026-07-10) — reveal «Мыс-Инвест» дал rawCount>0 / keptCount=0, а дедуп-пробник
+// исключил дедуп из подозреваемых.
+const CANON_FACT_KEY_ALIASES: readonly (readonly [alias: string, canonical: string])[] = [
+  ['факт', 'fact'],
+  ['имя', 'name'],
+  ['название', 'name'],
+  ['сводка', 'summary'],
+  ['описание', 'summary'],
+];
+
+function coerceCanonFactItemShape(value: unknown): unknown {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+
+    return trimmed.length === 0 ? value : { fact: trimmed };
+  }
+
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return value;
+  }
+
+  const record = value as Record<string, unknown>;
+  const normalized: Record<string, unknown> = { ...record };
+
+  for (const [alias, canonical] of CANON_FACT_KEY_ALIASES) {
+    if (normalized[canonical] === undefined && typeof record[alias] === 'string') {
+      normalized[canonical] = record[alias];
+    }
+  }
+
+  return normalized;
+}
+
 // Ф4 (00plans/story-stress-gripes-plan.md, G-B): rawCount/keptCount — та же наблюдаемость, что
 // droppedCount у canon-event-extractor.ts (Ф1), только на другой оси: не «срезали хвост капом», а
 // «схема/фолбэк-имя не смогли построить кандидата ни из одного сырого айтема». rawCount считается ДО
@@ -276,7 +324,7 @@ export function parseStorySceneCanonExtraction(
   const result: StoryCompletionCanonFact[] = [];
 
   for (const rawFact of rawFacts) {
-    const parsed = canonExtractionFactSchema.safeParse(rawFact);
+    const parsed = canonExtractionFactSchema.safeParse(coerceCanonFactItemShape(rawFact));
 
     if (!parsed.success) {
       continue;
