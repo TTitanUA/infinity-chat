@@ -27,6 +27,11 @@ export function createRepositoriesMock(
     readonly recentMessages?: MessageRow[];
     readonly sceneCheckpoints?: SummaryRow[];
     readonly storyEntities?: readonly StoryEntityRow[];
+    // Ф1 (00plans/story-stress-gripes-plan.md, G-E): переопределяет живой стейт-снапшот сцены —
+    // по умолчанию `{}` (не парсится storyMechanicsStateSchema → turnCount падает в fallback по
+    // recentMessages). Передай валидный state_json со scene.turnCount, чтобы проверить приоритетный
+    // путь чтения длины сцены для адаптивного капа canonEvents.
+    readonly sceneStateJson?: unknown;
   } = {},
 ) {
   const project = input.project === undefined ? projectRow() : input.project;
@@ -77,7 +82,7 @@ export function createRepositoriesMock(
       session_id: 'scene-1',
       source_message_id: 'assistant-1',
       revision: 1,
-      state_json: {},
+      state_json: input.sceneStateJson ?? {},
       created_at: timestamp,
     })),
     applyGmStateEdit: vi.fn(async () => undefined),
@@ -315,6 +320,25 @@ export function sceneCheckpointSummary(overrides: Partial<SummaryRow> = {}): Sum
     created_at: timestamp,
     updated_at: timestamp,
     ...overrides,
+  };
+}
+
+// Ф1 (00plans/story-stress-gripes-plan.md, G-E): минимальный валидный storyMechanicsStateSchema
+// state_json для тестов приоритетного пути resolveCompletionTurnCount (scene.turnCount из живого
+// снапшота). Без turnCount в overrides поле опускается — как у старых снапшотов без Ф1 turn-taking.
+export function storySceneStateJson(overrides: { readonly turnCount?: number } = {}): unknown {
+  return {
+    version: 1,
+    stats: [],
+    flags: {},
+    scene: {
+      location: 'Кухня',
+      participants: [],
+      timeBlock: null,
+      toneTags: [],
+      objective: null,
+      ...(overrides.turnCount === undefined ? {} : { turnCount: overrides.turnCount }),
+    },
   };
 }
 

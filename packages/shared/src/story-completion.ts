@@ -403,6 +403,10 @@ export const storyCompletionPhantomChangeSchema = z
 // от «извлечение честно вернуло пусто». Массив собирается на сервере в `extractCompletionCodexCandidates`
 // и не влияет на маршрутизацию канона/памяти — только на то, что видит ревьюер в UI. `.default([])`
 // обязателен: уже сохранённые пакеты без этого поля должны парситься как «проблем нет».
+// Ф1 (00plans/story-stress-gripes-plan.md, G-E): section расширен значением 'canonEvents', status —
+// значением 'truncated' (адаптивный кап вех canonEvents всё равно был превышен, часть событий
+// срезана — droppedCount несёт сколько). Аддитивно: старые пакеты без этих значений/поля парсятся
+// как раньше (`.strict()` не ломается — droppedCount опционален).
 export const storyCompletionCodexExtractionIssueSchema = z
   .object({
     section: z.enum([
@@ -412,8 +416,10 @@ export const storyCompletionCodexExtractionIssueSchema = z
       'attributeChanges',
       'beliefChanges',
       'phantomChanges',
+      'canonEvents',
     ]),
-    status: z.enum(['skipped', 'failed']),
+    status: z.enum(['skipped', 'failed', 'truncated']),
+    droppedCount: z.number().int().positive().optional(),
   })
   .strict();
 

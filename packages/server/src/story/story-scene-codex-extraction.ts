@@ -25,6 +25,12 @@ export type StorySceneCodexExtractorInput = {
   // подаётся факт-экстрактору, чтобы деривировать факты ИЗ событий, а не отдельным «холодным» проходом.
   // Остальные экстракторы (storyline/relation/belief/phantom) это поле игнорируют.
   readonly canonEvents?: readonly { readonly summary: string }[];
+  // Ф1 (00plans/story-stress-gripes-plan.md): длина сцены (сыгранных ходов) — только
+  // story-scene-canon-event-extractor.ts читает это поле, чтобы адаптивно поднять кап
+  // STORY_CANON_EVENT_MAX на длинных сценах (resolveStoryCanonEventMax). Остальные экстракторы
+  // игнорируют. `| undefined` явный (exactOptionalPropertyTypes): вызывающая сторона
+  // (resolveCompletionCanonEvents) прокидывает уже посчитанный `number | undefined` как есть.
+  readonly turnCount?: number | undefined;
 };
 
 export type StorySceneCodexDirectoryEntry = {

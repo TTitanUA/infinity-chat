@@ -719,6 +719,15 @@ export function createStoryScenesService(
           throw new RangeError('Дождитесь ответа нарратора перед завершением сцены.');
         }
 
+        // Ф1 (00plans/story-stress-gripes-plan.md, G-E): длина сцены для адаптивного капа canonEvents
+        // (resolveStoryCanonEventMax) — кап 6 калиброван на короткие сцены и молча резал вехи на
+        // длинных прогонах.
+        const turnCount = await resolveCompletionTurnCount(repositories, {
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          recentMessages,
+        });
+
         const checkpointRows = await ensureCompletionTailCheckpoint({
           repositories,
           summarizer: dependencies.storySceneCheckpointSummarizer,
@@ -757,14 +766,18 @@ export function createStoryScenesService(
         // сцены — до этого канон-события ревью были ВСЕГДА пустыми (buildStorySceneCompletionReview
         // только маппит уже существующие story_events сессии, а во время игры их никто не писал).
         // Извлечённые события ДОБАВЛЯЮТСЯ к builtReview.canonEvents, а не заменяют их.
-        const extractedCanonEvents = await resolveCompletionCanonEvents(dependencies, {
+        // Ф1 (00plans/story-stress-gripes-plan.md, G-E): прокидываем длину сцены (turnCount) —
+        // экстрактор сам считает адаптивный кап и сообщает droppedCount, если вехи сверх капа срезаны.
+        const canonEventsExtraction = await resolveCompletionCanonEvents(dependencies, {
           projectId: parsed.projectId,
           sessionId: session.id,
           sessionTitle: session.title,
           storySettings,
           checkpointSummaries,
           sceneSummary: sceneSummaryText,
+          turnCount,
         });
+        const extractedCanonEvents = canonEventsExtraction.canonEvents;
         // Fix 9 качество: факты-канона деривируются ИЗ извлечённых событий (не отдельным «холодным»
         // проходом) — прокидываем summary новых событий факт-экстрактору; остальные экстракторы
         // это поле игнорируют (общий request-тип на всю codex-экстракцию).
@@ -781,6 +794,19 @@ export function createStoryScenesService(
         // событий сцены для пост-дедупа фактов (Fix 9 качество: факт не должен дублировать формулировку
         // события ни одного из двух источников).
         const mergedCanonEvents = [...builtReview.canonEvents, ...extractedCanonEvents];
+        // Ф1: droppedCount>0 — экстрактор честно срезал вехи сверх адаптивного капа, ревьюер должен
+        // это видеть (иначе снова молчаливая потеря, как с захардкоженным STORY_CANON_EVENT_MAX).
+        const codexExtractionIssues =
+          canonEventsExtraction.droppedCount > 0
+            ? [
+                ...codexCandidates.codexExtractionIssues,
+                {
+                  section: 'canonEvents' as const,
+                  status: 'truncated' as const,
+                  droppedCount: canonEventsExtraction.droppedCount,
+                },
+              ]
+            : codexCandidates.codexExtractionIssues;
         const review = storyCompletionReviewPacketSchema.parse({
           ...builtReview,
           sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
@@ -791,7 +817,7 @@ export function createStoryScenesService(
           attributeChanges: codexCandidates.attributeChanges,
           beliefChanges: codexCandidates.beliefChanges,
           phantomChanges: codexCandidates.phantomChanges,
-          codexExtractionIssues: codexCandidates.codexExtractionIssues,
+          codexExtractionIssues,
           // Fix 10-real Шаг 3 (C.2): контент, который attribute-экстрактор форвардил вместо дропа
           // (relationship-ключи + не-allowlisted ключи), доливаем как create-рефлексии памяти.
           // ОБЯЗАТЕЛЬНО в memoryReflections, а не memoryPromotions — применение памяти на завершении
@@ -1711,12 +1737,18 @@ async function resolveCompletionCanonEvents(
     readonly storySettings: StorySceneSessionSettings;
     readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
     readonly sceneSummary: string;
+    // Ф1 (00plans/story-stress-gripes-plan.md, G-E): длина сцены — экстрактор считает по ней
+    // адаптивный кап (resolveStoryCanonEventMax) вместо захардкоженного STORY_CANON_EVENT_MAX.
+    readonly turnCount: number | undefined;
   },
-): Promise<readonly StoryCompletionCanonEvent[]> {
+): Promise<{
+  readonly canonEvents: readonly StoryCompletionCanonEvent[];
+  readonly droppedCount: number;
+}> {
   const extractor = dependencies.storySceneCanonEventExtractor;
 
   if (extractor === undefined) {
-    return [];
+    return { canonEvents: [], droppedCount: 0 };
   }
 
   try {
@@ -1727,14 +1759,48 @@ async function resolveCompletionCanonEvents(
       storySettings: input.storySettings,
       checkpointSummaries: input.checkpointSummaries,
       sceneSummary: input.sceneSummary,
+      turnCount: input.turnCount,
     });
 
-    return extracted.canonEvents;
+    return { canonEvents: extracted.canonEvents, droppedCount: extracted.droppedCount };
   } catch (error) {
     console.warn('Fix 9: авто-извлечение событий канона упало — пропускаю.', error);
 
-    return [];
+    return { canonEvents: [], droppedCount: 0 };
   }
+}
+
+// Ф1 (00plans/story-stress-gripes-plan.md, G-E): длина сцены (сыгранных ходов) для адаптивного капа
+// canonEvents. Приоритет — `scene.turnCount` живого стейт-снапшота (Ф1 turn-taking, растёт на 1 за
+// ход) — но поле опционально: старые сцены без Ф1 turn-taking или сцена без единого сыгранного хода
+// его не пишут. Fallback — подсчёт уже отыгранных ходов по уже загруженным recentMessages (каждый
+// complete assistant-ответ = один сыгранный ход). Никогда не бросает — косметическая метка для капа,
+// не должна ронять завершение сцены на неполном/битом снапшоте.
+async function resolveCompletionTurnCount(
+  repositories: Repositories,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly recentMessages: readonly MessageRow[];
+  },
+): Promise<number | undefined> {
+  const snapshot = await repositories.storyState.getCurrentSnapshot({
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+  });
+  const parsedState =
+    snapshot === null ? null : storyMechanicsStateSchema.safeParse(snapshot.state_json);
+
+  if (parsedState !== null && parsedState.success && parsedState.data.scene.turnCount !== undefined) {
+    return parsedState.data.scene.turnCount;
+  }
+
+  const playedTurns = input.recentMessages.filter(
+    (message) =>
+      message.status === 'complete' && isStoryTurnRole(message.role) && message.role === 'assistant',
+  ).length;
+
+  return playedTurns > 0 ? playedTurns : undefined;
 }
 
 async function extractCompletionCodexCandidates(
@@ -1794,8 +1860,11 @@ async function extractCompletionCodexCandidates(
   // Наблюдаемость (Ф-observability): `safeExtractCompletionCodex` глотает «не сконфигурировано» и
   // «упало» в одинаковый пустой массив ради graceful degradation — но ревьюер должен видеть разницу
   // с «извлечение честно вернуло пусто». Собираем это отдельно и кладём в пакет ревью.
+  // Ф1 (00plans/story-stress-gripes-plan.md, G-E): 'canonEvents' сюда НЕ входит — этот раздел не
+  // "сконфигурирован/упал" по этой общей skipped/failed схеме, а честно срезается по адаптивному
+  // капу (droppedCount, статус 'truncated') отдельно в complete() (resolveCompletionCanonEvents).
   const extractionsBySection: Record<
-    StoryCompletionCodexExtractionIssue['section'],
+    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents'>,
     { readonly status: CompletionCodexExtractionStatus }
   > = {
     canonFacts,
@@ -1808,7 +1877,7 @@ async function extractCompletionCodexCandidates(
   const codexExtractionIssues: StoryCompletionCodexExtractionIssue[] = [];
 
   for (const section of Object.keys(extractionsBySection) as Array<
-    StoryCompletionCodexExtractionIssue['section']
+    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents'>
   >) {
     const status = extractionsBySection[section].status;
 

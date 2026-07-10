@@ -18,6 +18,7 @@ import {
   readySceneSessionRow,
   sceneCheckpointSummary,
   storyEntityRow,
+  storySceneStateJson,
   timestamp,
 } from './story-scenes-service-test-utils';
 
@@ -233,6 +234,116 @@ describe('story scenes service completion', () => {
     );
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('Ф1 (G-E): turnCount берётся приоритетно из scene.turnCount живого стейт-снапшота', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      sceneStateJson: storySceneStateJson({ turnCount: 30 }),
+    });
+    const storySceneCanonEventExtractor = {
+      extract: vi.fn().mockResolvedValue({ canonEvents: [], droppedCount: 0 }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonEventExtractor });
+
+    await service.complete({ projectId: 'story-project-1', sessionId: 'scene-1' });
+
+    expect(storySceneCanonEventExtractor.extract).toHaveBeenCalledWith(
+      expect.objectContaining({ turnCount: 30 }),
+    );
+  });
+
+  it('Ф1 (G-E): turnCount fallback — считает сыгранные ходы по recentMessages, когда снапшот без turnCount (старые сцены)', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      // sceneStateJson не передан → дефолт `{}` не парсится storyMechanicsStateSchema (нет
+      // scene.turnCount) — resolveCompletionTurnCount обязан упасть в fallback по recentMessages.
+      recentMessages: [
+        messageRow({ id: 'user-1', role: 'user', content: 'Ход 1.', order_index: 0 }),
+        messageRow({ id: 'assistant-1', role: 'assistant', content: 'Ответ 1.', order_index: 1 }),
+        messageRow({ id: 'user-2', role: 'user', content: 'Ход 2.', order_index: 2 }),
+        messageRow({ id: 'assistant-2', role: 'assistant', content: 'Ответ 2.', order_index: 3 }),
+        messageRow({ id: 'user-3', role: 'user', content: 'Ход 3.', order_index: 4 }),
+        messageRow({ id: 'assistant-3', role: 'assistant', content: 'Ответ 3.', order_index: 5 }),
+      ],
+    });
+    const storySceneCanonEventExtractor = {
+      extract: vi.fn().mockResolvedValue({ canonEvents: [], droppedCount: 0 }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonEventExtractor });
+
+    await service.complete({ projectId: 'story-project-1', sessionId: 'scene-1' });
+
+    expect(storySceneCanonEventExtractor.extract).toHaveBeenCalledWith(
+      expect.objectContaining({ turnCount: 3 }),
+    );
+  });
+
+  it('Ф1 (G-E): droppedCount>0 от extractor кладёт issue {section:canonEvents,status:truncated} в ревью', async () => {
+    const cappedEvents = Array.from({ length: 6 }, (_, index) => ({
+      id: `ev-${index + 1}`,
+      summary: `Веха номер ${index + 1}.`,
+      storyTime: null,
+      sceneKey: null,
+      entityLinks: [],
+      decision: 'approved' as const,
+    }));
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonEventExtractor = {
+      // Симулирует уже отработавший срез внутри реального extract(): экстрактор сам считает кап
+      // (resolveStoryCanonEventMax) и возвращает и уцелевшие события, и сколько было отброшено.
+      extract: vi.fn().mockResolvedValue({ canonEvents: cappedEvents, droppedCount: 4 }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonEventExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.canonEvents).toEqual(
+      expect.arrayContaining(
+        cappedEvents.map((event) => expect.objectContaining({ summary: event.summary })),
+      ),
+    );
+    // Existing session story-event остаётся рядом — извлечение ДОБАВЛЯЕТ, не заменяет.
+    expect(result.review.canonEvents).toEqual(
+      expect.arrayContaining([expect.objectContaining({ sourceEventId: 'event-session-1' })]),
+    );
+    expect(result.review.codexExtractionIssues).toEqual(
+      expect.arrayContaining([
+        { section: 'canonEvents', status: 'truncated', droppedCount: 4 },
+      ]),
+    );
+  });
+
+  it('Ф1 (G-E): droppedCount=0 не добавляет issue canonEvents (нет потерь — нет шума)', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonEventExtractor = {
+      extract: vi.fn().mockResolvedValue({
+        canonEvents: [
+          {
+            id: 'ev-1',
+            summary: 'Единственная веха.',
+            storyTime: null,
+            sceneKey: null,
+            entityLinks: [],
+            decision: 'approved',
+          },
+        ],
+        droppedCount: 0,
+      }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonEventExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(
+      result.review.codexExtractionIssues.some((issue) => issue.section === 'canonEvents'),
+    ).toBe(false);
   });
 
   it('degrades to empty extraction arrays when an extractor throws', async () => {

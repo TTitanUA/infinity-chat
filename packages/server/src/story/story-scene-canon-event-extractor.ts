@@ -35,6 +35,9 @@ import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime
 
 export type StorySceneCanonEventExtractorResult = {
   readonly canonEvents: readonly StoryCompletionCanonEvent[];
+  // Ф1 (00plans/story-stress-gripes-plan.md): сколько валидных событий сверх адаптивного капа
+  // (resolveStoryCanonEventMax) были срезаны — видимость потерь вместо молчаливого slice.
+  readonly droppedCount: number;
   readonly rawText?: string;
 };
 
@@ -89,9 +92,14 @@ export function createStorySceneCanonEventExtractor(input: {
         settings: providerSettings,
         messages: buildStorySceneCanonEventExtractionMessages({ request, directory }),
       });
+      // Ф1: промпт (buildStorySceneCanonEventExtractionPrompt) и парсер-срез двигаются синхронно —
+      // оба читают кап из одного и того же request.turnCount через resolveStoryCanonEventMax.
+      const max = resolveStoryCanonEventMax(request.turnCount);
+      const { events, droppedCount } = parseStorySceneCanonEventExtraction(rawText, directory, max);
 
       return {
-        canonEvents: parseStorySceneCanonEventExtraction(rawText, directory),
+        canonEvents: events,
+        droppedCount,
         rawText,
       };
     },
@@ -124,6 +132,9 @@ export function buildStorySceneCanonEventExtractionPrompt(input: {
   readonly directory: readonly StorySceneCodexDirectoryEntry[];
 }): string {
   const instructions = input.request.instructions?.trim();
+  // Ф1 (00plans/story-stress-gripes-plan.md): промпт-лимит двигается синхронно с код-капом
+  // (parseStorySceneCanonEventExtraction) — оба читают кап из одного resolveStoryCanonEventMax.
+  const max = resolveStoryCanonEventMax(input.request.turnCount);
 
   return [
     'Извлеки из завершенной сцены дискретные события канона — хронологию того, что произошло.',
@@ -136,7 +147,8 @@ export function buildStorySceneCanonEventExtractionPrompt(input: {
     'Для каждого события укажи storyTime — время суток или фазу сцены (например, "рассвет", "поздний вечер"), если её можно определить из сцены; иначе оставь поле пустым. Не обязательно давать каждому событию уникальную метку.',
     'Для каждого события укажи entities — список участников: имя персонажа/локации СТРОГО из справочника ниже и короткую роль в событии (например, "инициатор", "свидетель", "место").',
     // Fix 9 качество: кап ужесточён с 12 (летопись) до 6 (только ключевые вехи) — см. STORY_CANON_EVENT_MAX.
-    'Верни только КЛЮЧЕВЫЕ вехи сцены — значимые повороты, решения, раскрытия, изменения ситуации. НЕ более 6. НЕ включай мелкие или атмосферные действия (вошёл, поблагодарил, посмотрел в окно, кивнул) — только то, что двигает историю.',
+    // Ф1: N растёт адаптивно с длиной сцены (resolveStoryCanonEventMax), а не захардкожен.
+    `Верни только КЛЮЧЕВЫЕ вехи сцены — значимые повороты, решения, раскрытия, изменения ситуации. НЕ более ${max}. НЕ включай мелкие или атмосферные действия (вошёл, поблагодарил, посмотрел в окно, кивнул) — только то, что двигает историю.`,
     'Если сцена не содержит различимых событий (например, чисто описательная зарисовка без действий), верни {"events":[]}.',
     'Формат ответа строго JSON:',
     '{"events":[{"summary":"что произошло","storyTime":"внутримировая метка времени или пусто","entities":[{"entity":"имя или refSlug из справочника","role":"роль в событии"}]}]}',
@@ -159,13 +171,39 @@ export function buildStorySceneCanonEventExtractionPrompt(input: {
 }
 
 // Fix 9 качество: кап ключевых вех канона на сцену — страховка в коде поверх промпт-инструкции
-// (слабая локальная модель промпт-лимиты игнорирует не всегда надёжно).
+// (слабая локальная модель промпт-лимиты игнорирует не всегда надёжно). Ф1 (00plans/story-stress-
+// gripes-plan.md): этот кап калиброван на короткие сцены (3-5 ходов) и остаётся нижней границей/
+// дефолтом адаптивной формулы resolveStoryCanonEventMax — на 30-ходовом прогоне вехи сверх капа
+// терялись молча (G-E), потому что кап не рос вместе со сценой.
 export const STORY_CANON_EVENT_MAX = 6;
+
+// Верхняя граница адаптивного капа — даже у очень длинной сцены не раздуваем ревью/факт-экстракцию
+// (см. Ф4 в плане) сверх разумного числа вех.
+const STORY_CANON_EVENT_MAX_CEILING = 12;
+
+// Ф1: кап растёт с длиной сцены — ceil(turnCount/4), зажатый в [STORY_CANON_EVENT_MAX,
+// STORY_CANON_EVENT_MAX_CEILING]. Невалидный/отсутствующий turnCount (старые сцены без Ф1 turn-
+// taking, либо сцена ещё не игралась) → дефолт STORY_CANON_EVENT_MAX.
+export function resolveStoryCanonEventMax(turnCount: number | undefined): number {
+  if (
+    typeof turnCount !== 'number' ||
+    !Number.isFinite(turnCount) ||
+    turnCount < 0
+  ) {
+    return STORY_CANON_EVENT_MAX;
+  }
+
+  return Math.min(
+    STORY_CANON_EVENT_MAX_CEILING,
+    Math.max(STORY_CANON_EVENT_MAX, Math.ceil(turnCount / 4)),
+  );
+}
 
 export function parseStorySceneCanonEventExtraction(
   rawText: string,
   directory: readonly StorySceneCodexDirectoryEntry[],
-): StoryCompletionCanonEvent[] {
+  max: number = STORY_CANON_EVENT_MAX,
+): { readonly events: StoryCompletionCanonEvent[]; readonly droppedCount: number } {
   const rawEvents = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
     'events',
     'canonEvents',
@@ -183,7 +221,11 @@ export function parseStorySceneCanonEventExtraction(
     result.push(buildCanonEventCandidate(parsed.data, directory));
   }
 
-  return result.slice(0, STORY_CANON_EVENT_MAX);
+  // Ф1: видимость потерь — раньше slice(0, MAX) молча резал ХВОСТ ответа (промпт просит хронологию,
+  // значит терялись самые ПОЗДНИЕ вехи сцены) без единого следа для ревьюера.
+  const droppedCount = Math.max(0, result.length - max);
+
+  return { events: result.slice(0, max), droppedCount };
 }
 
 function buildCanonEventCandidate(

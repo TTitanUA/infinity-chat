@@ -7,6 +7,8 @@ type CompletionReviewDecision = StoryCompletionReviewPacket['sceneSummary']['dec
 
 // Русские подписи для баннера «извлечение кодекса не выполнено» (Ф-observability): секция codex-
 // экстракции → читаемое название, и статус пропуска/ошибки → короткое пояснение в скобках.
+// Ф1 (00plans/story-stress-gripes-plan.md, G-E): аддитивно — секция 'canonEvents' и статус
+// 'truncated' (адаптивный кап вех сцены всё равно был превышен, часть событий срезана).
 const codexExtractionIssueSectionLabels: Record<
   StoryCompletionCodexExtractionIssue['section'],
   string
@@ -17,6 +19,7 @@ const codexExtractionIssueSectionLabels: Record<
   attributeChanges: 'Атрибуты',
   beliefChanges: 'Мнения',
   phantomChanges: 'Фантомы',
+  canonEvents: 'События канона',
 };
 
 const codexExtractionIssueStatusLabels: Record<
@@ -25,6 +28,7 @@ const codexExtractionIssueStatusLabels: Record<
 > = {
   skipped: 'пропущено',
   failed: 'ошибка',
+  truncated: 'срезано по капу',
 };
 
 export function formatCodexExtractionIssues(

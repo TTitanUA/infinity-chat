@@ -68,6 +68,28 @@ describe('story completion review codex extraction issues', () => {
       { section: 'relationChanges', status: 'failed' },
     ]);
   });
+
+  // Ф1 (00plans/story-stress-gripes-plan.md, G-E): аддитивное расширение — новая section 'canonEvents',
+  // новый status 'truncated' и опциональный droppedCount для видимости среза адаптивного капа.
+  it('Ф1: accepts a truncated canonEvents issue with droppedCount', () => {
+    const parsed = storyCompletionReviewPacketSchema.parse({
+      ...buildPacket(0),
+      codexExtractionIssues: [{ section: 'canonEvents', status: 'truncated', droppedCount: 3 }],
+    });
+
+    expect(parsed.codexExtractionIssues).toEqual([
+      { section: 'canonEvents', status: 'truncated', droppedCount: 3 },
+    ]);
+  });
+
+  it('Ф1: droppedCount stays optional — old-shaped issues without it still parse', () => {
+    const parsed = storyCompletionReviewPacketSchema.parse({
+      ...buildPacket(0),
+      codexExtractionIssues: [{ section: 'canonEvents', status: 'truncated' }],
+    });
+
+    expect(parsed.codexExtractionIssues).toEqual([{ section: 'canonEvents', status: 'truncated' }]);
+  });
 });
 
 describe('story completion review — снос patch notes (Fix 12, data-safety)', () => {
