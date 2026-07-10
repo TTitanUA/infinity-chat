@@ -49,6 +49,10 @@ export type StoryWriterTurnInput = {
   // Подаётся ТОЛЬКО когда сцена реально распалась (≥2 группы) — иначе undefined (блок не печатается),
   // чтобы малые сцены получали байт-в-байт прежний промпт. Группы = списки entityId собеседников.
   readonly conversationClusters?: readonly (readonly string[])[];
+  // Ф5 (G-A): участники сетапа сцены, которых уже нет в present (ушли по ходу игры — нарративно или
+  // через OOC/пульт). Подаётся ТОЛЬКО когда кто-то реально ушёл — иначе undefined/пусто (блок не
+  // печатается, промпт байт-в-байт прежний).
+  readonly departedEntityIds?: readonly string[];
 };
 
 // Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
@@ -106,6 +110,7 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
       new Set(input.backgroundNpcEntityIds ?? []),
       labelOf,
     ),
+    ...formatStoryWriterDepartedBlock(input.departedEntityIds ?? [], labelOf),
     '',
     'Релевантная память (top-k):',
     input.topK.length === 0
@@ -161,6 +166,24 @@ function formatStoryWriterSilentNpcs(
           return backgroundSet.has(entityId) ? `${label} (фон)` : label;
         })
         .join(' | ');
+}
+
+// Ф5 (G-A): участников сетапа, которых уже нет в present (ушли по ходу игры), — отдельным блоком,
+// чтобы писатель не возвращал их в кадр по инерции прежней прозы/памяти. Печатаем ТОЛЬКО когда кто-то
+// реально ушёл — иначе пустой массив (блок отсутствует, промпт байт-в-байт прежний), тот же приём,
+// что и у formatStoryWriterClusterBlock.
+function formatStoryWriterDepartedBlock(
+  departedEntityIds: readonly string[],
+  labelOf: (entityId: string) => string,
+): string[] {
+  if (departedEntityIds.length === 0) {
+    return [];
+  }
+
+  return [
+    '',
+    `Покинули сцену: ${departedEntityIds.map(labelOf).join(', ')} — не возвращай их в кадр.`,
+  ];
 }
 
 // Ф7 turn-taking (schisming): параллельные разговоры — писателю отдельным блоком, чтобы он не сливал

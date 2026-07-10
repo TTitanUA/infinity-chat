@@ -138,6 +138,9 @@ type StoryV2PostTurnContext = {
   // #B: OOC-переопределение присутствия/локации этого хода (null — без изменений). Вкладывается в
   // дельту снапшота, чтобы новый состав/место держались между ходами.
   readonly presenceOverride: StoryOocPresenceOverride | null;
+  // Ф5 (G-A): чей это игрок-персонаж — 9a-departures не удаляют его нарративным «уходом» (тот же гард,
+  // что и у OOC-канала). null — сцена без игрока (ambient/нет playerRoleEntityId в сетапе).
+  readonly playerRoleEntityId: string | null;
 };
 
 export async function createStoryNarratorResponse(input: {
@@ -338,6 +341,7 @@ export async function createStoryNarratorResponse(input: {
         turnCount: stateBefore.scene.turnCount ?? 0,
         goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
         presenceOverride: v2Result.presenceOverride,
+        playerRoleEntityId: preparedSceneContext.sceneSetup.playerRoleEntityId,
       };
     }
     if (v2Result !== null) {
@@ -818,6 +822,10 @@ async function updateStoryV2SceneStateSafely(input: {
       entityNames: input.context.entityNames,
       // Ф5 turn-taking: выходы НПС хода → детерминированная атрибуция «кто задал вопрос».
       npcPublicOutputs: input.context.npcPublicOutputs,
+      // Ф5 (G-A): та же проза, по которой шла экстракция — лексический гейт departures; игрок
+      // неудаляем нарративным уходом.
+      narratorProse: input.assistantMessage.content,
+      playerRoleEntityId: input.context.playerRoleEntityId,
     });
     // perceptionLog пишется детерминированно из NpcPrivateProposal.perceptionDeltas (не из LLM):
     // вкладываем его в ту же дельту сцены, чтобы за ход был один новый снапшот.

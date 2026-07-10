@@ -178,6 +178,12 @@ export async function runStoryTurnV2Pipeline(input: {
   // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-наблюдения
   // «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.
   readonly playerRoleEntityId?: string | null;
+  // Ф5 (G-A) п.6: полный состав сетапа сцены (`scene.participants`, стабилен — не мутируется после
+  // создания сцены), а не только текущий `shared.present`. Нужен для двух вещей: (1) ростер
+  // OOC-интерпретатора шире present — «Тимофей вернулся» резолвится, даже если Тимофей уже не present
+  // (см. buildStoryOocPresenceRoster); (2) писателю — список ушедших (participants − present), см.
+  // departedEntityIds ниже. Omit/undefined → back-compat (роль строится только из present, как раньше).
+  readonly participants?: readonly string[];
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
   assertStoryRerankerSelection(input.rerankerSelection);
@@ -199,7 +205,13 @@ export async function runStoryTurnV2Pipeline(input: {
     oocDirective: stimulus.oocDirective,
     location: input.shared.location,
     present: input.shared.present,
-    roster: buildStoryOocPresenceRoster(input.shared.present, npcByEntityId, input.entityLabels),
+    roster: buildStoryOocPresenceRoster({
+      present: input.shared.present,
+      participants: input.participants ?? [],
+      npcByEntityId,
+      entityLabels: input.entityLabels,
+      playerRoleEntityId: input.playerRoleEntityId ?? null,
+    }),
   });
   const shared: StorySceneSharedMemory =
     presenceOverride === null
@@ -514,6 +526,14 @@ export async function runStoryTurnV2Pipeline(input: {
     conversationClusters.length >= 2 && conversationClusters.some((cluster) => cluster.length >= 2)
       ? conversationClusters
       : undefined;
+  // Ф5 (G-A) п.5: участники сетапа сцены, которых уже нет в present (ушли по ходу игры — нарративно
+  // через 9a-departures прошлого хода или через OOC/пульт) — писателю отдельным блоком, чтобы он не
+  // возвращал их в кадр по инерции прежней прозы/памяти. participants стабилен (не мутируется после
+  // создания сцены), present — живой состав «в кадре» этого хода; пусто без input.participants (back-
+  // compat — ни один вызывающий тест/прод-путь без него блок не увидит).
+  const departedEntityIds = (input.participants ?? []).filter(
+    (entityId) => !shared.present.includes(entityId),
+  );
 
   // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
   // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.
@@ -547,6 +567,7 @@ export async function runStoryTurnV2Pipeline(input: {
     addressedSilentNpcEntityIds,
     backgroundNpcEntityIds,
     ...(schismingClusters === undefined ? {} : { conversationClusters: schismingClusters }),
+    ...(departedEntityIds.length === 0 ? {} : { departedEntityIds }),
     stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
@@ -571,15 +592,22 @@ export async function runStoryTurnV2Pipeline(input: {
   };
 }
 
-// Ростер для OOC-интерпретатора: present-набор с именами/алиасами на резолв. НПС берут имена из
-// своей персоны, игрок (id не из npcByEntityId) — из entityLabels; игрока интерпретатор не убирает.
-function buildStoryOocPresenceRoster(
-  present: readonly string[],
-  npcByEntityId: ReadonlyMap<string, StoryV2Npc>,
-  entityLabels: ReadonlyMap<string, string> | undefined,
-): StoryOocPresenceRosterEntry[] {
-  return present.map((entityId) => {
-    const npc = npcByEntityId.get(entityId);
+// Ростер для OOC-интерпретатора: имена/алиасы на резолв. Ф5 (G-A) п.6: набор — `participants ∪
+// present` (не только present), чтобы модель могла ВЕРНУТЬ по имени персонажа сетапа, ушедшего по
+// ходу игры (иначе имя не резолвится и OOC умеет только убирать, не возвращать). НПС берут имена из
+// своей персоны; игрок — точным совпадением с playerRoleEntityId (не эвристикой «не НПС ⇒ игрок» —
+// participants может нести и не-агентных статичных персонажей, которых игроком считать нельзя).
+function buildStoryOocPresenceRoster(input: {
+  readonly present: readonly string[];
+  readonly participants: readonly string[];
+  readonly npcByEntityId: ReadonlyMap<string, StoryV2Npc>;
+  readonly entityLabels: ReadonlyMap<string, string> | undefined;
+  readonly playerRoleEntityId: string | null;
+}): StoryOocPresenceRosterEntry[] {
+  const rosterEntityIds = [...new Set([...input.participants, ...input.present])];
+
+  return rosterEntityIds.map((entityId) => {
+    const npc = input.npcByEntityId.get(entityId);
 
     if (npc !== undefined) {
       const names = [...npc.names, npc.label].filter((name) => name.trim().length > 0);
@@ -587,12 +615,16 @@ function buildStoryOocPresenceRoster(
       return { entityId, names: names.length > 0 ? names : [entityId], isPlayer: false };
     }
 
-    const label = entityLabels?.get(entityId);
+    const label = input.entityLabels?.get(entityId);
     const names = [label].filter(
       (name): name is string => typeof name === 'string' && name.trim().length > 0,
     );
 
-    return { entityId, names: names.length > 0 ? names : [entityId], isPlayer: true };
+    return {
+      entityId,
+      names: names.length > 0 ? names : [entityId],
+      isPlayer: entityId === input.playerRoleEntityId,
+    };
   });
 }
 

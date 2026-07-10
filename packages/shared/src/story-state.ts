@@ -84,7 +84,14 @@ export const storySceneBeatSchema = z
 // Структурные изменения сцены, внесённые автором по ходу игры (пульт сцены): добавление персонажа
 // и смена локации. Хранятся turn-stamped (по `scene.beats.length` на момент правки — та же шкала
 // «ходов», что у beats/conditions/perception), чтобы стейт помнил, ЧТО и КОГДА поменялось.
-export const storySceneChangeKindValues = ['character-added', 'location-changed'] as const;
+// Ф5 (G-A): `character-left` — персонаж покинул сцену НАРРАТИВНО (детерминированный код-гард поверх
+// 9a-экстракта, см. `story-scene-extract.ts` buildStorySceneStateDelta), не только через пульт/OOC.
+// Аддитивное расширение union — старые снапшоты с прежними двумя kind по-прежнему валидны.
+export const storySceneChangeKindValues = [
+  'character-added',
+  'location-changed',
+  'character-left',
+] as const;
 
 export const storySceneChangeEntrySchema = z
   .object({

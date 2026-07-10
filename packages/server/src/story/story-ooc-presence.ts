@@ -67,10 +67,12 @@ function normalizeStoryOocText(value: string): string {
  *
  * Семантика — «кто остаётся»: модель перечисляет остающихся, мы убираем остальных. Резолвим имена в
  * entityId по ростеру (точное совпадение, затем первый токен). Игроки всегда в составе. Порядок —
- * как в текущем present (стабильно). Возвращаем null, если состав и локация не изменились или
- * директива не про присутствие (пустой/опущенный список present трактуем как «без изменений» —
- * это страховка от молчаливого фейла модели; чтобы изолировать игрока, модель должна явно назвать
- * хотя бы одного остающегося).
+ * как в текущем present (стабильно), затем те, кого модель ВЕРНУЛА в сцену (Ф5 G-A п.6: `roster`
+ * теперь может нести entityId, отсутствующие в текущем `present`, — например, ранее ушедший по ходу
+ * персонаж сетапа; см. `buildStoryOocPresenceRoster` в `story-turn-v2-pipeline.ts`), в порядке ростера.
+ * Возвращаем null, если состав и локация не изменились или директива не про присутствие (пустой/
+ * опущенный список present трактуем как «без изменений» — это страховка от молчаливого фейла модели;
+ * чтобы изолировать игрока, модель должна явно назвать хотя бы одного остающегося).
  */
 export function resolveStoryOocPresenceOverride(input: {
   readonly draft: StoryOocPresenceDraft;
@@ -106,7 +108,16 @@ export function resolveStoryOocPresenceOverride(input: {
     }
 
     // Из текущего состава оставляем только тех, кто «остаётся» (порядок present сохраняем).
-    nextPresent = present.filter((entityId) => stays.has(entityId));
+    const keptFromPresent = present.filter((entityId) => stays.has(entityId));
+    // Ф5 (G-A) п.6 «путь возврата»: модель могла назвать по имени персонажа, которого сейчас в present
+    // нет (roster шире present — участник сетапа, ушедший ранее). Раньше nextPresent строился только
+    // фильтром по present, поэтому такого «вернувшегося» отбрасывало молча — OOC умел лишь убирать.
+    // Добавляем их следом, в порядке ростера, стабильно и детерминированно.
+    const returning = input.roster
+      .map((entry) => entry.entityId)
+      .filter((entityId) => stays.has(entityId) && !present.includes(entityId));
+
+    nextPresent = [...keptFromPresent, ...returning];
 
     // Никогда не оставляем сцену совсем пустой: если игроки не были в present, добавим их.
     for (const playerId of playerIds) {

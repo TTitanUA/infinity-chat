@@ -215,4 +215,41 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(none).not.toContain('Параллельные разговоры');
     expect(single).toBe(none);
   });
+
+  it('renders a «Покинули сцену» block naming departed setup participants (Ф5 G-A)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        departedEntityIds: ['max'],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Покинули сцену: Макс — не возвращай их в кадр.');
+  });
+
+  it('names multiple departed characters in the order given', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        departedEntityIds: ['max', 'sam'],
+        entityLabels: new Map([
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Покинули сцену: Макс, Сэм — не возвращай их в кадр.');
+  });
+
+  it('omits the «Покинули сцену» block when nobody left (byte-for-byte, Ф5 G-A)', () => {
+    const withEmptyList = buildStoryWriterTurnInstruction(turnInput({ departedEntityIds: [] }));
+    const withoutField = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(withEmptyList).not.toContain('Покинули сцену');
+    expect(withoutField).not.toContain('Покинули сцену');
+    expect(withEmptyList).toBe(withoutField);
+  });
 });

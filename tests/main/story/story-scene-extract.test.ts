@@ -48,6 +48,7 @@ const EMPTY_DRAFT: StorySceneExtractionDraft = {
   objectStates: [],
   conditions: [],
   goals: [],
+  departures: [],
 };
 
 function adapterReturning(...contents: string[]): ProviderAdapter {
@@ -130,6 +131,29 @@ describe('parseStorySceneExtraction', () => {
       { who: 'Анна', op: 'add', tag: 'отравлена', severity: 'тяжёлое', note: null },
       { who: 'Макс', op: 'clear', tag: 'испуган', severity: null, note: null },
       { who: 'Макс', op: 'clear', tag: 'ранен', severity: null, note: null },
+    ]);
+  });
+
+  it('Ф5 (G-A): parses departures tolerant of plain strings, object aliases and junk entries', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({
+        departures: [
+          'Тимофей',
+          { who: 'Макс', reason: 'уехал в город' },
+          { name: 'Анна', note: 'вышла' },
+          { entity: 'без причины' },
+          { reason: 'без имени' },
+          42,
+          null,
+        ],
+      }),
+    );
+
+    expect(draft?.departures).toEqual([
+      { who: 'Тимофей', reason: null },
+      { who: 'Макс', reason: 'уехал в город' },
+      { who: 'Анна', reason: 'вышла' },
+      { who: 'без причины', reason: null },
     ]);
   });
 
@@ -523,6 +547,133 @@ describe('buildStorySceneStateDelta', () => {
     expect(applied.state.scene.location).toBe('Сад');
     const resolved = applied.state.scene.openQuestions?.find((entry) => entry.id === 'q-old');
     expect(resolved?.status).toBe('resolved');
+  });
+});
+
+describe('buildStorySceneStateDelta: departures (Ф5 G-A)', () => {
+  const PROSE_WITH_MARKER = 'Макс вышел из кухни и не вернулся.';
+
+  it('narrows present to a departed character when the prose carries a departure marker', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, departures: [{ who: 'Макс', reason: 'разозлился' }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: PROSE_WITH_MARKER,
+    });
+
+    expect(delta?.scene?.present).toEqual(['anna']);
+  });
+
+  it('logs a character-left sceneChanges entry with the reason', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, departures: [{ who: 'Макс', reason: 'разозлился' }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: PROSE_WITH_MARKER,
+    });
+
+    expect(delta?.scene?.sceneChanges).toEqual([
+      {
+        turnIndex: 3,
+        kind: 'character-left',
+        detail: 'Макс покидает сцену (разозлился).',
+        entityId: 'max',
+      },
+    ]);
+  });
+
+  it('drops departures entirely when the prose has no lexical departure marker (conservative gate)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, departures: [{ who: 'Макс', reason: null }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: 'Макс молча смотрит в окно.',
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('drops departures when no narratorProse is provided at all (gate defaults closed)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, departures: [{ who: 'Макс', reason: null }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('drops an unrecognized departure name (no resolvable entity)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, departures: [{ who: 'Незнакомец', reason: null }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: PROSE_WITH_MARKER,
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('never removes the player even when the departure names them', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        departures: [
+          { who: 'Анна', reason: null },
+          { who: 'Макс', reason: null },
+        ],
+      },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: 'Анна ушла, Макс тоже ушёл.',
+      playerRoleEntityId: 'anna',
+    });
+
+    // Игрок (Анна) остаётся; уходит только Макс.
+    expect(delta?.scene?.present).toEqual(['anna']);
+    expect(delta?.scene?.sceneChanges?.map((entry) => entry.entityId)).toEqual(['max']);
+  });
+
+  it('never empties present below one character, even without an explicit player guard', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        departures: [
+          { who: 'Анна', reason: null },
+          { who: 'Макс', reason: null },
+        ],
+      },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: 'Анна ушла, Макс тоже ушёл.',
+    });
+
+    // Both would depart and no playerRoleEntityId guard is set — the never-empty safety net wins and
+    // departures are not applied at all (better an un-narrowed scene than a mute one).
+    expect(delta).toBeNull();
+  });
+
+  it('produces a delta the snapshot schema accepts, narrows present and journals on apply', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, departures: [{ who: 'Макс', reason: null }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: PROSE_WITH_MARKER,
+    });
+
+    expect(() => storyMechanicsStateDeltaSchema.parse(delta)).not.toThrow();
+
+    const applied = applyStoryMechanicsDelta({ state: buildBaseState(), delta: delta! });
+    expect(applied.state.scene.present).toEqual(['anna']);
+    expect(applied.state.scene.sceneChanges?.[0]?.kind).toBe('character-left');
   });
 });
 

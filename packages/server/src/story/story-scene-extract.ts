@@ -10,6 +10,7 @@ import {
   deriveStorySceneGoalId,
   type StoryMechanicsStateDelta,
   type StorySceneBeat,
+  type StorySceneChangeEntry,
   type StorySceneConditionDelta,
   type StorySceneGoalDelta,
   type StorySceneObjectState,
@@ -44,6 +45,9 @@ export type StorySceneExtractionDraft = {
   readonly objectStates: readonly StorySceneExtractionObjectStateDraft[];
   readonly conditions: readonly StorySceneExtractionConditionDraft[];
   readonly goals: readonly StorySceneExtractionGoalDraft[];
+  // Ф5 (G-A): персонажи, явно и окончательно покинувшие локацию в этом ходе (см. buildStorySceneStateDelta
+  // → buildStorySceneDeparturesDelta для код-гардов резолва/лексического гейта/неудаляемости игрока).
+  readonly departures: readonly StorySceneExtractionDepartureDraft[];
 };
 
 export type StorySceneExtractionPositionDraft = {
@@ -68,6 +72,11 @@ export type StorySceneExtractionGoalDraft = {
   readonly who: string;
   readonly op: 'add' | 'close';
   readonly text: string;
+};
+
+export type StorySceneExtractionDepartureDraft = {
+  readonly who: string;
+  readonly reason: string | null;
 };
 
 export type ExtractStorySceneStateInput = {
@@ -172,6 +181,7 @@ export function parseStorySceneExtraction(rawText: string): StorySceneExtraction
     objectStates: coerceObjectStateDrafts(extracted.objectStates),
     conditions: coerceConditionDrafts(extracted.conditions),
     goals: coerceGoalDrafts(extracted.goals),
+    departures: coerceDepartureDrafts(extracted.departures),
   };
 }
 
@@ -189,6 +199,13 @@ export function buildStorySceneStateDelta(input: {
   readonly entityNames?: ReadonlyMap<string, string>;
   // Ф5 turn-taking: публичные выходы НПС этого хода — для детерминированной атрибуции «кто задал вопрос».
   readonly npcPublicOutputs?: readonly StoryNpcPublicOutput[];
+  // Ф5 (G-A): текст прозы хода — лексический гейт departures (страховка от галлюцинации без текстовой
+  // опоры). Без него (не передан) departures не применяются, как будто гейт не пройден.
+  readonly narratorProse?: string;
+  // Ф5 (G-A): игрок неудаляем нарративным уходом — тот же гард, что resolveStoryOocPresenceOverride
+  // держит для OOC (см. story-ooc-presence.ts:111-116). undefined/null → гард не сработает по игроку
+  // конкретно (present всё равно не опустошается ниже одного персонажа).
+  readonly playerRoleEntityId?: string | null;
 }): StoryMechanicsStateDelta | null {
   const { shared, draft } = input;
   const turnIndex = Number.isFinite(input.turnIndex) && input.turnIndex >= 0 ? input.turnIndex : 0;
@@ -250,6 +267,24 @@ export function buildStorySceneStateDelta(input: {
   const goalDeltas = buildStorySceneGoalsDelta(draft, idByName, turnIndex);
   if (goalDeltas.length > 0) {
     scene.goalDeltas = goalDeltas;
+  }
+
+  // Ф5 (G-A): нарративный уход из прозы → сужение present (код-гарды: резолв только по present-скоупу,
+  // игрок неудаляем, лексический гейт на маркер ухода, не опустошаем сцену). Только СУЖЕНИЕ — «вернулись»
+  // из экстракта игнорируем, возврат — только OOC/пульт (см. story-ooc-presence.ts).
+  const departures = buildStorySceneDeparturesDelta({
+    shared,
+    departures: draft.departures,
+    idByName,
+    entityLabels: input.entityLabels,
+    entityNames: input.entityNames,
+    playerRoleEntityId: input.playerRoleEntityId ?? null,
+    narratorProse: input.narratorProse ?? '',
+    turnIndex,
+  });
+  if (departures !== null) {
+    scene.present = departures.present;
+    scene.sceneChanges = departures.sceneChanges;
   }
 
   if (Object.keys(scene).length === 0) {
@@ -561,6 +596,84 @@ function buildStorySceneGoalsDelta(
   return deltas;
 }
 
+// Ф5 (G-A): консервативный лексический гейт на нарративный уход — departures применяются ТОЛЬКО когда
+// в прозе хода есть явный текстовый маркер ухода. Страховка от того, что 9a-экстракт (локалка) вернёт
+// departures без реальной текстовой опоры («бред»/галлюцинация) — без маркера уход отбрасывается целиком.
+const STORY_SCENE_DEPARTURE_LEXICAL_GATE =
+  /ушёл|ушла|ушли|уехал|уехала|уехали|покинул|покинула|покинули|вышел|вышла|вышли|скрыл(ся|ась)|исчез(ла|ли)?|удалил(ся|ась)/i;
+
+/**
+ * Departures черновика → сужение present + журнал sceneChanges. Код-гарды (карта плана, Ф5 G-A):
+ *  - who резолвится ТОЛЬКО через present-скоупный idByName (см. buildStoryNameToIdIndex выше) —
+ *    неузнанное имя молча отбрасывается;
+ *  - игрок (playerRoleEntityId) неудаляем нарративным уходом — тот же принцип, что и у
+ *    resolveStoryOocPresenceOverride (story-ooc-presence.ts:111-116) для OOC-канала;
+ *  - лексический гейт: без маркера ухода в прозе хода departures отбрасываются целиком;
+ *  - применяем ТОЛЬКО сужение — «вернулись» из экстракта игнорируются (возврат — только OOC/пульт);
+ *  - never опустошаем present целиком (немая сцена хуже неснятого персонажа) — гард на nextPresent.
+ * Возвращает null, если по итогу нечего сужать (нет departures / гейт не пройден / все имена мимо).
+ */
+function buildStorySceneDeparturesDelta(input: {
+  readonly shared: StorySceneSharedMemory;
+  readonly departures: readonly StorySceneExtractionDepartureDraft[];
+  readonly idByName: ReadonlyMap<string, string>;
+  readonly entityLabels: ReadonlyMap<string, string> | undefined;
+  readonly entityNames: ReadonlyMap<string, string> | undefined;
+  readonly playerRoleEntityId: string | null;
+  readonly narratorProse: string;
+  readonly turnIndex: number;
+}): { readonly present: string[]; readonly sceneChanges: StorySceneChangeEntry[] } | null {
+  if (input.departures.length === 0) {
+    return null;
+  }
+
+  if (!STORY_SCENE_DEPARTURE_LEXICAL_GATE.test(input.narratorProse)) {
+    return null;
+  }
+
+  // Первое вхождение имени задаёт reason (если модель повторила уход тем же именем дважды).
+  const reasonByEntityId = new Map<string, string | null>();
+
+  for (const departure of input.departures) {
+    const entityId = resolveStoryEntityIdByName(departure.who, input.idByName);
+
+    if (entityId === null || entityId === input.playerRoleEntityId) {
+      continue;
+    }
+
+    if (!reasonByEntityId.has(entityId)) {
+      reasonByEntityId.set(entityId, departure.reason);
+    }
+  }
+
+  if (reasonByEntityId.size === 0) {
+    return null;
+  }
+
+  const nextPresent = input.shared.present.filter((entityId) => !reasonByEntityId.has(entityId));
+
+  // Не опустошаем сцену ниже игрока: если после ухода не осталось никого физически, уход не применяем.
+  if (nextPresent.length === 0) {
+    return null;
+  }
+
+  const labelOf = (entityId: string): string =>
+    input.entityLabels?.get(entityId) ?? input.entityNames?.get(entityId) ?? entityId;
+
+  const sceneChanges: StorySceneChangeEntry[] = [...reasonByEntityId.entries()].map(
+    ([entityId, reason]) => {
+      const trimmedReason = reason?.trim();
+      const detail = `${labelOf(entityId)} покидает сцену${
+        trimmedReason ? ` (${trimmedReason})` : ''
+      }.`;
+
+      return { turnIndex: input.turnIndex, kind: 'character-left' as const, detail, entityId };
+    },
+  );
+
+  return { present: nextPresent, sceneChanges };
+}
+
 function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): ProviderChatMessage[] {
   // Говорим с моделью собственным именем персонажа (как в прозе), роль-label — фолбэк. Так модель
   // реже выдаёт одного персонажа сразу и ролью, и именем, а резолвер who→id всё равно знает оба.
@@ -594,8 +707,9 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '  • Если состояние уже есть в списке ниже под близким названием — НЕ добавляй синоним (или обнови severity тем же tag).',
     '  • Если новое состояние ВЫТЕСНЯЕТ прежнее (ранен → исцелён, связан → освобождён, без сознания → очнулся) — в этом же ходе сними прежнее через op:"clear" (дословным tag из списка) и добавь новое.',
     '- goals: цели персонажей на сцену — чего персонаж теперь явно хочет добиться, {"who":"имя","op":"add"|"close","text":"короткая цель"}. op:"add" — у персонажа появилась новая конкретная цель в этом ходе; op:"close" — он её достиг или отбросил. Чтобы закрыть цель, СКОПИРУЙ её текст из списка целей ниже ДОСЛОВНО. Добавляй цель только когда персонаж действительно её обозначил действием или словами; не выдумывай.',
-    'В positions, conditions и goals используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
-    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[],"conditions":[],"goals":[]}',
+    '- departures: персонажи, которые в этом ходе ЯВНО И ОКОНЧАТЕЛЬНО покинули локацию (ушёл, уехал, вышел и не вернулся в этом же ходе), {"who":"имя","reason":"причина ухода или null"}. Указывай ТОЛЬКО когда уход явный и окончательный; сомневаешься — не указывай. Персонаж, который просто отошёл в сторону, вышел ненадолго или вне поля зрения — сюда не идёт.',
+    'В positions, conditions, goals и departures используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
+    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[],"conditions":[],"goals":[],"departures":[]}',
   ].join('\n');
 
   const userContent = [
@@ -882,6 +996,50 @@ function coerceGoalOp(value: unknown): 'add' | 'close' {
   }
 
   return STORY_GOAL_CLOSE_WORDS.has(value.trim().toLowerCase()) ? 'close' : 'add';
+}
+
+// Ф5 (G-A): толерантно к кривым формам локалки — элемент может быть голой строкой (только имя) или
+// объектом с алиасами ключей; лишние поля отбрасываются. Дальнейшие код-гарды (резолв по present,
+// игрок неудаляем, лексический гейт) — в buildStorySceneDeparturesDelta.
+function coerceDepartureDrafts(value: unknown): StorySceneExtractionDepartureDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionDepartureDraft[] = [];
+
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const who = coerceNullableString(entry, 160);
+
+      if (who !== null) {
+        drafts.push({ who, reason: null });
+      }
+
+      continue;
+    }
+
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
+
+    if (who === null) {
+      continue;
+    }
+
+    drafts.push({
+      who,
+      reason: coerceNullableString(entry.reason ?? entry.note ?? entry.detail, 240),
+    });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
 }
 
 // --- Маппинг имён и стабильные id --------------------------------------------

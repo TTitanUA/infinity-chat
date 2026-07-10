@@ -392,6 +392,9 @@ describe('runStoryTurnV2Pipeline', () => {
         ['anna', 'Анна'],
         ['max', 'Макс'],
       ]),
+      // Ф5 (G-A): роль игрока в OOC-ростере резолвится точным совпадением с playerRoleEntityId
+      // (не эвристикой «не НПС ⇒ игрок»), поэтому его нужно передать явно.
+      playerRoleEntityId: 'hero',
     });
 
     expect(result.presenceOverride).toEqual({ present: ['hero', 'anna'], location: null });
@@ -492,5 +495,60 @@ describe('runStoryTurnV2Pipeline', () => {
     const input = { ...baseInput(adapterReturning(), passthroughReranker()), rerankerSelection: undefined };
 
     await expect(runStoryTurnV2Pipeline(input)).rejects.toBeInstanceOf(StoryRerankerUnavailableError);
+  });
+
+  it('Ф5 (G-A): a departed NPC (not in present) never becomes a reactor candidate', async () => {
+    // Макс уже ушёл на прошлом ходу (9a-departures сузили present) — present его больше не содержит,
+    // хотя он всё ещё в списке НПС проекта (npcs). Present уже гейтит кандидатов планировщика — фикс
+    // Ф5 не должен это ломать.
+    const adapter = adapterReturning(JSON.stringify({ line: 'Доброе утро.' }));
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      shared: { ...SHARED, present: ['anna'] },
+      npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'max', 'Макс')],
+    });
+
+    expect(result.debug.activeNpcEntityIds).not.toContain('max');
+    expect(result.npcPublicOutputs.map((output) => output.entityId)).not.toContain('max');
+    // Один present-НПС → планировщик короткозамкнут: единственный вызов — агент Анны.
+    expect(adapter.completeChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('Ф5 (G-A) п.6: OOC roster (participants ∪ present) lets a departed setup participant return by name', async () => {
+    // Тимофей (tim) ушёл раньше — present его не содержит, но он остался в participants сетапа.
+    // Без объединения participants∪present имя «Тимофей» не резолвится в роли (роль строилась только
+    // из present) и «возврат» через OOC не работал.
+    const adapter = adapterReturning(
+      JSON.stringify({ present: ['Тимофей'], location: null }),
+      JSON.stringify({ line: 'Я вернулся.' }),
+    );
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      shared: { ...SHARED, present: ['hero'] },
+      participants: ['hero', 'tim'],
+      playerRoleEntityId: 'hero',
+      npcs: [npc(adapter, 'tim', 'Тимофей')],
+      inputSplit: {
+        rawInput: 'жду. (OOC: Тимофей вернулся)',
+        playerAction: 'жду.',
+        playerSelfReport: '',
+        oocDirective: 'Тимофей вернулся',
+        privateAsides: [],
+      },
+      entityLabels: new Map([
+        ['hero', 'Артём'],
+        ['tim', 'Тимофей'],
+      ]),
+    });
+
+    expect(result.presenceOverride).toEqual({ present: ['hero', 'tim'], location: null });
+    expect(result.debug.sceneState.present).toEqual(['hero', 'tim']);
+    expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['tim']);
+    // OOC-интерпретатор (1) + агент Тимофея (1); планировщик короткозамкнут (≤1 present-НПС).
+    expect(adapter.completeChat).toHaveBeenCalledTimes(2);
   });
 });

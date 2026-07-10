@@ -17,6 +17,7 @@ import {
   STORY_SCENE_BEATS_RETAINED,
   STORY_SCENE_OPEN_QUESTIONS_RETAINED,
   STORY_SCENE_RESOLVED_QUESTIONS_RETAINED,
+  storyMechanicsStateSchema,
   storyTurnsSinceLastSpoke,
 } from '@shared/story-state';
 import type { StoryMechanicsSceneState } from '@shared/story-state';
@@ -1063,6 +1064,49 @@ describe('story mechanics state', () => {
     expect(changes).toHaveLength(MAX_STORY_SCENE_CHANGES);
     // Окно держит самые свежие — последняя запись соответствует последней итерации.
     expect(changes.at(-1)?.detail).toBe(`Локация-${MAX_STORY_SCENE_CHANGES + 2}`);
+  });
+
+  it('Ф5 (G-A): adds character-left as a scene-change kind additively (old snapshots without it still parse)', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    // Старый снапшот несёт только прежние два kind — enum расширился аддитивно, парсинг не должен
+    // ломаться из-за появления нового значения где-то в кодовой базе.
+    const legacySnapshot = {
+      ...state,
+      scene: {
+        ...state.scene,
+        sceneChanges: [
+          { turnIndex: 1, kind: 'character-added', detail: 'Добавлен персонаж: X', entityId: 'x' },
+          { turnIndex: 2, kind: 'location-changed', detail: 'Локация: Лес' },
+        ],
+      },
+    };
+    expect(() => storyMechanicsStateSchema.parse(legacySnapshot)).not.toThrow();
+
+    // Новый kind применяется через ту же дельту, что и Ф5-код-гард сцены-экстракта (present + журнал).
+    const withDeparture = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          present: ['hero'],
+          sceneChanges: [
+            { turnIndex: 3, kind: 'character-left', detail: 'Сашка покидает сцену.', entityId: 'sasha' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene-extract-v2'], rationale: 'Departure.' },
+      },
+    });
+
+    expect(withDeparture.state.scene.sceneChanges).toEqual([
+      { turnIndex: 3, kind: 'character-left', detail: 'Сашка покидает сцену.', entityId: 'sasha' },
+    ]);
+    expect(withDeparture.state.scene.present).toEqual(['hero']);
   });
 
   it('adds a scene goal and keeps it across turns until an explicit close', () => {

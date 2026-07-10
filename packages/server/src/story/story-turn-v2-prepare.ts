@@ -344,6 +344,10 @@ export async function prepareStoryV2Turn(input: {
     // Приватный асайд (`(Приватно <Адресат>: ...)`): чей это игрок-персонаж — для редакции-
     // наблюдения «<playerLabel> вполголоса говорит с ...» у не-адресованных реакторов.
     playerRoleEntityId: input.sceneSetup.playerRoleEntityId,
+    // Ф5 (G-A) п.5/6: полный состав сетапа сцены (стабилен, не мутируется после создания) — шире
+    // текущего present. Питает OOC-ростер (путь возврата ушедшего по имени) и писательский блок
+    // «Покинули сцену» (participants − present).
+    participants: input.sceneSetup.participants,
   });
 }
 
