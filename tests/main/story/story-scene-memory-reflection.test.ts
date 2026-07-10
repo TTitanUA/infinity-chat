@@ -583,6 +583,201 @@ describe('story scene memory reflection builder', () => {
   });
 });
 
+// Ф3 (G-C): пост-проход дедупа рефлексий. Баг: 33 рефлексии из 36 промоушенов на завершении 30-ходовой
+// сцены, среди них 6-7 почти идентичных group-scoped записей — group-subjectKey строился от label, а
+// label зависит от ПОРЯДКА УПОМИНАНИЯ, поэтому «Анна и Борис…» и «Борис с Анной…» никогда не
+// встречались в одной MemoryPromotionGroup. Тесты ниже бьют оба фикса: канонический subjectKey по
+// составу держателей (закрывает причину для одинакового СОСТАВА участников) и страховочный пост-проход
+// dedupeStoryMemoryReflections (закрывает случаи, где состав держателей ПЕРЕСЕКАЕТСЯ, но не совпадает —
+// у таких промоушенов разный subjectKey и они физически не могут встретиться в одной группе).
+describe('story scene memory reflection deduplication (Ф3 G-C)', () => {
+  it('collapses paraphrases of one group thought with different mention order and holder composition into one reflection', () => {
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-trio-order-a',
+          content: 'Трое договорились выйти к маяку на рассвете.',
+          subject: groupSubject({
+            label: 'Анна, Борис и Вера',
+            memberEntityIds: ['character-anna', 'character-boris', 'character-vera'],
+          }),
+        }),
+        memoryPromotion({
+          id: 'promotion-trio-order-b',
+          content: 'К маяку на рассвете трое договорились выйти.',
+          subject: groupSubject({
+            label: 'Борис, Вера и Анна',
+            memberEntityIds: ['character-boris', 'character-vera', 'character-anna'],
+          }),
+        }),
+        memoryPromotion({
+          id: 'promotion-trio-subset',
+          content: 'На рассвете трое договорились выйти к маяку.',
+          subject: groupSubject({
+            label: 'Анна и Борис',
+            memberEntityIds: ['character-anna', 'character-boris'],
+          }),
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(1);
+    expect([...reflections[0]!.candidatePromotionIds].sort()).toEqual([
+      'promotion-trio-order-a',
+      'promotion-trio-order-b',
+      'promotion-trio-subset',
+    ]);
+    expect([...reflections[0]!.subject.memberEntityIds].sort()).toEqual([
+      'character-anna',
+      'character-boris',
+      'character-vera',
+    ]);
+  });
+
+  it('does not collapse different group facts even when the holder set is identical', () => {
+    const sharedSubject = groupSubject();
+
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-trio-meeting',
+          content: 'Трое договорились встретиться у маяка на рассвете.',
+          subject: sharedSubject,
+        }),
+        memoryPromotion({
+          id: 'promotion-trio-boat',
+          content: 'Трое обсудили, как спрятать лодку от патруля.',
+          subject: sharedSubject,
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(2);
+    expect(reflections.flatMap((reflection) => reflection.candidatePromotionIds).sort()).toEqual([
+      'promotion-trio-boat',
+      'promotion-trio-meeting',
+    ]);
+  });
+
+  it('does not collapse a world-scoped reflection into a character-scoped one even with identical text', () => {
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-world-lighthouse',
+          content: 'Маяк на мысу погас на рассвете.',
+          subject: worldSubject(),
+        }),
+        memoryPromotion({
+          id: 'promotion-alina-lighthouse',
+          content: 'Маяк на мысу погас на рассвете.',
+          subject: alinaSubject,
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(2);
+  });
+
+  it('collapses two world-scoped reflections with different subject labels but the same near-duplicate fact', () => {
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-world-label-a',
+          content: 'Маяк на мысу погас на рассвете.',
+          subject: worldSubject({ label: 'мир' }),
+        }),
+        memoryPromotion({
+          id: 'promotion-world-label-b',
+          content: 'На рассвете маяк на мысу погас.',
+          subject: worldSubject({ label: 'Мир (сцена)' }),
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(1);
+    expect([...reflections[0]!.candidatePromotionIds].sort()).toEqual([
+      'promotion-world-label-a',
+      'promotion-world-label-b',
+    ]);
+  });
+
+  it('never collapses to zero reflections when memoryPromotions is non-empty', () => {
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-trio-a',
+          content: 'Трое договорились выйти к маяку на рассвете.',
+          subject: groupSubject({
+            memberEntityIds: ['character-anna', 'character-boris', 'character-vera'],
+          }),
+        }),
+        memoryPromotion({
+          id: 'promotion-trio-b',
+          content: 'К маяку на рассвете трое договорились выйти.',
+          subject: groupSubject({
+            label: 'Вера, Анна и Борис',
+            memberEntityIds: ['character-vera', 'character-anna', 'character-boris'],
+          }),
+        }),
+        memoryPromotion({
+          id: 'promotion-trio-c',
+          content: 'Выйти к маяку на рассвете трое договорились.',
+          subject: groupSubject({
+            label: 'Борис и Вера',
+            memberEntityIds: ['character-boris', 'character-vera'],
+          }),
+        }),
+        memoryPromotion({
+          id: 'promotion-trio-d',
+          content: 'На рассвете к маяку трое договорились выйти.',
+          subject: groupSubject({
+            label: 'Анна и Вера',
+            memberEntityIds: ['character-anna', 'character-vera'],
+          }),
+        }),
+      ],
+    });
+
+    expect(reflections.length).toBeGreaterThanOrEqual(1);
+    const totalCandidateIds = reflections.flatMap((reflection) => reflection.candidatePromotionIds);
+    expect([...new Set(totalCandidateIds)].sort()).toEqual([
+      'promotion-trio-a',
+      'promotion-trio-b',
+      'promotion-trio-c',
+      'promotion-trio-d',
+    ]);
+  });
+});
+
+function groupSubject(
+  overrides: Partial<StoryCompletionMemorySubject> = {},
+): StoryCompletionMemorySubject {
+  return {
+    kind: 'group',
+    entityId: null,
+    label: 'Анна, Борис и Вера',
+    refSlug: null,
+    memberEntityIds: ['character-anna', 'character-boris', 'character-vera'],
+    ...overrides,
+  };
+}
+
+function worldSubject(overrides: Partial<StoryCompletionMemorySubject> = {}): StoryCompletionMemorySubject {
+  return {
+    kind: 'world',
+    entityId: null,
+    label: 'мир',
+    refSlug: null,
+    memberEntityIds: [],
+    ...overrides,
+  };
+}
+
 function memoryPromotion(
   overrides: Partial<StoryCompletionMemoryPromotion> = {},
 ): StoryCompletionMemoryPromotion {

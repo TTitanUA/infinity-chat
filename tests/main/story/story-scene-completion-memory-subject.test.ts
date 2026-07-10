@@ -6,6 +6,7 @@ import {
   inferStoryCompletionMemorySubject,
   reachFromStoryCompletionMemorySubject,
 } from '@main/story/story-scene-completion';
+import { storyMemorySubjectKey } from '@main/story/story-scene-memory-reflection';
 import type { StoryCompletionMemorySubject } from '@shared/story-completion';
 
 function characterEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
@@ -106,6 +107,54 @@ describe('inferStoryCompletionMemorySubject (Fix 8: атрибуция по пе
     ]);
 
     expect(subject).toMatchObject({ kind: 'world', memberEntityIds: [] });
+  });
+});
+
+// Ф3 (G-C), причина 1: label группового субъекта строится по ПОРЯДКУ УПОМИНАНИЯ в тексте
+// (orderEntitiesByMention → formatGroupSubjectLabel), поэтому «Лика и Марта…» и «Марта и Лика…» дают
+// РАЗНЫЕ label при ОДИНАКОВОМ составе держателей. Раньше group-subjectKey (story-scene-memory-
+// reflection.ts) строился от этого label — и никогда не совпадал для перефразов с разным порядком
+// упоминаний, из-за чего shouldGroupPromotions даже не вызывался. storyMemorySubjectKey теперь
+// ключует по отсортированному составу memberEntityIds — он обязан совпасть для обоих порядков.
+describe('storyMemorySubjectKey (Ф3 G-C: канонический ключ группы по составу держателей, не по label)', () => {
+  const marta = characterEntity({
+    id: 'char-marta',
+    label: 'Марта Соловьёва',
+    ref_slug: 'CH_marta',
+    attributes_json: { name: 'Марта Соловьёва' },
+  });
+
+  it('не зависит от порядка упоминания персонажей в тексте', () => {
+    const mentionedLikaFirst = inferStoryCompletionMemorySubject(
+      'Лика и Марта договорились не тревожить Гордея.',
+      null,
+      [characterEntity(), marta],
+    );
+    const mentionedMartaFirst = inferStoryCompletionMemorySubject(
+      'Марта и Лика договорились не тревожить Гордея.',
+      null,
+      [characterEntity(), marta],
+    );
+
+    expect(mentionedLikaFirst.kind).toBe('group');
+    expect(mentionedMartaFirst.kind).toBe('group');
+    // Старый баг: label зависит от порядка упоминания — labels у двух формулировок разные.
+    expect(mentionedLikaFirst.label).not.toBe(mentionedMartaFirst.label);
+    // Канонический ключ не зависит от label — он строится по отсортированному составу держателей.
+    expect(storyMemorySubjectKey(mentionedLikaFirst)).toBe(storyMemorySubjectKey(mentionedMartaFirst));
+  });
+
+  it('различается для разных составов участников группы', () => {
+    const duo = inferStoryCompletionMemorySubject(
+      'Лика и Марта договорились не тревожить Гордея.',
+      null,
+      [characterEntity(), marta],
+    );
+    const solo = inferStoryCompletionMemorySubject('Лика убеждена в правде.', null, [
+      characterEntity(),
+    ]);
+
+    expect(storyMemorySubjectKey(duo)).not.toBe(storyMemorySubjectKey(solo));
   });
 });
 

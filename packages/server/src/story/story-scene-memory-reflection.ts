@@ -114,10 +114,10 @@ export function buildStorySceneMemoryReflections(input: {
 
   const promotionGroups = consolidateMemoryPromotions(input.memoryPromotions);
 
-  return promotionGroups.map((group) => {
+  const reflections = promotionGroups.map((group) => {
     const promotion = group.primary;
     const sameSubjectMemory = existingMemory.filter(
-      (existing) => subjectKey(existing.subject) === subjectKey(promotion.subject),
+      (existing) => storyMemorySubjectKey(existing.subject) === storyMemorySubjectKey(promotion.subject),
     );
     const matches = sameSubjectMemory.map((existing) =>
       buildExistingMemoryMatch(existing.item, existing.subject, promotion),
@@ -160,6 +160,130 @@ export function buildStorySceneMemoryReflections(input: {
       resultContent: mergeMemoryContent(bestRelated.item.content, promotion.content),
     });
   });
+
+  return dedupeStoryMemoryReflections(reflections);
+}
+
+// Ф3 (G-C): страховочный пост-проход поверх уже собранного списка рефлексий. Канонический
+// storyMemorySubjectKey (выше) закрывает ПРИЧИНУ раскола («Анна и Борис…» vs «Борис с Анной…» больше
+// не дают разные группы), но остаются кейсы, которые consolidateMemoryPromotions не ловит в принципе:
+// один и тот же (почти) факт приходит от promotion'ов с ПЕРЕСЕКАЮЩИМИСЯ, но НЕ идентичными составами
+// держателей (напр. «трио» целиком и его же подмножество «двое из трёх») — у них разный
+// storyMemorySubjectKey, поэтому они никогда не встретятся в одной MemoryPromotionGroup. Паттерн —
+// тот же, что и в dedupeCanonFactsAgainstEvents/buildForwardedMemoryReflections: сравнение уже
+// построенного контента через areStoryTextsNearDuplicate на 0.86-пороге (занижать нельзя — иначе
+// склеятся РАЗНЫЕ факты об одной группе). Порядок кандидатов детерминирован (приоритет → pinned → id),
+// поэтому итог не зависит от порядка входных memoryPromotions.
+function dedupeStoryMemoryReflections(
+  reflections: readonly StoryCompletionMemoryReflection[],
+): StoryCompletionMemoryReflection[] {
+  const ordered = [...reflections].sort((left, right) => {
+    const priorityDiff = right.result.priority - left.result.priority;
+
+    if (priorityDiff !== 0) {
+      return priorityDiff;
+    }
+
+    if (left.result.pinned !== right.result.pinned) {
+      return left.result.pinned ? -1 : 1;
+    }
+
+    return left.id.localeCompare(right.id);
+  });
+
+  const survivors: StoryCompletionMemoryReflection[] = [];
+
+  for (const candidate of ordered) {
+    const duplicateIndex = survivors.findIndex(
+      (survivor) =>
+        storyMemoryReflectionHoldersOverlap(survivor.subject, candidate.subject) &&
+        areStoryTextsNearDuplicate(survivor.result.content, candidate.result.content),
+    );
+
+    if (duplicateIndex === -1) {
+      survivors.push(candidate);
+      continue;
+    }
+
+    // Дубль не теряет провенанс молча: его candidatePromotionIds вливаются в выжившую, держатели —
+    // UNION (нельзя сузить круг знающих слиянием), приоритет — max. Содержимое/тема/id остаются от
+    // survivor'а (он первым победил сортировку по приоритету/pinned/id).
+    survivors[duplicateIndex] = mergeDuplicateStoryMemoryReflection(
+      survivors[duplicateIndex]!,
+      candidate,
+    );
+  }
+
+  return survivors;
+}
+
+function mergeDuplicateStoryMemoryReflection(
+  survivor: StoryCompletionMemoryReflection,
+  duplicate: StoryCompletionMemoryReflection,
+): StoryCompletionMemoryReflection {
+  const mergedMemberEntityIds = [
+    ...new Set([
+      ...(survivor.subject.memberEntityIds ?? []),
+      ...(duplicate.subject.memberEntityIds ?? []),
+    ]),
+  ];
+  const mergedCandidatePromotionIds = [
+    ...new Set([...survivor.candidatePromotionIds, ...duplicate.candidatePromotionIds]),
+  ];
+
+  return {
+    ...survivor,
+    subject: { ...survivor.subject, memberEntityIds: mergedMemberEntityIds },
+    candidatePromotionIds: mergedCandidatePromotionIds,
+    result: {
+      ...survivor.result,
+      priority: Math.max(survivor.result.priority, duplicate.result.priority),
+      pinned: survivor.result.pinned || duplicate.result.pinned,
+    },
+  };
+}
+
+// Держатели субъекта для сравнения дублей: world не несёт явных держателей (объективно мирознаемо),
+// character без резолвнутых memberEntityIds падает на собственный entityId (тот же fallback, что и в
+// reachFromStoryCompletionMemorySubject) — иначе вырожденный character-субъект никогда бы не пересёкся
+// сам с собой.
+function storyMemoryReflectionHolderIds(subject: StoryCompletionMemorySubject): readonly string[] {
+  if (subject.kind === 'world') {
+    return [];
+  }
+
+  const memberIds = (subject.memberEntityIds ?? []).filter((id) => id.trim().length > 0);
+
+  if (memberIds.length > 0) {
+    return memberIds;
+  }
+
+  if (subject.kind === 'character' && subject.entityId !== null && subject.entityId.trim().length > 0) {
+    return [subject.entityId];
+  }
+
+  return [];
+}
+
+// Held-знание пересекается, если есть общий держатель, либо оба субъекта — world (мирознаемое не
+// секрет, у него нет персональных держателей для пересечения по id). world против character/group
+// НИКОГДА не пересекается сам по себе — иначе приватное состояние персонажа молча утекло бы в мировой
+// факт с похожей формулировкой.
+function storyMemoryReflectionHoldersOverlap(
+  left: StoryCompletionMemorySubject,
+  right: StoryCompletionMemorySubject,
+): boolean {
+  if (left.kind === 'world' && right.kind === 'world') {
+    return true;
+  }
+
+  if (left.kind === 'world' || right.kind === 'world') {
+    return false;
+  }
+
+  const leftIds = new Set(storyMemoryReflectionHolderIds(left));
+
+  return storyMemoryReflectionHolderIds(right).some((id) => leftIds.has(id));
 }
 
 function buildReflection(input: {
@@ -243,7 +367,7 @@ function shouldGroupPromotions(
   left: StoryCompletionMemoryPromotion,
   right: StoryCompletionMemoryPromotion,
 ): boolean {
-  if (subjectKey(left.subject) !== subjectKey(right.subject) || left.type !== right.type) {
+  if (storyMemorySubjectKey(left.subject) !== storyMemorySubjectKey(right.subject) || left.type !== right.type) {
     return false;
   }
 
@@ -523,7 +647,7 @@ function findSubjectMentionedInContent(
       return scoreDiff;
     }
 
-    return subjectKey(left.subject).localeCompare(subjectKey(right.subject));
+    return storyMemorySubjectKey(left.subject).localeCompare(storyMemorySubjectKey(right.subject));
   })[0]!.subject;
 }
 
@@ -620,7 +744,7 @@ function uniqueSubjects(
   const seen = new Set<string>();
 
   for (const subject of subjects) {
-    const key = subjectKey(subject);
+    const key = storyMemorySubjectKey(subject);
 
     if (seen.has(key)) {
       continue;
@@ -633,7 +757,22 @@ function uniqueSubjects(
   return result;
 }
 
-function subjectKey(subject: StoryCompletionMemorySubject): string {
+// Ф3 (G-C): ключ группы строится по СОСТАВУ держателей (отсортированный memberEntityIds), а не по
+// label. Label — презентационная строка, собираемая по ПОРЯДКУ УПОМИНАНИЯ в тексте
+// (orderEntitiesByMention → formatGroupSubjectLabel в story-scene-completion.ts), поэтому «Анна и
+// Борис…» и «Борис с Анной…» раньше давали РАЗНЫЕ ключи и никогда не встречались в одной группе
+// promotion'ов (shouldGroupPromotions даже не вызывался). Сортировка id делает ключ инвариантным к
+// порядку упоминания. Вырожденный групповой субъект без резолвнутых участников (мёртвый метадата-путь)
+// падает обратно на старый label-based ключ — вести себя иначе тут не на чем.
+export function storyMemorySubjectKey(subject: StoryCompletionMemorySubject): string {
+  if (subject.kind === 'group') {
+    const memberIds = [...new Set((subject.memberEntityIds ?? []).filter((id) => id.trim().length > 0))];
+
+    if (memberIds.length > 0) {
+      return `group:${memberIds.sort((left, right) => left.localeCompare(right)).join(',')}`;
+    }
+  }
+
   const entityKey = subject.entityId ?? normalizeComparableText(subject.label);
 
   return `${subject.kind}:${entityKey}`;
@@ -790,7 +929,7 @@ function buildStableReflectionId(
   relation: StoryCompletionMemoryReflection['relation'],
 ): string {
   return `memory-reflection-${stableHash(
-    [subjectKey(subject), candidatePromotionIds.join(','), existingMemoryId ?? '', relation].join(
+    [storyMemorySubjectKey(subject), candidatePromotionIds.join(','), existingMemoryId ?? '', relation].join(
       '|',
     ),
   )}`;
