@@ -425,6 +425,29 @@ export function reachFromStoryCompletionMemorySubject(
 // факт (модель поленилась/не поняла инструкцию) остаётся у Jaccard≈1.0 и ловится.
 const FACT_VS_EVENT_NEAR_DUPLICATE_THRESHOLD = 0.95;
 
+// Ф4 (00plans/story-h-gripes-plan.md, H-D): «дедуп-капкан» 0.95 ловит только почти-дословную
+// копипасту события. Живые H-D-пары («Лика/Марта/Гордей заключили союз…» → факт «…заключили союз,
+// чтобы вместе защищать маяк») лежат на root-Jaccard 0.37–0.53 — факт добавляет придаточные
+// («чтобы вместе», «для защиты»), поэтому UNION корней раздувается и обычный Jaccard-порог (даже
+// заметно ниже 0.95) их не поймает БЕЗ отдельного возврата дедуп-капкана на честные деривации
+// (00plans/story-canon-refinement-plan.md, Fix 9). Решение — CONTAINMENT: доля корней факта,
+// которая целиком покрыта корнями события (не наказывает факт за «хвосты»-придаточные, которых нет
+// в событии). «Союз»-пара при этом даёт containment ~0.9 при Jaccard всего 0.53.
+//
+// Голый containment слишком агрессивен сам по себе — честная деривация со снятой обёрткой говорения
+// («Юна раскрыла, что X» → факт «X») почти ЦЕЛИКОМ лежит внутри события лексически (это и есть цель
+// деривации из Fix 9), поэтому containment у неё тоже высокий. Различает эти два случая ГОЛОВНОЙ
+// ГЛАГОЛ: пересказ сохраняет тот же глагол действия события («заключили», «раскрыла»), честная
+// деривация — обычно ставит другую связку («существует», «стоит», «является»). Морфо-гейт головного
+// глагола — ГРУБЫЙ регекс по типичным окончаниям прош. вр./кратких причастий
+// (CANON_DEDUP_VERB_SUFFIX_PATTERN ниже), заведомо хрупкий на кириллице (план прямо это оговаривает) —
+// поэтому используется ТОЛЬКО как AND поверх уже высокого containment, никогда как самостоятельный
+// триггер: «стал»/«признан» — легитимные связки durable-истин, а не признак пересказа сами по себе.
+const FACT_VS_EVENT_CONTAINMENT_THRESHOLD = 0.8;
+// Страховка от вырожденных коротких текстов: при containment=1.0 но всего 1 общем корне (по сути
+// совпадение одного слова) факт слишком короткий, чтобы судить о пересказе по одной лексике.
+const FACT_VS_EVENT_CONTAINMENT_MIN_SHARED_ROOTS = 2;
+
 export function dedupeCanonFactsAgainstEvents(
   facts: readonly StoryCompletionCanonFact[],
   events: readonly StoryCompletionCanonEvent[],
@@ -434,16 +457,28 @@ export function dedupeCanonFactsAgainstEvents(
 
   for (const fact of facts) {
     const text = fact.result.fact.trim() || fact.result.summary.trim();
-    const duplicatesEvent =
-      text.length > 0 &&
-      events.some((event) =>
-        areStoryTextsNearDuplicate(text, event.summary, FACT_VS_EVENT_NEAR_DUPLICATE_THRESHOLD),
-      );
     const duplicatesAcceptedFact =
       text.length > 0 &&
       acceptedTexts.some((acceptedText) => areStoryTextsNearDuplicate(text, acceptedText));
 
-    if (duplicatesEvent || duplicatesAcceptedFact) {
+    // Факт-vs-ФАКТ (внутри этого же батча) остаётся тихим дропом, как и раньше — это не грип H-D
+    // (который про факт-vs-СОБЫТИЕ), трогать его контракт вне скоупа Ф4.
+    if (duplicatesAcceptedFact) {
+      continue;
+    }
+
+    const duplicateEvent =
+      text.length > 0
+        ? events.find((event) => isCanonFactEventDuplicate(text, event.summary))
+        : undefined;
+
+    if (duplicateEvent !== undefined) {
+      // Ф4 (H-D): ВИДИМЫЙ даунгрейд, не молчаливый дроп — ревьюер должен увидеть, что факт признан
+      // пересказом события, и при желании отклонить решение сам. action='skip' не даёт применить
+      // его отдельной rule-записью канона (isApplicableCompletionCodexCandidate), но фact остаётся
+      // в review-пакете и учитывается ниже как «принятый текст» для фact-vs-фact дедупа.
+      accepted.push({ ...fact, relation: 'duplicate', action: 'skip' });
+      acceptedTexts.push(text);
       continue;
     }
 
@@ -452,6 +487,160 @@ export function dedupeCanonFactsAgainstEvents(
   }
 
   return accepted;
+}
+
+// Ф4 (H-D): факт дублирует событие, если ЛИБО это почти-дословная копипаста (старый 0.95-порог —
+// ловит копипасту даже с переставленным порядком слов), ЛИБО containment+головной глагол признают
+// его пересказом с приращением (новый сигнал, ловит живые H-D-пары).
+function isCanonFactEventDuplicate(factText: string, eventSummary: string): boolean {
+  if (areStoryTextsNearDuplicate(factText, eventSummary, FACT_VS_EVENT_NEAR_DUPLICATE_THRESHOLD)) {
+    return true;
+  }
+
+  return hasCanonFactEventContainmentDuplicate(factText, eventSummary);
+}
+
+function hasCanonFactEventContainmentDuplicate(factText: string, eventSummary: string): boolean {
+  const factRoots = new Set(canonDedupTextRoots(factText));
+  const eventRoots = new Set(canonDedupTextRoots(eventSummary));
+
+  if (factRoots.size === 0 || eventRoots.size === 0) {
+    return false;
+  }
+
+  const sharedRootCount = [...factRoots].filter((root) => eventRoots.has(root)).length;
+
+  if (sharedRootCount < FACT_VS_EVENT_CONTAINMENT_MIN_SHARED_ROOTS) {
+    return false;
+  }
+
+  const containment = sharedRootCount / Math.min(factRoots.size, eventRoots.size);
+
+  if (containment < FACT_VS_EVENT_CONTAINMENT_THRESHOLD) {
+    return false;
+  }
+
+  const factHeadVerbRoot = canonDedupHeadVerbRoot(factText);
+  const eventHeadVerbRoot = canonDedupHeadVerbRoot(eventSummary);
+
+  return factHeadVerbRoot !== null && factHeadVerbRoot === eventHeadVerbRoot;
+}
+
+// Ф4 (H-D) — намеренное зеркало корневого стемминга story-scene-memory-reflection.ts (tokenize/
+// normalizeRoot/stopWords, там же считается Jaccard для areStoryTextsNearDuplicate). Этот файл НЕ
+// владеет story-scene-memory-reflection.ts (он в скоупе другой фазы плана, Ф2/H-B) и ничего из этой
+// стемминг-инфраструктуры оттуда не экспортировано (кроме готового Jaccard-булева
+// areStoryTextsNearDuplicate) — а containment нужны сами МНОЖЕСТВА корней, не готовый булев ответ.
+// Копия СОЗНАТЕЛЬНАЯ и дословная (не второй стеммер с другим поведением): если стемминг в
+// story-scene-memory-reflection.ts когда-нибудь изменится, эту копию нужно обновить синхронно.
+const CANON_DEDUP_STOP_WORDS = new Set([
+  'а',
+  'без',
+  'более',
+  'бы',
+  'был',
+  'была',
+  'были',
+  'было',
+  'в',
+  'во',
+  'все',
+  'для',
+  'до',
+  'его',
+  'ее',
+  'если',
+  'есть',
+  'и',
+  'из',
+  'или',
+  'к',
+  'как',
+  'ко',
+  'на',
+  'над',
+  'не',
+  'но',
+  'о',
+  'об',
+  'она',
+  'они',
+  'он',
+  'от',
+  'по',
+  'под',
+  'после',
+  'при',
+  'с',
+  'со',
+  'у',
+  'что',
+  'это',
+]);
+
+function canonDedupNormalizeComparableText(value: string): string {
+  return value.toLocaleLowerCase('ru').replace(/ё/gu, 'е').trim();
+}
+
+function canonDedupTokenize(value: string): string[] {
+  return canonDedupNormalizeComparableText(value).match(/[\p{L}\p{N}_]+/gu) ?? [];
+}
+
+function canonDedupNormalizeRoot(value: string): string {
+  const normalized = canonDedupNormalizeComparableText(value);
+
+  for (const [prefix, root] of [
+    ['договор', 'договор'],
+    ['измен', 'измен'],
+    ['нач', 'нач'],
+    ['намер', 'намер'],
+    ['остан', 'остан'],
+    ['отказ', 'отказ'],
+    ['перенес', 'перенес'],
+    ['поговор', 'разговор'],
+    ['план', 'план'],
+    ['поед', 'поед'],
+    ['продолж', 'продолж'],
+    ['разговор', 'разговор'],
+    ['реш', 'реш'],
+    ['состо', 'состо'],
+    ['стал', 'стал'],
+    ['стан', 'стан'],
+  ] as const) {
+    if (normalized.startsWith(prefix)) {
+      return root;
+    }
+  }
+
+  if (normalized === 'теперь') {
+    return 'теперь';
+  }
+
+  return normalized.replace(
+    /(ами|ями|ого|ему|ыми|ими|ая|ое|ые|ый|ий|ой|ей|ом|ем|ах|ях|ам|ям|ов|ев|ою|ею|ы|и|а|я|у|ю|е)$/u,
+    '',
+  );
+}
+
+function canonDedupTextRoots(text: string): readonly string[] {
+  return canonDedupTokenize(text)
+    .map(canonDedupNormalizeRoot)
+    .filter((root) => root.length > 1 && !CANON_DEDUP_STOP_WORDS.has(root));
+}
+
+// Ф4 (H-D) — грубый морфо-гейт «похоже на глагол в прош. вр. / краткое причастие» (заключиЛИ,
+// сталЛ→стал, признан→ан, признана→ана). НЕ POS-тэггер: короткие имена/топонимы теоретически могут
+// случайно попасть под эти окончания. Осознанно используется ТОЛЬКО как AND-гейт поверх уже высокого
+// containment в hasCanonFactEventContainmentDuplicate — ложное срабатывание здесь не создаёт дубль
+// само по себе, только усиливает уже сильный лексический сигнал.
+const CANON_DEDUP_VERB_SUFFIX_PATTERN = /(?:лись|лось|лась|лся|ли|ла|ло|л|ена|аны|ана|ены|ен|ан)$/u;
+
+function canonDedupHeadVerbRoot(text: string): string | null {
+  const verbToken = canonDedupTokenize(text).find((token) =>
+    CANON_DEDUP_VERB_SUFFIX_PATTERN.test(token),
+  );
+
+  return verbToken === undefined ? null : canonDedupNormalizeRoot(verbToken);
 }
 
 /**

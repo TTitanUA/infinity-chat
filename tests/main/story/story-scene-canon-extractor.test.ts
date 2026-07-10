@@ -335,6 +335,22 @@ describe('story scene canon extractor', () => {
       expect(prompt).toContain('Пример РАСКРЫТИЯ');
       expect(prompt).toContain('раскрыла, что за скупкой домов');
     });
+
+    // Ф4 (00plans/story-h-gripes-plan.md, H-D): «факт-пересказ события» — явный анти-пример
+    // («заключили союз» → «Существует союз…») и правило про совпадающий головной глагол.
+    it('Ф4 (H-D): деривационный промпт содержит анти-пример пересказа события и правило про глагол', () => {
+      const prompt = buildStorySceneCanonExtractionPrompt({
+        request: extractorInput({
+          canonEvents: [{ summary: 'Гордей рассказал, что Осип сам погасил свет.' }],
+        }),
+        directory,
+      });
+
+      expect(prompt).toContain('Пример ПЕРЕСКАЗА');
+      expect(prompt).toContain('заключили союз для защиты маяка');
+      expect(prompt).toContain('Существует союз Лики, Марты и Гордея');
+      expect(prompt).toContain('того же глагола действия, что и событие');
+    });
   });
 
   describe('parseStorySceneCanonRegeneration', () => {

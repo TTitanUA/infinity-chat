@@ -443,12 +443,14 @@ describe('story scenes service completion', () => {
     expect(canonFactsIssues).toEqual([{ section: 'canonFacts', status: 'all-rejected' }]);
   });
 
-  // Ф4 (G-B): второй путь к тому же нулю — extractor честно построил кандидата (rawCount:1,
+  // Ф4 (H-D, story-h-gripes-plan.md): extractor честно построил кандидата (rawCount:1,
   // keptCount:1), но ПОСТ-дедуп факт-vs-событие (story-scene-completion.ts) признал его дословной
   // копией уже существующего события сессии (fixture 'event-session-1': «Анна оставила герою
-  // записку.», см. story-scenes-service-test-utils.ts). Ревьюеру оба пути («схема отвергла всё» и
-  // «дедуп съел всё») читаются одинаково — один и тот же issue, без различения причины.
-  it('Ф4 (G-B): дедуп факт-vs-событие дожимает rawCount>0 до пустого итога → тот же issue all-rejected', async () => {
+  // записку.», см. story-scenes-service-test-utils.ts). Раньше (G-B) такой факт молча дропался и
+  // единственным следом был issue all-rejected; теперь он ОСТАЁТСЯ в ревью видимым даунгрейдом
+  // (relation 'duplicate' + action 'skip', apply его не применит) — ревьюер видит, ЧТО именно дедуп
+  // счёл пересказом, поэтому all-rejected для этого пути больше не нужен и не эмитится.
+  it('Ф4 (H-D): дедуп факт-vs-событие оставляет видимый duplicate/skip вместо дропа → без issue all-rejected', async () => {
     const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
     const storySceneCanonExtractor = {
       extract: vi.fn().mockResolvedValue({
@@ -476,11 +478,16 @@ describe('story scenes service completion', () => {
       sessionId: 'scene-1',
     });
 
-    expect(result.review.canonFacts).toEqual([]);
+    expect(result.review.canonFacts).toHaveLength(1);
+    expect(result.review.canonFacts[0]).toMatchObject({
+      id: 'fact-duplicate-of-event',
+      relation: 'duplicate',
+      action: 'skip',
+    });
     const canonFactsIssues = result.review.codexExtractionIssues.filter(
       (issue) => issue.section === 'canonFacts',
     );
-    expect(canonFactsIssues).toEqual([{ section: 'canonFacts', status: 'all-rejected' }]);
+    expect(canonFactsIssues).toEqual([]);
   });
 
   it('Ф4 (G-B): выжившие факты после дедупа есть → issue all-rejected не добавляется', async () => {
