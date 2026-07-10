@@ -420,6 +420,103 @@ describe('story scenes service completion', () => {
     expect(result.review.codexExtractionIssues).toEqual([]);
   });
 
+  // Ф4 (00plans/story-stress-gripes-plan.md, G-B): «сырых айтемов было N>0, выжило 0» — extractor
+  // сам это репортит (rawCount/keptCount, StorySceneCanonExtractorResult), а сервис после ПОСТ-дедупа
+  // (dedupeCanonFactsAgainstEvents) добавляет issue, если итог всё равно пуст. Этот кейс: схема/фолбэк
+  // extractor'а сами не смогли построить ни одного кандидата (canonFacts:[] при rawCount:3).
+  it('Ф4 (G-B): rawCount>0, canonFacts:[] от extractor → issue {section:canonFacts,status:all-rejected}', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonExtractor = {
+      extract: vi.fn().mockResolvedValue({ canonFacts: [], rawCount: 3, keptCount: 0 }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.canonFacts).toEqual([]);
+    const canonFactsIssues = result.review.codexExtractionIssues.filter(
+      (issue) => issue.section === 'canonFacts',
+    );
+    expect(canonFactsIssues).toEqual([{ section: 'canonFacts', status: 'all-rejected' }]);
+  });
+
+  // Ф4 (G-B): второй путь к тому же нулю — extractor честно построил кандидата (rawCount:1,
+  // keptCount:1), но ПОСТ-дедуп факт-vs-событие (story-scene-completion.ts) признал его дословной
+  // копией уже существующего события сессии (fixture 'event-session-1': «Анна оставила герою
+  // записку.», см. story-scenes-service-test-utils.ts). Ревьюеру оба пути («схема отвергла всё» и
+  // «дедуп съел всё») читаются одинаково — один и тот же issue, без различения причины.
+  it('Ф4 (G-B): дедуп факт-vs-событие дожимает rawCount>0 до пустого итога → тот же issue all-rejected', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonExtractor = {
+      extract: vi.fn().mockResolvedValue({
+        canonFacts: [
+          {
+            id: 'fact-duplicate-of-event',
+            relation: 'new',
+            action: 'create',
+            result: {
+              name: 'Записка Анны',
+              label: 'Записка Анны',
+              fact: 'Анна оставила герою записку.',
+            },
+            decision: 'approved',
+          },
+        ],
+        rawCount: 1,
+        keptCount: 1,
+      }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.canonFacts).toEqual([]);
+    const canonFactsIssues = result.review.codexExtractionIssues.filter(
+      (issue) => issue.section === 'canonFacts',
+    );
+    expect(canonFactsIssues).toEqual([{ section: 'canonFacts', status: 'all-rejected' }]);
+  });
+
+  it('Ф4 (G-B): выжившие факты после дедупа есть → issue all-rejected не добавляется', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonExtractor = {
+      extract: vi.fn().mockResolvedValue({
+        canonFacts: [
+          {
+            id: 'fact-1',
+            relation: 'new',
+            action: 'create',
+            result: {
+              name: 'Цель обряда',
+              label: 'Цель обряда',
+              fact: 'Обряд привязывает Алину к деревне.',
+            },
+            decision: 'approved',
+          },
+        ],
+        rawCount: 1,
+        keptCount: 1,
+      }),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.canonFacts).toMatchObject([{ result: { name: 'Цель обряда' } }]);
+    expect(
+      result.review.codexExtractionIssues.some((issue) => issue.section === 'canonFacts'),
+    ).toBe(false);
+  });
+
   it('Fix 10-real Шаг 3 (C.2): attribute forwards land as create-memoryReflections, not dropped', async () => {
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),

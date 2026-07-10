@@ -90,6 +90,18 @@ describe('story completion review codex extraction issues', () => {
 
     expect(parsed.codexExtractionIssues).toEqual([{ section: 'canonEvents', status: 'truncated' }]);
   });
+
+  // Ф4 (00plans/story-stress-gripes-plan.md, G-B): аддитивное расширение — новый status 'all-rejected'
+  // для canonFacts (сырых кандидатов было >0, но ни один не выжил схема-парс/пост-дедуп). Back-compat:
+  // старый пакет с прежними section/status-значениями (первый it выше) парсится как раньше.
+  it('Ф4: accepts an all-rejected canonFacts issue', () => {
+    const parsed = storyCompletionReviewPacketSchema.parse({
+      ...buildPacket(0),
+      codexExtractionIssues: [{ section: 'canonFacts', status: 'all-rejected' }],
+    });
+
+    expect(parsed.codexExtractionIssues).toEqual([{ section: 'canonFacts', status: 'all-rejected' }]);
+  });
 });
 
 describe('story completion review — снос patch notes (Fix 12, data-safety)', () => {

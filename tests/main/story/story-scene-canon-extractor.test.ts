@@ -28,7 +28,7 @@ const directory: StorySceneCodexDirectoryEntry[] = [
 describe('story scene canon extractor', () => {
   describe('parseStorySceneCanonExtraction', () => {
     it('maps a new fact to a create candidate with default status', () => {
-      const facts = parseStorySceneCanonExtraction(
+      const { facts, rawCount, keptCount } = parseStorySceneCanonExtraction(
         JSON.stringify({
           facts: [
             {
@@ -54,10 +54,12 @@ describe('story scene canon extractor', () => {
           status: 'принято',
         },
       });
+      expect(rawCount).toBe(1);
+      expect(keptCount).toBe(1);
     });
 
     it('maps a refinement matched by refSlug to an update candidate', () => {
-      const facts = parseStorySceneCanonExtraction(
+      const { facts } = parseStorySceneCanonExtraction(
         JSON.stringify({
           facts: [
             {
@@ -85,7 +87,7 @@ describe('story scene canon extractor', () => {
     });
 
     it('skips duplicates matched by name', () => {
-      const facts = parseStorySceneCanonExtraction(
+      const { facts } = parseStorySceneCanonExtraction(
         JSON.stringify({
           facts: [{ name: 'Цель обряда', relation: 'duplicate', existingName: 'Цель обряда' }],
         }),
@@ -96,14 +98,80 @@ describe('story scene canon extractor', () => {
       expect(facts[0]?.existingEntity?.id).toBe('rule-1');
     });
 
-    it('ignores entries without a name and parses fenced JSON', () => {
-      const facts = parseStorySceneCanonExtraction(
-        '```json\n{"facts":[{"fact":"без имени"},{"name":"Тайна старосты","relation":"new"}]}\n```',
+    it('ignores entries without a name and without fact/summary, parses fenced JSON', () => {
+      const { facts, rawCount, keptCount } = parseStorySceneCanonExtraction(
+        '```json\n{"facts":[{},{"name":"Тайна старосты","relation":"new"}]}\n```',
         directory,
       );
 
+      // Ф4 (G-B): полностью пустой айтем (ни name, ни fact, ни summary) — строить кандидата не из
+      // чего, buildCanonFactCandidate возвращает null. Второй айтем валиден через явный name.
       expect(facts).toHaveLength(1);
       expect(facts[0]?.result.name).toBe('Тайна старосты');
+      expect(rawCount).toBe(2);
+      expect(keptCount).toBe(1);
+    });
+
+    // Ф4 (00plans/story-stress-gripes-plan.md, G-B): «молчаливая схема» — слабая локалка нередко
+    // отдаёт факт только через `fact`, без `name`. Раньше это тихо дропало кандидата на schema-парсе
+    // (canonExtractionFactSchema требовала name). name теперь опционален, а отсутствующее имя
+    // достраивается из fact/summary (короткий срез начала текста).
+    it('Ф4 (G-B): falls back to a name built from fact when name is missing', () => {
+      const { facts, rawCount, keptCount } = parseStorySceneCanonExtraction(
+        JSON.stringify({
+          facts: [
+            {
+              fact: 'За скупкой домов на Сером мысу стоит компания «Мыс-Инвест».',
+              relation: 'new',
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(rawCount).toBe(1);
+      expect(keptCount).toBe(1);
+      expect(facts).toHaveLength(1);
+      expect(facts[0]?.result.name).toBe(
+        'За скупкой домов на Сером мысу стоит компания «Мыс-Инвест».',
+      );
+      expect(facts[0]?.result.fact).toBe(
+        'За скупкой домов на Сером мысу стоит компания «Мыс-Инвест».',
+      );
+    });
+
+    it('Ф4 (G-B): falls back to summary when fact is empty, truncated at a word boundary', () => {
+      const longSummary =
+        'Юна тайно передала Гордею старую карту маяка, которую хранила её бабушка ещё с довоенных времён и никому прежде не показывала.';
+      const { facts, keptCount } = parseStorySceneCanonExtraction(
+        JSON.stringify({ facts: [{ summary: longSummary, relation: 'new' }] }),
+        directory,
+      );
+
+      expect(keptCount).toBe(1);
+      const name = facts[0]?.result.name ?? '';
+      // Обрезка по границе слова: не длиннее исходника, заканчивается многоточием, не рвёт слово
+      // посреди символа (последний символ до «…» — конец слова исходной строки, не огрызок).
+      expect(name.length).toBeLessThan(longSummary.length);
+      expect(name.endsWith('…')).toBe(true);
+      expect(longSummary.startsWith(name.slice(0, -1).trimEnd())).toBe(true);
+    });
+
+    it('Ф4 (G-B): rawCount counts every raw item, keptCount only the built candidates', () => {
+      const { facts, rawCount, keptCount } = parseStorySceneCanonExtraction(
+        JSON.stringify({
+          facts: [
+            { name: 'Факт один', relation: 'new' },
+            {},
+            { fact: 'Факт из fact-поля без имени.', relation: 'new' },
+          ],
+        }),
+        directory,
+      );
+
+      expect(rawCount).toBe(3);
+      expect(keptCount).toBe(2);
+      expect(facts).toHaveLength(2);
     });
   });
 
@@ -163,6 +231,35 @@ describe('story scene canon extractor', () => {
       expect(prompt).toContain('"relation":"new"');
       expect(prompt).toContain('Цель обряда (CN_RITUAL_1)');
       expect(prompt).not.toContain('Извлеки из завершенной сцены новые и уточняющие факты канона.');
+    });
+
+    // Ф4 (00plans/story-stress-gripes-plan.md, G-B): «кап-голодание» — деривация раньше была
+    // ограничена ТОЛЬКО перечисленным списком событий (капнутых Ф1), хотя сводки чекпоинтов/итог
+    // сцены уже есть ниже в промпте. Инструкция теперь явно велит смотреть и туда.
+    it('Ф4 (G-B): деривационный промпт велит выводить факты И из сводок сцены, не только из событий', () => {
+      const prompt = buildStorySceneCanonExtractionPrompt({
+        request: extractorInput({
+          canonEvents: [{ summary: 'Гордей рассказал, что Осип сам погасил свет.' }],
+        }),
+        directory,
+      });
+
+      expect(prompt).toContain('из событий И из сводок сцены');
+      expect(prompt).toContain('Смотри также на сводки сцены');
+    });
+
+    // Ф4 (G-B): явный пример РАСКРЫТИЯ — самый частый источник canonFacts=0 на reveal-насыщенных
+    // сценах (модель уверенно даёт событие «X раскрыл, что Y», но не решается вывести из него факт).
+    it('Ф4 (G-B): деривационный промпт содержит явный пример раскрытия', () => {
+      const prompt = buildStorySceneCanonExtractionPrompt({
+        request: extractorInput({
+          canonEvents: [{ summary: 'Гордей рассказал, что Осип сам погасил свет.' }],
+        }),
+        directory,
+      });
+
+      expect(prompt).toContain('Пример РАСКРЫТИЯ');
+      expect(prompt).toContain('раскрыла, что за скупкой домов');
     });
   });
 

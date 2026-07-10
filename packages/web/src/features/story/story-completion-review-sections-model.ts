@@ -9,6 +9,8 @@ type CompletionReviewDecision = StoryCompletionReviewPacket['sceneSummary']['dec
 // экстракции → читаемое название, и статус пропуска/ошибки → короткое пояснение в скобках.
 // Ф1 (00plans/story-stress-gripes-plan.md, G-E): аддитивно — секция 'canonEvents' и статус
 // 'truncated' (адаптивный кап вех сцены всё равно был превышен, часть событий срезана).
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): аддитивно — статус 'all-rejected' (модель вернула
+// сырых канон-фактов, но ни один не выжил схема-парс/пост-дедуп факт-vs-событие/факт-vs-факт).
 const codexExtractionIssueSectionLabels: Record<
   StoryCompletionCodexExtractionIssue['section'],
   string
@@ -29,6 +31,7 @@ const codexExtractionIssueStatusLabels: Record<
   skipped: 'пропущено',
   failed: 'ошибка',
   truncated: 'срезано по капу',
+  'all-rejected': 'всё отброшено',
 };
 
 export function formatCodexExtractionIssues(

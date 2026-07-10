@@ -407,6 +407,11 @@ export const storyCompletionPhantomChangeSchema = z
 // значением 'truncated' (адаптивный кап вех canonEvents всё равно был превышен, часть событий
 // срезана — droppedCount несёт сколько). Аддитивно: старые пакеты без этих значений/поля парсятся
 // как раньше (`.strict()` не ломается — droppedCount опционален).
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): status расширен значением 'all-rejected' — сырых
+// кандидатов канон-фактов от модели было >0, но ни один не выжил (либо молчаливая схема отвергла все
+// айтемы на парсе, либо пост-дедуп факт-vs-событие/факт-vs-факт признал их все почти-дословной
+// копипастой/дублем). Оба случая для ревьюера неотличимы по сути («сцена явно что-то раскрыла, но
+// канон снова пуст») — единый статус вместо молчаливого 'ok' при 0 фактов. Аддитивно, как и выше.
 export const storyCompletionCodexExtractionIssueSchema = z
   .object({
     section: z.enum([
@@ -418,7 +423,7 @@ export const storyCompletionCodexExtractionIssueSchema = z
       'phantomChanges',
       'canonEvents',
     ]),
-    status: z.enum(['skipped', 'failed', 'truncated']),
+    status: z.enum(['skipped', 'failed', 'truncated', 'all-rejected']),
     droppedCount: z.number().int().positive().optional(),
   })
   .strict();

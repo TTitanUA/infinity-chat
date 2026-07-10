@@ -812,7 +812,15 @@ function normalizedRootSimilarity(
 // № 9 п.3: дешёвый строковый near-duplicate тест (тот же 0.86-порог и корневой стемминг, что и при
 // свёртке памяти на завершении сцены). Переиспользуется в живом ходе для дедупа Top-K кандидатов до
 // сборки промпта НПС — без subject-скоупа (у кандидата нет «субъекта», как у memory-промоушена).
-export function areStoryTextsNearDuplicate(left: string, right: string): boolean {
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): опциональный `threshold` параметризует порог БЕЗ
+// изменения дефолта 0.86 для всех существующих вызовов — нужен story-scene-completion.ts, чтобы
+// развести факт-vs-СОБЫТИЕ (только почти-дословная копипаста, порог строже) от факт-vs-ФАКТА
+// (перефраз двух фактов друг о друге — прежний 0.86).
+export function areStoryTextsNearDuplicate(
+  left: string,
+  right: string,
+  threshold: number = duplicateSimilarityThreshold,
+): boolean {
   if (normalizeContentForSimilarity(left) === normalizeContentForSimilarity(right)) {
     return true;
   }
@@ -821,9 +829,7 @@ export function areStoryTextsNearDuplicate(left: string, right: string): boolean
   const rightRoots = subjectlessTextRoots(right);
 
   return (
-    leftRoots.length > 0 &&
-    rightRoots.length > 0 &&
-    normalizedRootSimilarity(leftRoots, rightRoots) >= duplicateSimilarityThreshold
+    leftRoots.length > 0 && rightRoots.length > 0 && normalizedRootSimilarity(leftRoots, rightRoots) >= threshold
   );
 }
 

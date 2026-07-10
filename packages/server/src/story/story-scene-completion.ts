@@ -401,8 +401,30 @@ export function reachFromStoryCompletionMemorySubject(
   return reachPrivate();
 }
 
-// Fix 9 качество: пост-дедуп по смыслу. Дериват фактов не должен ДУБЛИРОВАТЬ формулировку события
-// (один смысл в двух канон-слоях). Дропаем факт, near-duplicate любому событию, и дубли внутри фактов.
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): факт-vs-СОБЫТИЕ сравнивался на том же 0.86-пороге,
+// что и факт-vs-ФАКТ — а деривационная инструкция (buildCanonFactDerivationIntroLines в
+// story-scene-canon-extractor.ts) специально требует НЕ пересказывать событие дословно, выводить
+// durable-истину. Слабая локалка перефразирует событие слабо (снимает только обёртку говорения
+// «X раскрыл, что…») → root-Jaccard факта с summary события легко оказывается ≥0.86 → честная
+// деривация съедалась как «дубликат». Чем добросовестнее модель следовала инструкции — тем вернее
+// смерть факта («дедуп-капкан»).
+//
+// Разводим пороги: факт-vs-событие теперь ловит только ПОЧТИ ДОСЛОВНУЮ копипасту (exact-normalize ИЛИ
+// Jaccard ≥0.95) — честная деривация с снятой обёрткой говорения даёт заметно более низкий Jaccard
+// (меньше общих корней слов с исходным событием) и переживает дедуп. Факт-vs-ФАКТ (уже принятые в
+// этом же проходе; сопоставление с существующими 'rule'-сущностями идёт отдельным, нежаккардовым
+// путём — relation/existingRefSlug в story-scene-canon-extractor.ts, тут не участвует) остаётся на
+// исходном 0.86 — перефраз ДВУХ фактов друг о друге внутри одного прохода это почти всегда дубль, а
+// не деривация.
+//
+// Морфологическая срезка «обёрток говорения» (раскрыл/рассказал/признался, что…) регексами перед
+// сравнением сознательно НЕ введена (00plans/story-stress-gripes-plan.md, Ф4): русская морфология
+// хрупкая для консервативных regex (рискует покалечить легитимные факты-речевые-акты), а порог-сплит
+// уже разводит два случая без этого риска — честная деривация «X раскрыл, что Y» → «Y» даёт Jaccard
+// заметно ниже 0.95 (два расхождения — снятая обёртка и сама перефразировка), а копипаста события в
+// факт (модель поленилась/не поняла инструкцию) остаётся у Jaccard≈1.0 и ловится.
+const FACT_VS_EVENT_NEAR_DUPLICATE_THRESHOLD = 0.95;
+
 export function dedupeCanonFactsAgainstEvents(
   facts: readonly StoryCompletionCanonFact[],
   events: readonly StoryCompletionCanonEvent[],
@@ -413,7 +435,10 @@ export function dedupeCanonFactsAgainstEvents(
   for (const fact of facts) {
     const text = fact.result.fact.trim() || fact.result.summary.trim();
     const duplicatesEvent =
-      text.length > 0 && events.some((event) => areStoryTextsNearDuplicate(text, event.summary));
+      text.length > 0 &&
+      events.some((event) =>
+        areStoryTextsNearDuplicate(text, event.summary, FACT_VS_EVENT_NEAR_DUPLICATE_THRESHOLD),
+      );
     const duplicatesAcceptedFact =
       text.length > 0 &&
       acceptedTexts.some((acceptedText) => areStoryTextsNearDuplicate(text, acceptedText));

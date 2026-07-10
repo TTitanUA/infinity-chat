@@ -34,6 +34,15 @@ import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime
 
 export type StorySceneCanonExtractorResult = {
   readonly canonFacts: readonly StoryCompletionCanonFact[];
+  // Ф4 (00plans/story-stress-gripes-plan.md, G-B): наблюдаемость по образцу droppedCount в Ф1
+  // (canon-event-extractor) — «сырых айтемов было N>0, выжило 0» иначе тонет в молчаливом continue
+  // схема-парса (canonExtractionFactSchema молча дропала айтемы без name, а name у слабой локалки
+  // часто пуст/переименован). rawCount — сколько элементов вернула модель ДО схема-валидации;
+  // keptCount — сколько прошло валидацию (после fallback-имени). Дедуп факт-vs-событие/факт-vs-факт
+  // происходит ПОЗЖЕ, в story-scene-completion.ts, и может дожать keptCount>0 обратно до нуля — это
+  // отдельный сигнал, собираемый на уровне сервиса (story-scenes-service.ts), не здесь.
+  readonly rawCount: number;
+  readonly keptCount: number;
   readonly rawText?: string;
 };
 
@@ -57,9 +66,14 @@ export type StorySceneCanonExtractor = {
   ) => Promise<StorySceneCanonRegenerateResult>;
 };
 
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): «молчаливая схема» — name раньше был обязателен
+// (min(1)), а слабая локалка нередко отдаёт факт только через `fact`/`summary`, переименовав или
+// пропустив `name`. Схема требовала name → safeParse молча проваливался, секция репортилась 'ok' с
+// пустым итогом. name теперь опционален; недостающее имя достраивается в buildCanonFactCandidate
+// (fallbackCanonFactName) из fact/summary — схема здесь только проверяет форму присланного значения.
 const canonExtractionFactSchema = z
   .object({
-    name: z.string().trim().min(1).max(200),
+    name: z.string().trim().max(200).optional(),
     label: z.string().trim().max(200).optional(),
     summary: z.string().trim().max(5000).optional(),
     fact: z.string().trim().max(5000).optional(),
@@ -101,8 +115,12 @@ export function createStorySceneCanonExtractor(input: {
         messages: buildStorySceneCanonExtractionMessages({ request, directory }),
       });
 
+      const parsed = parseStorySceneCanonExtraction(rawText, directory);
+
       return {
-        canonFacts: parseStorySceneCanonExtraction(rawText, directory),
+        canonFacts: parsed.facts,
+        rawCount: parsed.rawCount,
+        keptCount: parsed.keptCount,
         rawText,
       };
     },
@@ -212,27 +230,44 @@ function buildCanonFactColdIntroLines(): readonly string[] {
 }
 
 // Fix 9 качество: деривационный проход — есть извлечённые события сцены, факты выводим ИЗ них.
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): «кап-голодание» — на reveal-насыщенной сцене вехи
+// (canonEvents) занимают весь адаптивный кап (Ф1), и старая инструкция ограничивала деривацию ТОЛЬКО
+// перечисленным списком событий, хотя ниже в промпте уже есть сводки чекпоинтов и итог сцены
+// (formatStorySceneExtractionContext) — публичное раскрытие могло попасть в сводку, но не влезть в
+// кап событий. Инструкция теперь явно велит смотреть и туда, плюс даёт пример именно РАСКРЫТИЯ (самый
+// частый источник canonFacts=0 на насыщенных сценах).
 function buildCanonFactDerivationIntroLines(
   canonEvents: readonly { readonly summary: string }[],
 ): readonly string[] {
   return [
     'Тебе даны СОБЫТИЯ завершённой сцены (что произошло). Выведи из них устойчивые ФАКТЫ КАНОНА — то, что стало ВЕРНО о мире и остаётся верным ПОСЛЕ сцены.',
+    'Смотри также на сводки сцены ниже (сводки чекпоинтов и итог сцены) — если публичное раскрытие не попало в список событий выше (например, срезано капом ключевых вех), но упомянуто в сводках, это ВСЁ РАВНО факт канона: выводи факты из событий И из сводок сцены, не ограничивайся только перечисленным списком.',
     'Правила отбора:',
     '- Факт канона — устойчивое обстоятельство мира (что теперь ПРАВДА и не переписывается случайно): раскрытая тайна, установленное правило/запрет, изменившееся состояние места/предмета/явления, подтверждённое родство/происхождение, необратимое изменение статуса.',
     '- НЕ факт (НЕ возвращай): намерения, планы, решения-что-сделать-дальше, договорённости о будущем, эмоции и впечатления, разовые действия. Их место — сюжетные линии и память, а не канон.',
     '- Не пересказывай событие дословно — формулируй durable-истину, которую оно установило. Пример: событие «Гордей рассказал, что Осип сам погасил свет» → факт «Осип Верес намеренно погасил свет маяка в ночь исчезновения» (устойчивая правда о прошлом мира). Событие «Лика решила плыть к островам одна» → НЕ факт (это намерение), пропусти.',
+    '- Пример РАСКРЫТИЯ: событие «Юна раскрыла, что за скупкой домов на мысу стоит компания „Мыс-Инвест“» → факт «За скупкой домов на мысу стоит компания „Мыс-Инвест“» (обёртка «раскрыла, что» снята — остаётся сама устойчивая истина).',
     '- Одна durable-истина = один факт; не дроби и не дублируй.',
-    '- Если события не устанавливают ни одной устойчивой истины о мире — верни {"facts":[]}.',
+    '- Если события и сводки не устанавливают ни одной устойчивой истины о мире — верни {"facts":[]}.',
     '',
     'События сцены:',
     ...canonEvents.map((event, index) => `${index + 1}. ${event.summary}`),
   ];
 }
 
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): rawCount/keptCount — та же наблюдаемость, что
+// droppedCount у canon-event-extractor.ts (Ф1), только на другой оси: не «срезали хвост капом», а
+// «схема/фолбэк-имя не смогли построить кандидата ни из одного сырого айтема». rawCount считается ДО
+// схема-валидации (сколько элементов вообще пришло в массиве от модели), keptCount — сколько из них
+// стали валидными кандидатами (после fallback-имени в buildCanonFactCandidate).
 export function parseStorySceneCanonExtraction(
   rawText: string,
   directory: readonly StorySceneCodexDirectoryEntry[],
-): StoryCompletionCanonFact[] {
+): {
+  readonly facts: StoryCompletionCanonFact[];
+  readonly rawCount: number;
+  readonly keptCount: number;
+} {
   const rawFacts = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
     'facts',
     'canonFacts',
@@ -247,10 +282,16 @@ export function parseStorySceneCanonExtraction(
       continue;
     }
 
-    result.push(buildCanonFactCandidate(parsed.data, directory));
+    const candidate = buildCanonFactCandidate(parsed.data, directory);
+
+    if (candidate === null) {
+      continue;
+    }
+
+    result.push(candidate);
   }
 
-  return result;
+  return { facts: result, rawCount: rawFacts.length, keptCount: result.length };
 }
 
 export function buildStorySceneCanonRegenerateMessages(
@@ -350,12 +391,18 @@ export function parseStorySceneCanonRegeneration(
 function buildCanonFactCandidate(
   data: z.output<typeof canonExtractionFactSchema>,
   directory: readonly StorySceneCodexDirectoryEntry[],
-): StoryCompletionCanonFact {
+): StoryCompletionCanonFact | null {
+  const name = resolveCanonFactName(data);
+
+  if (name === null) {
+    return null;
+  }
+
   const matched = matchStoryCodexDirectoryEntry({
     directory,
     refSlugHint: data.existingRefSlug ?? null,
     nameHint: data.existingName ?? null,
-    candidateName: data.name,
+    candidateName: name,
   });
   const { relation, action } = resolveCodexCandidateClassification({
     modelRelation: data.relation,
@@ -378,8 +425,8 @@ function buildCanonFactCandidate(
             fact: matched.detail,
           },
     result: {
-      name: data.name,
-      label: (data.label ?? '').trim() || data.name,
+      name,
+      label: (data.label ?? '').trim() || name,
       summary: data.summary ?? '',
       fact: data.fact ?? '',
       status: data.status ?? 'принято',
@@ -390,4 +437,39 @@ function buildCanonFactCandidate(
     },
     decision: 'approved',
   });
+}
+
+// Ф4 (00plans/story-stress-gripes-plan.md, G-B): «молчаливая схема» — name у слабой локалки нередко
+// пуст/переименован (модель кладёт содержимое факта только в `fact`/`summary`). Раньше отсутствие
+// name тихо дропало кандидата уже на schema-парсе (0 фактов, секция репортилась 'ok', будто извлечение
+// честно вернуло пусто). Явный name в приоритете; если его нет — берём короткий срез начала
+// fact/summary как заглушку имени (обрезка по границе слова, не посреди слова — тот же приём, что
+// truncateProfileValue в story-runtime-profile-context.ts). Если и name, и fact, и summary пусты —
+// кандидата строить не из чего, возвращаем null (rawCount айтем учтёт, keptCount — нет).
+const CANON_FACT_FALLBACK_NAME_MAX_LENGTH = 80;
+
+function resolveCanonFactName(data: z.output<typeof canonExtractionFactSchema>): string | null {
+  const explicitName = (data.name ?? '').trim();
+
+  if (explicitName.length > 0) {
+    return explicitName;
+  }
+
+  const factText = (data.fact ?? '').trim();
+  const summaryText = (data.summary ?? '').trim();
+  const fallbackSource = factText.length > 0 ? factText : summaryText;
+
+  return fallbackSource.length > 0 ? truncateCanonFactFallbackName(fallbackSource) : null;
+}
+
+function truncateCanonFactFallbackName(value: string): string {
+  if (value.length <= CANON_FACT_FALLBACK_NAME_MAX_LENGTH) {
+    return value;
+  }
+
+  const slice = value.slice(0, CANON_FACT_FALLBACK_NAME_MAX_LENGTH);
+  const wordBoundary = slice.lastIndexOf(' ');
+  const kept = wordBoundary > 0 ? slice.slice(0, wordBoundary) : slice;
+
+  return `${kept.trimEnd()}…`;
 }

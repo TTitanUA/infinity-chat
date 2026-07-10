@@ -794,24 +794,42 @@ export function createStoryScenesService(
         // событий сцены для пост-дедупа фактов (Fix 9 качество: факт не должен дублировать формулировку
         // события ни одного из двух источников).
         const mergedCanonEvents = [...builtReview.canonEvents, ...extractedCanonEvents];
+        const dedupedCanonFacts = dedupeCanonFactsAgainstEvents(
+          codexCandidates.canonFacts,
+          mergedCanonEvents,
+        );
+        // Ф4 (00plans/story-stress-gripes-plan.md, G-B): «сырых айтемов было N>0, выжило 0» — единый
+        // сигнал независимо от того, ГДЕ именно урожай фактов сцены был потерян: молчаливая схема
+        // отвергла все айтемы на парсе (canonFactsRawCount>0, codexCandidates.canonFacts уже пуст) ИЛИ
+        // пост-дедуп факт-vs-событие/факт-vs-факт (dedupeCanonFactsAgainstEvents выше) признал все
+        // почти-дословной копипастой/дублем (canonFactsRawCount>0, codexCandidates.canonFacts непуст,
+        // но dedupedCanonFacts опустел). Ревьюеру оба случая читаются одинаково — «сцена явно что-то
+        // раскрыла (модель вернула кандидатов), а канон снова пуст» — поэтому проверяем ПОСЛЕ дедупа
+        // по факту выживаемости, не различая причину.
+        const canonFactsAllRejected =
+          codexCandidates.canonFactsRawCount > 0 && dedupedCanonFacts.length === 0;
         // Ф1: droppedCount>0 — экстрактор честно срезал вехи сверх адаптивного капа, ревьюер должен
         // это видеть (иначе снова молчаливая потеря, как с захардкоженным STORY_CANON_EVENT_MAX).
-        const codexExtractionIssues =
-          canonEventsExtraction.droppedCount > 0
+        const codexExtractionIssues = [
+          ...codexCandidates.codexExtractionIssues,
+          ...(canonEventsExtraction.droppedCount > 0
             ? [
-                ...codexCandidates.codexExtractionIssues,
                 {
                   section: 'canonEvents' as const,
                   status: 'truncated' as const,
                   droppedCount: canonEventsExtraction.droppedCount,
                 },
               ]
-            : codexCandidates.codexExtractionIssues;
+            : []),
+          ...(canonFactsAllRejected
+            ? [{ section: 'canonFacts' as const, status: 'all-rejected' as const }]
+            : []),
+        ];
         const review = storyCompletionReviewPacketSchema.parse({
           ...builtReview,
           sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
           canonEvents: mergedCanonEvents,
-          canonFacts: dedupeCanonFactsAgainstEvents(codexCandidates.canonFacts, mergedCanonEvents),
+          canonFacts: dedupedCanonFacts,
           storylineUpdates: codexCandidates.storylineUpdates,
           relationChanges: codexCandidates.relationChanges,
           attributeChanges: codexCandidates.attributeChanges,
@@ -1808,6 +1826,11 @@ async function extractCompletionCodexCandidates(
   request: StorySceneCodexExtractorInput,
 ): Promise<{
   readonly canonFacts: readonly StoryCompletionCanonFact[];
+  // Ф4 (00plans/story-stress-gripes-plan.md, G-B): сколько сырых канон-фактов вернула модель ДО
+  // схема-валидации (StorySceneCanonExtractorResult.rawCount) — 0, если extractor не сконфигурирован
+  // или упал. complete() сравнивает это с итогом ПОСЛЕ дедупа факт-vs-событие/факт-vs-факт, чтобы
+  // отличить «сцена честно не дала фактов» от «всё потеряно на парсе/дедупе».
+  readonly canonFactsRawCount: number;
   readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
   readonly relationChanges: readonly StoryCompletionRelationChange[];
   readonly attributeChanges: readonly StoryCompletionAttributeChange[];
@@ -1817,18 +1840,14 @@ async function extractCompletionCodexCandidates(
   readonly codexExtractionIssues: readonly StoryCompletionCodexExtractionIssue[];
 }> {
   const [
-    canonFacts,
+    canonFactsExtraction,
     storylineUpdates,
     relationChanges,
     attributeExtraction,
     beliefChanges,
     phantomChanges,
   ] = await Promise.all([
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneCanonExtractor?.extract(request),
-      (result) => result.canonFacts,
-      'canon facts',
-    ),
+    safeExtractCompletionCodexFull(() => dependencies.storySceneCanonExtractor?.extract(request)),
     safeExtractCompletionCodex(
       () => dependencies.storySceneStorylineExtractor?.extract(request),
       (result) => result.storylineUpdates,
@@ -1851,6 +1870,11 @@ async function extractCompletionCodexCandidates(
       'phantoms',
     ),
   ]);
+  const canonFacts = {
+    items: canonFactsExtraction.value?.canonFacts ?? [],
+    status: canonFactsExtraction.status,
+  };
+  const canonFactsRawCount = canonFactsExtraction.value?.rawCount ?? 0;
   const attributeChanges = {
     items: attributeExtraction.value?.attributeChanges ?? [],
     status: attributeExtraction.status,
@@ -1888,6 +1912,7 @@ async function extractCompletionCodexCandidates(
 
   return {
     canonFacts: canonFacts.items,
+    canonFactsRawCount,
     storylineUpdates: storylineUpdates.items,
     relationChanges: relationChanges.items,
     attributeChanges: attributeChanges.items,
