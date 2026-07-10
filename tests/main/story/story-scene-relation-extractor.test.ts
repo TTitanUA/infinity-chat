@@ -167,6 +167,24 @@ describe('parseStorySceneRelationExtraction', () => {
 
     expect(parseStorySceneRelationExtraction(raw, directory, [])).toEqual([]);
   });
+
+  it('null in optional fields (note, relation) does not kill the item (nullish, not optional)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'союзник', note: null, relation: null },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, []);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      relation: 'new',
+      action: 'create',
+      existingRelation: null,
+      result: { sourceEntityId: 'anna', targetEntityId: 'ben', relationType: 'союзник', note: '' },
+    });
+  });
 });
 
 describe('parseStorySceneRelationRegeneration', () => {

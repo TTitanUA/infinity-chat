@@ -118,9 +118,9 @@ const attributeExtractionItemSchema = z
     entity: z.string().trim().min(1).max(200),
     attributeKey: z.string().trim().min(1).max(120),
     value: z.string().trim().max(2000),
-    visibility: z.string().trim().optional(),
-    note: z.string().trim().max(2000).optional(),
-    relation: z.string().trim().optional(),
+    visibility: z.string().trim().nullish(),
+    note: z.string().trim().max(2000).nullish(),
+    relation: z.string().trim().nullish(),
   })
   .passthrough();
 
@@ -368,7 +368,7 @@ export function parseStorySceneAttributeRegeneration(
       attributeKey,
       value,
       visibility:
-        data.visibility === undefined
+        data.visibility === undefined || data.visibility === null
           ? candidate.result.visibility
           : normalizeAttributeVisibility(data.visibility),
       note: data.note ?? candidate.result.note,
@@ -452,7 +452,7 @@ function classifyAttributeCandidate(
         entityLabel: entity.name.trim() || entity.label,
         attributeKey: data.attributeKey,
         value: data.value,
-        visibility: normalizeAttributeVisibility(data.visibility),
+        visibility: normalizeAttributeVisibility(data.visibility ?? undefined),
         note: data.note ?? '',
       },
       decision: 'approved',

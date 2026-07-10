@@ -165,6 +165,32 @@ describe('story scene canon event extractor', () => {
       expect(events).toHaveLength(1);
       expect(droppedCount).toBe(0);
     });
+
+    it('null in optional fields (storyTime, entity, role) does not kill the item — null entity drops like empty, null role falls back to "участник" (nullish, not optional)', () => {
+      const { events, droppedCount } = parseStorySceneCanonEventExtraction(
+        JSON.stringify({
+          events: [
+            {
+              summary: 'Лика встретила незнакомца у маяка.',
+              storyTime: null,
+              entities: [
+                { entity: 'Лика', role: null },
+                { entity: null, role: 'свидетель' },
+              ],
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        summary: 'Лика встретила незнакомца у маяка.',
+        storyTime: null,
+        entityLinks: [{ entityId: 'character-lika', role: 'участник' }],
+      });
+      expect(droppedCount).toBe(0);
+    });
   });
 
   describe('resolveStoryCanonEventMax', () => {

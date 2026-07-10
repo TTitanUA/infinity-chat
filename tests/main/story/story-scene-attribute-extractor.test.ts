@@ -135,6 +135,40 @@ describe('parseStorySceneAttributeExtraction', () => {
       result: { attributeKey: 'secret', value: 'новая тайна' },
     });
   });
+
+  it('null in optional fields (visibility, note, relation) does not kill the item (nullish, not optional)', () => {
+    const raw = JSON.stringify({
+      changes: [
+        {
+          entity: 'Анна',
+          attributeKey: 'mood',
+          value: 'встревоженная',
+          visibility: null,
+          note: null,
+          relation: null,
+        },
+      ],
+    });
+
+    const { attributeChanges, forwards } = parseStorySceneAttributeExtraction(
+      raw,
+      directory,
+      attributesById,
+    );
+
+    expect(attributeChanges).toHaveLength(1);
+    expect(forwards).toHaveLength(0);
+    expect(attributeChanges[0]).toMatchObject({
+      action: 'update',
+      result: {
+        entityId: 'anna',
+        attributeKey: 'mood',
+        value: 'встревоженная',
+        visibility: 'public',
+        note: '',
+      },
+    });
+  });
 });
 
 describe('isRelationshipAttributeKey', () => {

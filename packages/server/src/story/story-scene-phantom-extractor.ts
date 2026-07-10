@@ -64,13 +64,14 @@ export type StoryScenePhantomExtractor = {
 const phantomExtractionItemSchema = z
   .object({
     holder: z.string().trim().min(1).max(200),
-    target: z.string().trim().max(200).optional(),
-    attributeKey: z.string().trim().max(120).optional(),
-    subjectKind: z.enum(['attribute', 'proposition']).optional(),
+    target: z.string().trim().max(200).nullish(),
+    attributeKey: z.string().trim().max(120).nullish(),
+    // nullish, не optional: null от локалки = «не проставила» (см. доводку №3 — .optional() убил бы айтем).
+    subjectKind: z.enum(['attribute', 'proposition']).nullish(),
     summary: z.string().trim().min(1).max(5000),
     confidence: z.coerce.number().min(0).max(1).optional(),
-    note: z.string().trim().max(2000).optional(),
-    relation: z.string().trim().optional(),
+    note: z.string().trim().max(2000).nullish(),
+    relation: z.string().trim().nullish(),
   })
   .passthrough();
 
@@ -326,14 +327,15 @@ function buildPhantomChangeCandidate(
     return null;
   }
 
+  const targetValue = (data.target ?? '').trim();
   const target =
-    data.target === undefined || data.target.trim().length === 0
+    targetValue.length === 0
       ? null
       : matchStoryCodexDirectoryEntry({
           directory,
-          refSlugHint: data.target,
-          nameHint: data.target,
-          candidateName: data.target,
+          refSlugHint: targetValue,
+          nameHint: targetValue,
+          candidateName: targetValue,
         });
 
   // Явный subjectKind:"proposition" от модели, либо — на слабой локальной модели, которая забыла
@@ -341,9 +343,9 @@ function buildPhantomChangeCandidate(
   // трактуем как убеждение о событии, а не роняем кандидата.
   const isProposition =
     data.subjectKind === 'proposition' ||
-    (data.subjectKind === undefined &&
+    (data.subjectKind == null &&
       target === null &&
-      (data.attributeKey === undefined || data.attributeKey.trim().length === 0));
+      (data.attributeKey ?? '').trim().length === 0);
 
   if (isProposition) {
     return storyCompletionPhantomChangeSchema.parse({

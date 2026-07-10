@@ -58,12 +58,12 @@ const beliefExtractionItemSchema = z
   .object({
     holder: z.string().trim().min(1).max(200),
     target: z.string().trim().min(1).max(200),
-    kind: z.string().trim().optional(),
-    stateKey: z.string().trim().max(120).optional(),
+    kind: z.string().trim().nullish(),
+    stateKey: z.string().trim().max(120).nullish(),
     summary: z.string().trim().min(1).max(5000),
     confidence: z.coerce.number().min(0).max(1).optional(),
-    note: z.string().trim().max(2000).optional(),
-    relation: z.string().trim().optional(),
+    note: z.string().trim().max(2000).nullish(),
+    relation: z.string().trim().nullish(),
   })
   .passthrough();
 
@@ -273,7 +273,7 @@ export function parseStorySceneBeliefRegeneration(
     .safeParse(record ?? {});
   const data = parsed.success ? parsed.data : {};
   const kind =
-    data.kind === undefined
+    data.kind === undefined || data.kind === null
       ? candidate.result.kind
       : data.kind.trim().toLocaleLowerCase('en') === 'sentiment'
         ? 'sentiment'
@@ -286,7 +286,7 @@ export function parseStorySceneBeliefRegeneration(
     result: {
       ...candidate.result,
       kind,
-      stateKey: guardBeliefStateKey(data.stateKey, candidate.result.stateKey),
+      stateKey: guardBeliefStateKey(data.stateKey ?? undefined, candidate.result.stateKey),
       summary: (data.summary ?? '').trim() || candidate.result.summary,
       confidence: data.confidence ?? candidate.result.confidence,
       note: data.note ?? candidate.result.note,
@@ -333,7 +333,7 @@ function buildBeliefChangeCandidate(
       targetEntityId: target.id,
       targetLabel: target.name.trim() || target.label,
       kind,
-      stateKey: normalizeBeliefStateKey(data.stateKey, target),
+      stateKey: normalizeBeliefStateKey(data.stateKey ?? undefined, target),
       summary: data.summary,
       confidence: data.confidence ?? 0.6,
       note: data.note ?? '',

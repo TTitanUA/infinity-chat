@@ -95,6 +95,45 @@ describe('story scene storyline extractor', () => {
 
       expect(storylines[0]).toMatchObject({ relation: 'duplicate', action: 'skip' });
     });
+
+    it('null in optional string fields does not kill the item (nullish, not optional)', () => {
+      const storylines = parseStorySceneStorylineExtraction(
+        JSON.stringify({
+          storylines: [
+            {
+              name: 'Тайна колодца',
+              label: null,
+              summary: null,
+              dramatic_question: 'Что скрывает колодец?',
+              engine: null,
+              stakes: null,
+              entry_point: null,
+              beats: null,
+              resolution_options: null,
+              related_entities: null,
+              state: null,
+              relation: null,
+              existingRefSlug: null,
+              existingName: null,
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(storylines).toHaveLength(1);
+      expect(storylines[0]).toMatchObject({
+        relation: 'new',
+        action: 'create',
+        existingEntity: null,
+        result: {
+          name: 'Тайна колодца',
+          label: 'Тайна колодца',
+          dramatic_question: 'Что скрывает колодец?',
+          state: 'активна',
+        },
+      });
+    });
   });
 
   describe('buildStorySceneStorylineExtractionPrompt', () => {

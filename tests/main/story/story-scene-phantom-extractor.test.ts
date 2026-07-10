@@ -169,6 +169,37 @@ describe('parseStoryScenePhantomExtraction', () => {
 
     expect(parseStoryScenePhantomExtraction(raw, directory, attributesById)).toEqual([]);
   });
+
+  it('null in optional fields (target, attributeKey, note, relation) does not kill the item — falls back to a proposition phantom like an absent target (nullish, not optional)', () => {
+    const raw = JSON.stringify({
+      phantoms: [
+        {
+          holder: 'Анна',
+          target: null,
+          attributeKey: null,
+          summary: 'Анна верит, что причина крушения — бракованная линза.',
+          note: null,
+          relation: null,
+        },
+      ],
+    });
+
+    const changes = parseStoryScenePhantomExtraction(raw, directory, attributesById);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      action: 'create',
+      result: {
+        holderEntityId: 'anna',
+        subjectKind: 'proposition',
+        targetEntityId: null,
+        targetLabel: '',
+        attributeKey: '',
+        summary: 'Анна верит, что причина крушения — бракованная линза.',
+        note: '',
+      },
+    });
+  });
 });
 
 describe('parseStoryScenePhantomRegeneration', () => {

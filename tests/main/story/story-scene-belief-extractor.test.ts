@@ -118,6 +118,37 @@ describe('parseStorySceneBeliefExtraction', () => {
 
     expect(changes[0]).toMatchObject({ result: { stateKey: 'доверие' } });
   });
+
+  it('null in optional fields (kind, stateKey, note, relation) does not kill the item (nullish, not optional)', () => {
+    const raw = JSON.stringify({
+      beliefs: [
+        {
+          holder: 'Анна',
+          target: 'Бен',
+          kind: null,
+          stateKey: null,
+          summary: 'Анна считает Бена надёжным.',
+          note: null,
+          relation: null,
+        },
+      ],
+    });
+
+    const changes = parseStorySceneBeliefExtraction(raw, directory);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      action: 'create',
+      result: {
+        holderEntityId: 'anna',
+        targetEntityId: 'ben',
+        kind: 'belief',
+        stateKey: 'about-ch-ben',
+        summary: 'Анна считает Бена надёжным.',
+        note: '',
+      },
+    });
+  });
 });
 
 describe('parseStorySceneBeliefRegeneration', () => {

@@ -49,15 +49,15 @@ export type StorySceneCanonEventExtractor = {
 
 const canonEventExtractionEntitySchema = z
   .object({
-    entity: z.string().trim().optional(),
-    role: z.string().trim().optional(),
+    entity: z.string().trim().nullish(),
+    role: z.string().trim().nullish(),
   })
   .passthrough();
 
 const canonEventExtractionSchema = z
   .object({
     summary: z.string().trim().min(1).max(2000),
-    storyTime: z.string().trim().max(500).optional(),
+    storyTime: z.string().trim().max(500).nullish(),
     entities: z.array(canonEventExtractionEntitySchema).optional(),
   })
   .passthrough();
@@ -245,18 +245,21 @@ function buildCanonEventCandidate(
         return [];
       }
 
-      const role = entry.role !== undefined && entry.role.length > 0 ? entry.role : 'участник';
+      const role =
+        entry.role !== undefined && entry.role !== null && entry.role.length > 0
+          ? entry.role
+          : 'участник';
 
       return [{ entityId: matched.id, role }];
     }),
   );
+  const storyTime = data.storyTime ?? '';
 
   return storyCompletionCanonEventSchema.parse({
     id: createId(),
     // Новое событие: нет sourceEventId — это НЕ уже существующий story_event сессии.
     summary: data.summary,
-    storyTime:
-      data.storyTime !== undefined && data.storyTime.length > 0 ? data.storyTime : null,
+    storyTime: storyTime.length > 0 ? storyTime : null,
     sceneKey: null,
     entityLinks,
     decision: 'approved',

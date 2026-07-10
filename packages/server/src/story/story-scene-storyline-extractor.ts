@@ -61,17 +61,17 @@ export type StorySceneStorylineExtractor = {
 const storylineExtractionSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
-    label: z.string().trim().max(200).optional(),
-    summary: z.string().trim().max(5000).optional(),
-    dramatic_question: z.string().trim().max(2000).optional(),
-    engine: z.string().trim().max(2000).optional(),
-    stakes: z.string().trim().max(2000).optional(),
-    entry_point: z.string().trim().max(2000).optional(),
-    beats: z.string().trim().max(5000).optional(),
-    resolution_options: z.string().trim().max(5000).optional(),
-    related_entities: z.string().trim().max(2000).optional(),
-    state: z.string().trim().max(200).optional(),
-    relation: z.string().trim().optional(),
+    label: z.string().trim().max(200).nullish(),
+    summary: z.string().trim().max(5000).nullish(),
+    dramatic_question: z.string().trim().max(2000).nullish(),
+    engine: z.string().trim().max(2000).nullish(),
+    stakes: z.string().trim().max(2000).nullish(),
+    entry_point: z.string().trim().max(2000).nullish(),
+    beats: z.string().trim().max(5000).nullish(),
+    resolution_options: z.string().trim().max(5000).nullish(),
+    related_entities: z.string().trim().max(2000).nullish(),
+    state: z.string().trim().max(200).nullish(),
+    relation: z.string().trim().nullish(),
     existingRefSlug: z.string().trim().nullish(),
     existingName: z.string().trim().nullish(),
   })
@@ -319,7 +319,7 @@ function buildStorylineCandidate(
     candidateName: data.name,
   });
   const { relation, action } = resolveCodexCandidateClassification({
-    modelRelation: data.relation,
+    modelRelation: data.relation ?? undefined,
     matched: matched !== null,
     kind: 'storyline',
   });

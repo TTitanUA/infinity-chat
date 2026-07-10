@@ -62,8 +62,8 @@ const relationExtractionItemSchema = z
     source: z.string().trim().min(1).max(200),
     target: z.string().trim().min(1).max(200),
     relationType: z.string().trim().min(1).max(120),
-    note: z.string().trim().max(2000).optional(),
-    relation: z.string().trim().optional(),
+    note: z.string().trim().max(2000).nullish(),
+    relation: z.string().trim().nullish(),
   })
   .passthrough();
 
@@ -301,7 +301,7 @@ export function parseStorySceneRelationRegeneration(
     .safeParse(record ?? {});
   const data = parsed.success ? parsed.data : {};
   const { relation, action } = classifyRelationChange(
-    data.relation,
+    data.relation ?? undefined,
     candidate.existingRelation !== null,
   );
   // Баг локальной модели (см. RELATION_DELTA_WORDS): регенерация уже несёт валидный исходный тип у
@@ -367,7 +367,10 @@ function buildRelationChangeCandidate(
   // → всё уходило в create (связи плодились). Теперь совпавшая пара → classifyRelationChange даёт update
   // (даже если модель написала relation:"new"), apply обновляет строку и аппендит историю.
   const existing = existingByPair.get(relationPairKey(source.id, target.id));
-  const { relation, action } = classifyRelationChange(data.relation, existing !== undefined);
+  const { relation, action } = classifyRelationChange(
+    data.relation ?? undefined,
+    existing !== undefined,
+  );
 
   return storyCompletionRelationChangeSchema.parse({
     id: createId(),
