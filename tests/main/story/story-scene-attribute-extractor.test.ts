@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import type { JsonValue } from '@main/db/schema';
 import {
   buildAttributeAllowlistFromFields,
+  buildStorySceneAttributeExtractionPrompt,
+  buildStorySceneAttributeRegeneratePrompt,
   isRelationshipAttributeKey,
   parseStorySceneAttributeExtraction,
   parseStorySceneAttributeRegeneration,
 } from '@main/story/story-scene-attribute-extractor';
-import type { StorySceneCodexDirectoryEntry } from '@main/story/story-scene-codex-extraction';
+import type {
+  StorySceneCodexDirectoryEntry,
+  StorySceneCodexExtractorInput,
+} from '@main/story/story-scene-codex-extraction';
 import type { StoryCompletionAttributeChange } from '@shared/story-completion';
+import type { StorySceneSessionSettings } from '@shared/story-settings';
 
 const directory: StorySceneCodexDirectoryEntry[] = [
   { id: 'anna', refSlug: 'CH_ANNA', label: 'Anna', name: 'Анна', detail: '' },
@@ -171,6 +177,124 @@ describe('parseStorySceneAttributeExtraction', () => {
   });
 });
 
+describe('parseStorySceneAttributeExtraction — Ф5 (H-E) detail-loss detection', () => {
+  it('notes possible detail loss when the new value is short and drops the old roots (role Марты)', () => {
+    const marthaDirectory: StorySceneCodexDirectoryEntry[] = [
+      { id: 'marta', refSlug: 'CH_MARTA', label: 'Marta', name: 'Марта', detail: '' },
+    ];
+    const marthaAttributes = new Map<string, Record<string, JsonValue>>([
+      [
+        'marta',
+        { role: 'Хозяйка кофейни «Соль»; негласный центр городка, знает все слухи' },
+      ],
+    ]);
+    const raw = JSON.stringify({
+      changes: [{ entity: 'Марта', attributeKey: 'role', value: 'участница союза защиты маяка' }],
+    });
+
+    const { attributeChanges } = parseStorySceneAttributeExtraction(
+      raw,
+      marthaDirectory,
+      marthaAttributes,
+    );
+
+    expect(attributeChanges).toHaveLength(1);
+    expect(attributeChanges[0]?.action).toBe('update');
+    expect(attributeChanges[0]?.result.note).toContain('⚠ возможна потеря деталей');
+  });
+
+  it('does not note a legitimate compression that keeps the old roots (role Гордея)', () => {
+    const gordeyDirectory: StorySceneCodexDirectoryEntry[] = [
+      { id: 'gordey', refSlug: 'CH_GORDEY', label: 'Gordey', name: 'Гордей', detail: '' },
+    ];
+    const gordeyAttributes = new Map<string, Record<string, JsonValue>>([
+      [
+        'gordey',
+        {
+          role: 'Бывший моряк, обосновавшийся в порту; родственная душа для Лики, всегда готов выслушать',
+        },
+      ],
+    ]);
+    const raw = JSON.stringify({
+      changes: [
+        { entity: 'Гордей', attributeKey: 'role', value: 'бывший моряк; родственная душа для Лики' },
+      ],
+    });
+
+    const { attributeChanges } = parseStorySceneAttributeExtraction(
+      raw,
+      gordeyDirectory,
+      gordeyAttributes,
+    );
+
+    expect(attributeChanges).toHaveLength(1);
+    expect(attributeChanges[0]?.result.note).not.toContain('⚠');
+  });
+
+  it('does not note when the old value is short (<=60 chars) even if the new value is unrelated', () => {
+    const raw = JSON.stringify({
+      changes: [{ entity: 'Анна', attributeKey: 'role', value: 'совершенно другое занятие' }],
+    });
+    const shortOld = new Map<string, Record<string, JsonValue>>([
+      ['anna', { role: 'Хозяйка кофейни' }],
+    ]);
+
+    const { attributeChanges } = parseStorySceneAttributeExtraction(raw, directory, shortOld);
+
+    expect(attributeChanges).toHaveLength(1);
+    expect(attributeChanges[0]?.result.note).not.toContain('⚠');
+  });
+
+  it('does not note a create-candidate (no prior value to lose)', () => {
+    const raw = JSON.stringify({
+      changes: [
+        {
+          entity: 'Анна',
+          attributeKey: 'backstory',
+          value: 'выросла в приморской деревне, потеряла родителей в шторм, стала хранительницей маяка',
+        },
+      ],
+    });
+
+    const { attributeChanges } = parseStorySceneAttributeExtraction(raw, directory, attributesById);
+
+    expect(attributeChanges).toHaveLength(1);
+    expect(attributeChanges[0]?.existingAttributeValue).toBeNull();
+    expect(attributeChanges[0]?.result.note).not.toContain('⚠');
+  });
+
+  it('appends the warning after an existing note rather than replacing it', () => {
+    const marthaDirectory: StorySceneCodexDirectoryEntry[] = [
+      { id: 'marta', refSlug: 'CH_MARTA', label: 'Marta', name: 'Марта', detail: '' },
+    ];
+    const marthaAttributes = new Map<string, Record<string, JsonValue>>([
+      [
+        'marta',
+        { role: 'Хозяйка кофейни «Соль»; негласный центр городка, знает все слухи' },
+      ],
+    ]);
+    const raw = JSON.stringify({
+      changes: [
+        {
+          entity: 'Марта',
+          attributeKey: 'role',
+          value: 'участница союза защиты маяка',
+          note: 'Взяла на себя новую задачу.',
+        },
+      ],
+    });
+
+    const { attributeChanges } = parseStorySceneAttributeExtraction(
+      raw,
+      marthaDirectory,
+      marthaAttributes,
+    );
+
+    expect(attributeChanges[0]?.result.note.startsWith('Взяла на себя новую задачу.')).toBe(true);
+    expect(attributeChanges[0]?.result.note).toContain('⚠ возможна потеря деталей');
+  });
+});
+
 describe('isRelationshipAttributeKey', () => {
   it('matches relationship-shaped keys regardless of case', () => {
     expect(isRelationshipAttributeKey('отношение_к_деревне')).toBe(true);
@@ -235,6 +359,56 @@ describe('parseStorySceneAttributeRegeneration', () => {
     expect(regenerated.action).toBe('update');
   });
 });
+
+describe('buildStorySceneAttributeExtractionPrompt — Ф5 (H-E) prompt', () => {
+  it('instructs the model to preserve the prior core and raises the value preview to 300 chars', () => {
+    const longValue = 'x'.repeat(400);
+    const prompt = buildStorySceneAttributeExtractionPrompt({
+      request: extractorInput(),
+      directory,
+      attributesById: new Map([['anna', { role: longValue }]]),
+    });
+
+    expect(prompt).toContain(
+      'Если атрибут уже имеет значение (см. справочник ниже) — верни ОБНОВЛЁННОЕ значение, СОХРАНИВ прежнее ядро (биографию, характер, устойчивые черты), если сцена его не опровергла.',
+    );
+    // Превью в справочнике обрезано на 300 символов, а не на старые 160.
+    expect(prompt).toContain(`${'x'.repeat(300)}...`);
+    expect(prompt).not.toContain(`${'x'.repeat(301)}`);
+  });
+});
+
+describe('buildStorySceneAttributeRegeneratePrompt — Ф5 (H-E) prompt', () => {
+  it('instructs the model to preserve the prior core when a prior value exists', () => {
+    const prompt = buildStorySceneAttributeRegeneratePrompt({
+      ...extractorInput(),
+      candidate: attributeCandidate(),
+    });
+
+    expect(prompt).toContain(
+      'Если у атрибута есть прежнее значение (см. ниже) — сохрани его ядро (биографию, характер, устойчивые черты), если сцена его не опровергла',
+    );
+  });
+});
+
+function extractorInput(): StorySceneCodexExtractorInput {
+  return {
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    sessionTitle: 'Тихая гавань',
+    storySettings: storySettings(),
+    checkpointSummaries: [],
+    sceneSummary: 'Марта и Гордей обсуждают маяк.',
+  };
+}
+
+function storySettings(): StorySceneSessionSettings {
+  return {
+    sessionKind: 'scene',
+    phase: 'completed',
+    preparationRequired: false,
+  };
+}
 
 function attributeCandidate(): StoryCompletionAttributeChange {
   return {

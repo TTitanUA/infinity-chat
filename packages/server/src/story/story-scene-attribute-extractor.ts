@@ -124,7 +124,10 @@ const attributeExtractionItemSchema = z
   })
   .passthrough();
 
-const attributeValuePreviewMaxLength = 160;
+// Ф5 (H-E): 300 символов на пару даёт модели достаточно ядра прежнего значения, чтобы обновлять
+// текст, а не заменять его функциональной ролью сцены; при ~12 парах в справочнике это умеренная
+// добавка к промпту локалки (см. story-h-gripes-plan.md).
+const attributeValuePreviewMaxLength = 300;
 
 export function createStorySceneAttributeExtractor(input: {
   readonly repositories: Repositories;
@@ -227,6 +230,7 @@ export function buildStorySceneAttributeExtractionPrompt(input: {
     'Извлеки из завершённой сцены новые и изменившиеся долговременные атрибуты персонажей.',
     'entity — имя или refSlug персонажа строго из справочника. attributeKey — ключ СУЩЕСТВУЮЩЕГО атрибута персонажа из справочника ниже (например: характер, роль, цели). Не выдумывай новые ключи.',
     'value — новое значение атрибута одной строкой. Если атрибут уже точно такой — не возвращай его.',
+    'Если атрибут уже имеет значение (см. справочник ниже) — верни ОБНОВЛЁННОЕ значение, СОХРАНИВ прежнее ядро (биографию, характер, устойчивые черты), если сцена его не опровергла. Добавляй новое к прежнему, а не выбрасывай прежнее ради того, что случилось только в этой сцене.',
     'Если изменений атрибутов нет, верни {"changes":[]}.',
     'Формат строго JSON:',
     '{"changes":[{"entity":"имя или refSlug","attributeKey":"например, характер","value":"новое значение","visibility":"public","note":"почему/контекст"}]}',
@@ -315,6 +319,7 @@ export function buildStorySceneAttributeRegeneratePrompt(
     'Перегенерируй одно долговременное изменение атрибута на основе сцены и текущего черновика.',
     `Персонаж зафиксирован: ${result.entityLabel}. Не меняй его.`,
     'attributeKey — ключ атрибута (можно оставить или уточнить). value — новое значение одной строкой.',
+    'Если у атрибута есть прежнее значение (см. ниже) — сохрани его ядро (биографию, характер, устойчивые черты), если сцена его не опровергла; добавляй новое к прежнему, а не заменяй его целиком тем, что случилось только в этой сцене.',
     'visibility: public (видно игроку) или private (скрытая черта).',
     'Формат строго JSON:',
     '{"change":{"attributeKey":"характер","value":"новое значение","visibility":"public","note":"почему/контекст"}}',
@@ -441,6 +446,15 @@ function classifyAttributeCandidate(
   // No durable change if the value is unchanged — drop as a skip.
   const action = existingValue !== null && existingValue === data.value.trim() ? 'skip' : 'update';
 
+  // Ф5 (H-E): кодовая страховка от промпта, который просит модель обновлять, а не заменять — она
+  // не всегда слушается. Только на update с реальным прежним значением (create-кандидат с
+  // existingValue===null такого риска не несёт); НЕ блокирует и НЕ трогает decision/action —
+  // только приписывает предупреждение к note, ревью-UI покажет диф через existingAttributeValue.
+  const note =
+    action === 'update' && existingValue !== null && detectAttributeDetailLoss(existingValue, data.value)
+      ? appendAttributeDetailLossWarning(data.note ?? '')
+      : (data.note ?? '');
+
   return {
     kind: 'attribute',
     change: storyCompletionAttributeChangeSchema.parse({
@@ -453,11 +467,101 @@ function classifyAttributeCandidate(
         attributeKey: data.attributeKey,
         value: data.value,
         visibility: normalizeAttributeVisibility(data.visibility ?? undefined),
-        note: data.note ?? '',
+        note,
       },
       decision: 'approved',
     }),
   };
+}
+
+// Ф5 (H-E): пороги детекта «локалка заменила накопленную характерность функциональной ролью
+// сцены». (i) новое значение заметно короче старого — старое должно быть достаточно длинным
+// (>60 символов), чтобы короткие атрибуты (mood и т.п.) не ловили ложные срабатывания. (ii) новое
+// значение почти не содержит «корней» слов из старого — легитимное сжатие (перефраз с теми же
+// смысловыми словами) не должно триггерить note.
+const ATTRIBUTE_DETAIL_LOSS_MIN_OLD_LENGTH = 60;
+const ATTRIBUTE_DETAIL_LOSS_LENGTH_RATIO = 0.6;
+const ATTRIBUTE_DETAIL_LOSS_MIN_ROOT_COVERAGE = 0.5;
+
+const ATTRIBUTE_DETAIL_LOSS_WARNING =
+  '⚠ возможна потеря деталей: новое значение заметно короче и почти не сохраняет ключевые слова прежнего — сверь с прежним значением (existingAttributeValue) в ревью.';
+
+/**
+ * Ф5 (H-E): кодовая страховка на случай, если модель не послушалась инструкции промпта «обновляй,
+ * не заменяй». НЕ автоблок и НЕ merge — только диагностический note для ревью-UI (см.
+ * classifyAttributeCandidate). Эвристика намеренно консервативна (обе проверки И), чтобы не давить
+ * ложными срабатываниями на легитимных сжатиях/опровержениях сценой.
+ */
+function detectAttributeDetailLoss(oldValue: string, newValue: string): boolean {
+  const trimmedOld = oldValue.trim();
+  const trimmedNew = newValue.trim();
+
+  if (trimmedOld.length <= ATTRIBUTE_DETAIL_LOSS_MIN_OLD_LENGTH) {
+    return false;
+  }
+
+  if (trimmedNew.length >= trimmedOld.length * ATTRIBUTE_DETAIL_LOSS_LENGTH_RATIO) {
+    return false;
+  }
+
+  return computeAttributeRootCoverage(trimmedOld, trimmedNew) < ATTRIBUTE_DETAIL_LOSS_MIN_ROOT_COVERAGE;
+}
+
+function appendAttributeDetailLossWarning(note: string): string {
+  const trimmed = note.trim();
+
+  return trimmed.length === 0
+    ? ATTRIBUTE_DETAIL_LOSS_WARNING
+    : `${trimmed} ${ATTRIBUTE_DETAIL_LOSS_WARNING}`;
+}
+
+/**
+ * Доля «корней» слов старого значения, которые нашлись (как точное совпадение или как
+ * префикс/расширение) среди корней нового значения. 1 — старое значение пустое по значимым
+ * словам (нечего терять), 0 — новое значение не сохранило ни одного корня старого.
+ */
+function computeAttributeRootCoverage(oldValue: string, newValue: string): number {
+  const oldRoots = extractAttributeWordRoots(oldValue);
+
+  if (oldRoots.length === 0) {
+    return 1;
+  }
+
+  const newRoots = extractAttributeWordRoots(newValue);
+  const newRootSet = new Set(newRoots);
+  const matched = oldRoots.filter(
+    (root) =>
+      newRootSet.has(root) || newRoots.some((newRoot) => newRoot.startsWith(root) || root.startsWith(newRoot)),
+  );
+
+  return matched.length / oldRoots.length;
+}
+
+/**
+ * Значимые слова (>3 символов) старого/нового значения, приведённые к грубому «корню» — отброшены
+ * последние 1-2 символа у достаточно длинных слов, чтобы падежные/числовые окончания
+ * («центр»/«центра», «морякoм»/«моряк») не портили сравнение. Простой префикс/стем-подход, без
+ * внешних библиотек морфологии (см. план: «локально в этом файле»).
+ */
+function extractAttributeWordRoots(value: string): string[] {
+  const words = value
+    .toLocaleLowerCase('ru')
+    .split(/[^a-zа-яё0-9]+/imu)
+    .filter((word) => word.length > 3);
+
+  return Array.from(new Set(words.map(toAttributeWordRoot)));
+}
+
+function toAttributeWordRoot(word: string): string {
+  if (word.length > 6) {
+    return word.slice(0, word.length - 2);
+  }
+
+  if (word.length > 4) {
+    return word.slice(0, word.length - 1);
+  }
+
+  return word;
 }
 
 function normalizeAttributeVisibility(
