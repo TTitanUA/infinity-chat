@@ -1887,8 +1887,11 @@ async function extractCompletionCodexCandidates(
   // Ф1 (00plans/story-stress-gripes-plan.md, G-E): 'canonEvents' сюда НЕ входит — этот раздел не
   // "сконфигурирован/упал" по этой общей skipped/failed схеме, а честно срезается по адаптивному
   // капу (droppedCount, статус 'truncated') отдельно в complete() (resolveCompletionCanonEvents).
+  // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): 'memoryReflections' тоже НЕ входит — этот раздел
+  // не извлекается здесь вовсе (память идёт отдельным путём через buildStorySceneMemoryReflections),
+  // issue для него собирается на apply-шаге (createCompletionReviewStepPlan, empty-supersede).
   const extractionsBySection: Record<
-    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents'>,
+    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents' | 'memoryReflections'>,
     { readonly status: CompletionCodexExtractionStatus }
   > = {
     canonFacts,
@@ -1901,7 +1904,7 @@ async function extractCompletionCodexCandidates(
   const codexExtractionIssues: StoryCompletionCodexExtractionIssue[] = [];
 
   for (const section of Object.keys(extractionsBySection) as Array<
-    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents'>
+    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents' | 'memoryReflections'>
   >) {
     const status = extractionsBySection[section].status;
 
@@ -2062,6 +2065,12 @@ function createCompletionReviewStepPlan(input: {
     input.review.sceneSummary.appliedStoryEventId === undefined
       ? applySceneSummaryStep(input.review, input.review.sessionId, input.sessionTitle, storyEvents)
       : input.review.sceneSummary;
+  // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): наблюдаемость для «merge/replace применился без
+  // единой отметки на замену» — либо остаток echo-мины (см. mergeMemoryReflectionExistingMemoryUpdate
+  // выше), либо ревьюер осознанно снял все галочки. Считаем только НОВОЕ применение этим шагом
+  // (item.appliedMemoryItemId === undefined до applyMemoryReflectionStep) — уже применённые ранее
+  // рефлексии не должны переспамить issue при каждом повторном step-вызове.
+  let emptySupersedeCount = 0;
   const reviewWithItems = storyCompletionReviewPacketSchema.parse({
     ...input.review,
     sceneSummary,
@@ -2070,11 +2079,25 @@ function createCompletionReviewStepPlan(input: {
         ? applyMemoryPromotionStep(input.review, input.review.sessionId, item, memoryPromotions)
         : item,
     ),
-    memoryReflections: input.review.memoryReflections.map((item) =>
-      shouldApplyCompletionReviewStep(input.step, 'memory-reflections') && useMemoryReflections
-        ? applyMemoryReflectionStep(input.review, item, memoryReflections)
-        : item,
-    ),
+    memoryReflections: input.review.memoryReflections.map((item) => {
+      if (!(shouldApplyCompletionReviewStep(input.step, 'memory-reflections') && useMemoryReflections)) {
+        return item;
+      }
+
+      const applied = applyMemoryReflectionStep(input.review, item, memoryReflections);
+      const wasNewlyApplied = item.appliedMemoryItemId === undefined && item.decision === 'approved';
+
+      if (
+        wasNewlyApplied &&
+        isSupersedingReflectionAction(item.action) &&
+        item.existingMemory.length > 0 &&
+        applied.supersededMemoryItemIds.length === 0
+      ) {
+        emptySupersedeCount += 1;
+      }
+
+      return applied;
+    }),
     canonEvents: input.review.canonEvents.map((item) =>
       shouldApplyCompletionReviewStep(input.step, 'canon-events')
         ? applyCanonEventStep(
@@ -2086,6 +2109,17 @@ function createCompletionReviewStepPlan(input: {
           )
         : item,
     ),
+    codexExtractionIssues:
+      emptySupersedeCount > 0
+        ? [
+            ...input.review.codexExtractionIssues,
+            {
+              section: 'memoryReflections' as const,
+              status: 'empty-supersede' as const,
+              droppedCount: emptySupersedeCount,
+            },
+          ]
+        : input.review.codexExtractionIssues,
   });
 
   return {
@@ -2450,7 +2484,14 @@ function mergeMemoryReflectionExistingMemoryUpdate(
       throw new RangeError(`Unknown completion memory reflection existing memory: ${update.id}.`);
     }
 
-    selectedById.set(update.id, update.selectedForSupersede);
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, echo-мина): selectedForSupersede теперь
+    // explicit-optional в схеме (было .default(false)) — «поле отсутствует» больше не совпадает с
+    // «поле явно false». Раньше ЛЮБОЙ вызывающий, собравший apply-input без этого поля, молча
+    // обнулял выбор супersession здесь же на парсе схемы, до того как код вообще успевал что-то
+    // решить. Теперь отсутствие поля просто пропускает id — прежнее значение остаётся нетронутым.
+    if (update.selectedForSupersede !== undefined) {
+      selectedById.set(update.id, update.selectedForSupersede);
+    }
   }
 
   return item.existingMemory.map((existing) => ({

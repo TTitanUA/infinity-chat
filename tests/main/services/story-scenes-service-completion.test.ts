@@ -635,7 +635,11 @@ describe('story scenes service completion', () => {
           scope_type: 'project',
           session_id: null,
           type: 'project-state',
-          content: 'Алина планирует встретиться с Артемом у фонтана вечером.',
+          // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.3): текст должен делить 3+ специфичных
+          // (не cue/generic) корня с кандидатом, иначе hasStrongRelatedEvidence больше не сочтёт
+          // пару связанной — единственное общее слово «план» больше не тянет merge само по себе
+          // (см. story-scene-memory-reflection.test.ts, «does not merge a plan promotion…»).
+          content: 'Алина решила спрятать письма деда в старом сундуке на чердаке дома.',
           metadata_json: { subject: alinaSubject },
         }),
       ],
@@ -651,7 +655,8 @@ describe('story scenes service completion', () => {
         memoryCandidateRow({
           id: 'candidate-alina-plan',
           type: 'session-state',
-          content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+          content:
+            'Алина передумала: теперь она решила спрятать письма деда не в сундуке на чердаке, а под половицей в своей комнате.',
         }),
       ],
     });
@@ -674,7 +679,8 @@ describe('story scenes service completion', () => {
     expect(result.review.memoryPromotions).toEqual([
       expect.objectContaining({
         sourceCandidateId: 'candidate-alina-plan',
-        content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+        content:
+          'Алина передумала: теперь она решила спрятать письма деда не в сундуке на чердаке, а под половицей в своей комнате.',
       }),
     ]);
     expect(result.review.memoryReflections).toEqual([
@@ -689,6 +695,8 @@ describe('story scenes service completion', () => {
             selectedForSupersede: true,
           }),
         ],
+        // Ф2a (H-B, п.4): билдер производит превью supersededMemoryItemIds из selectedForSupersede.
+        supersededMemoryItemIds: ['memory-alina-plan'],
       }),
     ]);
   });
@@ -2461,6 +2469,211 @@ describe('story scenes service completion', () => {
       }),
     ).rejects.toThrow('Unknown completion memory reflection existing memory: memory-foreign-injected.');
     expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('preserves selectedForSupersede when an apply-input existingMemory item omits the field (H-B echo-мина)', async () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): selectedForSupersede раньше был
+    // z.boolean().default(false) в схеме, которую переиспользует и полный объект рефлексии, и
+    // частичный apply-input. Любой вызывающий (headless-клиент, ручной rpc, будущий UI-путь),
+    // собравший объект существующей памяти БЕЗ этого поля, молча обнулял выбор супersession на
+    // парсе схемы — до того как mergeMemoryReflectionExistingMemoryUpdate вообще успевал что-то
+    // решить. Здесь apply-input явно ОПУСКАЕТ selectedForSupersede у обоих элементов existingMemory
+    // (id/content/type/subject без флага) — прежний выбор (true у memory-existing-1, false у
+    // memory-existing-2) должен уцелеть и дойти до supersession на применении.
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'refinement',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+            {
+              id: 'memory-existing-2',
+              content: 'Анна любит чай.',
+              type: 'fact',
+              subject,
+              selectedForSupersede: false,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReviewStep({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-reflections',
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          decision: 'approved',
+          // Ключевой момент теста: ни один элемент existingMemory НЕ несёт selectedForSupersede.
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+            },
+            {
+              id: 'memory-existing-2',
+              content: 'Анна любит чай.',
+              type: 'fact',
+              subject,
+            },
+          ],
+        },
+      ],
+    });
+    const appliedReflection = result.review.memoryReflections[0];
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryReflections: [
+          expect.objectContaining({
+            supersededMemoryItemIds: ['memory-existing-1'],
+          }),
+        ],
+      }),
+    );
+    expect(appliedReflection).toMatchObject({
+      appliedMemoryItemId: expect.any(String),
+      supersededMemoryItemIds: ['memory-existing-1'],
+    });
+  });
+
+  it('records an empty-supersede codexExtractionIssue when a merge reflection applies without any selected existing memory', async () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): merge/replace применился, но НИ ОДНА
+    // существующая запись не отмечена на замену — либо остаток echo-мины, либо осознанный выбор
+    // ревьюера снять все галочки. Оба случая раньше проходили молча (supersededMemoryItemIds:[],
+    // ни одного сигнала ревьюеру); теперь это наблюдаемо через codexExtractionIssues.
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'refinement',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+      ],
+    });
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReviewStep({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-reflections',
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          decision: 'approved',
+          // Ревьюер (или клиент) явно снял отметку — merge применится без единой supersession.
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.review.memoryReflections[0]).toMatchObject({
+      appliedMemoryItemId: expect.any(String),
+      supersededMemoryItemIds: [],
+    });
+    expect(result.review.codexExtractionIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          section: 'memoryReflections',
+          status: 'empty-supersede',
+          droppedCount: 1,
+        }),
+      ]),
+    );
   });
 
   it('rejects edits to already-applied memory reflections', async () => {

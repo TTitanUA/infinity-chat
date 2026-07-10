@@ -33,6 +33,56 @@ const artemAndAlinaSubject: StoryCompletionMemorySubject = {
 
 describe('story scene memory reflection builder', () => {
   it('creates one evolution merge reflection for an old Alina plan and a changed Alina plan', () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.3): пара «текущий факт → похожая, но другая по
+    // сути формулировка» держится на 3+ общих СПЕЦИФИЧНЫХ (не cue/generic) корнях
+    // (hasStrongRelatedEvidence), не на одном лишь общем слове «план» — см. соседний тест ниже,
+    // где именно такая слабая пара («фонтан→вокзал», раньше проходила через убранную ветку
+    // «cue+2 корня») теперь честно создаёт новую запись, а не сливается.
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [
+        memoryItemRow({
+          id: 'memory-old-plan',
+          content: 'Алина решила спрятать письма деда в старом сундуке на чердаке дома.',
+          metadata_json: { subject: alinaSubject },
+        }),
+      ],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-new-plan',
+          content:
+            'Алина передумала: теперь она решила спрятать письма деда не в сундуке на чердаке, а под половицей в своей комнате.',
+          subject: alinaSubject,
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(1);
+    expect(reflections[0]).toMatchObject({
+      subject: alinaSubject,
+      relation: 'evolution',
+      action: 'merge',
+      candidatePromotionIds: ['promotion-new-plan'],
+      existingMemory: [
+        expect.objectContaining({
+          id: 'memory-old-plan',
+          selectedForSupersede: true,
+        }),
+      ],
+      // Ф2a (H-B, п.4): билдер теперь производит supersededMemoryItemIds из selectedForSupersede
+      // сразу (превью для ревью-UI), а не оставляет его безусловно [].
+      supersededMemoryItemIds: ['memory-old-plan'],
+    });
+    expect(reflections[0]?.result.content).toContain('сундуке');
+    expect(reflections[0]?.result.content).toContain('половицей');
+  });
+
+  it('does not merge a plan promotion into existing memory that shares only the generic word "план"', () => {
+    // Ф2a (H-B, п.1+п.3): «фонтан→вокзал» — раньше склеивалось через ветку «cue+2 корня»
+    // (shouldGroupPromotions/hasStrongRelatedEvidence) на общем cue-слове «план», хотя по сути это
+    // РАЗНЫЕ детали (место и время). После того как «план» убран из evolutionCueRoots и убрана
+    // ветка «cue+2 корня», единственный общий СПЕЦИФИЧНЫЙ корень («фонтан») не дотягивает до
+    // hasStrongRelatedEvidence (нужно 2 topic-корня + sim>=0.30 либо 3 topic-корня) — честный
+    // create вместо ложного merge, который бы стёр «фонтан» из старой памяти безвозвратно.
     const reflections = buildStorySceneMemoryReflections({
       existingMemory: [
         memoryItemRow({
@@ -53,18 +103,45 @@ describe('story scene memory reflection builder', () => {
     expect(reflections).toHaveLength(1);
     expect(reflections[0]).toMatchObject({
       subject: alinaSubject,
-      relation: 'evolution',
-      action: 'merge',
+      relation: 'new',
+      action: 'create',
       candidatePromotionIds: ['promotion-new-plan'],
+      existingMemory: [],
+      supersededMemoryItemIds: [],
+    });
+  });
+
+  it('does not relate a ferry-schedule fact to an unrelated land-grab fact sharing only "причал"/"земл" (H-B п.3)', () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.3): живая пара из аудита прогона 2 — «паром по
+    // пятницам» (мирознаемый факт о расписании) ложно связался с «Мыс-Инвест намерена занять
+    // земли» через ветку «2 topic-корня БЕЗ floor похожести» (общие корни «причал»+«земл», тексты
+    // в остальном о совершенно разном). После planка (2 topic-корня + sim>=0.30 либо 3 корня) пара
+    // больше не проходит — честный create, старый факт о пароме не подменяется застройкой.
+    const reflections = buildStorySceneMemoryReflections({
       existingMemory: [
-        expect.objectContaining({
-          id: 'memory-old-plan',
-          selectedForSupersede: true,
+        memoryItemRow({
+          id: 'memory-ferry',
+          content: 'У причала на мысе по пятницам ходит паром до города.',
+          metadata_json: { subject: worldSubject() },
+        }),
+      ],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-land-grab',
+          content: '«Мыс-Инвест» намерена занять прибрежные земли рядом с причалом под застройку.',
+          subject: worldSubject(),
         }),
       ],
     });
-    expect(reflections[0]?.result.content).toContain('фонтана');
-    expect(reflections[0]?.result.content).toContain('вокзал');
+
+    expect(reflections).toHaveLength(1);
+    expect(reflections[0]).toMatchObject({
+      relation: 'new',
+      action: 'create',
+      candidatePromotionIds: ['promotion-land-grab'],
+      existingMemory: [],
+      supersededMemoryItemIds: [],
+    });
   });
 
   it('rejects a near-identical candidate as a duplicate', () => {
@@ -125,6 +202,10 @@ describe('story scene memory reflection builder', () => {
   });
 
   it('consolidates duplicate same-subject promotions in the same review packet', () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.2): consolidateMemoryPromotions теперь схлопывает
+    // не-primary кандидата ТОЛЬКО когда он попарно near-duplicate (0.86) с primary — держим разницу
+    // между вариантами МИНИМАЛЬНОЙ (одно слово), иначе кандидаты честно разъедутся по отдельным
+    // рефлексиям (см. соседний тест ниже с полноценным дополнительным условием).
     const reflections = buildStorySceneMemoryReflections({
       existingMemory: [],
       memoryPromotions: [
@@ -135,8 +216,7 @@ describe('story scene memory reflection builder', () => {
         }),
         memoryPromotion({
           id: 'promotion-trust-specific',
-          content:
-            'Алина теперь доверяет Артему после разговора в поезде, но просит подтверждать обещания делом.',
+          content: 'Алина теперь доверяет Артему после честного разговора в поезде.',
           priority: 3,
           subject: alinaSubject,
         }),
@@ -151,25 +231,95 @@ describe('story scene memory reflection builder', () => {
       existingMemory: [],
       candidatePromotionIds: ['promotion-trust-short', 'promotion-trust-specific'],
       result: expect.objectContaining({
-        content:
-          'Алина теперь доверяет Артему после разговора в поезде, но просит подтверждать обещания делом.',
+        content: 'Алина теперь доверяет Артему после честного разговора в поезде.',
         priority: 3,
       }),
     });
   });
 
-  it('consolidates evolving same-topic plan promotions in the same review packet', () => {
+  it('does not group promotions that share only one cue word and one incidental topic root (H-B п.1)', () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.1): живая пара из аудита прогона 2 —
+    // «проявка фотоплёнки» и «шторм/карты» склеились через 4-е OR-условие shouldGroupPromotions
+    // (cue с обеих сторон + 1 общий topic-корень, БЕЗ проверки containment). Здесь обе фразы делят
+    // cue-слово «реш-» и один случайный topic-корень «берег» (оба у берега, по разным причинам) —
+    // при низком containment (2 общих корня из 7-8 в каждом тексте, ~0.29 < 0.6) группировка не
+    // должна сработать.
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-film',
+          content: 'Марта решила проявить фотоплёнку в темной комнате у берега до заката.',
+          subject: alinaSubject,
+        }),
+        memoryPromotion({
+          id: 'promotion-storm',
+          content: 'Рыбаки решили укрыть лодки у берега перед штормом и сверились с картами.',
+          priority: 2,
+          subject: alinaSubject,
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(2);
+    const allCandidateIds = reflections.flatMap((reflection) => reflection.candidatePromotionIds);
+    expect([...allCandidateIds].sort()).toEqual(['promotion-film', 'promotion-storm']);
+  });
+
+  it('does not consolidate promotions sharing a group but not near-duplicate wording (H-B п.2 invariant)', () => {
+    // Ф2a (H-B, п.2): аудит прогона 2 — слияние ДВУХ РАЗНЫХ кандидатов потеряло контент («проявка
+    // фотоплёнки» пропала, приклеившись к «шторм/карты» под primary-wins). Инвариант: контент
+    // кандидата не исчезает без near-dup доказательства — если группа сформировалась (общие корни
+    // «причал»+«снести»+«маяка», sharedRoots>=3, containment>=0.75), но кандидаты НЕ near-duplicate
+    // по полному тексту (0.86), оба остаются как отдельные create-рефлексии — контент НИ ОДНОГО не
+    // теряется.
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-pier-demolish',
+          content: 'Осип решил снести старый причал у маяка и продать доски соседям.',
+          subject: alinaSubject,
+        }),
+        memoryPromotion({
+          id: 'promotion-pier-repair',
+          content: 'Осип передумал сносить причал у маяка и вместо этого начал его чинить.',
+          priority: 2,
+          subject: alinaSubject,
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(2);
+    const allCandidateIds = reflections.flatMap((reflection) => reflection.candidatePromotionIds);
+    expect([...allCandidateIds].sort()).toEqual(['promotion-pier-demolish', 'promotion-pier-repair']);
+    expect(reflections.map((reflection) => reflection.result.content).sort()).toEqual(
+      [
+        'Осип передумал сносить причал у маяка и вместо этого начал его чинить.',
+        'Осип решил снести старый причал у маяка и продать доски соседям.',
+      ].sort(),
+    );
+  });
+
+  it('consolidates near-duplicate same-topic plan promotions in the same review packet', () => {
+    // Ф2a (H-B, п.1+п.2): было «Алина планирует встретиться у фонтана» + «Алина изменила план:
+    // вместо фонтана на вокзал» — ДВЕ РАЗНЫЕ детали (место и время), склеенные через общее слово
+    // «план» (см. тест «does not merge a plan promotion…» выше). Такая пара теперь честно не
+    // группируется (shouldGroupPromotions) — а если бы и сгруппировалась, splitLossyPromotionGroup
+    // всё равно не дал бы contentу потеряться (см. «does not consolidate promotions sharing a
+    // group…» выше). Consolidation внутри ОДНОГО пакета теперь демонстрируется на действительно
+    // near-duplicate паре (различие в одном слове), а не на смысловой «эволюции».
     const reflections = buildStorySceneMemoryReflections({
       existingMemory: [],
       memoryPromotions: [
         memoryPromotion({
           id: 'promotion-plan-original',
-          content: 'Алина планирует встретиться с Артемом у фонтана вечером.',
+          content: 'Осип решил снести старый причал у маяка до конца недели.',
           subject: alinaSubject,
         }),
         memoryPromotion({
           id: 'promotion-plan-changed',
-          content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+          content: 'Осип решил снести старый причал у маяка до конца этой недели.',
           priority: 2,
           subject: alinaSubject,
         }),
@@ -184,7 +334,7 @@ describe('story scene memory reflection builder', () => {
       existingMemory: [],
       candidatePromotionIds: ['promotion-plan-original', 'promotion-plan-changed'],
       result: expect.objectContaining({
-        content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+        content: 'Осип решил снести старый причал у маяка до конца этой недели.',
         priority: 2,
       }),
     });
@@ -259,12 +409,12 @@ describe('story scene memory reflection builder', () => {
       memoryPromotions: [
         memoryPromotion({
           id: 'promotion-plan-original',
-          content: 'Алина планирует встретиться с Артемом у фонтана вечером.',
+          content: 'Осип решил снести старый причал у маяка до конца недели.',
           subject: alinaSubject,
         }),
         memoryPromotion({
           id: 'promotion-plan-changed',
-          content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+          content: 'Осип решил снести старый причал у маяка до конца этой недели.',
           priority: 2,
           subject: alinaSubject,
         }),
@@ -275,13 +425,13 @@ describe('story scene memory reflection builder', () => {
       memoryPromotions: [
         memoryPromotion({
           id: 'promotion-plan-changed',
-          content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+          content: 'Осип решил снести старый причал у маяка до конца этой недели.',
           priority: 2,
           subject: alinaSubject,
         }),
         memoryPromotion({
           id: 'promotion-plan-original',
-          content: 'Алина планирует встретиться с Артемом у фонтана вечером.',
+          content: 'Осип решил снести старый причал у маяка до конца недели.',
           subject: alinaSubject,
         }),
       ],
@@ -438,14 +588,15 @@ describe('story scene memory reflection builder', () => {
       existingMemory: [
         memoryItemRow({
           id: 'memory-alina-plan',
-          content: 'Алина планирует поговорить с Артемом после ужина.',
+          content: 'Алина решила поговорить с Артемом о поездке после ужина в саду.',
           metadata_json: { subject: alinaSubject },
         }),
       ],
       memoryPromotions: [
         memoryPromotion({
           id: 'promotion-alina',
-          content: 'Алина уточнила план: разговор с Артемом начнется на кухне.',
+          content:
+            'Алина передумала: теперь решила поговорить с Артемом о поездке не после ужина, а на кухне до заката.',
           subject: alinaSubject,
         }),
         memoryPromotion({
@@ -679,6 +830,37 @@ describe('story scene memory reflection deduplication (Ф3 G-C)', () => {
     });
 
     expect(reflections).toHaveLength(2);
+  });
+
+  it('does not collapse a world-scoped reflection into a group-scoped one even with identical text (Ф2a H-B риск-тест FM1)', () => {
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, риск): более агрессивный дедуп (п.1-3 ужесточили
+    // ложные merge, но dedupeStoryMemoryReflections по-прежнему юнит memberEntityIds выживших дублей)
+    // не должен расширить reach через world↔character/group границу — mirознаемое НЕ имеет холдеров,
+    // держатели world и group физически не пересекаются (storyMemoryReflectionHoldersOverlap), даже
+    // при полностью идентичном тексте с обеих сторон.
+    const reflections = buildStorySceneMemoryReflections({
+      existingMemory: [],
+      memoryPromotions: [
+        memoryPromotion({
+          id: 'promotion-world-lighthouse-2',
+          content: 'Маяк на мысу погас на рассвете, встревожив рыбаков в порту.',
+          subject: worldSubject(),
+        }),
+        memoryPromotion({
+          id: 'promotion-group-lighthouse',
+          content: 'Маяк на мысу погас на рассвете, встревожив рыбаков в порту.',
+          subject: groupSubject(),
+        }),
+      ],
+    });
+
+    expect(reflections).toHaveLength(2);
+    const allCandidateIds = reflections.flatMap((reflection) => reflection.candidatePromotionIds);
+    expect([...allCandidateIds].sort()).toEqual([
+      'promotion-group-lighthouse',
+      'promotion-world-lighthouse-2',
+    ]);
+    expect(reflections.map((reflection) => reflection.subject.kind).sort()).toEqual(['group', 'world']);
   });
 
   it('collapses two world-scoped reflections with different subject labels but the same near-duplicate fact', () => {

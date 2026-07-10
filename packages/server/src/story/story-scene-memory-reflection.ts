@@ -21,7 +21,11 @@ type MemoryPromotionGroup = {
 };
 
 const duplicateSimilarityThreshold = 0.86;
-const relatedSimilarityThreshold = 0.45;
+// Ф2a (00plans/story-h-gripes-plan.md, H-B, п.3): было 0.45 и требовало лишь 1 общий topic-корень —
+// теперь порог обслуживает ветку «2 topic-корня + умеренная похожесть» hasStrongRelatedEvidence
+// (см. ниже), поэтому floor можно снизить: два независимых topic-корня — уже сильный сигнал сам по
+// себе, 0.30 лишь отсекает пары, где эти 2 корня тонут в море несвязанных слов.
+const relatedTopicSimilarityThreshold = 0.3;
 const topicMaxLength = 80;
 
 const stopWords = new Set([
@@ -69,6 +73,14 @@ const stopWords = new Set([
   'это',
 ]);
 
+// Ф2a (00plans/story-h-gripes-plan.md, H-B, п.1): «план» раньше жил ОДНОВРЕМЕННО здесь и в
+// genericTopicRoots ниже — двойная роль. Как cue-корень он был слишком общим (встречается почти в
+// любом тексте о намерениях: «план поездки», «бизнес-план», «план фотосъёмки» — РАЗНЫЕ планы), из-за
+// чего contentHasEvolutionCue дешёво срабатывал на обеих сторонах пары и открывал дорогу
+// shouldGroupPromotions/isEvolution даже без реального смыслового пересечения (аудит прогона 2:
+// «проявка фотоплёнки» склеилась с «шторм/карты» через общее слово «план»). Оставлен только в
+// genericTopicRoots — как топик-корень «план» и раньше не считался специфичным, эта роль ему
+// подходит: сам факт упоминания планирования — не повод группировать/сливать.
 const evolutionCueRoots = new Set([
   'договор',
   'измен',
@@ -77,7 +89,6 @@ const evolutionCueRoots = new Set([
   'остан',
   'отказ',
   'перенес',
-  'план',
   'поед',
   'продолж',
   'реш',
@@ -148,9 +159,11 @@ export function buildStorySceneMemoryReflections(input: {
       });
     }
 
-    const isEvolution =
-      bestRelated.sharedRoots.length > 0 &&
-      (bestRelated.sharedCueRoots.length > 0 || contentHasEvolutionCue(promotion.content));
+    // Ф2a (H-B, п.3): было OR contentHasEvolutionCue(promotion.content) — проверяло cue-слово ТОЛЬКО
+    // в новом кандидате, не в пересечении со старой памятью, поэтому «evolution» мог достаться паре,
+    // где cue-слово вообще не встречалось в существующей записи. sharedCueRoots уже посчитан как
+    // пересечение (buildExistingMemoryMatch) — этого достаточно и корректно само по себе.
+    const isEvolution = bestRelated.sharedCueRoots.length > 0;
 
     return buildReflection({
       action: 'merge',
@@ -335,7 +348,15 @@ function buildReflection(input: {
       ...(resultConfidence === undefined ? {} : { confidence: resultConfidence }),
     },
     decision: 'approved',
-    supersededMemoryItemIds: [],
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): было безусловно [] — ревьюер видел пустой
+    // список для КАЖДОЙ merge/replace-рефлексии до первого ручного клика по галочке, хотя выбор уже
+    // сделан выше (selectedForSupersede). Это только ПРЕВЬЮ для UI, произведённое от уже
+    // вычисленного отбора — источником истины на исполнении остаётся applyMemoryReflectionStep
+    // (story-scenes-service.ts), который пересчитывает список из АКТУАЛЬНОГО existingMemory после
+    // возможной правки ревьюером.
+    supersededMemoryItemIds: existingMemory
+      .filter((memory) => memory.selectedForSupersede)
+      .map((memory) => memory.id),
   };
 }
 
@@ -357,10 +378,33 @@ function consolidateMemoryPromotions(
     matchingGroup.push(promotion);
   }
 
-  return groups.map((candidates) => ({
-    candidates,
-    primary: findPrimaryPromotion(candidates),
-  }));
+  return groups.flatMap((candidates) => splitLossyPromotionGroup(candidates));
+}
+
+// Ф2a (00plans/story-h-gripes-plan.md, H-B, п.2): shouldGroupPromotions — мягкий лексический гейт
+// (root-Jaccard/containment), а НЕ доказательство «это один и тот же кандидат». Раньше вся группа
+// безусловно схлопывалась в primary — контент любого не-primary члена молча пропадал (аудит прогона
+// 2: слияние двух РАЗНЫХ кандидатов потеряло «проявка фотоплёнки», приклеившись к «шторм/карты» и
+// съевшись primary-wins'ом). Теперь контент теряется ТОЛЬКО когда кандидат попарно near-duplicate
+// (0.86, тот же порог что и везде в этом файле) с primary — иначе он откалывается в свою отдельную
+// группу/рефлексию. Рекурсия на remaining обрабатывает многосоставные группы (несколько
+// не-near-dup кандидатов вокруг одного primary).
+function splitLossyPromotionGroup(
+  candidates: readonly StoryCompletionMemoryPromotion[],
+): readonly MemoryPromotionGroup[] {
+  const primary = findPrimaryPromotion(candidates);
+  const nearDuplicateOfPrimary = candidates.filter(
+    (candidate) =>
+      candidate.id === primary.id || areStoryTextsNearDuplicate(primary.content, candidate.content),
+  );
+  const remaining = candidates.filter(
+    (candidate) => !nearDuplicateOfPrimary.some((survivor) => survivor.id === candidate.id),
+  );
+  const mergedGroup: MemoryPromotionGroup = { candidates: nearDuplicateOfPrimary, primary };
+
+  return remaining.length === 0
+    ? [mergedGroup]
+    : [mergedGroup, ...splitLossyPromotionGroup(remaining)];
 }
 
 function shouldGroupPromotions(
@@ -399,8 +443,13 @@ function shouldGroupPromotions(
     similarity >= 0.72 ||
     (sharedRoots.length >= 3 && containment >= 0.75) ||
     (sharedCueRoots.length > 0 && sharedRoots.length >= 3 && containment >= 0.6) ||
+    // Ф2a (H-B, п.1): было cue-с-обеих-сторон + 1 общий topic-корень БЕЗ требования к containment —
+    // самый слабый гейт из четырёх, виновник ложной склейки «фотоплёнка»+«шторм/карты» (аудит
+    // прогона 2). containment>=0.6 требует, чтобы общие корни реально ДОМИНИРОВАЛИ в более коротком
+    // из двух текстов, а не просто мелькали рядом с общей темой.
     (sharedCueRoots.length > 0 &&
       sharedTopicRoots.length > 0 &&
+      containment >= 0.6 &&
       contentHasEvolutionCue(left.content) &&
       contentHasEvolutionCue(right.content))
   );
@@ -513,15 +562,21 @@ function matchScore(match: ExistingMemoryMatch): number {
   );
 }
 
+// Ф2a (00plans/story-h-gripes-plan.md, H-B, п.3): было 3 ветки — «cue + 2 общих корня» (склеивала
+// по касательному общему cue-слову без проверки темы), «2 topic-корня БЕЗ floor похожести» (аудит
+// прогона 2: «причал»+«земл» связали «паром по пятницам» с «Мыс-Инвест занять земли» — общие корни
+// есть, но тексты в целом о разном), «similarity>=0.45 + 1 topic-корень». Ветка «cue+2 корня» убрана
+// целиком: cue-слово (реш/договор/стал/...) само по себе не доказывает, что речь об ОДНОЙ и той же
+// теме. Единичный topic-корень тоже брать нельзя (значит связи с наименьшей уверенностью нет вовсе
+// без floor'а) — минимум 2 topic-корня, и то с floor'ом по общей похожести, либо 3 без floor'а.
 function hasStrongRelatedEvidence(match: ExistingMemoryMatch): boolean {
   if (match.sharedTopicRoots.length === 0) {
     return match.similarity >= duplicateSimilarityThreshold;
   }
 
   return (
-    (match.sharedCueRoots.length > 0 && match.sharedRoots.length >= 2) ||
-    match.sharedTopicRoots.length >= 2 ||
-    (match.similarity >= relatedSimilarityThreshold && match.sharedTopicRoots.length > 0)
+    (match.sharedTopicRoots.length >= 2 && match.similarity >= relatedTopicSimilarityThreshold) ||
+    match.sharedTopicRoots.length >= 3
   );
 }
 

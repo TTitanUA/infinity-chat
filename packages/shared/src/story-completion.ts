@@ -119,7 +119,14 @@ export const storyCompletionExistingMemorySchema = z
     content: nonEmptyTextSchema,
     type: storyCompletionMemoryTypeSchema.default('note'),
     subject: storyCompletionMemorySubjectSchema,
-    selectedForSupersede: z.boolean().default(false),
+    // Ф2a (00plans/story-h-gripes-plan.md, H-B, echo-мина): было .default(false) — эта СХЕМА
+    // переиспользуется и для полного объекта рефлексии (билдер всегда шлёт явное true/false), и для
+    // ЧАСТИЧНОГО apply-input'а (мержится в mergeMemoryReflectionExistingMemoryUpdate,
+    // story-scenes-service.ts). Дефолт делал «поле отсутствует» неотличимым от «поле явно false» —
+    // любой вызывающий, собравший объект БЕЗ этого поля, молча обнулял выбор супersession при
+    // парсинге. Explicit-optional: отсутствие поля теперь значит «не менять», семантику «сохранить
+    // прежнее значение» несёт merge-функция на стороне сервиса, а не сама схема.
+    selectedForSupersede: z.boolean().optional(),
   })
   .strict();
 
@@ -416,6 +423,11 @@ export const storyCompletionPhantomChangeSchema = z
 // айтемы на парсе, либо пост-дедуп факт-vs-событие/факт-vs-факт признал их все почти-дословной
 // копипастой/дублем). Оба случая для ревьюера неотличимы по сути («сцена явно что-то раскрыла, но
 // канон снова пуст») — единый статус вместо молчаливого 'ok' при 0 фактов. Аддитивно, как и выше.
+// Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): section расширен значением 'memoryReflections',
+// status — значением 'empty-supersede': merge/replace-рефлексия применилась, но НИ ОДНА существующая
+// запись не была отмечена на замену (echo-мина обнулившая selectedForSupersede — либо осознанный
+// выбор ревьюера снять все галочки). droppedCount переиспользован как счётчик таких рефлексий за один
+// apply-шаг. Аддитивно: старые пакеты без этих значений/поля парсятся как раньше.
 export const storyCompletionCodexExtractionIssueSchema = z
   .object({
     section: z.enum([
@@ -426,8 +438,9 @@ export const storyCompletionCodexExtractionIssueSchema = z
       'beliefChanges',
       'phantomChanges',
       'canonEvents',
+      'memoryReflections',
     ]),
-    status: z.enum(['skipped', 'failed', 'truncated', 'all-rejected']),
+    status: z.enum(['skipped', 'failed', 'truncated', 'all-rejected', 'empty-supersede']),
     droppedCount: z.number().int().positive().optional(),
   })
   .strict();
