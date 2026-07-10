@@ -69,6 +69,45 @@ describe('story scene completion relation apply', () => {
     ]);
   });
 
+  it('Ф1 (H-A): creates a private relation carrying holders (source + scene witnesses) through to the repo write', async () => {
+    // Плейн create-ветку reachJson передаёт как раньше — регресс на holders (дедуп источника со
+    // свидетелями сцены остаётся на совести экстрактора; apply лишь честно прокидывает готовый reach).
+    const created = relationRow({
+      id: 'rel-secret-new',
+      reach_json: { all: false, holders: ['anna', 'gordey'] },
+    });
+    const deps = stubDeps({ createRelation: vi.fn().mockResolvedValue(created) });
+    const review = reviewPacket({
+      relationChanges: [
+        relationChange({
+          result: relationResult({
+            relationType: 'информатор',
+            reachJson: { all: false, holders: ['anna', 'gordey'] },
+          }),
+        }),
+      ],
+    });
+
+    const result = await applyStoryCompletionRelationChanges({
+      deps,
+      projectId: 'project-1',
+      sceneKey: 'Тайная встреча',
+      review,
+      step: 'all',
+    });
+
+    expect(deps.createRelation).toHaveBeenCalledWith(
+      expect.objectContaining({ reachJson: { all: false, holders: ['anna', 'gordey'] } }),
+    );
+    expect(result.relationHistory).toEqual([
+      expect.objectContaining({
+        relationId: 'rel-secret-new',
+        op: 'create',
+        reachJson: { all: false, holders: ['anna', 'gordey'] },
+      }),
+    ]);
+  });
+
   it('updates an existing relation and logs an update revision with the prior slice', async () => {
     const existing = relationRow({ id: 'rel-1', relation_type: 'союзник' });
     const updateRelation = vi.fn().mockResolvedValue(relationRow({ id: 'rel-1' }));
@@ -101,9 +140,12 @@ describe('story scene completion relation apply', () => {
     });
 
     expect(deps.createRelation).not.toHaveBeenCalled();
+    // Ф1 (H-A, В1 «стоп-кровь»): update НЕ несёт reachJson вовсе (не только не совпадает со
+    // старым значением) — иначе экстрактный refinement рассекречивал бы существующую связь.
     expect(updateRelation).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'rel-1', reachJson: { all: true, holders: [] } }),
+      expect.objectContaining({ id: 'rel-1', relationType: 'союзник' }),
     );
+    expect(updateRelation.mock.calls[0]?.[0]).not.toHaveProperty('reachJson');
     // История для апдейта: op=update, summary пустой note → null.
     expect(result.relationHistory).toEqual([
       expect.objectContaining({ relationId: 'rel-1', op: 'update', summary: null }),
@@ -119,6 +161,64 @@ describe('story scene completion relation apply', () => {
         }),
       }),
     );
+  });
+
+  it('Ф1 (H-A, В1): update never touches an existing secret reach even when the candidate proposes public, and the history snapshot reflects the REAL (unchanged) reach, not the candidate\'s', async () => {
+    const existing = relationRow({
+      id: 'rel-secret',
+      relation_type: 'информатор',
+      reach_json: { all: false, holders: ['anna'] },
+    });
+    // `updateRelation` игнорирует reach (колонку не трогает) — мок эмулирует это, возвращая строку с
+    // ПРЕЖНИМ приватным reach_json, даже хотя extractor честно предложил public по умолчанию.
+    const updateRelation = vi.fn().mockResolvedValue(
+      relationRow({
+        id: 'rel-secret',
+        relation_type: 'информатор',
+        reach_json: { all: false, holders: ['anna'] },
+      }),
+    );
+    const deps = stubDeps({
+      listRelations: vi.fn().mockResolvedValue([existing]),
+      updateRelation,
+    });
+    const review = reviewPacket({
+      relationChanges: [
+        relationChange({
+          relation: 'refinement',
+          action: 'update',
+          existingRelation: {
+            id: 'rel-secret',
+            sourceEntityId: 'anna',
+            targetEntityId: 'ben',
+            relationType: 'информатор',
+          },
+          result: relationResult({
+            relationType: 'информатор',
+            // Кандидат нёс дефолтный public reach (экстрактор не увидел причин скрывать этот
+            // refinement) — но это не должно рассекретить существующую связь.
+            reachJson: { all: true, holders: [] },
+          }),
+        }),
+      ],
+    });
+
+    const result = await applyStoryCompletionRelationChanges({
+      deps,
+      projectId: 'project-1',
+      sceneKey: 'Тайная встреча',
+      review,
+      step: 'relations',
+    });
+
+    expect(updateRelation.mock.calls[0]?.[0]).not.toHaveProperty('reachJson');
+    expect(result.relationHistory).toEqual([
+      expect.objectContaining({
+        relationId: 'rel-secret',
+        op: 'update',
+        reachJson: { all: false, holders: ['anna'] },
+      }),
+    ]);
   });
 
   it('skips rejected, skip-action, already-applied, and non-relation steps', async () => {

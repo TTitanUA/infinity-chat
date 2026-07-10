@@ -277,6 +277,10 @@ export const storyCompletionRelationChangeResultSchema = z
     sourceLabel: trimmedStringSchema.min(1).max(200),
     targetLabel: trimmedStringSchema.min(1).max(200),
     relationType: trimmedStringSchema.min(1).max(120),
+    // Ф1 (00plans/story-h-gripes-plan.md, H-A): дефолт остаётся мирознаемым ради совместимости
+    // (ручной apply-input без reachJson, старые сохранённые пакеты) — но новые кандидаты
+    // (story-scene-relation-extractor.ts) теперь несут ЯВНЫЙ reach, выведенный из visibility модели,
+    // а не полагаются на этот дефолт молча.
     reachJson: storyCompletionReachSchema.default({ all: true, holders: [] }),
     note: codexFieldTextSchema.default(''),
   })

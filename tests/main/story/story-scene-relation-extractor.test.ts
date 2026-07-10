@@ -45,12 +45,111 @@ describe('parseStorySceneRelationExtraction', () => {
         sourceEntityId: 'anna',
         targetEntityId: 'ben',
         relationType: 'союзник',
-        // Экстрактор не извлекает reach: новые связи мирознаемы по умолчанию (strength/visibility из
-        // вывода модели игнорируются).
+        // Ф1 (H-A): "assistant-visible" не входит в enum {public, private} — санитайзер трактует
+        // мусор как public (strength игнорируется отдельно — числового веса у связи больше нет).
         reachJson: { all: true, holders: [] },
         note: 'Сражались бок о бок.',
       },
     });
+  });
+
+  it('Ф1 (H-A): visibility "private" maps to reachSharedWith(source + scene witnesses)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        {
+          source: 'Анна',
+          target: 'Бен',
+          relationType: 'информатор',
+          note: 'Бен тайно докладывает Анне.',
+          relation: 'new',
+          visibility: 'private',
+        },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, [], ['ben', 'gordey']);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.result.reachJson).toEqual({
+      all: false,
+      // holders = source ('anna') + свидетели сцены, дедуп ('ben' повторно среди свидетелей не плодит дубль).
+      holders: ['anna', 'ben', 'gordey'],
+    });
+  });
+
+  it('Ф1 (H-A): visibility null does not kill the item and defaults to public (nullish, not optional)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'союзник', note: 'x', relation: 'new', visibility: null },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, []);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.result.reachJson).toEqual({ all: true, holders: [] });
+  });
+
+  it('Ф1 (H-A): garbage visibility value (not in the public/private enum) defaults to public', () => {
+    const raw = JSON.stringify({
+      relations: [
+        {
+          source: 'Анна',
+          target: 'Бен',
+          relationType: 'союзник',
+          note: 'x',
+          relation: 'new',
+          visibility: 'секретно-ish',
+        },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, [], ['ben']);
+
+    expect(changes[0]?.result.reachJson).toEqual({ all: true, holders: [] });
+  });
+
+  it('Ф1 (H-A): without scene witnesses, a private relation still scopes to its source holder alone', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'информатор', note: 'x', relation: 'new', visibility: 'private' },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, []);
+
+    expect(changes[0]?.result.reachJson).toEqual({ all: false, holders: ['anna'] });
+  });
+
+  it('Ф1 (H-A): pair dedup keeps the STRICTEST visibility (private is not overwritten by a later public duplicate)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'информатор', note: 'Первое упоминание.', relation: 'new', visibility: 'private' },
+        { source: 'Анна', target: 'Бен', relationType: 'информатор', note: 'Второе упоминание, честнее.', relation: 'new', visibility: 'public' },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, [], ['ben']);
+
+    expect(changes).toHaveLength(1);
+    // Контент (note) — от последнего кандидата, как и раньше (Fix 11 «последний побеждает»).
+    expect(changes[0]?.result.note).toBe('Второе упоминание, честнее.');
+    // Но reach — самый строгий из двух: private выживает несмотря на то, что шёл первым.
+    expect(changes[0]?.result.reachJson).toEqual({ all: false, holders: ['anna', 'ben'] });
+  });
+
+  it('Ф1 (H-A): pair dedup keeps the STRICTEST visibility regardless of order (public first, private second)', () => {
+    const raw = JSON.stringify({
+      relations: [
+        { source: 'Анна', target: 'Бен', relationType: 'информатор', note: 'Публично.', relation: 'new', visibility: 'public' },
+        { source: 'Анна', target: 'Бен', relationType: 'информатор', note: 'На деле секрет.', relation: 'new', visibility: 'private' },
+      ],
+    });
+
+    const changes = parseStorySceneRelationExtraction(raw, directory, []);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.result.reachJson).toEqual({ all: false, holders: ['anna'] });
   });
 
   it('matches an existing relation by source→target→type and classifies as update', () => {

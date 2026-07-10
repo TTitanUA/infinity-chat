@@ -9,6 +9,7 @@ import {
   storyCompletionRelationChangeSchema,
   type StoryCompletionRelationChange,
 } from '@shared/story-completion';
+import { reachSharedWith, reachWorldKnown, type StoryReach } from '@shared/story-knowledge-reach';
 import {
   completeStoryCodexExtractionText,
   formatStorySceneExtractionContext,
@@ -30,6 +31,14 @@ import { isStoryThemeEntityKindId } from './story-runtime-context';
  * `StoryCompletionRelationChange` candidates. Source/target are resolved to entity ids
  * deterministically (refSlug or name); existing relations are matched by the resolved
  * source→target→type triple. The model writes only the type/note prose.
+ *
+ * Ф1 (00plans/story-h-gripes-plan.md, H-A): reach ТЕПЕРЬ извлекается — зеркало
+ * story-scene-attribute-extractor.ts (visibility public/private в item-схеме + промпт + санитайзер).
+ * Дефолт-на-неизвестное осознанно PUBLIC (`reachWorldKnown`): обычная связь мирознаема, иначе голодает
+ * канал гарантированных relation-фактов (`story-relation-candidates.ts`, `reach.all`-only) — вернётся
+ * баг «зовёт тётю мамой». `private` маппится в `reachSharedWith(source + свидетели сцены)` — свидетели
+ * читаются из `request.storySettings.sceneSetup` (participants + playerRoleEntityId), уже доступного
+ * этому экстрактору без правок сервисного слоя.
  */
 
 export type StorySceneRelationExtractorResult = {
@@ -64,6 +73,9 @@ const relationExtractionItemSchema = z
     relationType: z.string().trim().min(1).max(120),
     note: z.string().trim().max(2000).nullish(),
     relation: z.string().trim().nullish(),
+    // Ф1 (H-A): готча локальной модели — пишет null в незаполненные поля (см. MEMORY
+    // zod-optional-rejects-null-from-local-model) → .nullish(), НИКОГДА .optional().
+    visibility: z.string().trim().nullish(),
   })
   .passthrough();
 
@@ -111,7 +123,12 @@ export function createStorySceneRelationExtractor(input: {
       });
 
       return {
-        relationChanges: parseStorySceneRelationExtraction(rawText, directory, relations),
+        relationChanges: parseStorySceneRelationExtraction(
+          rawText,
+          directory,
+          relations,
+          resolveStorySceneWitnessEntityIds(request),
+        ),
         rawText,
       };
     },
@@ -152,6 +169,7 @@ export function buildStorySceneRelationExtractionMessages(input: {
         'Ты служебный помощник интерактивной истории и извлекаешь связи между сущностями из завершённой сцены.',
         'Связь — это объективное отношение между двумя сущностями (например: союзник, враг, родитель, владеет, служит).',
         'Используй ТОЛЬКО сущности из справочника ниже. Не выдумывай сущностей и связей, которых нет в сцене.',
+        'visibility: public (обычная, мирознаемая связь) или private (тайна, знают только участники сцены). Большинство связей — public.',
         'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
       ].join('\n'),
     },
@@ -176,9 +194,10 @@ export function buildStorySceneRelationExtractionPrompt(input: {
     'Если связь уже существует и сцена её уточняет/усиливает — relation "refinement" или "evolution".',
     'Если связь уже полностью отражена — relation "duplicate". Если противоречит или ты не уверен — relation "conflict".',
     'Для новых связей используй relation "new". Допустимые relation: new, refinement, evolution, duplicate, conflict.',
+    'visibility: "private" — только если связь скрывается ХОТЯ БЫ от одной из вовлечённых в сцену сторон (секрет, тайный сговор, скрытое чувство). Обычные социальные связи (родство, дружба, служба) — всегда "public", иначе персонажи начнут забывать очевидное родство.',
     'Если новых или изменившихся связей нет, верни {"relations":[]}.',
     'Формат строго JSON:',
-    '{"relations":[{"source":"имя или refSlug","target":"имя или refSlug","relationType":"союзник","note":"объективная суть связи: кто кому кто и как влияет на поведение","relation":"new"}]}',
+    '{"relations":[{"source":"имя или refSlug","target":"имя или refSlug","relationType":"союзник","note":"объективная суть связи: кто кому кто и как влияет на поведение","relation":"new","visibility":"public"}]}',
     instructions === undefined || instructions.length === 0
       ? null
       : `Дополнительная инструкция пользователя: ${instructions}`,
@@ -201,6 +220,10 @@ export function parseStorySceneRelationExtraction(
   rawText: string,
   directory: readonly StorySceneCodexDirectoryEntry[],
   relations: readonly StoryRelationRow[],
+  // Ф1 (H-A): свидетели сцены (participants + playerRoleEntityId) — holders приватной связи ПОМИМО
+  // source. Опционален и дефолтится в [] ради обратной совместимости существующих вызовов/тестов
+  // (создание связи всё ещё валидно без свидетелей — просто holders = только source).
+  witnessEntityIds: readonly string[] = [],
 ): StoryCompletionRelationChange[] {
   const rawItems = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
     'relations',
@@ -222,14 +245,59 @@ export function parseStorySceneRelationExtraction(
       continue;
     }
 
-    const change = buildRelationChangeCandidate(parsed.data, directory, existingByPair);
+    const change = buildRelationChangeCandidate(
+      parsed.data,
+      directory,
+      existingByPair,
+      witnessEntityIds,
+    );
 
-    if (change !== null) {
-      byPair.set(`${change.result.sourceEntityId}|${change.result.targetEntityId}`, change);
+    if (change === null) {
+      continue;
     }
+
+    const key = `${change.result.sourceEntityId}|${change.result.targetEntityId}`;
+    const priorChange = byPair.get(key);
+    // Готча пар-дедупа (Fix 11 «последний побеждает»): контент (тип/note/relation) от последнего
+    // кандидата — как раньше (обычно самый уточнённый). Но reach — НЕ контент, а безопасность:
+    // private НЕ должен затираться повторным public-упоминанием той же пары на этом же проходе
+    // (модель могла раз честно пометить секрет, а раз — забыть). Берём самый строгий reach из ДВУХ.
+    if (priorChange === undefined) {
+      byPair.set(key, change);
+      continue;
+    }
+
+    const stricterReach = pickStricterReach(priorChange.result.reachJson, change.result.reachJson);
+
+    byPair.set(key, {
+      ...change,
+      result: {
+        ...change.result,
+        // Клонируем holders в свежий мутабельный массив: StoryReach несёт `readonly string[]`, а
+        // зод-схема результата — мутабельный `string[]` (structural mismatch иначе не даст собрать).
+        reachJson: { all: stricterReach.all, holders: [...stricterReach.holders] },
+      },
+    });
   }
 
   return [...byPair.values()];
+}
+
+// Ф1 (H-A): «строже» = private побеждает public. Оба private → holders объединяются (никого не теряем).
+function pickStricterReach(a: StoryReach, b: StoryReach): StoryReach {
+  if (a.all && b.all) {
+    return reachWorldKnown();
+  }
+
+  if (a.all) {
+    return b;
+  }
+
+  if (b.all) {
+    return a;
+  }
+
+  return reachSharedWith([...a.holders, ...b.holders]);
 }
 
 export function buildStorySceneRelationRegenerateMessages(
@@ -335,6 +403,7 @@ function buildRelationChangeCandidate(
   data: z.output<typeof relationExtractionItemSchema>,
   directory: readonly StorySceneCodexDirectoryEntry[],
   existingByPair: ReadonlyMap<string, StoryRelationRow>,
+  witnessEntityIds: readonly string[],
 ): StoryCompletionRelationChange | null {
   const source = matchStoryCodexDirectoryEntry({
     directory,
@@ -371,6 +440,13 @@ function buildRelationChangeCandidate(
     data.relation ?? undefined,
     existing !== undefined,
   );
+  // Ф1 (H-A): public/null/мусор → мирознаемо (дефолт-на-неизвестное осознанно PUBLIC — см. шапку
+  // файла); private → знают source (holder связи) и свидетели ЭТОЙ сцены (participants +
+  // playerRoleEntityId). `reachSharedWith` дедупит и отбрасывает пустые id.
+  const reachJson: StoryReach =
+    normalizeRelationVisibility(data.visibility ?? undefined) === 'private'
+      ? reachSharedWith([source.id, ...witnessEntityIds])
+      : reachWorldKnown();
 
   return storyCompletionRelationChangeSchema.parse({
     id: createId(),
@@ -391,12 +467,20 @@ function buildRelationChangeCandidate(
       sourceLabel: source.name.trim() || source.label,
       targetLabel: target.name.trim() || target.label,
       relationType: data.relationType,
-      // reachJson не извлекаем: новые связи по умолчанию мирознаемы; секретность — осознанный акт
-      // автора/игры (фаза reach-уточнений), а не авто-вывод экстрактора.
+      reachJson,
       note: data.note ?? '',
     },
     decision: 'approved',
   });
+}
+
+// Санитайзер (см. RELATION_DELTA_WORDS выше — та же осторожность к малой локалке): значение вне
+// {public, private} (мусор/синоним/null) → консервативный дефолт 'public'. Зеркалит
+// normalizeAttributeVisibility в story-scene-attribute-extractor.ts.
+function normalizeRelationVisibility(value: string | undefined): 'public' | 'private' {
+  const lowered = value?.trim().toLocaleLowerCase('en');
+
+  return lowered === 'private' || lowered === 'hidden' || lowered === 'secret' ? 'private' : 'public';
 }
 
 function classifyRelationChange(
@@ -444,6 +528,21 @@ function indexRelationsByPair(
 // его дрейфует). А→Б и Б→А — разные ключи (две стороны двусторонней связи сосуществуют).
 function relationPairKey(sourceId: string, targetId: string): string {
   return `${sourceId}|${targetId}`;
+}
+
+// Ф1 (H-A): свидетели сцены для private-reach — те, кто физически присутствовал (participants) и
+// сыгранная роль игрока (playerRoleEntityId), если она привязана к сущности-персонажу. sceneSetup
+// опционален (черновая/неподготовленная сцена) — тогда свидетелей нет, holders = только source.
+function resolveStorySceneWitnessEntityIds(
+  request: StorySceneCodexExtractorInput,
+): readonly string[] {
+  const setup = request.storySettings.sceneSetup;
+
+  if (setup === undefined) {
+    return [];
+  }
+
+  return [...setup.participants, ...(setup.playerRoleEntityId === null ? [] : [setup.playerRoleEntityId])];
 }
 
 function formatStoryRelationEntityDirectory(

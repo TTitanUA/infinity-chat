@@ -1,4 +1,5 @@
-import type { StoryRelationRow } from '@main/db/schema';
+import { decodeJson } from '@main/db/json';
+import type { JsonValue, StoryRelationRow } from '@main/db/schema';
 import type {
   CreateStoryCodexRelationInput,
   RecordStoryRevisionInput,
@@ -13,6 +14,7 @@ import {
   type StoryCompletionReviewPacket,
   type StoryCompletionReviewStep,
 } from '@shared/story-completion';
+import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 
 /**
  * Scene-completion apply path for extracted objective-layer relation changes (Ф5.2). Mirrors the
@@ -95,11 +97,16 @@ async function applyRelationChange(
   const target = resolveRelationTarget(change, existing);
 
   if (target !== null) {
+    // Ф1 (00plans/story-h-gripes-plan.md, H-A, В1 «стоп-кровь»): reachJson НЕ передаём на update.
+    // Экстрактор извлекает reach из ЭТОЙ сцены (кто здесь видел уточнение), а не из всей истории
+    // связи — секретная связь (например, `rel add --secret`) иначе рассекречивалась бы первым же
+    // refinement, где модель честно не увидела причин скрывать. `updateRelation` не трогает колонку
+    // при undefined (`story-codex.ts:356`), так что существующий reach остаётся неприкосновенным;
+    // reach меняется только явным авторским действием, не побочным следствием экстракции.
     const updated = await deps.updateRelation({
       projectId: revision.projectId,
       id: target.id,
       relationType: change.result.relationType,
-      reachJson: change.result.reachJson,
       attributes: buildRelationAttributes(change),
     });
 
@@ -122,8 +129,11 @@ async function applyRelationChange(
   return { relation: created, op: 'create' };
 }
 
-// Снимок состояния связи на момент правки сценой (Ф2b). Берём ровно то, что только что записали в
-// `story_relations` (reach/тип/summary из change.result), чтобы не зависеть от формата вернувшегося json.
+// Снимок состояния связи на момент правки сценой (Ф2b). Тип/summary берём из change.result (то, что
+// только что записали), а reach — из ФАКТИЧЕСКИ вернувшейся строки `relation.reach_json`, а не из
+// change.result.reachJson: Ф1 (В1, стоп-кровь) больше не пишет reach кандидата на update, поэтому для
+// update-ветки они могут разойтись (кандидат честно предложил public, а связь осталась приватной) —
+// история обязана отражать РЕАЛЬНОЕ состояние связи, иначе соврёт про рассекречивание, которого не было.
 function buildRelationHistoryEntry(
   revision: RelationRevisionContext,
   change: StoryCompletionRelationChange,
@@ -138,7 +148,7 @@ function buildRelationHistoryEntry(
     sourceSceneKey: revision.sceneKey,
     op,
     relationType: change.result.relationType,
-    reachJson: change.result.reachJson,
+    reachJson: normalizeStoryReach(decodeJson<JsonValue>(relation.reach_json)),
     summary: summary.length > 0 ? summary : null,
   };
 }
