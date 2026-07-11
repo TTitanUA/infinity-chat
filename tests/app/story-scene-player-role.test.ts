@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  filterScenePlayerRoleCharacters,
   getSceneActorTuning,
   getSceneComposerPlaceholder,
   getScenePlayerRole,
@@ -96,6 +97,40 @@ describe('story scene player role model', () => {
   it('labels every supported role mode', () => {
     expect(getSceneRoleModeLabel('character')).toBe('За персонажа');
     expect(getSceneRoleModeLabel('director')).toBe('Режиссер');
+  });
+
+  // Дропдаун роли в живой сцене предлагает только состав сцены — сервер (updatePlayerRole)
+  // отклоняет персонажа вне участников, весь ростер проекта в списке лишь плодил бы ошибки.
+  it('filters player-role candidates to scene participants plus the current role character', () => {
+    const characters = [{ id: 'anna' }, { id: 'bob' }, { id: 'ghost' }];
+    const inScene = session({
+      story: {
+        sceneSetup: {
+          participants: ['anna', 'bob'],
+        },
+      },
+    });
+
+    expect(filterScenePlayerRoleCharacters(inScene, characters)).toEqual([
+      { id: 'anna' },
+      { id: 'bob' },
+    ]);
+    // Пустой сетап (черновик/битые данные) — кандидатов нет, а не весь ростер.
+    expect(filterScenePlayerRoleCharacters(session(), characters)).toEqual([]);
+    // Исторический персонаж роли вне участников остаётся видимым, чтобы текущий выбор не «пропал».
+    const legacyRole = session({
+      story: {
+        sceneSetup: {
+          participants: ['anna'],
+          playerRoleEntityId: 'ghost',
+          playerRoleMode: 'character',
+        },
+      },
+    });
+    expect(filterScenePlayerRoleCharacters(legacyRole, characters)).toEqual([
+      { id: 'anna' },
+      { id: 'ghost' },
+    ]);
   });
 
   it('reads per-actor initiative/voice tuning, defaulting to med/natural when unset or unknown', () => {

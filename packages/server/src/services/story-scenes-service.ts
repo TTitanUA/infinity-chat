@@ -517,10 +517,61 @@ export function createStoryScenesService(
       }
 
       const sceneSetup = storyScenePreparationSchema.parse(storySettings.sceneSetup ?? {});
+      // Рантайм хода определяет НПС-агентов ПО КОНТРОЛЛЕРУ актёров (`readStoryAgenticActors` →
+      // ai-personal), а не по playerRole*-полям — поэтому смена роли обязана согласовать actors,
+      // иначе взятый под управление персонаж остаётся ai-personal и продолжает играть сам себя
+      // (сцена, начатая режиссёром, «не переключается» на персонажа), а прежний player-актёр при
+      // обратном переключении так и не возвращается в НПС-каст. Инвариант тот же, что задаёт
+      // подготовка (buildStorySceneActors): ровно один player-актёр в режиме character, ноль — в
+      // режиме director.
+      const playerEntityId =
+        parsed.playerRoleMode === 'character' ? parsed.playerRoleEntityId : null;
+
+      if (playerEntityId !== null && !sceneSetup.participants.includes(playerEntityId)) {
+        throw new RangeError(
+          'Персонаж роли игрока должен быть участником сцены. Сначала добавь его в состав сцены.',
+        );
+      }
+
+      const reconciledActors = sceneSetup.actors.map((actor) => {
+        if (actor.entityId === playerEntityId) {
+          return {
+            ...actor,
+            controller: 'player' as const,
+            instructions: parsed.playerRoleInstructions,
+            roleLabel: parsed.playerRoleLabel,
+          };
+        }
+
+        // Бывший персонаж игрока (или любой другой player-актёр) возвращается в НПС-каст; его
+        // персональные ручки (goals/initiative/voice/conditions/position) сохраняются как были.
+        if (actor.controller === 'player') {
+          return { ...actor, controller: 'ai-personal' as const, instructions: '', roleLabel: '' };
+        }
+
+        return actor;
+      });
+      // Участник без строки актёра (сцены, созданные headless/через сырой RPC, держат actors
+      // пустыми) — достраиваем player-актёра, остальные поля добьют дефолты схемы на парсе ниже.
+      const actors =
+        playerEntityId !== null &&
+        !reconciledActors.some((actor) => actor.entityId === playerEntityId)
+          ? [
+              ...reconciledActors,
+              {
+                entityId: playerEntityId,
+                controller: 'player' as const,
+                instructions: parsed.playerRoleInstructions,
+                roleLabel: parsed.playerRoleLabel,
+              },
+            ]
+          : reconciledActors;
+
       const nextStorySettings = storySceneSessionSettingsSchema.parse({
         ...storySettings,
         sceneSetup: {
           ...sceneSetup,
+          actors,
           playerRoleEntityId: parsed.playerRoleEntityId,
           playerRoleInstructions: parsed.playerRoleInstructions,
           playerRoleLabel: parsed.playerRoleLabel,

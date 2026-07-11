@@ -244,6 +244,209 @@ describe('story scenes service', () => {
     expect(sessions.updateSession).not.toHaveBeenCalled();
   });
 
+  // Смена роли в живой сцене обязана согласовать controllers актёров: рантайм определяет НПС по
+  // ним (readStoryAgenticActors), а не по playerRole*-полям — иначе взятый персонаж остаётся
+  // ai-personal и продолжает играть сам себя (баг «панель роли не работает после старта режиссёром»).
+  it('updatePlayerRole flips the chosen character to player controller and keeps its tuning', async () => {
+    const session = readySceneSessionRow({
+      settings_json: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'playing',
+          preparationRequired: false,
+          readyAt: timestamp,
+          sceneSetup: {
+            ...preparedSceneSetup(),
+            participants: ['character-bob', 'character-anna'],
+            actors: [
+              {
+                entityId: 'character-bob',
+                controller: 'ai-personal',
+                goals: ['Найти катер'],
+                initiative: 'high',
+                voice: 'terse',
+              },
+              { entityId: 'character-anna', controller: 'ai-personal' },
+            ],
+          },
+        },
+      },
+    });
+    const { repositories, sessions } = createRepositoriesMock({ session });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.updatePlayerRole({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      playerRoleMode: 'character',
+      playerRoleEntityId: 'character-bob',
+      playerRoleLabel: 'Боб',
+      playerRoleInstructions: 'Играю за Боба.',
+    });
+
+    expect(sessions.updateSession).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      settings: {
+        story: {
+          sceneSetup: {
+            playerRoleMode: 'character',
+            playerRoleEntityId: 'character-bob',
+            actors: [
+              {
+                entityId: 'character-bob',
+                controller: 'player',
+                roleLabel: 'Боб',
+                instructions: 'Играю за Боба.',
+                // Персональные ручки актёра переезжают вместе с ним, а не сбрасываются.
+                goals: ['Найти катер'],
+                initiative: 'high',
+                voice: 'terse',
+              },
+              { entityId: 'character-anna', controller: 'ai-personal' },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it('updatePlayerRole returns the former player character to the ai cast when switching to director', async () => {
+    const session = readySceneSessionRow({
+      settings_json: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'playing',
+          preparationRequired: false,
+          readyAt: timestamp,
+          sceneSetup: {
+            ...preparedSceneSetup(),
+            participants: ['character-bob', 'character-anna'],
+            playerRoleMode: 'character',
+            playerRoleEntityId: 'character-bob',
+            playerRoleLabel: 'Боб',
+            actors: [
+              {
+                entityId: 'character-bob',
+                controller: 'player',
+                roleLabel: 'Боб',
+                instructions: 'Играю за Боба.',
+                goals: ['Найти катер'],
+              },
+              { entityId: 'character-anna', controller: 'ai-personal' },
+            ],
+          },
+        },
+      },
+    });
+    const { repositories } = createRepositoriesMock({ session });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.updatePlayerRole({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      playerRoleMode: 'director',
+      playerRoleEntityId: null,
+      playerRoleLabel: 'Режиссер',
+      playerRoleInstructions: '',
+    });
+
+    expect(result).toMatchObject({
+      settings: {
+        story: {
+          sceneSetup: {
+            playerRoleMode: 'director',
+            playerRoleEntityId: null,
+            actors: [
+              {
+                entityId: 'character-bob',
+                controller: 'ai-personal',
+                roleLabel: '',
+                instructions: '',
+                goals: ['Найти катер'],
+              },
+              { entityId: 'character-anna', controller: 'ai-personal' },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it('updatePlayerRole appends a player actor for a participant without an actor row (headless scenes)', async () => {
+    const session = readySceneSessionRow({
+      settings_json: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'playing',
+          preparationRequired: false,
+          readyAt: timestamp,
+          sceneSetup: {
+            ...preparedSceneSetup(),
+            participants: ['character-bob'],
+            actors: [],
+          },
+        },
+      },
+    });
+    const { repositories } = createRepositoriesMock({ session });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.updatePlayerRole({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      playerRoleMode: 'character',
+      playerRoleEntityId: 'character-bob',
+      playerRoleLabel: 'Боб',
+      playerRoleInstructions: 'Играю за Боба.',
+    });
+
+    expect(result).toMatchObject({
+      settings: {
+        story: {
+          sceneSetup: {
+            actors: [
+              {
+                entityId: 'character-bob',
+                controller: 'player',
+                roleLabel: 'Боб',
+                instructions: 'Играю за Боба.',
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it('updatePlayerRole rejects a character that is not a scene participant', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'playing',
+            preparationRequired: false,
+            readyAt: timestamp,
+            sceneSetup: { ...preparedSceneSetup(), participants: ['character-anna'] },
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.updatePlayerRole({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        playerRoleMode: 'character',
+        playerRoleEntityId: 'character-ghost',
+        playerRoleLabel: 'Призрак',
+        playerRoleInstructions: '',
+      }),
+    ).rejects.toThrow('Персонаж роли игрока должен быть участником сцены.');
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
   it('rejects scene creation when preparation references another project file', async () => {
     const { repositories, sessions } = createRepositoriesMock({
       fileProjectId: 'other-project',

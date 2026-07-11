@@ -38,6 +38,32 @@ export function getSceneRoleModeLabel(mode: ScenePlayerRoleMode): string {
 }
 
 /**
+ * Кандидаты на роль игрока в ЖИВОЙ сцене = участники её сетапа (плюс текущий персонаж роли, если
+ * он исторически вне состава — чтобы выбор не «пропадал» из списка). Сервер (updatePlayerRole)
+ * отклоняет персонажа вне участников — фильтр держит дропдаун диалога в том же инварианте, а не
+ * предлагает весь ростер проекта, из которого большинство вариантов упало бы с ошибкой.
+ */
+export function filterScenePlayerRoleCharacters<T extends { readonly id: string }>(
+  session: StorySession,
+  characters: readonly T[],
+): T[] {
+  const sceneSetup = getSceneSetup(session);
+  const participants = Array.isArray(sceneSetup.participants)
+    ? sceneSetup.participants.filter(
+        (value): value is string => typeof value === 'string' && value.trim().length > 0,
+      )
+    : [];
+  const allowed = new Set(participants);
+  const currentPlayerEntityId = readNullableString(sceneSetup.playerRoleEntityId);
+
+  if (currentPlayerEntityId !== null) {
+    allowed.add(currentPlayerEntityId);
+  }
+
+  return characters.filter((character) => allowed.has(character.id));
+}
+
+/**
  * НПС-каст текущей сцены = актёры `controller: 'ai-personal'` из подготовки сцены — ровно тот же
  * источник, что читает рантайм хода на сервере (`readStoryAgenticActors`). Игрок (`controller:
  * 'player'`) и персонаж-роль игрока сюда не попадают. Порядок сохраняется как в подготовке.

@@ -30,6 +30,7 @@ import {
 } from './session/story-session-message-cache';
 import { toStorySessionUserFacingError } from './session/story-session-screen-errors';
 import {
+  filterScenePlayerRoleCharacters,
   getScenePlayerRole,
   getSceneActorTuning,
   getSceneNpcActorEntityIds,
@@ -894,7 +895,9 @@ export function StorySessionScreen({
             : null,
         },
         role: {
-          characters: charactersQuery.data ?? [],
+          // Только состав сцены (не весь ростер проекта): сервер отклоняет роль-персонажа вне
+          // участников, см. filterScenePlayerRoleCharacters.
+          characters: filterScenePlayerRoleCharacters(currentSession, charactersQuery.data ?? []),
           error: updatePlayerRoleMutation.isError
             ? toStorySessionUserFacingError(
                 updatePlayerRoleMutation.error,
