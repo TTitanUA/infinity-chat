@@ -792,13 +792,15 @@ describe('backend services', () => {
         ]),
       );
 
-      // Категории вики сидируются ВСЕГДА при createStory (не зависит от шаблона) — 18 групп по
-      // 5 видам с точными лейблами/порядком, ровно как в миграции 0038.
+      // Категории вики сидируются ВСЕГДА при createStory (не зависит от шаблона) — 28 групп по
+      // 8 видам с точными лейблами/порядком: 18 из миграции 0038 (character/location/faction/
+      // rule/quest) + item (0042) + species/magic-system (0043). Источник —
+      // DEFAULT_STORY_FIELD_GROUPS в @shared/story-profile-field-groups.
       const allGroups = await fixture.backend.services.storyCodex.listProfileFieldGroups({
         projectId: result.project.id,
       });
 
-      expect(allGroups).toHaveLength(18);
+      expect(allGroups).toHaveLength(28);
       // Все дефолтные сидовые категории — системные (миграция 0039): защищены от переименования и
       // удаления (пересортировка при этом разрешена всем, включая их).
       expect(allGroups.every((group) => group.isSystem)).toBe(true);
@@ -827,6 +829,15 @@ describe('backend services', () => {
       expect(
         allGroups.filter((group) => group.kindId === 'quest').map((group) => group.label),
       ).toEqual(['Суть', 'Развитие', 'Связи и заметки']);
+      expect(
+        allGroups.filter((group) => group.kindId === 'item').map((group) => group.label),
+      ).toEqual(['Суть', 'Свойства', 'Роль в истории', 'Заметки']);
+      expect(
+        allGroups.filter((group) => group.kindId === 'species').map((group) => group.label),
+      ).toEqual(['Суть', 'Черты', 'Заметки']);
+      expect(
+        allGroups.filter((group) => group.kindId === 'magic-system').map((group) => group.label),
+      ).toEqual(['Суть', 'Правила', 'Заметки']);
     } finally {
       await fixture.cleanup();
     }

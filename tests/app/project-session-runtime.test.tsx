@@ -369,9 +369,10 @@ describe('ProjectSessionScreen runtime proof', () => {
     expect(await screen.findByRole('heading', { name: 'Сцена 1' })).toBeInTheDocument();
     expect(await screen.findByText('Сохраненный вопрос')).toBeInTheDocument();
     expect(screen.getByText('Сохраненный ответ')).toBeInTheDocument();
+    // Стори-сессия грузит страницу глубже чата (StorySessionScreen.tsx, limit: 100).
     expect(window.infinity.messages.listPage).toHaveBeenCalledWith({
       sessionId: 'session-1',
-      limit: 50,
+      limit: 100,
     });
     expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
     expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();

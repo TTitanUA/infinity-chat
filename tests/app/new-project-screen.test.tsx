@@ -533,6 +533,8 @@ describe('NewProjectScreen', () => {
     expect(storyRadio).not.toBeDisabled();
     fireEvent.click(storyRadio);
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    // Ф8: дефолт шага деталей — «Симпл — от идеи»; мануальная форма живёт за вторым табом.
+    fireEvent.click(screen.getByRole('tab', { name: 'Мануал — руками' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
       target: { value: 'Тихий город' },
     });
@@ -585,6 +587,8 @@ describe('NewProjectScreen', () => {
     const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
     fireEvent.click(within(typeGroup).getByRole('radio', { name: 'Story' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    // Ф8: мануальная форма — за табом (дефолт «Симпл — от идеи»).
+    fireEvent.click(screen.getByRole('tab', { name: 'Мануал — руками' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
       target: { value: 'Тихий город' },
     });
@@ -618,6 +622,8 @@ describe('NewProjectScreen', () => {
     const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
     fireEvent.click(within(typeGroup).getByRole('radio', { name: 'Story' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    // Ф8: мануальная форма — за табом (дефолт «Симпл — от идеи»).
+    fireEvent.click(screen.getByRole('tab', { name: 'Мануал — руками' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
       target: { value: 'Тихий город' },
     });
@@ -644,6 +650,8 @@ describe('NewProjectScreen', () => {
     const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
     fireEvent.click(within(typeGroup).getByRole('radio', { name: 'Story' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    // Ф8: мануальная форма — за табом (дефолт «Симпл — от идеи»).
+    fireEvent.click(screen.getByRole('tab', { name: 'Мануал — руками' }));
     fireEvent.click(screen.getByRole('button', { name: 'Создать историю' }));
 
     expect(screen.getByText('Название обязательно')).toBeInTheDocument();

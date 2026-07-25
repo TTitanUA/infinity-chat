@@ -3315,9 +3315,12 @@ describe('ProjectScreen', () => {
     expect(await screen.findByRole('button', { name: 'Изменить «Роль»' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Изменить «Цели»' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Изменить «Внешность»' })).not.toBeInTheDocument();
+    // includeDisabled: экран запрашивает и выключенные поля (ключи нужны для вычисления
+    // атрибутов-«сирот»), но сегментами рендерит только включённые — это проверено выше.
     expect(storyCodexListProfileFields).toHaveBeenCalledWith({
       projectId: 'project-1',
       kindId: 'character',
+      includeDisabled: true,
     });
   });
 
