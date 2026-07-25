@@ -49,6 +49,7 @@ const EMPTY_DRAFT: StorySceneExtractionDraft = {
   conditions: [],
   goals: [],
   departures: [],
+  arrivals: [],
 };
 
 function adapterReturning(...contents: string[]): ProviderAdapter {
@@ -83,7 +84,7 @@ describe('parseStorySceneExtraction', () => {
     expect(draft?.location).toBe('Сад');
     expect(draft?.beats).toEqual(['Анна призналась, что записку оставила она.']);
     expect(draft?.resolvedQuestionIds).toEqual(['q-old']);
-    expect(draft?.positions).toEqual([{ who: 'Анна', pose: 'стоит' }]);
+    expect(draft?.positions).toEqual([{ who: 'Анна', pose: 'стоит', anchor: null, outfit: null }]);
     expect(draft?.objectStates).toEqual([{ label: 'окно', state: 'открыто' }]);
   });
 
@@ -101,8 +102,8 @@ describe('parseStorySceneExtraction', () => {
     );
 
     expect(draft?.beats).toEqual(['ок']);
-    // `who` без позы отброшен, поза без `who` отброшена; устаревший `where` подхвачен как поза.
-    expect(draft?.positions).toEqual([{ who: 'Макс', pose: 'у двери' }]);
+    // `who` без единого слота отброшен, слот без `who` отброшен; устаревший `where` подхвачен как поза.
+    expect(draft?.positions).toEqual([{ who: 'Макс', pose: 'у двери', anchor: null, outfit: null }]);
     expect(draft?.objectStates).toEqual([{ label: 'дверь', state: 'заперта' }]);
   });
 
@@ -337,6 +338,130 @@ describe('buildStorySceneStateDelta', () => {
     });
 
     expect(delta?.scene?.positions).toEqual([{ entityId: 'anna', pose: 'стоит у окна' }]);
+  });
+
+  it('poses v2: drops movements when the prose has no movement/clothing marker (lexical gate)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        positions: [{ who: 'Анна', pose: 'стоит', anchor: null, outfit: null }],
+      },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: 'Анна молча смотрела в чашку. Разговор не клеился.',
+    });
+
+    // Никто в прозе не двигался — «переразбор» позы отброшен целиком, дельты нет.
+    expect(delta?.scene?.positions).toBeUndefined();
+  });
+
+  it('poses v2: applies slot-level movements when the prose carries a movement marker', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        positions: [
+          { who: 'Анна', pose: null, anchor: 'у окна', outfit: null },
+          { who: 'Макс', pose: null, anchor: null, outfit: 'накинутый плащ' },
+        ],
+      },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: 'Анна встала и подошла к окну. Макс накинул плащ.',
+    });
+
+    // Только изменившиеся слоты — остальное сохранит по-слотовый merge.
+    expect(delta?.scene?.positions).toEqual([
+      { entityId: 'anna', anchor: 'у окна' },
+      { entityId: 'max', outfit: 'накинутый плащ' },
+    ]);
+  });
+
+  it('scene awareness: a narrative departure also clears the departed pose (positionClears)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED, positions: [{ entityId: 'max', pose: 'у двери' }] },
+      draft: {
+        ...EMPTY_DRAFT,
+        departures: [{ who: 'Макс', reason: 'ушёл в город' }],
+      },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+      narratorProse: 'Макс махнул рукой и ушёл в город.',
+    });
+
+    expect(delta?.scene?.present).toEqual(['anna']);
+    expect(delta?.scene?.positionClears).toEqual(['max']);
+  });
+
+  describe('arrivals (scene awareness, Волна 2)', () => {
+    const ROSTER = ['anna', 'max', 'tim'];
+    const LABELS = new Map([...ENTITY_LABELS, ['tim', 'Тимофей']]);
+
+    it('widens present for a roster character with an arrival marker in the prose', () => {
+      const delta = buildStorySceneStateDelta({
+        shared: SHARED,
+        draft: { ...EMPTY_DRAFT, arrivals: [{ who: 'Тимофей', reason: 'вернулся с рынка' }] },
+        turnIndex: 5,
+        entityLabels: LABELS,
+        narratorProse: 'Дверь скрипнула — Тимофей вернулся с рынка.',
+        rosterEntityIds: ROSTER,
+      });
+
+      expect(delta?.scene?.present).toEqual(['anna', 'max', 'tim']);
+      expect(delta?.scene?.sceneChanges).toEqual([
+        {
+          turnIndex: 5,
+          kind: 'character-added',
+          detail: 'Тимофей присоединяется к сцене (вернулся с рынка).',
+          entityId: 'tim',
+        },
+      ]);
+    });
+
+    it('drops arrivals without a lexical arrival marker in the prose', () => {
+      const delta = buildStorySceneStateDelta({
+        shared: SHARED,
+        draft: { ...EMPTY_DRAFT, arrivals: [{ who: 'Тимофей', reason: null }] },
+        turnIndex: 5,
+        entityLabels: LABELS,
+        narratorProse: 'Разговор шёл о Тимофее, но его самого не было.',
+        rosterEntityIds: ROSTER,
+      });
+
+      expect(delta?.scene?.present).toBeUndefined();
+    });
+
+    it('ignores arrival names outside the known roster (no strangers in present)', () => {
+      const delta = buildStorySceneStateDelta({
+        shared: SHARED,
+        draft: { ...EMPTY_DRAFT, arrivals: [{ who: 'Незнакомец', reason: null }] },
+        turnIndex: 5,
+        entityLabels: LABELS,
+        narratorProse: 'В зал вошёл незнакомец.',
+        rosterEntityIds: ROSTER,
+      });
+
+      expect(delta?.scene?.present).toBeUndefined();
+    });
+
+    it('does not re-add a character who departed in the same turn (narrowing wins)', () => {
+      const delta = buildStorySceneStateDelta({
+        shared: SHARED,
+        draft: {
+          ...EMPTY_DRAFT,
+          departures: [{ who: 'Макс', reason: null }],
+          arrivals: [{ who: 'Макс', reason: null }],
+        },
+        turnIndex: 5,
+        entityLabels: LABELS,
+        // Проза несёт и маркер ухода, и маркер входа — сужение хода побеждает.
+        narratorProse: 'Макс вышел, хлопнув дверью. Позже кто-то вошёл в зал.',
+        rosterEntityIds: ROSTER,
+      });
+
+      expect(delta?.scene?.present).toEqual(['anna']);
+    });
   });
 
   it('resolves a position by proper name, not a same-prefixed off-scene rule entity', () => {

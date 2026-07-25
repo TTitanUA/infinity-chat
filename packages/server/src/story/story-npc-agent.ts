@@ -2,7 +2,12 @@ import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types
 import type { JsonValue } from '@shared/ipc';
 import { storyCharacterAgentPsycheSignalSchema } from '@shared/story-character-intent';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
-import { isStoryConditionObservable, type StorySceneCondition } from '@shared/story-state';
+import {
+  formatStoryScenePositionSummary,
+  isStoryConditionObservable,
+  type StorySceneCondition,
+  type StoryScenePosition,
+} from '@shared/story-state';
 import {
   formatStorySceneConditionLines,
   type StoryCandidate,
@@ -184,6 +189,10 @@ export async function runStoryNpcAgent(input: {
   // строку «Место:» с профиль-блоком локации ниже: для маленькой модели связка «Место: X» ↔
   // профиль «X» иначе держится только на совпадении строк, которое экстракт свободно парафразирует.
   readonly locationEntityLabel?: string | null;
+  // Участники сетапа, которых сейчас НЕТ в present (ушли по ходу игры): НПС явно говорится, что их
+  // здесь физически нет — иначе их профиль и свежие реплики в транскрипте перевешивают отсутствие
+  // в «Рядом:», и НПС беседует с пустотой.
+  readonly absentEntityIds?: readonly string[];
   readonly topK: readonly StoryCandidate[];
   // Объективные связи как гарантированный факт (тип родства и т.п.), вне рерайта (фикс «плавает в
   // родстве»). Общее канон-знание — одни и те же строки для всех НПС сцены.
@@ -301,6 +310,7 @@ function buildStoryNpcAgentMessages(input: {
   readonly subjectiveContextBlock: string;
   readonly profileContextBlock?: string;
   readonly locationEntityLabel?: string | null;
+  readonly absentEntityIds?: readonly string[];
   readonly topK: readonly StoryCandidate[];
   readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
@@ -402,16 +412,21 @@ function buildStoryNpcAgentMessages(input: {
     userLines.push(`Обстановка: ${formatStoryObjectStates(sceneView.shared.objectStates)}.`);
   }
 
-  // Своя поза — во втором лице и отдельно от чужих (раньше тонула третьим лицом в общей куче
-  // «Расположение», где лежали и позы уже ушедших).
+  // Своё положение — во втором лице и отдельно от чужих (раньше тонуло третьим лицом в общей куче
+  // «Расположение», где лежали и позы уже ушедших). Позы v2: стойка+якорь одной строкой, одежда —
+  // отдельной (она не «поза», но так же липнет в положении).
   const presentSet = new Set(sceneView.shared.present);
-  const poseByEntityId = new Map(
-    sceneView.shared.positions.map((entry) => [entry.entityId, entry.pose]),
+  const positionByEntityId = new Map(
+    sceneView.shared.positions.map((entry) => [entry.entityId, entry]),
   );
-  const selfPose = poseByEntityId.get(persona.entityId);
+  const selfPosition = positionByEntityId.get(persona.entityId);
+  const selfSummary = selfPosition === undefined ? null : formatStoryScenePositionSummary(selfPosition);
 
-  if (selfPose !== undefined) {
-    userLines.push(`Ты сейчас: ${selfPose}.`);
+  if (selfSummary !== null) {
+    userLines.push(`Ты сейчас: ${selfSummary}.`);
+  }
+  if (selfPosition?.outfit !== undefined) {
+    userLines.push(`На тебе: ${selfPosition.outfit}.`);
   }
 
   // Фантом-файрвол субъективки не задет: conditions извлекаются 9a-экстрактом из ФИНАЛЬНОЙ
@@ -439,13 +454,25 @@ function buildStoryNpcAgentMessages(input: {
       ...neighborIds.map((entityId) =>
         formatStoryNpcNeighborLine({
           label: labelOf(entityId),
-          pose: poseByEntityId.get(entityId),
+          position: positionByEntityId.get(entityId),
           conditions: sceneView.shared.conditions?.[entityId] ?? [],
         }),
       ),
     );
   } else if (presentSet.has(persona.entityId)) {
     userLines.push('', 'Рядом никого нет — ты в этой сцене сейчас один.');
+  }
+
+  // Дыра «НПС говорит с пустотой»: писателю блок «Покинули сцену» подавался, а НПС — нет, при том
+  // что профиль и свежие реплики ушедшего у НПС перед глазами (профиль-контекст собирается из
+  // участников сетапа, транскрипт — из последних ходов). Явно проговариваем отсутствие.
+  const absent = (input.absentEntityIds ?? []).map(labelOf);
+
+  if (absent.length > 0) {
+    userLines.push(
+      '',
+      `Физически НЕ в сцене: ${absent.join(', ')} — их здесь сейчас нет. Не обращайся к ним и не жди их реакции; говорить или думать О них — можно.`,
+    );
   }
   // Родство/связи как твёрдый факт (вне рерайта): не путай степень родства между персонажами.
   const relationFacts = input.relationFacts ?? [];
@@ -651,21 +678,25 @@ function formatStoryObjectStates(
     : objectStates.map((entry) => `${entry.label}: ${entry.state}`).join(' | ');
 }
 
-// Строка соседа в блоке «Рядом с тобой»: имя — поза; заметное состояние. Фантом-файрвол: из чужих
-// conditions доходят ТОЛЬКО помеченные visibility:'observable' (видно постороннему взглядом);
-// непомеченные/internal (в т.ч. вся интероцепция, просочившаяся в conditions вопреки инструкции
-// экстракта) остаются скрытыми — телепатии нет. Формат: теги + severity, без служебного «(с хода N)».
+// Строка соседа в блоке «Рядом с тобой»: имя — положение (стойка, якорь); одежда; заметное
+// состояние. Фантом-файрвол: из чужих conditions доходят ТОЛЬКО помеченные visibility:'observable'
+// (видно постороннему взглядом); непомеченные/internal (в т.ч. вся интероцепция, просочившаяся в
+// conditions вопреки инструкции экстракта) остаются скрытыми — телепатии нет. Формат состояний:
+// теги + severity, без служебного «(с хода N)».
 function formatStoryNpcNeighborLine(input: {
   readonly label: string;
-  readonly pose: string | undefined;
+  readonly position: StoryScenePosition | undefined;
   readonly conditions: readonly StorySceneCondition[];
 }): string {
+  const summary = input.position === undefined ? null : formatStoryScenePositionSummary(input.position);
+  const outfit = input.position?.outfit;
   const observable = input.conditions
     .filter(isStoryConditionObservable)
     .map((condition) => `${condition.tag}${condition.severity ? ` (${condition.severity})` : ''}`)
     .join(', ');
   const parts = [
-    input.pose === undefined ? null : ` — ${input.pose}`,
+    summary === null ? null : ` — ${summary}`,
+    outfit === undefined ? null : `; одежда: ${outfit}`,
     observable.length === 0 ? null : `; заметно: ${observable}`,
   ].filter((part): part is string => part !== null);
 

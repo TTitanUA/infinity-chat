@@ -82,6 +82,12 @@ export function buildStoryRuntimeProfileContext(input: {
    * метадата-шум — там передаём `false`, оставляя только значения профилей.
    */
   readonly includeSchema?: boolean;
+  /**
+   * Участники сетапа, которых сейчас нет в present (ушли по ходу игры): их профиль остаётся в
+   * контексте (знание о человеке не исчезает с уходом), но заголовок получает пометку
+   * «(сейчас не в сцене)» — иначе профиль перед глазами перевешивает отсутствие в «Рядом:».
+   */
+  readonly absentEntityIds?: ReadonlySet<string>;
 }): string | null {
   const includeSchema = input.includeSchema ?? true;
   const contextFields = input.profileFields
@@ -155,6 +161,9 @@ export function buildStoryRuntimeProfileContext(input: {
         // держит компактный `key=value`, т.к. его ключи завязаны на блок «Схема:».
         readable: !includeSchema,
         allFieldKeys: fieldKeysByKind.get(entity.kind_id) ?? EMPTY_FIELD_KEYS,
+        ...(input.absentEntityIds?.has(entity.id) === true
+          ? { headerSuffix: ' (сейчас не в сцене)' }
+          : {}),
       });
     })
     .filter((line): line is string => line !== null);
@@ -187,6 +196,9 @@ export function buildStoryNpcProfileContextByHolder(input: {
   readonly profileFields: readonly StoryEntityProfileFieldRow[];
   readonly sceneEntityIds: readonly string[];
   readonly holderEntityIds: readonly string[];
+  // Осознание сцены (Волна 2): кого из участников сейчас нет в present — их профиль помечается
+  // «(сейчас не в сцене)».
+  readonly absentEntityIds?: ReadonlySet<string>;
 }): Map<string, string> {
   const byHolder = new Map<string, string>();
 
@@ -198,6 +210,9 @@ export function buildStoryNpcProfileContextByHolder(input: {
       viewerEntityId: holderEntityId,
       // Per-NPC отыгрышу схема полей не нужна — это authoring-метадата (см. аудит, #2a).
       includeSchema: false,
+      ...(input.absentEntityIds === undefined
+        ? {}
+        : { absentEntityIds: input.absentEntityIds }),
     });
 
     if (block !== null) {
@@ -305,6 +320,8 @@ function formatEntityProfileValues(
     readonly maxLineLength?: number;
     /** Ключи ВСЕХ полей вида сущности — для вычисления атрибутов-сирот (ключей без поля). */
     readonly allFieldKeys?: ReadonlySet<string>;
+    /** Пометка после лейбла в заголовке («(сейчас не в сцене)») — осознание сцены, Волна 2. */
+    readonly headerSuffix?: string;
   },
 ): string | null {
   const attributes = decodeJson<Record<string, JsonValue>>(entity.attributes_json);
@@ -373,13 +390,15 @@ function formatEntityProfileValues(
   // Per-NPC: читаемая раскладка — заголовок-персонаж и по строке на поле с человеческим лейблом, без
   // служебных `(slug) [kind]` и без неоднозначного `key=value; key=value` (где `; ` внутри значения
   // сливался с разделителем полей). Лейбл поля свой → внутренний `; ` тегов уже не двусмысленен.
+  const headerSuffix = options.headerSuffix ?? '';
+
   if (options.readable === true) {
     const lines = visibleEntries.map(({ label, value }) => `  ${label}: ${value}`);
 
-    return [`- ${entity.label}:`, ...lines].join('\n');
+    return [`- ${entity.label}${headerSuffix}:`, ...lines].join('\n');
   }
 
-  return `- ${entity.label} (${entity.ref_slug}) [${entity.kind_id}]: ${visibleEntries
+  return `- ${entity.label}${headerSuffix} (${entity.ref_slug}) [${entity.kind_id}]: ${visibleEntries
     .map(({ key, value }) => `${key}=${value}`)
     .join('; ')}`;
 }

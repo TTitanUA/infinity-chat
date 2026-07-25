@@ -2,6 +2,7 @@ import { useMemo, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import { formatStoryScenePositionSummary } from '@shared/story-state';
 import { Button, Field, StatusChip, TextInput } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
 import {
@@ -241,7 +242,8 @@ function GmPositionsEditor({ busy, entities, labelOf, live, onApply }: EditorPro
       <ul className={styles.gmList}>
         {live.positions.map((position) => (
           <li key={position.entityId}>
-            {labelOf(position.entityId)}: {position.pose}
+            {labelOf(position.entityId)}: {formatStoryScenePositionSummary(position) ?? '—'}
+            {position.outfit ? `; ${position.outfit}` : ''}
           </li>
         ))}
         {live.positions.length === 0 ? <li>{t('storySession.gmPanel.empty')}</li> : null}

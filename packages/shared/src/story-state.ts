@@ -45,15 +45,42 @@ export const storySceneObjectStateSchema = z
   })
   .strict();
 
+// Положение персонажа в сцене (позы v2, осознание сцены): три независимых липких слота вместо
+// одной свободной строки, которую экстракт перечитывал и затирал каждый ход. Слоты меняются
+// ТОЛЬКО событием движения/переодевания (см. movements в story-scene-extract) и мёржатся
+// по-слотово: пересел — сменился anchor, встал — pose, промок плащ — outfit; остальное липнет.
+// `pose` опционален для новых записей (мог смениться только anchor), старые снапшоты с
+// обязательным pose живут как есть. Прежнее поле `where` выпилено в Ф7 (дублировало location).
 export const storyScenePositionSchema = z
   .object({
     entityId: z.string().trim().min(1).max(80),
-    // Поза/якорь персонажа в сцене («сидит у окна», «стоит спиной к двери»). Прежнее поле `where`
-    // дублировало scene.location (всегда = имя локации → шум для модели) и выпилено в Ф7 —
-    // позиция несёт только не-избыточную стойку.
-    pose: z.string().trim().min(1).max(200),
+    // Стойка/занятие телом: «сидит», «стоит спиной к двери», «бегает вокруг стола».
+    pose: z.string().trim().min(1).max(200).optional(),
+    // Якорь в локации: «у стойки», «за дальним столом». НЕ название локации.
+    anchor: z.string().trim().min(1).max(160).optional(),
+    // Что надето / состояние одежды: «дорожный плащ поверх туники», «промокшее платье».
+    // Одежда — НЕ condition: она не «проходит» и не лечится, а липнет до переодевания.
+    outfit: z.string().trim().min(1).max(240).optional(),
   })
   .strict();
+
+// Дельта положения: заполненные слоты заменяют прежние значения, отсутствующие — сохраняются
+// (по-слотовый merge в mergeStoryScenePositions). Запись без единого слота смысла не имеет —
+// билдер дельты такие отбрасывает.
+export const storyScenePositionDeltaSchema = storyScenePositionSchema;
+
+// Читаемое положение без одежды: «сидит, за дальним столом». Одежда рендерится отдельной
+// пометкой (потребители решают, где: «одежда: …»). null — ни pose, ни anchor не заполнены.
+export function formatStoryScenePositionSummary(position: {
+  readonly pose?: string | undefined;
+  readonly anchor?: string | undefined;
+}): string | null {
+  const parts = [position.pose, position.anchor].filter(
+    (part): part is string => typeof part === 'string' && part.trim().length > 0,
+  );
+
+  return parts.length === 0 ? null : parts.join(', ');
+}
 
 export const storySceneOpenQuestionSchema = z
   .object({
@@ -207,6 +234,11 @@ export const storyMechanicsStatStateSchema = z
 export const storyMechanicsSceneStateSchema = z
   .object({
     location: z.string(),
+    // Runtime-привязка локации-сущности (осознание сцены, Волна 2): сид из подготовки на rev0,
+    // дальше ре-биндится при смене места (резолв новой строки по кодексу). undefined — поле ещё
+    // не писалось (легаси-снапшоты) → читатели падают на sceneSetup.locationEntityId; null —
+    // явное «не привязано» (honest-null: профиль СТАРОЙ локации после переезда не подаётся).
+    locationEntityId: z.string().trim().min(1).max(80).nullable().optional(),
     participants: z.array(z.string()),
     timeBlock: z.string().nullable(),
     toneTags: z.array(z.string()),
@@ -286,6 +318,9 @@ export const storyMechanicsFlagDeltaSchema = z
 export const storyMechanicsSceneDeltaSchema = z
   .object({
     location: z.string().optional(),
+    // Ре-бинд локации-сущности при смене места (резолв по кодексу; null — не зарезолвилось,
+    // профиль старой локации перестаёт подаваться).
+    locationEntityId: z.string().trim().min(1).max(80).nullable().optional(),
     timeBlock: z.string().nullable().optional(),
     toneTags: z.array(z.string()).optional(),
     objective: z.string().nullable().optional(),
@@ -294,6 +329,9 @@ export const storyMechanicsSceneDeltaSchema = z
     currentThread: z.string().trim().max(400).nullable().optional(),
     objectStates: z.array(storySceneObjectStateSchema).max(16).optional(),
     positions: z.array(storyScenePositionSchema).max(16).optional(),
+    // Снятие позиции ушедшего персонажа (осознание сцены, Волна 2): merge позиций — upsert без
+    // удаления, поэтому позы покинувших сцену «застревали» и всплывали при их возврате.
+    positionClears: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
     openQuestions: z.array(storySceneOpenQuestionSchema).max(12).optional(),
     beats: z.array(storySceneBeatSchema).max(8).optional(),
     // Авторские структурные правки сцены этого хода — дописываются в `scene.sceneChanges` (append +
@@ -425,6 +463,11 @@ export function createInitialStoryMechanicsState(
     flags: {},
     scene: {
       location: input.sceneSetup.location,
+      // Сид runtime-привязки локации-сущности из подготовки (null не сеем — undefined и так
+      // читается фолбэком на sceneSetup).
+      ...(input.sceneSetup.locationEntityId === null
+        ? {}
+        : { locationEntityId: input.sceneSetup.locationEntityId }),
       participants: [...input.sceneSetup.participants],
       timeBlock: null,
       toneTags: [],
@@ -536,6 +579,9 @@ function mergeStorySceneState(
   if (sceneDelta.location !== undefined) {
     next.location = sceneDelta.location;
   }
+  if (sceneDelta.locationEntityId !== undefined) {
+    next.locationEntityId = sceneDelta.locationEntityId;
+  }
   if (sceneDelta.timeBlock !== undefined) {
     next.timeBlock = sceneDelta.timeBlock;
   }
@@ -566,11 +612,14 @@ function mergeStorySceneState(
     );
   }
   if (sceneDelta.positions !== undefined) {
-    next.positions = upsertStorySceneEntries(
-      scene.positions ?? [],
-      sceneDelta.positions,
-      (entry) => entry.entityId,
-      MAX_STORY_SCENE_POSITIONS,
+    next.positions = mergeStoryScenePositions(scene.positions ?? [], sceneDelta.positions);
+  }
+  if (sceneDelta.positionClears !== undefined && sceneDelta.positionClears.length > 0) {
+    // Снятие поз ушедших (после upsert'а — clear в этом же ходе побеждает): merge позиций иначе
+    // копит позы покинувших сцену, и они всплывают при возврате персонажа.
+    const cleared = new Set(sceneDelta.positionClears);
+    next.positions = (next.positions ?? scene.positions ?? []).filter(
+      (entry) => !cleared.has(entry.entityId),
     );
   }
   if (sceneDelta.openQuestions !== undefined) {
@@ -666,6 +715,49 @@ function mergeStorySceneState(
  */
 export function resolveStoryScenePresent(scene: StoryMechanicsSceneState): string[] {
   return scene.present !== undefined ? [...scene.present] : [...scene.participants];
+}
+
+// Позы v2: по-слотовый merge положения — заполненный слот дельты заменяет прежний, отсутствующий
+// сохраняется (липкость). Прежний upsert затирал ЗАПИСЬ целиком: свежее прочтение прозы теряло
+// anchor/outfit и позволяло позе дрейфовать без события движения.
+function mergeStoryScenePositions(
+  existing: readonly StoryScenePosition[],
+  deltas: readonly StoryScenePosition[],
+): StoryScenePosition[] {
+  const byEntityId = new Map(existing.map((entry) => [entry.entityId, { ...entry }]));
+
+  for (const delta of deltas) {
+    const prev = byEntityId.get(delta.entityId);
+    const merged: StoryScenePosition = {
+      entityId: delta.entityId,
+      ...pickStoryPositionSlot('pose', delta, prev),
+      ...pickStoryPositionSlot('anchor', delta, prev),
+      ...pickStoryPositionSlot('outfit', delta, prev),
+    };
+
+    // Запись без единого слота бессмысленна (и не пройдёт по смыслу промпта) — пропускаем.
+    if (merged.pose === undefined && merged.anchor === undefined && merged.outfit === undefined) {
+      continue;
+    }
+
+    byEntityId.set(delta.entityId, merged);
+  }
+
+  const all = [...byEntityId.values()];
+
+  return all.length <= MAX_STORY_SCENE_POSITIONS
+    ? all
+    : all.slice(all.length - MAX_STORY_SCENE_POSITIONS);
+}
+
+function pickStoryPositionSlot<K extends 'pose' | 'anchor' | 'outfit'>(
+  key: K,
+  delta: StoryScenePosition,
+  prev: StoryScenePosition | undefined,
+): Partial<Pick<StoryScenePosition, K>> {
+  const value = delta[key] ?? prev?.[key];
+
+  return value === undefined ? {} : ({ [key]: value } as Pick<StoryScenePosition, K>);
 }
 
 function cloneStorySceneConditions(

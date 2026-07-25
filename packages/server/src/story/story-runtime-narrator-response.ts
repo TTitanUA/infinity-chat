@@ -74,6 +74,7 @@ import {
 import {
   buildStorySceneStateDelta,
   extractStorySceneState,
+  type ExtractStorySceneStateResult,
 } from './story-scene-extract';
 import {
   mergeStoryPresenceOverrideIntoDelta,
@@ -141,6 +142,9 @@ type StoryV2PostTurnContext = {
   // Ф5 (G-A): чей это игрок-персонаж — 9a-departures не удаляют его нарративным «уходом» (тот же гард,
   // что и у OOC-канала). null — сцена без игрока (ambient/нет playerRoleEntityId в сетапе).
   readonly playerRoleEntityId: string | null;
+  // Осознание сцены (Волна 2): полный известный ростер сцены (participants ∪ actors) — скоуп
+  // резолва arrivals в 9a (возврат/вход по имени резолвится шире present, но только в известных).
+  readonly sceneRosterEntityIds: readonly string[];
 };
 
 export async function createStoryNarratorResponse(input: {
@@ -342,6 +346,12 @@ export async function createStoryNarratorResponse(input: {
         goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
         presenceOverride: v2Result.presenceOverride,
         playerRoleEntityId: preparedSceneContext.sceneSetup.playerRoleEntityId,
+        sceneRosterEntityIds: [
+          ...new Set([
+            ...preparedSceneContext.sceneSetup.participants,
+            ...agenticActors.map((actor) => actor.entityId),
+          ]),
+        ],
       };
     }
     if (v2Result !== null) {
@@ -779,8 +789,15 @@ async function updateStoryV2SceneStateSafely(input: {
 }): Promise<MessageRow> {
   let trace: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
 
+  // Осознание сцены (Волна 2, D3): LLM-экстракт — best-effort. Раньше его фейл (не-ok/throw)
+  // ранним return'ом молча ронял ВСЮ дельту хода, включая детерминированные части — уже
+  // применённый OOC-override (автор убрал персонажа — тот «вернулся» на следующем ходу),
+  // spokeLog/turnCount и perceptionLog. Теперь детерминированная дельта применяется ВСЕГДА,
+  // LLM-часть — поверх, когда экстракт удался.
+  let extractResult: ExtractStorySceneStateResult;
+
   try {
-    const result = await extractStorySceneState({
+    extractResult = await extractStorySceneState({
       adapter: input.adapter,
       providerId: input.providerId,
       model: input.model,
@@ -792,41 +809,49 @@ async function updateStoryV2SceneStateSafely(input: {
       entityLabels: input.context.entityLabels,
       entityNames: input.context.entityNames,
       goalsByEntityId: input.context.goalsByEntityId,
+      // Осознание сцены (Волна 2): ростер для блока «за сценой» (кандидаты arrivals).
+      rosterEntityIds: input.context.sceneRosterEntityIds,
       captureTrace: (captured) => {
         trace = captured;
       },
     });
+  } catch (error) {
+    extractResult = {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      rawText: '',
+    };
+  }
 
-    if (!result.ok) {
-      await recordStorySceneExtractV2FailureJournal(input.journal, {
-        projectId: input.projectId,
-        sessionId: input.sessionId,
-        runId: input.runId,
-        userMessageId: input.userMessageId,
-        assistantMessageId: input.assistantMessage.id,
-        error: result.error,
-      });
-
-      return updateStoryV2SceneExtractMetadata(input.repositories, input.assistantMessage, {
-        status: 'error',
-        error: result.error,
-        ...(trace === null ? {} : { trace }),
-      });
-    }
-
-    const sceneDelta = buildStorySceneStateDelta({
-      shared: input.context.shared,
-      draft: result.draft,
-      turnIndex: input.context.turnIndex,
-      entityLabels: input.context.entityLabels,
-      entityNames: input.context.entityNames,
-      // Ф5 turn-taking: выходы НПС хода → детерминированная атрибуция «кто задал вопрос».
-      npcPublicOutputs: input.context.npcPublicOutputs,
-      // Ф5 (G-A): та же проза, по которой шла экстракция — лексический гейт departures; игрок
-      // неудаляем нарративным уходом.
-      narratorProse: input.assistantMessage.content,
-      playerRoleEntityId: input.context.playerRoleEntityId,
+  if (!extractResult.ok) {
+    await recordStorySceneExtractV2FailureJournal(input.journal, {
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessage.id,
+      error: extractResult.error,
     });
+  }
+
+  try {
+    const sceneDelta = extractResult.ok
+      ? buildStorySceneStateDelta({
+          shared: input.context.shared,
+          draft: extractResult.draft,
+          turnIndex: input.context.turnIndex,
+          entityLabels: input.context.entityLabels,
+          entityNames: input.context.entityNames,
+          // Ф5 turn-taking: выходы НПС хода → детерминированная атрибуция «кто задал вопрос».
+          npcPublicOutputs: input.context.npcPublicOutputs,
+          // Ф5 (G-A): та же проза, по которой шла экстракция — лексический гейт departures; игрок
+          // неудаляем нарративным уходом.
+          narratorProse: input.assistantMessage.content,
+          playerRoleEntityId: input.context.playerRoleEntityId,
+          // Осознание сцены (Волна 2): скоуп резолва arrivals — participants ∪ actors.
+          rosterEntityIds: input.context.sceneRosterEntityIds,
+        })
+      : null;
     // perceptionLog пишется детерминированно из NpcPrivateProposal.perceptionDeltas (не из LLM):
     // вкладываем его в ту же дельту сцены, чтобы за ход был один новый снапшот.
     const perceptionDeltas = buildStoryV2PerceptionDeltas(
@@ -839,7 +864,8 @@ async function updateStoryV2SceneStateSafely(input: {
       (entityId) => ({ entityId, turnIndex: input.context.turnCount }),
     );
     // #B: OOC-переопределение присутствия/локации — авторитетный новый состав хода; вкладываем его в
-    // дельту (present = full replace в mergeStorySceneState), чтобы изоляция держалась дальше.
+    // дельту, чтобы изоляция держалась дальше (present из override — только если 9a-экстракт present
+    // не трогал: его сужение построено поверх post-override shared и уже учитывает состав).
     const delta = mergeStoryPresenceOverrideIntoDelta(
       withStoryV2SpokeDeltas(
         withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
@@ -860,7 +886,10 @@ async function updateStoryV2SceneStateSafely(input: {
     }
 
     return updateStoryV2SceneExtractMetadata(input.repositories, input.assistantMessage, {
-      status: 'ok',
+      // 'degraded' — LLM-экстракт упал, но детерминированная дельта (OOC/spoke/turnCount/
+      // perception) применена; наблюдаемо в трассе/журнале.
+      status: extractResult.ok ? 'ok' : 'degraded',
+      ...(extractResult.ok ? {} : { error: extractResult.error }),
       applied: summarizeStorySceneExtractDelta(delta),
       perceptionLogged: perceptionDeltas.length,
       ...(trace === null ? {} : { trace }),

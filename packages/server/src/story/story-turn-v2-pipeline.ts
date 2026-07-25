@@ -232,6 +232,12 @@ export async function runStoryTurnV2Pipeline(input: {
     relations: input.relations,
   });
 
+  // Участники сетапа вне текущего present (ушли по ходу игры): явный якорь отсутствия для каждого
+  // НПС-агента (дыра «НПС говорит с пустотой» — раньше блок был только у писателя).
+  const absentEntityIds = (input.participants ?? []).filter(
+    (entityId) => !shared.present.includes(entityId),
+  );
+
   // Приватный асайд (`(Приватно <Адресат>: ...)`, in-scene firewall): резолвим сырой адресат в
   // present-НПС детерминированным матчем. Резолвленные асайды идут ТОЛЬКО в приватный playerAside
   // своего адресата + всеведущему писателю; нерезолвленные (адресат не найден среди present) —
@@ -477,6 +483,7 @@ export async function runStoryTurnV2Pipeline(input: {
       subjectiveContextBlock: npc.subjectiveContextBlock,
       profileContextBlock: npc.profileContextBlock,
       locationEntityLabel: input.locationEntityLabel ?? null,
+      absentEntityIds,
       topK: topKCandidates,
       relationFacts: input.relationFactsByEntityId?.get(entityId) ?? [],
       ancestorPublicOutputs,
@@ -546,12 +553,9 @@ export async function runStoryTurnV2Pipeline(input: {
       : undefined;
   // Ф5 (G-A) п.5: участники сетапа сцены, которых уже нет в present (ушли по ходу игры — нарративно
   // через 9a-departures прошлого хода или через OOC/пульт) — писателю отдельным блоком, чтобы он не
-  // возвращал их в кадр по инерции прежней прозы/памяти. participants стабилен (не мутируется после
-  // создания сцены), present — живой состав «в кадре» этого хода; пусто без input.participants (back-
-  // compat — ни один вызывающий тест/прод-путь без него блок не увидит).
-  const departedEntityIds = (input.participants ?? []).filter(
-    (entityId) => !shared.present.includes(entityId),
-  );
+  // возвращал их в кадр по инерции прежней прозы/памяти. Тот же список, что и absentEntityIds
+  // НПС-агентов выше (единый источник «кого физически нет»).
+  const departedEntityIds = absentEntityIds;
 
   // Писатель всеведущ по замыслу (см. STEP 3): ему нужен ПОЛНЫЙ текст приватных асайдов, а не
   // редактированное наблюдение, — иначе рассказчик не сможет достоверно передать шёпот читателю.

@@ -213,10 +213,13 @@ export function parseStoryOocPresenceResponse(rawText: string): StoryOocPresence
 }
 
 /**
- * Вкладывает OOC-переопределение присутствия в дельту стейта сцены для персиста. present —
- * авторитетный новый состав (full replace в `mergeStorySceneState`), поэтому ставим его как есть;
- * location ставим из override, только если 9a-экстракт её уже не выставил. Когда 9a не дал дельты,
- * собираем минимальную. Возвращает исходную дельту, если переопределения нет.
+ * Вкладывает OOC-переопределение присутствия в дельту стейта сцены для персиста. Override уже
+ * применён к shared ПЕРЕД ходом (все стадии играли новым составом), а 9a-экстракт строил свою
+ * дельту поверх этого же post-override shared. Поэтому present из override ставим ТОЛЬКО когда
+ * экстракт present не трогал: повторный full-replace поверх экстрактного сужения возвращал бы в
+ * кадр персонажа, нарративно ушедшего В ЭТОМ ЖЕ ходу (при живом «character-left» в журнале).
+ * location — тем же правилом (только если 9a её не выставил). Когда 9a не дал дельты, собираем
+ * минимальную. Возвращает исходную дельту, если переопределения нет.
  */
 export function mergeStoryPresenceOverrideIntoDelta(
   delta: StoryMechanicsStateDelta | null,
@@ -229,7 +232,7 @@ export function mergeStoryPresenceOverrideIntoDelta(
   const baseScene = delta?.scene ?? {};
   const scene: NonNullable<StoryMechanicsStateDelta['scene']> = {
     ...baseScene,
-    present: [...override.present],
+    ...(baseScene.present === undefined ? { present: [...override.present] } : {}),
     ...(override.location !== null && baseScene.location === undefined
       ? { location: override.location }
       : {}),

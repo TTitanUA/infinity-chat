@@ -430,10 +430,15 @@ export function createStoryScenesService(
 
       // Каст сцены — это `actors` с controller `ai-personal`; добавляем туда нового персонажа, чтобы
       // рантайм собрал ему агента из профиля кодекса (отдельный agent-конфиг не обязателен).
+      // Осознание сцены (Волна 2): дописываем и participants — иначе добавленный на лету персонаж
+      // выпадал из departed-механики (participants − present) и OOC-ростера возврата по имени.
       const nextStorySettings = storySceneSessionSettingsSchema.parse({
         ...storySettings,
         sceneSetup: {
           ...sceneSetup,
+          participants: sceneSetup.participants.includes(parsed.entityId)
+            ? sceneSetup.participants
+            : [...sceneSetup.participants, parsed.entityId],
           actors: [...sceneSetup.actors, { entityId: parsed.entityId, controller: 'ai-personal' }],
         },
       });

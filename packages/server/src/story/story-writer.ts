@@ -4,6 +4,7 @@ import {
   type StoryCandidate,
   type StoryNpcPublicOutput,
 } from '@shared/story-scene-memory';
+import { formatStoryScenePositionSummary } from '@shared/story-state';
 import type { StoryPublicPlayerStimulus, StoryWriterSceneView } from '@shared/story-turn-firewall';
 
 /**
@@ -239,6 +240,8 @@ function formatStoryWriterObjectStates(
     : objectStates.map((entry) => `${entry.label}: ${entry.state}`).join(' | ');
 }
 
+// Позы v2: композит «стойка, якорь» + одежда отдельной пометкой. Запись без заполненных слотов
+// (теоретический мусор) рендерится прочерком, а не падает.
 function formatStoryWriterPositions(
   positions: StoryWriterSceneView['shared']['positions'],
   labelOf: (entityId: string) => string,
@@ -246,7 +249,12 @@ function formatStoryWriterPositions(
   return positions.length === 0
     ? 'none'
     : positions
-        .map((entry) => `${labelOf(entry.entityId)}: ${entry.pose}`)
+        .map((entry) => {
+          const summary = formatStoryScenePositionSummary(entry) ?? '—';
+          const outfit = entry.outfit ? `; одежда: ${entry.outfit}` : '';
+
+          return `${labelOf(entry.entityId)}: ${summary}${outfit}`;
+        })
         .join(' | ');
 }
 

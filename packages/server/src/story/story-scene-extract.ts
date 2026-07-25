@@ -8,6 +8,7 @@ import {
 import type { StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
 import {
   deriveStorySceneGoalId,
+  formatStoryScenePositionSummary,
   type StoryMechanicsStateDelta,
   type StorySceneBeat,
   type StorySceneChangeEntry,
@@ -48,11 +49,19 @@ export type StorySceneExtractionDraft = {
   // Ф5 (G-A): персонажи, явно и окончательно покинувшие локацию в этом ходе (см. buildStorySceneStateDelta
   // → buildStorySceneDeparturesDelta для код-гардов резолва/лексического гейта/неудаляемости игрока).
   readonly departures: readonly StorySceneExtractionDepartureDraft[];
+  // Осознание сцены (Волна 2): персонажи, явно вошедшие/вернувшиеся в локацию в этом ходе.
+  // Симметрия departures: лексический гейт по маркеру прихода + резолв ТОЛЬКО по известному
+  // ростеру сцены (participants ∪ actors) — писатель не может «завести» в present незнакомца.
+  readonly arrivals: readonly StorySceneExtractionArrivalDraft[];
 };
 
+// Позы v2: событие движения/переодевания, а НЕ пере-съёмка позы. Заполнены только реально
+// изменившиеся слоты; null — слот не менялся (липнет из прежнего положения).
 export type StorySceneExtractionPositionDraft = {
   readonly who: string;
-  readonly pose: string;
+  readonly pose: string | null;
+  readonly anchor: string | null;
+  readonly outfit: string | null;
 };
 
 export type StorySceneExtractionObjectStateDraft = {
@@ -83,6 +92,11 @@ export type StorySceneExtractionDepartureDraft = {
   readonly reason: string | null;
 };
 
+export type StorySceneExtractionArrivalDraft = {
+  readonly who: string;
+  readonly reason: string | null;
+};
+
 export type ExtractStorySceneStateInput = {
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
@@ -100,6 +114,9 @@ export type ExtractStorySceneStateInput = {
   // Текущие активные цели на сцену на холдера (scene.goals → тексты). Показываем экстракту, чтобы он
   // мог закрывать достигнутые/брошенные цели дословной копией текста (Ф4.3). Только для промпта.
   readonly goalsByEntityId?: ReadonlyMap<string, readonly string[]>;
+  // Осознание сцены (Волна 2): полный известный ростер сцены (participants ∪ actors) — в промпте
+  // рендерится список «за сценой» (кандидаты на arrivals). Omit → блок не печатается.
+  readonly rosterEntityIds?: readonly string[];
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 };
 
@@ -181,11 +198,12 @@ export function parseStorySceneExtraction(rawText: string): StorySceneExtraction
       16,
       80,
     ),
-    positions: coercePositionDrafts(extracted.positions),
+    positions: coercePositionDrafts(extracted.movements ?? extracted.positions),
     objectStates: coerceObjectStateDrafts(extracted.objectStates),
     conditions: coerceConditionDrafts(extracted.conditions),
     goals: coerceGoalDrafts(extracted.goals),
     departures: coerceDepartureDrafts(extracted.departures),
+    arrivals: coerceArrivalDrafts(extracted.arrivals ?? extracted.entered ?? extracted.returned),
   };
 }
 
@@ -210,10 +228,18 @@ export function buildStorySceneStateDelta(input: {
   // держит для OOC (см. story-ooc-presence.ts:111-116). undefined/null → гард не сработает по игроку
   // конкретно (present всё равно не опустошается ниже одного персонажа).
   readonly playerRoleEntityId?: string | null;
+  // Осознание сцены (Волна 2): полный известный ростер сцены (participants ∪ actors) — скоуп
+  // резолва arrivals (возврат/вход по имени резолвится ШИРЕ present, но только в известных).
+  // Omit → arrivals не применяются (back-compat).
+  readonly rosterEntityIds?: readonly string[];
 }): StoryMechanicsStateDelta | null {
   const { shared, draft } = input;
   const turnIndex = Number.isFinite(input.turnIndex) && input.turnIndex >= 0 ? input.turnIndex : 0;
   const scene: NonNullable<StoryMechanicsStateDelta['scene']> = {};
+  // Журнал структурных перемен этого хода (смена места / уходы / приходы) — собирается по всем
+  // билдерам и пишется одним полем в конце.
+  const sceneChangeEntries: StorySceneChangeEntry[] = [];
+  const prose = input.narratorProse ?? '';
 
   // Индекс who→entityId строим ОДИН раз и скоупим на присутствующих: абстрактные сущности кодекса
   // (Rule/Quest и т.п.) не «present», поэтому имя персонажа («Артём») больше не может разрешиться в
@@ -222,7 +248,14 @@ export function buildStorySceneStateDelta(input: {
 
   const location = draft.location?.trim() ?? '';
   if (location.length > 0 && location !== shared.location.trim()) {
-    scene.location = location;
+    // Гейт дрейфа локации (Волна 2): при наличии прозы смена места применяется ТОЛЬКО с лексическим
+    // маркером перемещения — без него локалка «переезжала» сцену простым парафразом названия
+    // («Таверна» → «зал таверны у камина»). Без прозы (легаси-вызовы) — прежнее поведение. Смена
+    // журналируется в sceneChanges (раньше это делал только пульт).
+    if (prose.trim().length === 0 || STORY_SCENE_MOVEMENT_LEXICAL_GATE.test(prose)) {
+      scene.location = location;
+      sceneChangeEntries.push({ turnIndex, kind: 'location-changed', detail: `Локация: ${location}` });
+    }
   }
 
   const timeBlock = draft.timeBlock?.trim() ?? '';
@@ -253,7 +286,7 @@ export function buildStorySceneStateDelta(input: {
     scene.openQuestions = openQuestions;
   }
 
-  const positions = buildStoryScenePositionsDelta(draft, idByName);
+  const positions = buildStoryScenePositionsDelta(draft, idByName, prose);
   if (positions.length > 0) {
     scene.positions = positions;
   }
@@ -274,8 +307,7 @@ export function buildStorySceneStateDelta(input: {
   }
 
   // Ф5 (G-A): нарративный уход из прозы → сужение present (код-гарды: резолв только по present-скоупу,
-  // игрок неудаляем, лексический гейт на маркер ухода, не опустошаем сцену). Только СУЖЕНИЕ — «вернулись»
-  // из экстракта игнорируем, возврат — только OOC/пульт (см. story-ooc-presence.ts).
+  // игрок неудаляем, лексический гейт на маркер ухода, не опустошаем сцену).
   const departures = buildStorySceneDeparturesDelta({
     shared,
     departures: draft.departures,
@@ -283,12 +315,57 @@ export function buildStorySceneStateDelta(input: {
     entityLabels: input.entityLabels,
     entityNames: input.entityNames,
     playerRoleEntityId: input.playerRoleEntityId ?? null,
-    narratorProse: input.narratorProse ?? '',
+    narratorProse: prose,
     turnIndex,
   });
+  let nextPresent: string[] | null = null;
+  const departedEntityIds = new Set<string>();
+
   if (departures !== null) {
-    scene.present = departures.present;
-    scene.sceneChanges = departures.sceneChanges;
+    nextPresent = departures.present;
+    sceneChangeEntries.push(...departures.sceneChanges);
+
+    // Уход снимает и позу ушедшего: merge позиций — upsert без удаления, иначе поза «застревает»
+    // и всплывает при возврате персонажа (осознание сцены, Волна 2).
+    const remaining = new Set(departures.present);
+
+    for (const entityId of shared.present) {
+      if (!remaining.has(entityId)) {
+        departedEntityIds.add(entityId);
+      }
+    }
+    if (departedEntityIds.size > 0) {
+      scene.positionClears = [...departedEntityIds].slice(0, 16);
+    }
+  }
+
+  // Осознание сцены (Волна 2): нарративный приход/возврат из прозы → РАСШИРЕНИЕ present. Симметрия
+  // departures: лексический гейт по маркеру прихода, резолв только по известному ростеру сцены
+  // (participants ∪ actors), ушедшие В ЭТОМ ЖЕ ходу не возвращаются (сужение побеждает). Раньше
+  // present умел только сужаться — введённый писателем вернувшийся персонаж выпадал из кадра, а
+  // писателю ещё и говорили «Покинули сцену — не возвращай».
+  const arrivals = buildStorySceneArrivalsDelta({
+    basePresent: nextPresent ?? [...shared.present],
+    excludeEntityIds: departedEntityIds,
+    arrivals: draft.arrivals ?? [],
+    rosterEntityIds: input.rosterEntityIds ?? [],
+    entityLabels: input.entityLabels,
+    entityNames: input.entityNames,
+    narratorProse: prose,
+    turnIndex,
+  });
+
+  if (arrivals !== null) {
+    nextPresent = arrivals.present;
+    sceneChangeEntries.push(...arrivals.sceneChanges);
+  }
+
+  if (nextPresent !== null) {
+    scene.present = nextPresent;
+  }
+  if (sceneChangeEntries.length > 0) {
+    // Кап дельта-схемы: sceneChanges ≤ 8 за ход.
+    scene.sceneChanges = sceneChangeEntries.slice(0, 8);
   }
 
   if (Object.keys(scene).length === 0) {
@@ -462,23 +539,56 @@ function matchStoryOpenQuestionEntityIds(
   return matched.slice(0, 8);
 }
 
+// Позы v2: лексический гейт на событие движения/переодевания — изменения положения применяются
+// ТОЛЬКО когда в прозе хода есть явный глагол движения/позы/одежды. Без маркера весь набор
+// отбрасывается: локалка иначе «переразбирала» позы каждый ход и они дрейфовали без события
+// («сидела за столом» → «стоит», хотя по сюжету никто не вставал).
+const STORY_SCENE_POSE_EVENT_LEXICAL_GATE =
+  /встал|встала|встали|встаёт|сел|села|сели|садится|усел|поднял(ся|ась|ись)|поднимается|опустил(ся|ась|ись)|лёг|легла|легли|ложится|подош(ёл|ла|ли)|подходит|отош(ёл|ла|ли)|отходит|шагнул|шагает|двинул|перес(ел|ела|ели)|переместил|побежал|побежала|бежит|бегает|пошёл|пошла|пошли|идёт|направил|прислонил|обернул(ся|ась)|поверну|склонил|выпрямил|опёр(ся|лась)|облокотил|присел|привстал|отпрянул|метнул(ся|ась)|надел|надела|снял|сняла|сняли|накинул|набросил|переоде|промок|вымок|порвал|разорвал|сбросил|застегнул|расстегнул|закутал/i;
+
 function buildStoryScenePositionsDelta(
   draft: StorySceneExtractionDraft,
   idByName: ReadonlyMap<string, string>,
+  narratorProse: string,
 ): StoryScenePosition[] {
+  if (draft.positions.length === 0) {
+    return [];
+  }
+
+  // Гейт применяем только при наличии прозы (легаси-вызовы без прозы — прежнее поведение).
+  if (
+    narratorProse.trim().length > 0 &&
+    !STORY_SCENE_POSE_EVENT_LEXICAL_GATE.test(narratorProse)
+  ) {
+    return [];
+  }
+
   const positions: StoryScenePosition[] = [];
   const seen = new Set<string>();
 
   for (const draftPosition of draft.positions) {
     const entityId = resolveStoryEntityIdByName(draftPosition.who, idByName);
-    const pose = draftPosition.pose.trim();
 
-    if (entityId === null || pose.length === 0 || seen.has(entityId)) {
+    if (entityId === null || seen.has(entityId)) {
+      continue;
+    }
+
+    const pose = draftPosition.pose?.trim() ?? '';
+    const anchor = draftPosition.anchor?.trim() ?? '';
+    const outfit = draftPosition.outfit?.trim() ?? '';
+
+    if (pose.length === 0 && anchor.length === 0 && outfit.length === 0) {
       continue;
     }
 
     seen.add(entityId);
-    positions.push({ entityId, pose });
+    // Только изменившиеся слоты: отсутствующие сохранит по-слотовый merge (липкость).
+    positions.push({
+      entityId,
+      ...(pose.length > 0 ? { pose } : {}),
+      ...(anchor.length > 0 ? { anchor } : {}),
+      ...(outfit.length > 0 ? { outfit } : {}),
+    });
   }
 
   // Дельта-схема снапшота ограничивает positions 16 за ход.
@@ -611,6 +721,87 @@ function buildStorySceneGoalsDelta(
 const STORY_SCENE_DEPARTURE_LEXICAL_GATE =
   /ушёл|ушла|ушли|уехал|уехала|уехали|покинул|покинула|покинули|вышел|вышла|вышли|скрыл(ся|ась)|исчез(ла|ли)?|удалил(ся|ась)/i;
 
+// Осознание сцены (Волна 2): тот же принцип для смены места — без явного маркера перемещения в
+// прозе location-строка не заменяется (страховка от дрейфа парафразом названия).
+const STORY_SCENE_MOVEMENT_LEXICAL_GATE =
+  /переход|переш(ёл|ла|ли)|перемещ|перебрал|направ|вышел|вышла|вышли|выход|вошёл|вошла|вошли|вход|уход|ушёл|ушла|ушли|покинул|прибы|добрал|отправ|двинул|шагнул|наружу|снаружи|внутрь|въехал|заехал|переступ/i;
+
+// Осознание сцены (Волна 2): лексический гейт на нарративный приход/возврат (симметрия departures).
+const STORY_SCENE_ARRIVAL_LEXICAL_GATE =
+  /вошёл|вошла|вошли|входит|входят|вернул(ся|ась|ись)|вернувш|возвраща|появил(ся|ась|ись)|появля|присоедини|подош(ёл|ла|ли)|подходит|заш(ёл|ла|ли)|заходит|прибыл|прибыла|прибыли/i;
+
+/**
+ * Arrivals черновика → расширение present + журнал sceneChanges. Код-гарды (симметрия departures):
+ *  - who резолвится ТОЛЬКО по известному ростеру сцены (participants ∪ actors) — писатель не может
+ *    «завести» в present постороннюю сущность или незнакомца;
+ *  - лексический гейт: без маркера прихода в прозе arrivals отбрасываются целиком;
+ *  - уже present и ушедшие В ЭТОМ ЖЕ ходу пропускаются (сужение хода побеждает).
+ * Возвращает null, если нечего расширять.
+ */
+function buildStorySceneArrivalsDelta(input: {
+  readonly basePresent: readonly string[];
+  readonly excludeEntityIds: ReadonlySet<string>;
+  readonly arrivals: readonly StorySceneExtractionArrivalDraft[];
+  readonly rosterEntityIds: readonly string[];
+  readonly entityLabels: ReadonlyMap<string, string> | undefined;
+  readonly entityNames: ReadonlyMap<string, string> | undefined;
+  readonly narratorProse: string;
+  readonly turnIndex: number;
+}): { readonly present: string[]; readonly sceneChanges: StorySceneChangeEntry[] } | null {
+  if (input.arrivals.length === 0 || input.rosterEntityIds.length === 0) {
+    return null;
+  }
+
+  if (!STORY_SCENE_ARRIVAL_LEXICAL_GATE.test(input.narratorProse)) {
+    return null;
+  }
+
+  const idByName = buildStoryNameToIdIndex(
+    input.rosterEntityIds,
+    input.entityLabels,
+    input.entityNames,
+  );
+  const presentSet = new Set(input.basePresent);
+  const reasonByEntityId = new Map<string, string | null>();
+
+  for (const arrival of input.arrivals) {
+    const entityId = resolveStoryEntityIdByName(arrival.who, idByName);
+
+    if (entityId === null || presentSet.has(entityId) || input.excludeEntityIds.has(entityId)) {
+      continue;
+    }
+
+    if (!reasonByEntityId.has(entityId)) {
+      reasonByEntityId.set(entityId, arrival.reason);
+    }
+  }
+
+  if (reasonByEntityId.size === 0) {
+    return null;
+  }
+
+  const labelOf = (entityId: string): string =>
+    input.entityLabels?.get(entityId) ?? input.entityNames?.get(entityId) ?? entityId;
+  // Кап схемы present (32) — лишние приходы отбрасываются с хвоста.
+  const present = [...input.basePresent, ...reasonByEntityId.keys()].slice(0, 32);
+  const sceneChanges: StorySceneChangeEntry[] = [...reasonByEntityId.entries()]
+    .filter(([entityId]) => present.includes(entityId))
+    .map(([entityId, reason]) => {
+      const trimmedReason = reason?.trim();
+
+      return {
+        turnIndex: input.turnIndex,
+        kind: 'character-added' as const,
+        detail: `${labelOf(entityId)} присоединяется к сцене${
+          trimmedReason ? ` (${trimmedReason})` : ''
+        }.`,
+        entityId,
+      };
+    });
+
+  return { present, sceneChanges };
+}
+
 /**
  * Departures черновика → сужение present + журнал sceneChanges. Код-гарды (карта плана, Ф5 G-A):
  *  - who резолвится ТОЛЬКО через present-скоупный idByName (см. buildStoryNameToIdIndex выше) —
@@ -709,23 +900,40 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '- beats: 1-3 коротких факта-события этого хода (что случилось, что решено, что важного сказано).',
     '- newQuestions: новые открытые вопросы или интриги, поднятые в этом ходе.',
     '- resolvedQuestionIds: id из списка открытых вопросов ниже, на которые в этом ходе дан ответ.',
-    '- positions: поза или расположение персонажей в этот момент — НЕ повторяй название локации, {"who":"имя","pose":"поза"}.',
+    '- movements: ТОЛЬКО персонажи, которые в этом ходе РЕАЛЬНО сменили позу, место в локации или одежду, {"who":"имя","pose":"новая стойка/занятие или null","anchor":"новое место в локации (у стойки, за дальним столом) или null","outfit":"что теперь надето / что стало с одеждой или null"}. Кто не двигался и не переодевался — НЕ включай вовсе: его положение сохраняется само. Заполняй только реально изменившиеся поля, остальные null. В anchor НЕ повторяй название локации.',
     '- objectStates: заметные изменения предметов или обстановки, {"label":"что","state":"состояние"}.',
-    '- conditions: ТОЛЬКО наблюдаемые ФИЗИЧЕСКИЕ/статусные состояния (ранен, отравлен, связан, мокрый, без сознания, истощён), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null","visible":true|false}. НЕ клади сюда эмоции, настроение или мимолётные чувства (испуган, зол, в восторге, оцепенел) — они идут отдельным каналом, не выноси их в conditions. visible: true — состояние видно постороннему взглядом (кровь, верёвки, мокрая одежда, лежит без сознания); false — внутреннее, снаружи не видно (тупая боль, тошнота, скрытая слабость). op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
+    '- conditions: ТОЛЬКО наблюдаемые ФИЗИЧЕСКИЕ/статусные состояния (ранен, отравлен, связан, мокрый, без сознания, истощён), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null","visible":true|false}. НЕ клади сюда эмоции, настроение или мимолётные чувства (испуган, зол, в восторге, оцепенел) — они идут отдельным каналом, не выноси их в conditions. visible: true — состояние видно постороннему взглядом (кровь, верёвки, лежит без сознания); false — внутреннее, снаружи не видно (тупая боль, тошнота, скрытая слабость). Одежда и её состояние (промокла, порвана, снял плащ) — НЕ сюда, а в movements.outfit. op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
     'conditions — это ТЕКУЩИЙ список физических состояний, а не журнал. Не плоди дубли:',
     '  • Если состояние уже есть в списке ниже под близким названием — НЕ добавляй синоним (или обнови severity тем же tag).',
     '  • Если новое состояние ВЫТЕСНЯЕТ прежнее (ранен → исцелён, связан → освобождён, без сознания → очнулся) — в этом же ходе сними прежнее через op:"clear" (дословным tag из списка) и добавь новое.',
     '- goals: цели персонажей на сцену — чего персонаж теперь явно хочет добиться, {"who":"имя","op":"add"|"close","text":"короткая цель"}. op:"add" — у персонажа появилась новая конкретная цель в этом ходе; op:"close" — он её достиг или отбросил. Чтобы закрыть цель, СКОПИРУЙ её текст из списка целей ниже ДОСЛОВНО. Добавляй цель только когда персонаж действительно её обозначил действием или словами; не выдумывай.',
     '- departures: персонажи, которые в этом ходе ЯВНО И ОКОНЧАТЕЛЬНО покинули локацию (ушёл, уехал, вышел и не вернулся в этом же ходе), {"who":"имя","reason":"причина ухода или null"}. Указывай ТОЛЬКО когда уход явный и окончательный; сомневаешься — не указывай. Персонаж, который просто отошёл в сторону, вышел ненадолго или вне поля зрения — сюда не идёт.',
-    'В positions, conditions, goals и departures используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
-    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[],"conditions":[],"goals":[],"departures":[]}',
+    '- arrivals: персонажи из списка «за сценой», которые в этом ходе ЯВНО вошли в локацию или вернулись (вошёл, вернулся, появился, присоединился), {"who":"имя","reason":"как вошёл или null"}. Только имена из списка «за сценой»; новых персонажей не выдумывай. Сомневаешься — не указывай.',
+    'В movements, conditions, goals и departures используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
+    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"movements":[],"objectStates":[],"conditions":[],"goals":[],"departures":[],"arrivals":[]}',
   ].join('\n');
+
+  // Кандидаты на arrivals: известный ростер сцены минус текущие present (осознание сцены, Волна 2).
+  const offstage = (input.rosterEntityIds ?? [])
+    .filter((entityId) => !input.shared.present.includes(entityId))
+    .map(labelOf);
+  // Текущие положения present-персонажей — модель видит, что уже записано, и возвращает в
+  // movements только реально изменившееся (липкость поз).
+  const currentPositions = (input.shared.positions ?? [])
+    .filter((position) => input.shared.present.includes(position.entityId))
+    .map((position) => {
+      const summary = formatStoryScenePositionSummary(position);
+      const outfit = position.outfit ? `; одежда: ${position.outfit}` : '';
+
+      return `${labelOf(position.entityId)}: ${summary ?? '—'}${outfit}`;
+    });
 
   const userContent = [
     `Место: ${input.shared.location || 'неизвестно'}${
       input.shared.timeBlock ? `, ${input.shared.timeBlock}` : ''
     }.`,
     `Присутствуют: ${present.length > 0 ? present.join(', ') : 'неизвестно'}.`,
+    ...(offstage.length > 0 ? [`За сценой (могут войти или вернуться): ${offstage.join(', ')}.`] : []),
     '',
     'Открытые вопросы:',
     openQuestions.length > 0
@@ -737,6 +945,9 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '',
     'Текущие состояния персонажей (снимай через op:"clear", только если прошли):',
     currentConditions.length > 0 ? currentConditions.map((line) => `- ${line}`).join('\n') : 'нет',
+    '',
+    'Текущие положения персонажей (в movements включай ТОЛЬКО тех, кто реально сменил позу/место/одежду в этом ходе):',
+    currentPositions.length > 0 ? currentPositions.map((line) => `- ${line}`).join('\n') : 'нет',
     '',
     'Текущие цели персонажей (закрывай через op:"close" дословной копией текста, только если достигнуты или брошены):',
     currentGoals.length > 0 ? currentGoals.map((line) => `- ${line}`).join('\n') : 'нет',
@@ -840,18 +1051,21 @@ function coercePositionDrafts(value: unknown): StorySceneExtractionPositionDraft
     }
 
     const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
-    // `where` оставлено в fallback на случай, если локалка по привычке кладёт расположение туда,
-    // хотя поле выпилено в Ф7 (промпт просит только pose). Берём как позу, чтобы не терять позицию.
+    // `where`/`position`/`place` — легаси-алиасы позы (поле where выпилено в Ф7): локалка по
+    // привычке кладёт стойку туда. anchor берём только из явных ключей.
     const pose = coerceNullableString(
       entry.pose ?? entry.posture ?? entry.where ?? entry.position ?? entry.place,
       200,
     );
+    const anchor = coerceNullableString(entry.anchor ?? entry.spot, 160);
+    const outfit = coerceNullableString(entry.outfit ?? entry.clothes ?? entry.clothing, 240);
 
-    if (who === null || pose === null) {
+    // Запись без единого изменившегося слота — шум, отбрасываем.
+    if (who === null || (pose === null && anchor === null && outfit === null)) {
       continue;
     }
 
-    drafts.push({ who, pose });
+    drafts.push({ who, pose, anchor, outfit });
 
     if (drafts.length >= 16) {
       break;
@@ -1038,6 +1252,48 @@ function coerceDepartureDrafts(value: unknown): StorySceneExtractionDepartureDra
   }
 
   const drafts: StorySceneExtractionDepartureDraft[] = [];
+
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const who = coerceNullableString(entry, 160);
+
+      if (who !== null) {
+        drafts.push({ who, reason: null });
+      }
+
+      continue;
+    }
+
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
+
+    if (who === null) {
+      continue;
+    }
+
+    drafts.push({
+      who,
+      reason: coerceNullableString(entry.reason ?? entry.note ?? entry.detail, 240),
+    });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
+}
+
+// Arrivals терпимы к тем же формам, что departures: строка-имя, объект с алиасами, мусор — мимо.
+function coerceArrivalDrafts(value: unknown): StorySceneExtractionArrivalDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionArrivalDraft[] = [];
 
   for (const entry of value) {
     if (typeof entry === 'string') {

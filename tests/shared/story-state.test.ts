@@ -613,6 +613,99 @@ describe('story mechanics state', () => {
     ]);
   });
 
+  it('poses v2: merges position slots (pose/anchor/outfit) instead of replacing the whole entry', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const seeded = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          positions: [
+            { entityId: 'hero', pose: 'сидит', anchor: 'за дальним столом', outfit: 'дорожный плащ' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'seed' },
+      },
+    });
+
+    // Сменился только anchor — pose и outfit липнут из прежней записи.
+    const moved = applyStoryMechanicsDelta({
+      state: seeded.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { positions: [{ entityId: 'hero', anchor: 'у стойки' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'move' },
+      },
+    });
+
+    expect(moved.state.scene.positions).toEqual([
+      { entityId: 'hero', pose: 'сидит', anchor: 'у стойки', outfit: 'дорожный плащ' },
+    ]);
+
+    // Сменилась только одежда — стойка и якорь на месте.
+    const changed = applyStoryMechanicsDelta({
+      state: moved.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { positions: [{ entityId: 'hero', outfit: 'промокший плащ' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'wet' },
+      },
+    });
+
+    expect(changed.state.scene.positions).toEqual([
+      { entityId: 'hero', pose: 'сидит', anchor: 'у стойки', outfit: 'промокший плащ' },
+    ]);
+  });
+
+  it('poses v2: positionClears removes the entry even when the same delta upserts it', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const seeded = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          positions: [
+            { entityId: 'hero', pose: 'сидит' },
+            { entityId: 'roommate', pose: 'у двери' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'seed' },
+      },
+    });
+
+    const cleared = applyStoryMechanicsDelta({
+      state: seeded.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          positions: [{ entityId: 'roommate', pose: 'уходит' }],
+          positionClears: ['roommate'],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'departure clears pose' },
+      },
+    });
+
+    expect(cleared.state.scene.positions).toEqual([{ entityId: 'hero', pose: 'сидит' }]);
+  });
+
   it('upserts open questions by id and defaults status to open', () => {
     const state = createInitialStoryMechanicsState({
       projectSettings: storyProjectSettings(),

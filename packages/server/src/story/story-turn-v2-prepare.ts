@@ -17,6 +17,7 @@ import type { StoryScenePreparation } from '@shared/story-settings';
 import {
   computeStoryNpcAgenda,
   formatStorySceneActiveGoalTexts,
+  resolveStoryScenePresent,
   storyTurnsSinceLastSpoke,
   type StoryMechanicsState,
   type StoryNpcAgenda,
@@ -157,11 +158,20 @@ export async function prepareStoryV2Turn(input: {
   });
   // Образ сцены на старте/ход (Ф4.2): per-NPC viewer-aware L1 (свой полный профиль + только
   // публичные атрибуты других present). Это первый канал, дающий агенту НПС сырые L1-атрибуты.
+  // Осознание сцены (Волна 2): профили участников, ушедших из кадра (participants − живой present
+  // снапшота), помечаются «(сейчас не в сцене)» — профиль перед глазами не должен перевешивать
+  // отсутствие. (OOC-override этого хода применяется позже, в пайплайне; пометка отстаёт от него
+  // на этот единственный ход — авторитетный якорь отсутствия там же, в absent-блоке промпта.)
+  const livePresent = new Set(resolveStoryScenePresent(input.state.scene));
+  const absentEntityIds = new Set(
+    input.sceneSetup.participants.filter((entityId) => !livePresent.has(entityId)),
+  );
   const profileContextByHolder = buildStoryNpcProfileContextByHolder({
     entities: input.storyEntities,
     profileFields: input.storyProfileFields,
     sceneEntityIds: collectStoryProfileContextSceneEntityIds(input.sceneSetup),
     holderEntityIds: aiPersonalEntityIds,
+    absentEntityIds,
   });
   // Ф6.1: источник firewall-редакции — приватные атрибуты холдера (вместо устаревшего private_notes).
   const privateRedactionByHolder = buildStoryNpcPrivateRedactionTextByHolder({

@@ -414,6 +414,46 @@ describe('runStoryNpcAgent', () => {
     expect(userPrompt).not.toContain('затаённая ярость');
   });
 
+  it('scene awareness: renders outfit slots and an explicit absent block', async () => {
+    let captured: { systemPrompt: string; userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Ага.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: {
+        shared: {
+          ...SHARED,
+          positions: [
+            { entityId: 'anna', pose: 'сидит', anchor: 'за столом', outfit: 'фартук поверх платья' },
+            { entityId: 'max', pose: 'стоит', outfit: 'промокший плащ' },
+          ],
+        },
+        self: SELF,
+      },
+      absentEntityIds: ['tim'],
+      entityLabels: new Map([
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+        ['tim', 'Тимофей'],
+      ]),
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    // Своё положение: композит стойка+якорь, одежда отдельной строкой во 2-м лице.
+    expect(userPrompt).toContain('Ты сейчас: сидит, за столом.');
+    expect(userPrompt).toContain('На тебе: фартук поверх платья.');
+    // Сосед: композит + одежда в одной строке.
+    expect(userPrompt).toContain('- Макс — стоит; одежда: промокший плащ');
+    // Явный якорь отсутствия (дыра «НПС говорит с пустотой»).
+    expect(userPrompt).toContain(
+      'Физически НЕ в сцене: Тимофей — их здесь сейчас нет. Не обращайся к ним и не жди их реакции; говорить или думать О них — можно.',
+    );
+  });
+
   it('scene awareness: tells a lone NPC that nobody is around', async () => {
     let captured: { systemPrompt: string; userPrompt: string } | null = null;
     const adapter = adapterReturning(JSON.stringify({ line: 'Хм.' }));

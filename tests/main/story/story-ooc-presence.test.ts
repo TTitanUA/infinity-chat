@@ -271,18 +271,29 @@ describe('mergeStoryPresenceOverrideIntoDelta', () => {
     expect(result?.scene?.present).toEqual(['hero']);
   });
 
-  it('Ф5 (G-A) п.3: an OOC override wins over an already-narrowed present from 9a-departures', () => {
-    // Смоделирована композиция реального хода: buildStorySceneStateDelta (9a-departures) уже сузил
-    // present этого же хода (Макс ушёл нарративно), но игрок этим же ходом дал OOC-директиву. Порядок
-    // применения (см. story-runtime-narrator-response.ts updateStoryV2SceneStateSafely) вливает
-    // 9a-сужение в дельту первым и только ПОТОМ накладывает mergeStoryPresenceOverrideIntoDelta — OOC
-    // этого хода должен победить и полностью перезаписать present.
+  it('scene awareness (D18): a present already narrowed by 9a-departures is NOT clobbered by the override', () => {
+    // Ревизия семантики Ф5 (G-A) п.3 по аудиту осознания сцены: OOC-override применяется к shared
+    // ПЕРЕД ходом (все стадии, включая 9a, играли post-override составом), поэтому present-дельта
+    // экстракта уже учитывает авторскую команду. Повторный full-replace поверх сужения возвращал бы
+    // в кадр персонажа, нарративно ушедшего В ЭТОМ ЖЕ ходу, при живом «character-left» в журнале.
+    // present экстракта (['hero','anna']) построен поверх post-override shared этого же хода;
+    // override.present (['hero']) — более ранний кадр того же хода и не должен его затирать.
     const narrowedByDeparture: StoryMechanicsStateDelta = {
       ...baseDelta,
-      scene: { ...baseDelta.scene, present: ['hero', 'anna'] }, // Макс уже вычеркнут 9a-departures
+      scene: { ...baseDelta.scene, present: ['hero', 'anna'] },
     };
 
     const result = mergeStoryPresenceOverrideIntoDelta(narrowedByDeparture, {
+      present: ['hero'],
+      location: null,
+    });
+
+    // Сужение/расширение экстракта — последнее слово хода (построено на post-override состоянии).
+    expect(result?.scene?.present).toEqual(['hero', 'anna']);
+  });
+
+  it('applies the override present when the extract did not touch present at all', () => {
+    const result = mergeStoryPresenceOverrideIntoDelta(baseDelta, {
       present: ['hero'],
       location: null,
     });
