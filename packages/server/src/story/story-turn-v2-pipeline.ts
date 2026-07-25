@@ -11,7 +11,7 @@ import {
   type StoryScenePerceptionLogEntry,
   type StoryScenePrivateMemory,
 } from '@shared/story-scene-memory';
-import type { StoryNpcAgenda } from '@shared/story-state';
+import { isStoryConditionObservable, type StoryNpcAgenda } from '@shared/story-state';
 import type { StoryStageTrace } from './story-llm-json';
 import {
   selectStoryDedicatedNpcSceneView,
@@ -184,6 +184,9 @@ export async function runStoryTurnV2Pipeline(input: {
   // (см. buildStoryOocPresenceRoster); (2) писателю — список ушедших (participants − present), см.
   // departedEntityIds ниже. Omit/undefined → back-compat (роль строится только из present, как раньше).
   readonly participants?: readonly string[];
+  // Осознание сцены (Волна 1): лейбл привязанной локации-сущности — НПС получает явную связку
+  // «Место: X» ↔ профиль-блок локации. null/omit — сцена без привязки.
+  readonly locationEntityLabel?: string | null;
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
   assertStoryRerankerSelection(input.rerankerSelection);
@@ -322,7 +325,20 @@ export async function runStoryTurnV2Pipeline(input: {
     turnsSinceLastSpoke: input.turnsSinceLastSpokeByEntityId?.get(entityId) ?? null,
     salientInterest: salienceByEntityId.get(entityId) ?? null,
     agenda: input.agendaByEntityId?.get(entityId) ?? null,
+    // Осознание сцены (Волна 1): наблюдаемая физика НПС компакт-тегами — планнер перестаёт
+    // выбирать реактором «без сознания», не получая полного слоя conditions. ТОЛЬКО observable:
+    // internal-состояния через beatHint планнера могли бы утечь другим НПС (фантом-файрвол).
+    conditionTags: (shared.conditions?.[entityId] ?? [])
+      .filter(isStoryConditionObservable)
+      .map((condition) => `${condition.tag}${condition.severity ? ` (${condition.severity})` : ''}`),
   }));
+  // Читаемый состав сцены для планнера и rerank-запроса писателя: лейблы вместо сырых UUID,
+  // игрок помечен «(игрок)» — раньше он в промпте планнера нигде не был расшифрован.
+  const presentLabels = shared.present.map((entityId) => {
+    const label = input.entityLabels?.get(entityId) ?? npcByEntityId.get(entityId)?.label ?? entityId;
+
+    return entityId === (input.playerRoleEntityId ?? null) ? `${label} (игрок)` : label;
+  });
 
   // Именованный view: нужен и планировщику, и расчёту преэмпции (А3, повисшие вопросы).
   const plannerView = selectStoryPlannerSceneView(shared);
@@ -349,6 +365,7 @@ export async function runStoryTurnV2Pipeline(input: {
     plannerView,
     stimulus: publicStimulus,
     presentNpcs,
+    presentLabels,
     addressedEntityIds,
     ...(effectiveMaxReactors === undefined ? {} : { maxReactors: effectiveMaxReactors }),
     ...(input.ambient === true ? { ambient: true } : {}),
@@ -459,6 +476,7 @@ export async function runStoryTurnV2Pipeline(input: {
       sceneView,
       subjectiveContextBlock: npc.subjectiveContextBlock,
       profileContextBlock: npc.profileContextBlock,
+      locationEntityLabel: input.locationEntityLabel ?? null,
       topK: topKCandidates,
       relationFacts: input.relationFactsByEntityId?.get(entityId) ?? [],
       ancestorPublicOutputs,
@@ -547,7 +565,8 @@ export async function runStoryTurnV2Pipeline(input: {
   const writerStimulus = { ...publicStimulus, visibleAction: writerOmniscientVisibleAction };
   const writerRerankQuery = buildStoryWriterRerankQuery({
     beatHint: planner.beatHint,
-    present: shared.present,
+    // Лейблы, не UUID: семантический запрос реранкера должен нести читаемые имена состава.
+    present: presentLabels,
     visibleAction: writerOmniscientVisibleAction,
   });
   const writerRerank = await input.reranker.rerank({

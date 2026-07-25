@@ -128,9 +128,27 @@ describe('parseStorySceneExtraction', () => {
     );
 
     expect(draft?.conditions).toEqual([
-      { who: 'Анна', op: 'add', tag: 'отравлена', severity: 'тяжёлое', note: null },
-      { who: 'Макс', op: 'clear', tag: 'испуган', severity: null, note: null },
-      { who: 'Макс', op: 'clear', tag: 'ранен', severity: null, note: null },
+      { who: 'Анна', op: 'add', tag: 'отравлена', severity: 'тяжёлое', note: null, visible: null },
+      { who: 'Макс', op: 'clear', tag: 'испуган', severity: null, note: null, visible: null },
+      { who: 'Макс', op: 'clear', tag: 'ранен', severity: null, note: null, visible: null },
+    ]);
+  });
+
+  it('parses condition visibility from an explicit boolean (true/false/junk → null)', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({
+        conditions: [
+          { who: 'Анна', tag: 'ранена', visible: true },
+          { who: 'Макс', tag: 'тупая боль', visible: false },
+          { who: 'Макс', tag: 'мокрый', visible: 'кто знает' },
+        ],
+      }),
+    );
+
+    expect(draft?.conditions).toEqual([
+      { who: 'Анна', op: 'add', tag: 'ранена', severity: null, note: null, visible: true },
+      { who: 'Макс', op: 'add', tag: 'тупая боль', severity: null, note: null, visible: false },
+      { who: 'Макс', op: 'add', tag: 'мокрый', severity: null, note: null, visible: null },
     ]);
   });
 
@@ -441,6 +459,28 @@ describe('buildStorySceneStateDelta', () => {
     expect(delta?.scene?.conditionDeltas).toEqual([
       { entityId: 'anna', op: 'add', tag: 'отравлена', since: 4, severity: 'тяжёлое' },
       { entityId: 'max', op: 'clear', tag: 'испуган' },
+    ]);
+  });
+
+  it('stamps condition visibility from an explicit boolean only (undefined/null → hidden by default)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        conditions: [
+          { who: 'Анна', op: 'add', tag: 'ранена', severity: null, note: null, visible: true },
+          { who: 'Макс', op: 'add', tag: 'тупая боль', severity: null, note: null, visible: false },
+          { who: 'Макс', op: 'add', tag: 'мокрый', severity: null, note: null, visible: null },
+        ],
+      },
+      turnIndex: 4,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(delta?.scene?.conditionDeltas).toEqual([
+      { entityId: 'anna', op: 'add', tag: 'ранена', since: 4, visibility: 'observable' },
+      { entityId: 'max', op: 'add', tag: 'тупая боль', since: 4, visibility: 'internal' },
+      { entityId: 'max', op: 'add', tag: 'мокрый', since: 4 },
     ]);
   });
 

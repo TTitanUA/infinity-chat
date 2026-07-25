@@ -20,6 +20,10 @@ import {
 // не правка хранилища.
 export const STORY_PROMPT_MAX_OPEN_QUESTIONS = 6;
 
+// Хвост структурных изменений сцены (пришёл/ушёл/сменилось место) в read-model: журнал в снапшоте
+// длиннее, но потребителям хода нужны только свежие перемены.
+export const STORY_PROMPT_MAX_SCENE_CHANGES = 3;
+
 function selectRecentStoryOpenQuestions(
   questions: readonly StorySceneOpenQuestion[],
 ): StorySceneOpenQuestion[] {
@@ -51,5 +55,7 @@ export function buildStorySceneSharedMemory(input: {
     openQuestions: selectRecentStoryOpenQuestions(scene.openQuestions ?? []),
     beats: scene.beats ?? [],
     conditions: scene.conditions ?? {},
+    objective: scene.objective ?? null,
+    sceneChanges: (scene.sceneChanges ?? []).slice(-STORY_PROMPT_MAX_SCENE_CHANGES),
   };
 }

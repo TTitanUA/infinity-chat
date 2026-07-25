@@ -334,7 +334,9 @@ describe('runStoryNpcAgent', () => {
     const prompt = `${trace?.systemPrompt ?? ''}\n${trace?.userPrompt ?? ''}`;
 
     expect(trace?.systemPrompt).toContain('Ты — Анна');
-    expect(prompt).toContain('Рядом: Макс');
+    // Осознание сцены (Волна 1): агрегат «Рядом с тобой» — по строке на соседа.
+    expect(prompt).toContain('Рядом с тобой:');
+    expect(prompt).toContain('- Макс');
     expect(prompt).toContain('Макс: «Ты пришла.»');
     // no machine field-dump
     expect(prompt).not.toContain('persona.entityId');
@@ -347,6 +349,87 @@ describe('runStoryNpcAgent', () => {
     expect(narrative).not.toContain('anna');
     expect(narrative).not.toContain('max');
     expect(prompt).toContain('- max: Макс');
+  });
+
+  it('scene awareness: builds a situational anchor (place link, premise, chronicle, self pose, per-neighbor lines)', async () => {
+    let captured: { systemPrompt: string; userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Да.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: {
+        shared: {
+          ...SHARED,
+          objective: 'Совет решает судьбу маяка.',
+          currentThread: 'Спор о ключах от маяка.',
+          beats: [
+            { id: 'b-0-0', text: 'Старый бит, не должен попасть.' },
+            { id: 'b-1-0', text: 'Макс обвинил Анну.' },
+            { id: 'b-2-0', text: 'Анна отпёрлась.' },
+            { id: 'b-3-0', text: 'Дверь хлопнула.' },
+          ],
+          sceneChanges: [
+            { turnIndex: 2, kind: 'character-left', detail: 'Тимофей покидает сцену.', entityId: 'tim' },
+          ],
+          positions: [
+            { entityId: 'anna', pose: 'сидит у стола' },
+            { entityId: 'max', pose: 'стоит у окна' },
+            { entityId: 'tim', pose: 'у двери' },
+          ],
+          conditions: {
+            max: [
+              { tag: 'ранен', severity: 'тяжёлое', since: 1, visibility: 'observable' },
+              { tag: 'затаённая ярость', since: 1 },
+            ],
+          },
+        },
+        self: SELF,
+      },
+      locationEntityLabel: 'Кухня маяка',
+      entityLabels: new Map([
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+        ['tim', 'Тимофей'],
+      ]),
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    // Связка «Место:» ↔ профиль локации-сущности.
+    expect(userPrompt).toContain('Описание этого места — в профиле «Кухня маяка» ниже.');
+    // Завязка + нить + хроника (только хвост из 3 битов) + структурные изменения.
+    expect(userPrompt).toContain('Завязка сцены: Совет решает судьбу маяка.');
+    expect(userPrompt).toContain('Сейчас в сцене: Спор о ключах от маяка.');
+    expect(userPrompt).toContain('- Макс обвинил Анну.');
+    expect(userPrompt).not.toContain('Старый бит, не должен попасть.');
+    expect(userPrompt).toContain('Недавно в сцене изменилось: Тимофей покидает сцену.');
+    // Своя поза — во втором лице; чужая — в строке соседа; позы НЕ-present не доходят.
+    expect(userPrompt).toContain('Ты сейчас: сидит у стола.');
+    expect(userPrompt).toContain('- Макс — стоит у окна; заметно: ранен (тяжёлое)');
+    expect(userPrompt).not.toContain('у двери');
+    // Наблюдаемая физика соседа видна, немаркированная интероцепция — нет (фантом-файрвол).
+    expect(userPrompt).not.toContain('затаённая ярость');
+  });
+
+  it('scene awareness: tells a lone NPC that nobody is around', async () => {
+    let captured: { systemPrompt: string; userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Хм.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: { shared: { ...SHARED, present: ['anna'] }, self: SELF },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    expect(userPrompt).toContain('Рядом никого нет — ты в этой сцене сейчас один.');
+    expect(userPrompt).not.toContain('Рядом с тобой:');
   });
 
   it('frames co-present NPC outputs as addressed-now with an instruction to reply directly (№5 symptom 1)', async () => {

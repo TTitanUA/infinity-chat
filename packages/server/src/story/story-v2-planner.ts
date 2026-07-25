@@ -46,6 +46,9 @@ export type StoryActiveNpc = {
   // B4/А0 (автономия): стоячая повестка НПС (счётчики целей/застой/драйв) — стимул-НЕзависимый повод
   // действовать. Только метаданные, приватный текст цели/драйва в промпт не идёт (firewall, как Ф6).
   readonly agenda?: StoryNpcAgenda | null;
+  // Осознание сцены (Волна 1): наблюдаемые состояния НПС компакт-тегами (`ранен (тяжёлое)`).
+  // Планнер раньше был слеп к физике и мог дать слово «без сознания».
+  readonly conditionTags?: readonly string[];
 };
 
 type StoryFocusNpc = {
@@ -171,6 +174,9 @@ export async function runStoryScenePlanner(input: {
   readonly stimulus: StoryPublicPlayerStimulus;
   // Все present-НПС — кандидаты; планировщик выбирает из них реагирующих (dag) и порядок.
   readonly presentNpcs: readonly StoryActiveNpc[];
+  // Осознание сцены (Волна 1): читаемый состав для строки present (лейблы, игрок помечен
+  // «(игрок)») — сырые UUID для локалки нечитаемы, и игрок в промпте нигде не был расшифрован.
+  readonly presentLabels?: readonly string[];
   // Адресованные по имени — гарантированный пол (войдут в реакторов всегда).
   readonly addressedEntityIds?: readonly string[];
   // № 4/B2: потолок числа реакторов на ход (настройка сцены `sceneDirection.maxReactors`, дефолт 3).
@@ -202,6 +208,7 @@ export async function runStoryScenePlanner(input: {
     plannerView: input.plannerView,
     stimulus: input.stimulus,
     presentNpcs: input.presentNpcs,
+    ...(input.presentLabels === undefined ? {} : { presentLabels: input.presentLabels }),
     addressedEntityIds,
     ...(input.ambient === true ? { ambient: true } : {}),
   });
@@ -559,6 +566,8 @@ export function buildStoryPlannerMessages(input: {
   readonly plannerView: StoryPlannerSceneView;
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly presentNpcs: readonly StoryActiveNpc[];
+  // Читаемый состав для строки present (лейблы, «(игрок)»); omit — фолбэк на сырые id (back-compat).
+  readonly presentLabels?: readonly string[];
   readonly addressedEntityIds: readonly string[];
   // B4/А1 (автономия): ambient-ход — нет реплики игрока, сцену двигают НПС по своей повестке.
   readonly ambient?: boolean;
@@ -623,6 +632,15 @@ export function buildStoryPlannerMessages(input: {
 
     return parts.length === 0 ? '' : ` [повестка: ${parts.join(', ')}]`;
   };
+  // Осознание сцены (Волна 1): наблюдаемое состояние НПС — планнер учитывает физику при выборе
+  // реакторов («без сознания» — не кандидат на бодрую реплику).
+  const formatConditionTag = (conditionTags: readonly string[] | undefined): string => {
+    if (conditionTags === undefined || conditionTags.length === 0) {
+      return '';
+    }
+
+    return ` [состояние: ${conditionTags.join(', ')}]`;
+  };
 
   return [
     {
@@ -659,7 +677,7 @@ export function buildStoryPlannerMessages(input: {
       role: 'user',
       content: [
         `location: ${plannerView.location}`,
-        `present: ${formatStoryList(plannerView.present)}`,
+        `present: ${formatStoryList(input.presentLabels ?? plannerView.present)}`,
         `currentThread: ${plannerView.currentThread ?? 'none'}`,
         `tone: ${plannerView.tone ?? 'none'}`,
         `tempo: ${plannerView.tempo ?? 'none'}`,
@@ -677,7 +695,7 @@ export function buildStoryPlannerMessages(input: {
           (npc) =>
             `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]${
               addressed.has(npc.entityId) ? ' [адресован]' : ''
-            }${formatSilenceTag(npc.turnsSinceLastSpoke)}${formatDanglingTag(npc.entityId)}${formatSalienceTag(npc.salientInterest)}${formatAgendaTag(npc.agenda)}`,
+            }${formatSilenceTag(npc.turnsSinceLastSpoke)}${formatDanglingTag(npc.entityId)}${formatSalienceTag(npc.salientInterest)}${formatAgendaTag(npc.agenda)}${formatConditionTag(npc.conditionTags)}`,
         ),
       ].join('\n'),
     },

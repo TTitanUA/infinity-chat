@@ -348,6 +348,12 @@ export async function prepareStoryV2Turn(input: {
     // текущего present. Питает OOC-ростер (путь возврата ушедшего по имени) и писательский блок
     // «Покинули сцену» (participants − present).
     participants: input.sceneSetup.participants,
+    // Осознание сцены (Волна 1): лейбл привязанной локации-сущности — НПС получает явную связку
+    // «Место: X» ↔ профиль-блок локации в своём промпте.
+    locationEntityLabel:
+      input.sceneSetup.locationEntityId === null
+        ? null
+        : (refByEntityId.get(input.sceneSetup.locationEntityId)?.label ?? null),
   });
 }
 

@@ -67,6 +67,38 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(instruction).not.toContain('почему расстались?');
   });
 
+  it('scene awareness: renders objective, a recent-beats tail and a sceneChanges block only when present', () => {
+    const withChronicle = buildStoryWriterTurnInstruction(
+      turnInput({
+        sceneView: {
+          shared: {
+            ...SHARED,
+            objective: 'Совет решает судьбу маяка.',
+            beats: Array.from({ length: 8 }, (_, index) => ({
+              id: `b-${index}`,
+              text: `бит ${index}`,
+            })),
+            sceneChanges: [
+              { turnIndex: 2, kind: 'character-left', detail: 'Тимофей покидает сцену.', entityId: 'tim' },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(withChronicle).toContain('objective: Совет решает судьбу маяка.');
+    // Хвост из 6 битов: самые старые (0, 1) отрезаны.
+    expect(withChronicle).toContain('бит 7');
+    expect(withChronicle).toContain('бит 2');
+    expect(withChronicle).not.toContain('бит 1');
+    expect(withChronicle).toContain('sceneChanges (недавние перемены): Тимофей покидает сцену.');
+
+    // Без изменений — блока sceneChanges нет (промпт байт-в-байт прежний), objective: none.
+    const bare = buildStoryWriterTurnInstruction(turnInput());
+    expect(bare).toContain('objective: none');
+    expect(bare).not.toContain('sceneChanges (недавние перемены)');
+  });
+
   it('forbids a character addressing itself and pins each line to its own NPC', () => {
     const instruction = buildStoryWriterTurnInstruction(turnInput());
 

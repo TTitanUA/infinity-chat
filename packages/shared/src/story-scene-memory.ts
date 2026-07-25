@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { StoryAgenticInputSplit } from './story-agentic-input';
 import type {
   StorySceneBeat,
+  StorySceneChangeEntry,
   StorySceneCondition,
   StorySceneObjectState,
   StorySceneOpenQuestion,
@@ -166,6 +167,13 @@ export type StorySceneSharedMemory = {
   readonly beats: readonly StorySceneBeat[];
   // Наблюдаемые теги-состояния на персонажа (entityId → активные состояния). Видят все стадии.
   readonly conditions: Readonly<Record<string, readonly StorySceneCondition[]>>;
+  // Осознание сцены: завязка (scene.objective = openingSituation) — раньше доезжала только до
+  // писателя, из-за чего НПС на первых ходах не знали, «зачем мы здесь собрались». optional —
+  // back-compat для сборщиков вне рантайма (тесты, легаси-пути).
+  readonly objective?: string | null;
+  // Осознание сцены: хвост структурных изменений (пришёл/ушёл/сменилось место) — раньше журнал
+  // sceneChanges писался в снапшот, но не подавался ни одному потребителю.
+  readonly sceneChanges?: readonly StorySceneChangeEntry[];
 };
 
 /**

@@ -323,6 +323,30 @@ describe('sanitizeStoryPlannerRaw', () => {
 });
 
 describe('buildStoryPlannerMessages', () => {
+  it('scene awareness: renders present as labels (player marked) and an observable condition tag per NPC', () => {
+    const presentNpcs: StoryActiveNpc[] = [
+      { entityId: 'anna', label: 'Анна', conditionTags: ['без сознания (тяжёлое)'] },
+      { entityId: 'max', label: 'Макс', conditionTags: [] },
+    ];
+
+    const messages = buildStoryPlannerMessages({
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs,
+      presentLabels: ['Анна', 'Макс', 'Мила (игрок)'],
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const content = typeof userMessage?.content === 'string' ? userMessage.content : '';
+
+    expect(content).toContain('present: Анна | Макс | Мила (игрок)');
+    expect(content).not.toContain('present: anna');
+    expect(content).toContain('anna (Анна) [инициатива: med] [молчит всю сцену] [состояние: без сознания (тяжёлое)]');
+    // Пустые теги не рендерят пустой блок.
+    expect(content).not.toContain('max (Макс) [инициатива: med] [молчит всю сцену] [состояние:');
+  });
+
   it('renders a Ф1 turn-taking silence tag per NPC (молчит N / говорил в прошлом ходу / молчит всю сцену)', () => {
     const presentNpcs: StoryActiveNpc[] = [
       { entityId: 'anna', label: 'Анна', turnsSinceLastSpoke: 3 },

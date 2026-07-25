@@ -66,6 +66,10 @@ export type StorySceneExtractionConditionDraft = {
   readonly tag: string;
   readonly severity: string | null;
   readonly note: string | null;
+  // Видно ли состояние постороннему взглядом (осознание сцены): true → visibility:'observable'
+  // (доходит соседям-НПС/планнеру), false → 'internal', null (модель не ответила) → поле не
+  // ставим = скрыто по безопасному дефолту.
+  readonly visible: boolean | null;
 };
 
 export type StorySceneExtractionGoalDraft = {
@@ -544,6 +548,11 @@ function buildStorySceneConditionsDelta(
       ...(draftCondition.op === 'add' ? { since: turnIndex } : {}),
       ...(draftCondition.op === 'add' && severity.length > 0 ? { severity } : {}),
       ...(draftCondition.op === 'add' && note.length > 0 ? { note } : {}),
+      // Видимость: только явный boolean от модели; null/отсутствие → поле не ставим (скрыто по
+      // дефолту).
+      ...(draftCondition.op === 'add' && typeof draftCondition.visible === 'boolean'
+        ? { visibility: draftCondition.visible ? ('observable' as const) : ('internal' as const) }
+        : {}),
     });
 
     if (deltas.length >= 32) {
@@ -702,7 +711,7 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '- resolvedQuestionIds: id из списка открытых вопросов ниже, на которые в этом ходе дан ответ.',
     '- positions: поза или расположение персонажей в этот момент — НЕ повторяй название локации, {"who":"имя","pose":"поза"}.',
     '- objectStates: заметные изменения предметов или обстановки, {"label":"что","state":"состояние"}.',
-    '- conditions: ТОЛЬКО наблюдаемые ФИЗИЧЕСКИЕ/статусные состояния (ранен, отравлен, связан, мокрый, без сознания, истощён), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null"}. НЕ клади сюда эмоции, настроение или мимолётные чувства (испуган, зол, в восторге, оцепенел) — они идут отдельным каналом, не выноси их в conditions. op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
+    '- conditions: ТОЛЬКО наблюдаемые ФИЗИЧЕСКИЕ/статусные состояния (ранен, отравлен, связан, мокрый, без сознания, истощён), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null","visible":true|false}. НЕ клади сюда эмоции, настроение или мимолётные чувства (испуган, зол, в восторге, оцепенел) — они идут отдельным каналом, не выноси их в conditions. visible: true — состояние видно постороннему взглядом (кровь, верёвки, мокрая одежда, лежит без сознания); false — внутреннее, снаружи не видно (тупая боль, тошнота, скрытая слабость). op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
     'conditions — это ТЕКУЩИЙ список физических состояний, а не журнал. Не плоди дубли:',
     '  • Если состояние уже есть в списке ниже под близким названием — НЕ добавляй синоним (или обнови severity тем же tag).',
     '  • Если новое состояние ВЫТЕСНЯЕТ прежнее (ранен → исцелён, связан → освобождён, без сознания → очнулся) — в этом же ходе сними прежнее через op:"clear" (дословным tag из списка) и добавь новое.',
@@ -906,6 +915,7 @@ function coerceConditionDrafts(value: unknown): StorySceneExtractionConditionDra
       tag,
       severity: coerceNullableString(entry.severity ?? entry.level, 40),
       note: coerceNullableString(entry.note ?? entry.detail, 240),
+      visible: coerceNullableBoolean(entry.visible ?? entry.observable),
     });
 
     if (drafts.length >= 16) {
@@ -914,6 +924,27 @@ function coerceConditionDrafts(value: unknown): StorySceneExtractionConditionDra
   }
 
   return drafts;
+}
+
+// Строгий boolean или его строковый эквивалент; всё прочее → null (поле видимости не ставим —
+// скрыто по безопасному дефолту).
+function coerceNullableBoolean(value: unknown): boolean | null {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+
+    if (normalized === 'true' || normalized === 'да') {
+      return true;
+    }
+    if (normalized === 'false' || normalized === 'нет') {
+      return false;
+    }
+  }
+
+  return null;
 }
 
 // Дефолт — add (состояние появилось); clear только по явному сигналу снятия/окончания.

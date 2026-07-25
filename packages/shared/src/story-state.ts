@@ -115,6 +115,19 @@ export const storyScenePerceptionLogEntrySchema = z
   })
   .strict();
 
+// Видимость состояния для чужих глаз (осознание сцены, Волна 1/2): 'observable' — видно
+// постороннему взглядом (рана, верёвки, мокрая одежда, без сознания) → доходит соседям-НПС и
+// планнеру; 'internal' — внутреннее ощущение (боль без внешних признаков, скрытое чувство) →
+// только владельцу и всеведущему писателю. Отсутствие поля (легаси-снапшоты, несознательная
+// локалка) = internal: безопасный дефолт, фантом-файрвол не протекает.
+export const storySceneConditionVisibilityValues = ['observable', 'internal'] as const;
+
+export function isStoryConditionObservable(condition: {
+  readonly visibility?: 'observable' | 'internal' | undefined;
+}): boolean {
+  return condition.visibility === 'observable';
+}
+
 // Тег-состояние персонажа с длительностью (решение 5): живёт в стейте сцены, снимается только
 // явным clear (фикс «отравлен один ход → бегает следующий»). `since`/`until` — индексы ходов.
 export const storySceneConditionSchema = z
@@ -124,6 +137,7 @@ export const storySceneConditionSchema = z
     since: z.number().int().min(0),
     until: z.number().int().min(0).optional(),
     note: z.string().trim().min(1).max(240).optional(),
+    visibility: z.enum(storySceneConditionVisibilityValues).optional(),
   })
   .strict();
 
@@ -138,6 +152,7 @@ export const storySceneConditionDeltaSchema = z
     since: z.number().int().min(0).optional(),
     until: z.number().int().min(0).optional(),
     note: z.string().trim().min(1).max(240).optional(),
+    visibility: z.enum(storySceneConditionVisibilityValues).optional(),
   })
   .strict();
 
@@ -714,6 +729,7 @@ function applyStorySceneConditionDeltas(
       ...optionalConditionField('severity', delta.severity, existingEntry?.severity),
       ...optionalConditionField('until', delta.until, existingEntry?.until),
       ...optionalConditionField('note', delta.note, existingEntry?.note),
+      ...optionalConditionField('visibility', delta.visibility, existingEntry?.visibility),
     };
 
     // Схлопываем и легаси-дубли: убираем ВСЕ записи с тем же нормализованным тегом, заменяя их одной.
@@ -740,7 +756,7 @@ function normalizeStoryConditionTag(tag: string): string {
     .replace(/\s+/gu, ' ');
 }
 
-function optionalConditionField<K extends 'severity' | 'until' | 'note'>(
+function optionalConditionField<K extends 'severity' | 'until' | 'note' | 'visibility'>(
   key: K,
   next: StorySceneCondition[K],
   prev: StorySceneCondition[K],

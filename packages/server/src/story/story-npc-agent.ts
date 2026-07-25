@@ -2,6 +2,7 @@ import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types
 import type { JsonValue } from '@shared/ipc';
 import { storyCharacterAgentPsycheSignalSchema } from '@shared/story-character-intent';
 import type { StoryInitiativeScale, StoryVoiceScale } from '@shared/story-scene-settings';
+import { isStoryConditionObservable, type StorySceneCondition } from '@shared/story-state';
 import {
   formatStorySceneConditionLines,
   type StoryCandidate,
@@ -30,6 +31,10 @@ import {
  */
 
 export const STORY_NPC_AGENT_MAX_ATTEMPTS = 3;
+
+// Сколько последних битов сцены видит НПС (короткая хроника «что уже случилось»; полная
+// последовательность — забота планировщика/писателя, НПС хватает свежего хвоста).
+export const STORY_NPC_RECENT_BEATS = 3;
 
 export type StoryNpcAgentPersona = {
   readonly entityId: string;
@@ -175,6 +180,10 @@ export async function runStoryNpcAgent(input: {
   readonly sceneView: StoryNpcSceneView;
   readonly subjectiveContextBlock: string;
   readonly profileContextBlock?: string;
+  // Лейбл привязанной локации-сущности (null/omit — сцена без привязки). Нужен, чтобы связать
+  // строку «Место:» с профиль-блоком локации ниже: для маленькой модели связка «Место: X» ↔
+  // профиль «X» иначе держится только на совпадении строк, которое экстракт свободно парафразирует.
+  readonly locationEntityLabel?: string | null;
   readonly topK: readonly StoryCandidate[];
   // Объективные связи как гарантированный факт (тип родства и т.п.), вне рерайта (фикс «плавает в
   // родстве»). Общее канон-знание — одни и те же строки для всех НПС сцены.
@@ -291,6 +300,7 @@ function buildStoryNpcAgentMessages(input: {
   readonly sceneView: StoryNpcSceneView;
   readonly subjectiveContextBlock: string;
   readonly profileContextBlock?: string;
+  readonly locationEntityLabel?: string | null;
   readonly topK: readonly StoryCandidate[];
   readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
@@ -351,15 +361,91 @@ function buildStoryNpcAgentMessages(input: {
   );
 
   // --- Что происходит сейчас (ситуация) ------------------------------------
+  // Ситуационный якорь (осознание сцены): связный блок «где ты, что происходит, что с тобой, кто
+  // рядом» в начале user-промпта — вместо разрозненных строк, из которых маленькая модель не
+  // собирала картину (см. 00plans/story-scene-awareness-plan.md, Волна 1).
+  const locationLabel = input.locationEntityLabel?.trim() ?? '';
   const userLines: string[] = [
-    `Место: ${sceneView.shared.location}${sceneView.shared.timeBlock ? `, ${sceneView.shared.timeBlock}` : ''}.`,
+    `Место: ${sceneView.shared.location}${sceneView.shared.timeBlock ? `, ${sceneView.shared.timeBlock}` : ''}.${
+      locationLabel.length > 0 ? ` Описание этого места — в профиле «${locationLabel}» ниже.` : ''
+    }`,
   ];
-  const othersPresent = sceneView.shared.present
-    .filter((entityId) => entityId !== persona.entityId)
-    .map(labelOf);
 
-  if (othersPresent.length > 0) {
-    userLines.push(`Рядом: ${othersPresent.join(', ')}.`);
+  // Завязка и живая нить: раньше objective/currentThread доезжали только до писателя/планнера —
+  // НПС на первых ходах не знал, «зачем мы здесь собрались».
+  const objective = sceneView.shared.objective?.trim() ?? '';
+
+  if (objective.length > 0) {
+    userLines.push(`Завязка сцены: ${objective}`);
+  }
+
+  const currentThread = sceneView.shared.currentThread?.trim() ?? '';
+
+  if (currentThread.length > 0) {
+    userLines.push(`Сейчас в сцене: ${currentThread}`);
+  }
+
+  const recentBeats = sceneView.shared.beats.slice(-STORY_NPC_RECENT_BEATS);
+
+  if (recentBeats.length > 0) {
+    userLines.push('Недавние события сцены:', ...recentBeats.map((beat) => `- ${beat.text}`));
+  }
+
+  const sceneChanges = sceneView.shared.sceneChanges ?? [];
+
+  if (sceneChanges.length > 0) {
+    userLines.push(
+      `Недавно в сцене изменилось: ${sceneChanges.map((entry) => entry.detail).join('; ')}.`,
+    );
+  }
+  if (sceneView.shared.objectStates.length > 0) {
+    userLines.push(`Обстановка: ${formatStoryObjectStates(sceneView.shared.objectStates)}.`);
+  }
+
+  // Своя поза — во втором лице и отдельно от чужих (раньше тонула третьим лицом в общей куче
+  // «Расположение», где лежали и позы уже ушедших).
+  const presentSet = new Set(sceneView.shared.present);
+  const poseByEntityId = new Map(
+    sceneView.shared.positions.map((entry) => [entry.entityId, entry.pose]),
+  );
+  const selfPose = poseByEntityId.get(persona.entityId);
+
+  if (selfPose !== undefined) {
+    userLines.push(`Ты сейчас: ${selfPose}.`);
+  }
+
+  // Фантом-файрвол субъективки не задет: conditions извлекаются 9a-экстрактом из ФИНАЛЬНОЙ
+  // ПУБЛИЧНОЙ прозы, то есть наблюдаемы по построению; интероцепция (psyche) в них не попадает.
+  // Свои состояния — отдельным блоком во втором лице.
+  const conditionLines = formatStorySceneConditionLines(
+    sceneView.shared.conditions ?? {},
+    [persona.entityId],
+    labelOf,
+  );
+
+  if (conditionLines.length > 0) {
+    userLines.push('', 'Твоё состояние:', ...conditionLines.map((line) => `- ${line}`));
+  }
+
+  // «Кто рядом» — агрегат на соседа (имя — поза; заметное состояние), ТОЛЬКО present: раньше это
+  // был голый список имён, позы всех (включая ушедших) лежали отдельно, а наблюдаемая физика
+  // соседей («истекает кровью») не подавалась вовсе — сосед был безликой фигурой.
+  const neighborIds = sceneView.shared.present.filter((entityId) => entityId !== persona.entityId);
+
+  if (neighborIds.length > 0) {
+    userLines.push(
+      '',
+      'Рядом с тобой:',
+      ...neighborIds.map((entityId) =>
+        formatStoryNpcNeighborLine({
+          label: labelOf(entityId),
+          pose: poseByEntityId.get(entityId),
+          conditions: sceneView.shared.conditions?.[entityId] ?? [],
+        }),
+      ),
+    );
+  } else if (presentSet.has(persona.entityId)) {
+    userLines.push('', 'Рядом никого нет — ты в этой сцене сейчас один.');
   }
   // Родство/связи как твёрдый факт (вне рерайта): не путай степень родства между персонажами.
   const relationFacts = input.relationFacts ?? [];
@@ -370,27 +456,6 @@ function buildStoryNpcAgentMessages(input: {
       'Связи между персонажами (факт — не путай и не выдумывай родство):',
       ...relationFacts.map((fact) => `- ${fact}`),
     );
-  }
-  if (sceneView.shared.objectStates.length > 0) {
-    userLines.push(`Обстановка: ${formatStoryObjectStates(sceneView.shared.objectStates)}.`);
-  }
-  if (sceneView.shared.positions.length > 0) {
-    userLines.push(`Расположение: ${formatStoryPositions(sceneView.shared.positions, labelOf)}.`);
-  }
-
-  // Фантом-файрвол: НПС видит ТОЛЬКО СВОИ состояния. Чужая интероцепция (эмоции, скрытые состояния
-  // других) — это знание, которое персонаж сам по сюжету не получал; телепатии нет. Что видно
-  // снаружи (поза, ранен/связан, видимая эмоция) доходит до него через позы, прозу прошлого хода и
-  // публичные выходы НПС, а не через служебное окно состояний. Писатель-нарратор (всеведущий) по-
-  // прежнему видит состояния всех — фильтруем только здесь, в per-NPC агенте.
-  const conditionLines = formatStorySceneConditionLines(
-    sceneView.shared.conditions ?? {},
-    [persona.entityId],
-    labelOf,
-  );
-
-  if (conditionLines.length > 0) {
-    userLines.push('', 'Твоё состояние:', ...conditionLines.map((line) => `- ${line}`));
   }
 
   // Образ сцены (Ф4.2): твой L1 (свой полный профиль + публичные факты о других). Firewall уже
@@ -586,11 +651,23 @@ function formatStoryObjectStates(
     : objectStates.map((entry) => `${entry.label}: ${entry.state}`).join(' | ');
 }
 
-function formatStoryPositions(
-  positions: StoryNpcSceneView['shared']['positions'],
-  labelOf: (entityId: string) => string,
-): string {
-  return positions
-    .map((entry) => `${labelOf(entry.entityId)} — ${entry.pose}`)
-    .join('; ');
+// Строка соседа в блоке «Рядом с тобой»: имя — поза; заметное состояние. Фантом-файрвол: из чужих
+// conditions доходят ТОЛЬКО помеченные visibility:'observable' (видно постороннему взглядом);
+// непомеченные/internal (в т.ч. вся интероцепция, просочившаяся в conditions вопреки инструкции
+// экстракта) остаются скрытыми — телепатии нет. Формат: теги + severity, без служебного «(с хода N)».
+function formatStoryNpcNeighborLine(input: {
+  readonly label: string;
+  readonly pose: string | undefined;
+  readonly conditions: readonly StorySceneCondition[];
+}): string {
+  const observable = input.conditions
+    .filter(isStoryConditionObservable)
+    .map((condition) => `${condition.tag}${condition.severity ? ` (${condition.severity})` : ''}`)
+    .join(', ');
+  const parts = [
+    input.pose === undefined ? null : ` — ${input.pose}`,
+    observable.length === 0 ? null : `; заметно: ${observable}`,
+  ].filter((part): part is string => part !== null);
+
+  return `- ${input.label}${parts.join('')}`;
 }

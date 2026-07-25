@@ -15,6 +15,10 @@ import type { StoryPublicPlayerStimulus, StoryWriterSceneView } from '@shared/st
  * её не несут. Сам стрим прозы делает существующий conversation-runner; здесь — только промпт.
  */
 
+// Сколько последних битов сцены видит писатель: короткая хроника «что уже случилось» против
+// повторов/переоткрытий (планнер видит 12 — писателю хватает свежего хвоста).
+export const STORY_WRITER_RECENT_BEATS = 6;
+
 // Запрос на реранк под писателя: бит + кто present + действие игрока.
 export function buildStoryWriterRerankQuery(input: {
   readonly beatHint: string | null;
@@ -82,6 +86,10 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     `location: ${shared.location}`,
     `timeBlock: ${shared.timeBlock ?? 'none'}`,
     `present: ${formatStoryWriterList(shared.present.map(labelOf))}`,
+    // Осознание сцены (Волна 1): завязка раньше жила только в system-промпте (openingSituation) и
+    // спорила со свежей turn-инструкцией; хвост битов писателю не подавался вовсе — «состояние
+    // есть, истории нет» (проза переоткрывала уже случившееся).
+    `objective: ${shared.objective ?? 'none'}`,
     `currentThread: ${shared.currentThread ?? 'none'}`,
     `tone: ${shared.tone ?? 'none'}`,
     `tempo: ${shared.tempo ?? 'none'}`,
@@ -95,6 +103,10 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
         .filter((question) => question.status === 'open')
         .map((question) => question.text),
     )}`,
+    `recentBeats (это уже случилось — не переоткрывай): ${formatStoryWriterList(
+      shared.beats.slice(-STORY_WRITER_RECENT_BEATS).map((beat) => beat.text),
+    )}`,
+    ...formatStoryWriterSceneChangesBlock(shared.sceneChanges ?? []),
     '',
     `Действие игрока: ${input.stimulus.visibleAction || 'none'}`,
     `OOC-директива: ${input.stimulus.oocDirective || 'none'}`,
@@ -204,6 +216,19 @@ function formatStoryWriterClusterBlock(
       (cluster, index) => `- разговор ${index + 1}: ${cluster.map(labelOf).join(', ')}`,
     ),
   ];
+}
+
+// Осознание сцены (Волна 1): хвост структурных изменений (пришёл/ушёл/сменилось место) — раньше
+// журнал sceneChanges не подавался никому. Печатаем ТОЛЬКО при непустом хвосте (иначе промпт
+// байт-в-байт прежний — тот же приём, что у departed/cluster-блоков).
+function formatStoryWriterSceneChangesBlock(
+  sceneChanges: readonly { readonly detail: string }[],
+): string[] {
+  if (sceneChanges.length === 0) {
+    return [];
+  }
+
+  return [`sceneChanges (недавние перемены): ${sceneChanges.map((entry) => entry.detail).join(' | ')}`];
 }
 
 function formatStoryWriterObjectStates(
