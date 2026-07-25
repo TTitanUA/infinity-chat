@@ -50,8 +50,14 @@
 ## Веб-версия и визуальное тестирование
 
 - Появилась полноценная **веб-версия (SPA)**, доступная в обычном браузере, а не только как Electron-окно.
-  Dev-сервер фронта: `npm run dev:web` → http://localhost:17000 (бэкенд при этом должен быть поднят:
-  `npm run docker:dev:up`). Manual-профиль фронта: `npm run dev:web:manual` → http://localhost:17100.
+- **Фронт живёт в Docker вместе с бэком**: `npm run docker:dev:up` поднимает и сервер (17010), и
+  web-сервис (Vite dev + HMR, http://localhost:17000, сервис `web` в `docker-compose.dev.yml`,
+  образ `docker/web/Dockerfile`). Исходники бинд-мунтятся, HMR работает через polling
+  (`INFINITY_WEB_POLL_WATCH`); node_modules контейнера живут в named-volume и не смешиваются с
+  хостовыми (win32). Manual-стек аналогично: сервис `web` в `docker-compose.manual.yml` →
+  http://localhost:17100.
+- Хостовые скрипты `npm run dev:web` (17000) / `npm run dev:web:manual` (17100) остались как
+  запасной путь, но порт будет занят, если одноимённый docker-`web` уже поднят.
 - Поэтому агент может и **должен сам** прогонять визуальные/браузерные проверки UI, а не просить
   пользователя «открыть и потыкать»:
   - браузерный MCP `chrome-devtools` (`mcp__chrome-devtools__*`) управляет реальным Chrome: навигация,

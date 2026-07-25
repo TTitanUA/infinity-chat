@@ -34,6 +34,13 @@ export default defineConfig({
   server: {
     port: devPort,
     strictPort: true,
+    // Inside Docker the repo arrives as a Windows bind mount, where inotify
+    // events never fire — the dockerised web service sets this flag to fall
+    // back to polling so HMR keeps working. Host runs leave it unset.
+    watch:
+      process.env.INFINITY_WEB_POLL_WATCH === '1'
+        ? { usePolling: true, interval: 300 }
+        : undefined,
     // @shared + the index.css token import live outside this package root.
     fs: {
       allow: [repoRoot],
