@@ -65,15 +65,18 @@ export type ListStorySceneRevisionSummariesInput = {
   readonly projectId: string;
 };
 
+// Сводка ключуется source_session_id; title — текущий заголовок сессии, чисто display
+// (заголовки неуникальны и переименовываются — по ним нельзя ни группировать, ни откатывать).
 export type StorySceneRevisionSummary = {
-  readonly sceneKey: string;
+  readonly sessionId: string;
+  readonly title: string;
   readonly revisionCount: number;
   readonly lastAppliedAt: string;
 };
 
 export type RevertStorySceneInput = {
   readonly projectId: string;
-  readonly sourceSceneKey: string;
+  readonly sourceSessionId: string;
 };
 
 // Провенанс-фильтр отката: канал storyScenes:revertScene живёт на легаси-ключе scene key
@@ -245,20 +248,26 @@ export function createStoryEntityRevisionsRepository(
     },
 
     async listSceneRevisionSummaries(input) {
+      // innerJoin безопасен: FK (source_session_id, project_id) → sessions с ON DELETE CASCADE —
+      // ревизий без живой сессии не бывает. Заголовок берём ТЕКУЩИЙ (после переименования сводка
+      // показывает актуальное имя, а не ключ времён записи).
       const rows = await db
         .selectFrom('story_entity_revisions')
+        .innerJoin('sessions', 'sessions.id', 'story_entity_revisions.source_session_id')
         .select((eb) => [
-          'source_scene_key',
+          'story_entity_revisions.source_session_id as source_session_id',
+          'sessions.title as title',
           eb.fn.countAll().as('revision_count'),
-          eb.fn.max('applied_at').as('last_applied_at'),
+          eb.fn.max('story_entity_revisions.applied_at').as('last_applied_at'),
         ])
-        .where('project_id', '=', input.projectId)
-        .groupBy('source_scene_key')
+        .where('story_entity_revisions.project_id', '=', input.projectId)
+        .groupBy(['story_entity_revisions.source_session_id', 'sessions.title'])
         .orderBy('last_applied_at', 'desc')
         .execute();
 
       return rows.map((row) => ({
-        sceneKey: row.source_scene_key,
+        sessionId: row.source_session_id,
+        title: row.title,
         revisionCount: Number(row.revision_count ?? 0),
         lastAppliedAt: toIsoTimestamp(row.last_applied_at),
       }));
@@ -266,11 +275,11 @@ export function createStoryEntityRevisionsRepository(
 
     revertScene(input) {
       return db.transaction().execute(async (trx) => {
-        await lockStoryRevisionScene(trx, input.projectId, input.sourceSceneKey);
+        await lockStoryRevisionScene(trx, input.projectId, input.sourceSessionId);
 
         return revertStorySceneRevisionsInExecutor(trx, {
           projectId: input.projectId,
-          filter: { kind: 'sceneKey', sourceSceneKey: input.sourceSceneKey },
+          filter: { kind: 'sessionId', sourceSessionId: input.sourceSessionId },
         });
       });
     },
@@ -618,12 +627,14 @@ function stableStringify(value: JsonValue): string {
   return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key] as JsonValue)}`).join(',')}}`;
 }
 
+// Сериализует конкурентные revertScene одной сцены; ключ — source_session_id (стабилен при
+// переименовании, в отличие от прежнего scene key).
 async function lockStoryRevisionScene(
   db: Transaction<InfinityDatabase>,
   projectId: string,
-  sceneKey: string,
+  sourceSessionId: string,
 ): Promise<void> {
-  await sql`SELECT pg_advisory_xact_lock(1947337043, hashtext(${`${projectId}:${sceneKey}`}))`.execute(
+  await sql`SELECT pg_advisory_xact_lock(1947337043, hashtext(${`${projectId}:${sourceSessionId}`}))`.execute(
     db,
   );
 }

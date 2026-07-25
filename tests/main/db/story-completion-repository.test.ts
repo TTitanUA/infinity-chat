@@ -322,7 +322,7 @@ describe('story completion repository', () => {
       // Откат сцены инвертирует её durable-вклад — историю правок связей этой сцены тоже снимаем.
       await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: session.title,
+        sourceSessionId: session.id,
       });
 
       await expect(
@@ -423,7 +423,7 @@ describe('story completion repository', () => {
       // Откат сцены инвертирует её durable-вклад — историю правок атрибутов этой сцены тоже снимаем.
       await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: session.title,
+        sourceSessionId: session.id,
       });
 
       await expect(

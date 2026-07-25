@@ -881,6 +881,22 @@ describe('story scenes service', () => {
     expect(result.settings.story).not.toHaveProperty('completionReview');
   });
 
+  it('reverts a scene durable contribution by stable session id, not by title', async () => {
+    const { repositories, storyEntityRevisions } = createRepositoriesMock({
+      session: sessionRow({ title: 'Поезд' }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await service.revertScene({ projectId: 'story-project-1', sessionId: 'scene-1' });
+
+    // Ключ отката — source_session_id: заголовок неуникален (дефолт «Сцена») и свободно
+    // переименовывается, откат по нему промахивался и задевал одноимённые сцены.
+    expect(storyEntityRevisions.revertScene).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sourceSessionId: 'scene-1',
+    });
+  });
+
   it('rejects confirmation for interactive-story sessions that are not story scenes', async () => {
     const { repositories, sessions } = createRepositoriesMock({
       session: sessionRow({

@@ -541,11 +541,14 @@ export function createStoryScenesService(
 
     async revertScene(input) {
       const parsed = ipcContracts['storyScenes:revertScene'].input.parse(input);
-      await loadStoryProject(repositories, parsed.projectId);
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
 
+      // Откат по стабильному source_session_id (не по заголовку: он неуникален и
+      // переименовывается — промах/задевание одноимённых сцен).
       const result = await repositories.storyEntityRevisions.revertScene({
         projectId: parsed.projectId,
-        sourceSceneKey: parsed.sceneKey,
+        sourceSessionId: session.id,
       });
 
       return result;

@@ -162,8 +162,9 @@ function GmRevisionsEditor({
     queryKey: revisionsKey(projectId),
   });
   const revertMutation = useMutation({
-    mutationFn: (sceneKey: string) =>
-      window.infinity.storyScenes.revertScene({ projectId, sceneKey }),
+    // Откат по стабильному id сессии-сцены: заголовки неуникальны и переименовываются.
+    mutationFn: (revisionSessionId: string) =>
+      window.infinity.storyScenes.revertScene({ projectId, sessionId: revisionSessionId }),
     onSuccess: async () => {
       setConfirming(null);
       await Promise.all([
@@ -186,13 +187,13 @@ function GmRevisionsEditor({
       ) : null}
       <ul className={styles.gmList}>
         {scenes.map((scene) => (
-          <li key={scene.sceneKey}>
-            {scene.sceneKey} — {t('storySession.gmPanel.revisionCount', { count: scene.revisionCount })}
-            {confirming === scene.sceneKey ? (
+          <li key={scene.sessionId}>
+            {scene.title} — {t('storySession.gmPanel.revisionCount', { count: scene.revisionCount })}
+            {confirming === scene.sessionId ? (
               <>
                 <Button
                   disabled={revertMutation.isPending}
-                  onClick={() => revertMutation.mutate(scene.sceneKey)}
+                  onClick={() => revertMutation.mutate(scene.sessionId)}
                   variant="primary"
                 >
                   {t('storySession.gmPanel.revertConfirm')}
@@ -208,7 +209,7 @@ function GmRevisionsEditor({
             ) : (
               <Button
                 disabled={revertMutation.isPending}
-                onClick={() => setConfirming(scene.sceneKey)}
+                onClick={() => setConfirming(scene.sessionId)}
                 variant="ghost"
               >
                 {t('storySession.gmPanel.revert')}

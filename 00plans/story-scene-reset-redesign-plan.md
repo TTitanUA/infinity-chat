@@ -134,7 +134,9 @@
 
 - Полный откат completed-сцены (память завершения по metadata.sourceSessionId, supersession,
   хребет времени) — теперь явно запрещён гейтом вместо тихой порчи.
-- `storyScenes:revertScene` (standalone) по-прежнему ключуется title'ом — контрактная смена на
-  source_session_id + UI ревизий = отдельная задача.
+- ~~`storyScenes:revertScene` (standalone) по-прежнему ключуется title'ом~~ — ЗАКРЫТО следом
+  (2026-07-25): контракт listSceneRevisions/revertScene переведён на sessionId (title — display
+  из текущего заголовка сессии, innerJoin безопасен: FK ON DELETE CASCADE), лок revertScene —
+  по sessionId, GM-панель обновлена; тесты: коллизия одноимённых + переименование.
 - Ре-чек живости range в checkpoint-воркере перед персистом (гвард running-джоба в reset
   закрывает основное окно).

@@ -58,34 +58,58 @@ describe('story entity revisions repository', () => {
     }
   });
 
-  it('summarises revision counts grouped by scene', async () => {
+  it('summarises revision counts grouped by session with the current title as display', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
     try {
       const { project, session, anna, player } = await createStoryFixture(repos);
+      // Одноимённая сцена: заголовки неуникальны, сводка обязана разделять их по sessionId.
+      const twin = await repos.sessions.createSession({
+        projectId: project.id,
+        title: session.title,
+      });
 
-      for (const sceneKey of ['scene-a', 'scene-a', 'scene-b']) {
+      for (const target of [anna, anna]) {
         await repos.storyEntityRevisions.recordRevision({
           projectId: project.id,
           sourceSessionId: session.id,
-          sourceSceneKey: sceneKey,
+          sourceSceneKey: session.title,
           targetKind: 'entity',
-          targetId: sceneKey === 'scene-b' ? player.id : anna.id,
+          targetId: target.id,
           op: 'create',
           before: null,
-          after: buildStoryEntityRevisionSlice(sceneKey === 'scene-b' ? player : anna),
+          after: buildStoryEntityRevisionSlice(target),
         });
       }
+      await repos.storyEntityRevisions.recordRevision({
+        projectId: project.id,
+        sourceSessionId: twin.id,
+        sourceSceneKey: twin.title,
+        targetKind: 'entity',
+        targetId: player.id,
+        op: 'create',
+        before: null,
+        after: buildStoryEntityRevisionSlice(player),
+      });
 
       const summaries = await repos.storyEntityRevisions.listSceneRevisionSummaries({
         projectId: project.id,
       });
-      const byScene = new Map(summaries.map((row) => [row.sceneKey, row.revisionCount]));
+      const bySession = new Map(summaries.map((row) => [row.sessionId, row]));
 
       expect(summaries).toHaveLength(2);
-      expect(byScene.get('scene-a')).toBe(2);
-      expect(byScene.get('scene-b')).toBe(1);
+      expect(bySession.get(session.id)?.revisionCount).toBe(2);
+      expect(bySession.get(twin.id)?.revisionCount).toBe(1);
+      expect(summaries.every((row) => row.title === 'Scene')).toBe(true);
       expect(summaries.every((row) => row.lastAppliedAt.length > 0)).toBe(true);
+
+      // После переименования сводка показывает ТЕКУЩИЙ заголовок, а не ключ времён записи.
+      await repos.sessions.updateSession({ id: twin.id, title: 'Renamed scene' });
+      const renamed = await repos.storyEntityRevisions.listSceneRevisionSummaries({
+        projectId: project.id,
+      });
+
+      expect(renamed.find((row) => row.sessionId === twin.id)?.title).toBe('Renamed scene');
     } finally {
       await cleanup();
     }
@@ -110,7 +134,7 @@ describe('story entity revisions repository', () => {
 
       const result = await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: 'scene-1',
+        sourceSessionId: session.id,
       });
       const survivors = await repos.storyCodex.listEntities({ projectId: project.id });
       const archived = await repos.storyCodex.listEntities({
@@ -157,7 +181,7 @@ describe('story entity revisions repository', () => {
 
       const result = await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: 'scene-1',
+        sourceSessionId: session.id,
       });
       const [restored] = await repos.storyCodex.listEntities({ projectId: project.id });
 
@@ -200,7 +224,7 @@ describe('story entity revisions repository', () => {
 
       const result = await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: 'scene-1',
+        sourceSessionId: session.id,
       });
       const [current] = await repos.storyCodex.listEntities({ projectId: project.id });
       const remaining = await repos.storyEntityRevisions.listSceneRevisions({
@@ -274,7 +298,7 @@ describe('story entity revisions repository', () => {
 
       const result = await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: 'scene-2',
+        sourceSessionId: session.id,
       });
       const beliefs = await repos.storySubjective.listStatesForHolders({
         projectId: project.id,
@@ -284,7 +308,7 @@ describe('story entity revisions repository', () => {
       const [restoredRelation] = await repos.storyCodex.listRelations({ projectId: project.id });
       const secondRevert = await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: 'scene-2',
+        sourceSessionId: session.id,
       });
 
       expect(result).toMatchObject({
@@ -298,6 +322,64 @@ describe('story entity revisions repository', () => {
         reach_json: { all: true, holders: [] },
       });
       expect(secondRevert).toMatchObject({ removedRevisions: 0, restoredTargets: 0 });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('reverts by session id: a renamed scene still reverts, a same-titled twin stays intact', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player } = await createStoryFixture(repos);
+      // Одноимённая завершённая сцена-«близнец»: прежний откат по scene key = title инвертировал
+      // бы и её вклад заодно.
+      const twin = await repos.sessions.createSession({
+        projectId: project.id,
+        title: session.title,
+      });
+
+      await repos.storyEntityRevisions.recordRevision({
+        projectId: project.id,
+        sourceSessionId: session.id,
+        sourceSceneKey: session.title,
+        targetKind: 'entity',
+        targetId: anna.id,
+        op: 'create',
+        before: null,
+        after: buildStoryEntityRevisionSlice(anna),
+      });
+      await repos.storyEntityRevisions.recordRevision({
+        projectId: project.id,
+        sourceSessionId: twin.id,
+        sourceSceneKey: twin.title,
+        targetKind: 'entity',
+        targetId: player.id,
+        op: 'create',
+        before: null,
+        after: buildStoryEntityRevisionSlice(player),
+      });
+
+      // Переименование между записью и откатом: ключ-заголовок больше не совпадает, откат по
+      // sessionId это не волнует.
+      await repos.sessions.updateSession({ id: session.id, title: 'Renamed after apply' });
+
+      const result = await repos.storyEntityRevisions.revertScene({
+        projectId: project.id,
+        sourceSessionId: session.id,
+      });
+      const summaries = await repos.storyEntityRevisions.listSceneRevisionSummaries({
+        projectId: project.id,
+      });
+      const entities = await repos.storyCodex.listEntities({ projectId: project.id });
+
+      // Откат нашёл ревизию переименованной сцены (anna заархивирована)...
+      expect(result).toMatchObject({ archivedEntities: 1, removedRevisions: 1 });
+      expect(entities.map((row) => row.id)).not.toContain(anna.id);
+      // ...а вклад одноимённого близнеца цел: и ревизия в сводке, и сама сущность.
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({ sessionId: twin.id, revisionCount: 1 });
+      expect(entities.map((row) => row.id)).toContain(player.id);
     } finally {
       await cleanup();
     }

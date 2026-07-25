@@ -71,7 +71,7 @@ describe('story completion codex apply → revision log', () => {
 
       const revert = await repos.storyEntityRevisions.revertScene({
         projectId: project.id,
-        sourceSceneKey: session.title,
+        sourceSessionId: session.id,
       });
       const active = await repos.storyCodex.listEntities({ projectId: project.id });
       const restoredRule = active.find((row) => row.id === existingRule.id);

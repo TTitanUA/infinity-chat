@@ -872,9 +872,13 @@ export const addStorySceneCharacterResultSchema = z
   })
   .strict();
 
+// Сводка durable-вклада сцены ключуется стабильным sessionId (source_session_id ревизий);
+// title — только display (текущий заголовок сессии): заголовки неуникальны (дефолт «Сцена») и
+// переименовываются, откат по ним промахивался и задевал одноимённые сцены.
 export const storySceneRevisionSummaryDtoSchema = z
   .object({
-    sceneKey: z.string(),
+    sessionId: entityIdSchema,
+    title: z.string(),
     revisionCount: z.number().int().nonnegative(),
     lastAppliedAt: z.string(),
   })
@@ -895,7 +899,7 @@ export const listStorySceneRevisionsResultSchema = z
 export const revertStorySceneInputSchema = z
   .object({
     projectId: entityIdSchema,
-    sceneKey: z.string().trim().min(1).max(500),
+    sessionId: entityIdSchema,
   })
   .strict();
 
