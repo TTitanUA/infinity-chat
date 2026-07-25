@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(47);
+    expect(postgresMigrations).toHaveLength(48);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -349,9 +349,10 @@ describe('Postgres migration runner', () => {
         '0045_seed_character_boundaries_field',
         '0046_drop_story_character_agents',
         '0047_story_attribute_history',
+        '0048_story_subjective_preimages',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(47);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(48);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -768,6 +769,7 @@ describe('Postgres migration runner', () => {
         '0045_seed_character_boundaries_field',
         '0046_drop_story_character_agents',
         '0047_story_attribute_history',
+        '0048_story_subjective_preimages',
       ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
@@ -1065,6 +1067,7 @@ describe('Postgres migration runner', () => {
         '0045_seed_character_boundaries_field',
         '0046_drop_story_character_agents',
         '0047_story_attribute_history',
+        '0048_story_subjective_preimages',
       ]);
 
       await seedFileChunkScopeFixture(fixture);
