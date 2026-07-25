@@ -378,19 +378,20 @@ function formatEntityProfileValues(
     return null;
   }
 
+  const headerSuffix = options.headerSuffix ?? '';
+
   // № 9 п.4: чужой present — одна компактная строка значений (через «; », общий кап), без
   // многострочной стены полей. Лейблы полей опускаем: для краткого «кто это» хватает значений
   // (роль/гист), свой профиль остаётся полным с лейблами ниже.
   if (options.singleLine === true) {
     const joined = visibleEntries.map(({ value }) => value).join('; ');
 
-    return `- ${entity.label}: ${truncateProfileValue(joined, options.maxLineLength)}`;
+    return `- ${entity.label}${headerSuffix}: ${truncateProfileValue(joined, options.maxLineLength)}`;
   }
 
   // Per-NPC: читаемая раскладка — заголовок-персонаж и по строке на поле с человеческим лейблом, без
   // служебных `(slug) [kind]` и без неоднозначного `key=value; key=value` (где `; ` внутри значения
   // сливался с разделителем полей). Лейбл поля свой → внутренний `; ` тегов уже не двусмысленен.
-  const headerSuffix = options.headerSuffix ?? '';
 
   if (options.readable === true) {
     const lines = visibleEntries.map(({ label, value }) => `  ${label}: ${value}`);
