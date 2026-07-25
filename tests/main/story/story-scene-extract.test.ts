@@ -50,6 +50,8 @@ const EMPTY_DRAFT: StorySceneExtractionDraft = {
   goals: [],
   departures: [],
   arrivals: [],
+  conceals: [],
+  reveals: [],
 };
 
 function adapterReturning(...contents: string[]): ProviderAdapter {
@@ -839,6 +841,261 @@ describe('buildStorySceneStateDelta: departures (Ф5 G-A)', () => {
     const applied = applyStoryMechanicsDelta({ state: buildBaseState(), delta: delta! });
     expect(applied.state.scene.present).toEqual(['anna']);
     expect(applied.state.scene.sceneChanges?.[0]?.kind).toBe('character-left');
+  });
+});
+
+describe('buildStorySceneStateDelta: скрытое присутствие (conceals/reveals)', () => {
+  // Третий персонаж — Тихон, присутствует в сцене наравне с anna/max, но именно его прячут/находят.
+  const PRESENT_WITH_TIKHON = ['anna', 'max', 'tikhon'];
+  const LABELS_WITH_TIKHON = new Map([...ENTITY_LABELS, ['tikhon', 'Тихон']]);
+  const SHARED_WITH_TIKHON: StorySceneSharedMemory = { ...SHARED, present: PRESENT_WITH_TIKHON };
+
+  it('conceals a present character narratively when the prose carries a hiding marker', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED_WITH_TIKHON,
+      draft: { ...EMPTY_DRAFT, conceals: [{ who: 'Тихон', reason: 'у бочек' }] },
+      turnIndex: 5,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Тихон притаился за бочками, стараясь не дышать.',
+    });
+
+    expect(delta?.scene?.concealedPresent).toEqual(['tikhon']);
+    expect(delta?.scene?.sceneChanges).toEqual([
+      {
+        turnIndex: 5,
+        kind: 'character-concealed',
+        detail: 'Тихон скрывается в сцене (у бочек).',
+        entityId: 'tikhon',
+      },
+    ]);
+  });
+
+  it('does not conceal without a lexical hiding marker in the prose (gate closed)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED_WITH_TIKHON,
+      draft: { ...EMPTY_DRAFT, conceals: [{ who: 'Тихон', reason: 'у бочек' }] },
+      turnIndex: 5,
+      entityLabels: LABELS_WITH_TIKHON,
+      // Проза упоминает и Тихона, и бочки, но без единого маркера укрытия.
+      narratorProse: 'Тихон стоит у бочек и разговаривает с Анной.',
+    });
+
+    // Скрытость — единственное, что могло бы измениться в этом ходе; без гейта менять нечего.
+    expect(delta).toBeNull();
+  });
+
+  it('ignores a conceal entry naming someone not currently present', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED, // Тихон в этой сцене вообще не present
+      draft: { ...EMPTY_DRAFT, conceals: [{ who: 'Тихон', reason: null }] },
+      turnIndex: 5,
+      entityLabels: LABELS_WITH_TIKHON,
+      // Гейт лексически пройден — но резолвить/применять всё равно нечего.
+      narratorProse: 'Где-то Тихон притаился, но его тут не было.',
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('deterministically reveals a concealed character without needing any lexical marker', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: EMPTY_DRAFT,
+      turnIndex: 6,
+      entityLabels: LABELS_WITH_TIKHON,
+      // Ни единого слова из лексикона раскрытия — детерминированный канал гейт не проверяет.
+      narratorProse: 'Все спокойно завтракают на кухне.',
+      concealment: { concealedEntityIds: ['tikhon'], revealedEntityIds: ['tikhon'] },
+    });
+
+    expect(delta?.scene?.concealedPresent).toEqual([]);
+    expect(delta?.scene?.sceneChanges).toEqual([
+      {
+        turnIndex: 6,
+        kind: 'character-revealed',
+        detail: 'Тихон обнаруживает себя — оказывается, всё это время был здесь.',
+        entityId: 'tikhon',
+      },
+    ]);
+  });
+
+  it('is a no-op when the deterministic reveal id is not currently concealed', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: [] },
+      draft: EMPTY_DRAFT,
+      turnIndex: 6,
+      entityLabels: LABELS_WITH_TIKHON,
+      concealment: { concealedEntityIds: [], revealedEntityIds: ['tikhon'] },
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('reveals a concealed character narratively when the prose carries a reveal marker', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: { ...EMPTY_DRAFT, reveals: [{ who: 'Тихон', reason: 'вышел на свет' }] },
+      turnIndex: 7,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Гордей заметил тень за бочками — это оказался Тихон.',
+    });
+
+    expect(delta?.scene?.concealedPresent).toEqual([]);
+    expect(delta?.scene?.sceneChanges).toEqual([
+      {
+        turnIndex: 7,
+        kind: 'character-revealed',
+        detail: 'Тихон обнаружен (вышел на свет) — оказывается, был здесь всё это время.',
+        entityId: 'tikhon',
+      },
+    ]);
+  });
+
+  it('does not narratively reveal without a lexical reveal marker (stays concealed)', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: { ...EMPTY_DRAFT, reveals: [{ who: 'Тихон', reason: null }] },
+      turnIndex: 7,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'На кухне тихо, только слышно дыхание.',
+    });
+
+    // Без гейта нечего менять относительно снапшота — Тихон остаётся скрытым неявно (дельты нет).
+    expect(delta).toBeNull();
+  });
+
+  it('ignores a reveal entry naming someone present but not currently concealed', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: [] },
+      draft: { ...EMPTY_DRAFT, reveals: [{ who: 'Тихон', reason: null }] },
+      turnIndex: 7,
+      entityLabels: LABELS_WITH_TIKHON,
+      // Гейт пройден, но раскрывать нечего — Тихон и так не скрыт.
+      narratorProse: 'Гордей заметил Тихона у бочек.',
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('lets a same-turn deterministic reveal beat a same-turn narrative conceal for the same entity', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED_WITH_TIKHON, // ничего не скрыто изначально
+      draft: { ...EMPTY_DRAFT, conceals: [{ who: 'Тихон', reason: 'у бочек' }] },
+      turnIndex: 8,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Тихон притаился за бочками.',
+      // Пайплайн детерминированно раскрывает того же Тихона в этом же ходе (например, публично заговорил).
+      concealment: { concealedEntityIds: [], revealedEntityIds: ['tikhon'] },
+    });
+
+    // Раскрытие (шаг 2) идёт после укрытия (шаг 1) и побеждает — итог: Тихон не скрыт.
+    expect(delta?.scene?.concealedPresent).toEqual([]);
+    expect(delta?.scene?.sceneChanges?.map((entry) => entry.kind)).toEqual([
+      'character-concealed',
+      'character-revealed',
+    ]);
+    expect(delta?.scene?.sceneChanges?.map((entry) => entry.entityId)).toEqual(['tikhon', 'tikhon']);
+  });
+
+  it('emits a delta with sceneChanges even when the final concealed set matches the stored snapshot', () => {
+    // Тихон уже был скрыт по снапшоту прошлого хода. В этом ходе рабочая база (concealment.concealedEntityIds)
+    // отличается от снапшота (Макс вместо Тихона) — например, OOC-канал уже что-то поменял этим же ходом.
+    // В самом ходе: Тихон нарративно укрывается, а Макс — нарративно раскрывается. Итоговый набор
+    // совпадает со старым снапшотом (['tikhon']), но событий-churn было два — дельта всё равно нужна.
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: {
+        ...EMPTY_DRAFT,
+        conceals: [{ who: 'Тихон', reason: null }],
+        reveals: [{ who: 'Макс', reason: null }],
+      },
+      turnIndex: 9,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Тихон притаился за бочками, а Гордей заметил Макса у стойки.',
+      concealment: { concealedEntityIds: ['max'], revealedEntityIds: [] },
+    });
+
+    expect(delta).not.toBeNull();
+    // Итоговый concealedPresent численно и по составу совпал с уже сохранённым снапшотом ['tikhon']...
+    expect(delta?.scene?.concealedPresent).toEqual(['tikhon']);
+    // ...но дельта всё равно пришла, потому что в ходе была реальная churn-активность.
+    expect(delta?.scene?.sceneChanges).toEqual([
+      {
+        turnIndex: 9,
+        kind: 'character-concealed',
+        detail: 'Тихон скрывается в сцене.',
+        entityId: 'tikhon',
+      },
+      {
+        turnIndex: 9,
+        kind: 'character-revealed',
+        detail: 'Макс обнаружен — оказывается, был здесь всё это время.',
+        entityId: 'max',
+      },
+    ]);
+  });
+
+  it('uses the exact scene-change kind literals character-concealed / character-revealed', () => {
+    const concealDelta = buildStorySceneStateDelta({
+      shared: SHARED_WITH_TIKHON,
+      draft: { ...EMPTY_DRAFT, conceals: [{ who: 'Тихон', reason: null }] },
+      turnIndex: 10,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Тихон юркнул за бочки.',
+    });
+
+    expect(concealDelta?.scene?.sceneChanges?.[0]?.kind).toBe('character-concealed');
+
+    const revealDelta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: EMPTY_DRAFT,
+      turnIndex: 11,
+      entityLabels: LABELS_WITH_TIKHON,
+      concealment: { concealedEntityIds: ['tikhon'], revealedEntityIds: ['tikhon'] },
+    });
+
+    expect(revealDelta?.scene?.sceneChanges?.[0]?.kind).toBe('character-revealed');
+  });
+
+  it('falls back to shared.concealedPresent as the base when input.concealment is entirely omitted', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: { ...EMPTY_DRAFT, reveals: [{ who: 'Тихон', reason: null }] },
+      turnIndex: 12,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Гордей обернулся и увидел Тихона за бочками.',
+      // input.concealment намеренно не передан вовсе.
+    });
+
+    expect(delta?.scene?.concealedPresent).toEqual([]);
+    expect(delta?.scene?.sceneChanges).toEqual([
+      {
+        turnIndex: 12,
+        kind: 'character-revealed',
+        detail: 'Тихон обнаружен — оказывается, был здесь всё это время.',
+        entityId: 'tikhon',
+      },
+    ]);
+  });
+
+  it('excludes a concealed character who also departs this same turn from the resulting concealedPresent', () => {
+    // Уход снимает персонажа из effectivePresent ДО того, как считается concealedPresent — свой же
+    // билдер уже фильтрует по effectivePresent, отдельно от гигиены mergeStorySceneState (тестируется
+    // в другом файле).
+    const delta = buildStorySceneStateDelta({
+      shared: { ...SHARED_WITH_TIKHON, concealedPresent: ['tikhon'] },
+      draft: {
+        ...EMPTY_DRAFT,
+        departures: [{ who: 'Тихон', reason: 'выскользнул за дверь' }],
+      },
+      turnIndex: 13,
+      entityLabels: LABELS_WITH_TIKHON,
+      narratorProse: 'Тихон тихо вышел за дверь, пока остальные не смотрели.',
+    });
+
+    expect(delta?.scene?.present).toEqual(['anna', 'max']);
+    expect(delta?.scene?.concealedPresent).toEqual([]);
+    expect(delta?.scene?.sceneChanges?.map((entry) => entry.kind)).toEqual(['character-left']);
   });
 });
 

@@ -30,16 +30,21 @@ export type StoryOocPresenceRosterEntry = {
 };
 
 // Переопределение присутствия на ход. present — новый состав (entityId), location — новая локация
-// или null (без изменений). null целиком = OOC не про состав сцены / директивы присутствия нет.
+// или null (без изменений), concealed — новый набор скрытых (entityId) или null (директива
+// скрытость не трогала). null целиком = OOC не про состав сцены / директивы присутствия нет.
 export type StoryOocPresenceOverride = {
   readonly present: string[];
   readonly location: string | null;
+  readonly concealed: string[] | null;
 };
 
 export type StoryOocPresenceDraft = {
   // Имена тех, кто, по мнению модели, ОСТАЁТСЯ в сцене после директивы. undefined — поле опущено.
   readonly present: readonly string[] | undefined;
   readonly location: string | null;
+  // Имена тех, кто после директивы находится в сцене СКРЫТНО (прячется/подслушивает). undefined —
+  // поле опущено (скрытость не трогаем); пустой массив — явное «скрытых больше нет».
+  readonly concealed: readonly string[] | undefined;
 };
 
 export type InterpretStoryOocPresenceInput = {
@@ -53,6 +58,8 @@ export type InterpretStoryOocPresenceInput = {
   readonly location?: string;
   // Кто СЕЙЧАС в сцене (entityId, в порядке показа). Базовый состав, который директива урезает.
   readonly present: readonly string[];
+  // Кто СЕЙЧАС скрыт в сцене (entityId ⊆ present). База для директив скрытости; omit = никого.
+  readonly concealed?: readonly string[];
   // Кого вообще можно держать в сцене (для резолва имён). По умолчанию = текущий present.
   readonly roster: readonly StoryOocPresenceRosterEntry[];
   readonly captureTrace?: (trace: StoryStageTrace) => void;
@@ -77,9 +84,11 @@ function normalizeStoryOocText(value: string): string {
 export function resolveStoryOocPresenceOverride(input: {
   readonly draft: StoryOocPresenceDraft;
   readonly present: readonly string[];
+  readonly concealed?: readonly string[];
   readonly roster: readonly StoryOocPresenceRosterEntry[];
 }): StoryOocPresenceOverride | null {
   const { draft, present } = input;
+  const currentConcealed = input.concealed ?? [];
   const rosterIds = new Set(input.roster.map((entry) => entry.entityId));
   const playerIds = new Set(
     input.roster.filter((entry) => entry.isPlayer).map((entry) => entry.entityId),
@@ -127,16 +136,44 @@ export function resolveStoryOocPresenceOverride(input: {
     }
   }
 
+  // Скрытость (подслушивание): семантика полного списка, как у present — модель перечисляет, кто
+  // после директивы находится в сцене СКРЫТНО. Поле опущено → скрытость не трогаем (null в
+  // override). Резолв по ростеру + ужимание до нового состава (скрытым может быть только
+  // присутствующий).
+  let nextConcealed: string[] | null = null;
+
+  if (draft.concealed !== undefined) {
+    const resolved = new Set<string>();
+
+    for (const rawName of draft.concealed) {
+      const resolvedId = resolveStoryOocName(rawName, nameIndex);
+
+      if (resolvedId !== null && rosterIds.has(resolvedId)) {
+        resolved.add(resolvedId);
+      }
+    }
+
+    nextConcealed = nextPresent.filter((entityId) => resolved.has(entityId));
+  }
+
   const presentChanged =
     nextPresent.length !== present.length ||
     nextPresent.some((entityId, index) => entityId !== present[index]);
   const locationChanged = nextLocation !== null;
+  const concealedChanged =
+    nextConcealed !== null &&
+    (nextConcealed.length !== currentConcealed.length ||
+      nextConcealed.some((entityId, index) => entityId !== currentConcealed[index]));
 
-  if (!presentChanged && !locationChanged) {
+  if (!presentChanged && !locationChanged && !concealedChanged) {
     return null;
   }
 
-  return { present: nextPresent, location: nextLocation };
+  return {
+    present: nextPresent,
+    location: nextLocation,
+    concealed: concealedChanged ? nextConcealed : null,
+  };
 }
 
 function buildStoryOocNameIndex(
@@ -208,8 +245,15 @@ export function parseStoryOocPresenceResponse(rawText: string): StoryOocPresence
   const rawLocation = record.location ?? record.place ?? record.where;
   const location =
     typeof rawLocation === 'string' && rawLocation.trim().length > 0 ? rawLocation.trim() : null;
+  const rawConcealed = record.concealed ?? record.hidden ?? record.eavesdropping;
+  const concealed = Array.isArray(rawConcealed)
+    ? rawConcealed
+        .filter((entry): entry is string => typeof entry === 'string')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0)
+    : undefined;
 
-  return { present, location };
+  return { present, location, concealed };
 }
 
 /**
@@ -235,6 +279,12 @@ export function mergeStoryPresenceOverrideIntoDelta(
     ...(baseScene.present === undefined ? { present: [...override.present] } : {}),
     ...(override.location !== null && baseScene.location === undefined
       ? { location: override.location }
+      : {}),
+    // Скрытость из OOC — тем же правилом, что present: только если 9a её не выставил (экстракт
+    // строил свою дельту поверх post-override набора скрытых и его слово точнее). `!= null`
+    // (а не `!== null`) — терпимость к легаси-конструкциям override без поля concealed.
+    ...(override.concealed != null && baseScene.concealedPresent === undefined
+      ? { concealedPresent: [...override.concealed] }
       : {}),
   };
 
@@ -280,8 +330,9 @@ export async function interpretStoryOocPresence(
 
       if (draft !== null) {
         return resolveStoryOocPresenceOverride({
-          draft,
+          draft: gateStoryOocConcealmentDraft(draft, input),
           present: input.present,
+          ...(input.concealed === undefined ? {} : { concealed: input.concealed }),
           roster: input.roster,
         });
       }
@@ -294,18 +345,57 @@ export async function interpretStoryOocPresence(
 }
 
 const STORY_OOC_PRESENCE_RETRY_HINT =
-  'Прошлый ответ не распарсился. Верни строго валидный JSON {"present":["имя",...],"location":null} без markdown.';
+  'Прошлый ответ не распарсился. Верни строго валидный JSON {"present":["имя",...],"concealed":[],"location":null} без markdown.';
+
+// Лексический гейт директив скрытости: изменения concealed из черновика модели применяются ТОЛЬКО
+// когда сама OOC-директива про скрытность/обнаружение (или называет скрытого по имени). Страховка
+// от лени локалки: на директиву «останьтесь одни» модель может вернуть "concealed": [] — без гейта
+// это молча раскрыло бы тщательно посаженного в укрытие персонажа.
+export const STORY_OOC_CONCEALMENT_DIRECTIVE_GATE =
+  /пряч|спрят|скры|затаи|подслуш|подгляд|подсматр|тайком|тайно|незамет|замет|обнаруж|раскры|укры|застука|выследи|высле|шпион|крад[её]тся|исподтишка|инкогнито/iu;
+
+function gateStoryOocConcealmentDraft(
+  draft: StoryOocPresenceDraft,
+  input: InterpretStoryOocPresenceInput,
+): StoryOocPresenceDraft {
+  if (draft.concealed === undefined) {
+    return draft;
+  }
+  if (STORY_OOC_CONCEALMENT_DIRECTIVE_GATE.test(input.oocDirective)) {
+    return draft;
+  }
+
+  // Директива без лексики скрытости: пропускаем изменение concealed, только если она называет
+  // кого-то из НЫНЕ скрытых по имени (например «Тихона больше нет в укрытии» без глагола из гейта).
+  const concealedIds = new Set(input.concealed ?? []);
+  const directive = normalizeStoryOocText(input.oocDirective);
+  const mentionsConcealedName = input.roster
+    .filter((entry) => concealedIds.has(entry.entityId))
+    .flatMap((entry) => entry.names)
+    .some((name) => {
+      const normalized = normalizeStoryOocText(name);
+
+      return normalized.length >= 2 && directive.includes(normalized);
+    });
+
+  return mentionsConcealedName ? draft : { ...draft, concealed: undefined };
+}
 
 function buildStoryOocPresenceMessages(
   input: InterpretStoryOocPresenceInput,
 ): ProviderChatMessage[] {
   const presentSet = new Set(input.present);
+  const concealedSet = new Set(input.concealed ?? []);
   const rosterLines = input.roster
     .filter((entry) => presentSet.has(entry.entityId))
     .map((entry) => {
       const display = entry.names.find((name) => name.trim().length > 0) ?? entry.entityId;
+      const marks = [
+        entry.isPlayer ? 'игрок, остаётся всегда' : null,
+        concealedSet.has(entry.entityId) ? 'сейчас СКРЫТ — подслушивает' : null,
+      ].filter((mark): mark is string => mark !== null);
 
-      return `- ${display}${entry.isPlayer ? ' (игрок, остаётся всегда)' : ''}`;
+      return `- ${display}${marks.length > 0 ? ` (${marks.join('; ')})` : ''}`;
     });
 
   return [
@@ -316,11 +406,12 @@ function buildStoryOocPresenceMessages(
         'По директиве определи, КТО физически остаётся в сцене после неё.',
         'Семантика — «кто остаётся»: перечисли всех, кто продолжает присутствовать. Кого автор увёл/исключил («ушёл», «вышел», «остались одни», «наедине», «отошёл») — НЕ включай.',
         'Игрок (протагонист) присутствует всегда — его всегда включай в present.',
+        'concealed — кто из present находится в сцене СКРЫТНО (прячется, подслушивает, остаётся незамеченным для остальных). Если автор кого-то спрятал («затаился», «подслушивает», «незаметно») — включи его в concealed (и в present тоже). Если скрытого обнаружили/он вышел из укрытия — убери его из concealed. Если директива не про скрытность — верни текущих скрытых без изменений.',
         'Если автор сменил место действия — верни новую локацию в location, иначе location: null.',
         'Если директива НЕ про состав сцены и не про место — верни всех присутствующих без изменений и location: null.',
         'Не выдумывай персонажей: используй только имена из списка присутствующих.',
         'Верни строго JSON без markdown и пояснений.',
-        'JSON shape: {"present":["имя1","имя2"],"location":null}',
+        'JSON shape: {"present":["имя1","имя2"],"concealed":[],"location":null}',
       ].join('\n'),
     },
     {
@@ -332,7 +423,7 @@ function buildStoryOocPresenceMessages(
         '',
         `OOC-директива автора: ${input.oocDirective.trim()}`,
         '',
-        'Кто остаётся в сцене после этой директивы? Верни JSON.',
+        'Кто остаётся в сцене после этой директивы (и кто из них скрыт)? Верни JSON.',
       ].join('\n'),
     },
   ];

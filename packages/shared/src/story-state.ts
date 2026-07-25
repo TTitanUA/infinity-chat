@@ -118,6 +118,9 @@ export const storySceneChangeKindValues = [
   'character-added',
   'location-changed',
   'character-left',
+  // Скрытое присутствие: спрятался / был обнаружен (подслушивание).
+  'character-concealed',
+  'character-revealed',
 ] as const;
 
 export const storySceneChangeEntrySchema = z
@@ -245,6 +248,10 @@ export const storyMechanicsSceneStateSchema = z
     objective: z.string().nullable(),
     establishedFacts: z.array(z.string().trim().min(1).max(400)).max(64).optional(),
     present: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    // Скрытое присутствие (подслушивание): подмножество present «в сцене, но не обнаружен».
+    // Скрытый вырезается из сигналов присутствия открытых НПС (firewall-срез), сам видит всё.
+    // Инвариант «concealedPresent ⊆ present» держится гигиеной в mergeStorySceneState.
+    concealedPresent: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
     currentThread: z.string().trim().max(400).nullable().optional(),
     objectStates: z
       .array(storySceneObjectStateSchema)
@@ -326,6 +333,9 @@ export const storyMechanicsSceneDeltaSchema = z
     objective: z.string().nullable().optional(),
     establishedFacts: z.array(z.string().trim().min(1).max(240)).max(8).optional(),
     present: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    // Скрытое присутствие: полная замена набора скрытых (как present). Пишется экстрактом
+    // (hide/reveal-каналы + детерминированное раскрытие «скрытый заговорил»), OOC и пультом.
+    concealedPresent: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
     currentThread: z.string().trim().max(400).nullable().optional(),
     objectStates: z.array(storySceneObjectStateSchema).max(16).optional(),
     positions: z.array(storyScenePositionSchema).max(16).optional(),
@@ -547,6 +557,9 @@ function mergeStorySceneState(
       ? { establishedFacts: [...scene.establishedFacts] }
       : {}),
     ...(scene.present !== undefined ? { present: [...scene.present] } : {}),
+    ...(scene.concealedPresent !== undefined
+      ? { concealedPresent: [...scene.concealedPresent] }
+      : {}),
     ...(scene.objectStates !== undefined
       ? { objectStates: scene.objectStates.map((entry) => ({ ...entry })) }
       : {}),
@@ -596,6 +609,17 @@ function mergeStorySceneState(
   }
   if (sceneDelta.present !== undefined) {
     next.present = [...sceneDelta.present];
+  }
+  if (sceneDelta.concealedPresent !== undefined) {
+    next.concealedPresent = [...sceneDelta.concealedPresent];
+  }
+  // Гигиена инварианта «скрытый ⊆ present»: ушедший из сцены (present-сужение этого же или другого
+  // канала) перестаёт быть и скрытым — иначе «скрытость» пережила бы уход и всплыла при возврате.
+  if (next.concealedPresent !== undefined && next.concealedPresent.length > 0) {
+    const effectivePresent = new Set(resolveStoryScenePresent(next));
+    next.concealedPresent = next.concealedPresent.filter((entityId) =>
+      effectivePresent.has(entityId),
+    );
   }
   if (sceneDelta.establishedFacts !== undefined) {
     next.establishedFacts = mergeStoryEstablishedFacts(
@@ -715,6 +739,23 @@ function mergeStorySceneState(
  */
 export function resolveStoryScenePresent(scene: StoryMechanicsSceneState): string[] {
   return scene.present !== undefined ? [...scene.present] : [...scene.participants];
+}
+
+/**
+ * Скрытые присутствующие сцены (подслушивание): подмножество эффективного present. Фильтр по
+ * present — страховка читателя на случай снапшота, записанного до гигиены мёржа (или руками):
+ * скрытым может быть только тот, кто физически в сцене.
+ */
+export function resolveStorySceneConcealedPresent(scene: StoryMechanicsSceneState): string[] {
+  const concealed = scene.concealedPresent ?? [];
+
+  if (concealed.length === 0) {
+    return [];
+  }
+
+  const present = new Set(resolveStoryScenePresent(scene));
+
+  return concealed.filter((entityId) => present.has(entityId));
 }
 
 // Позы v2: по-слотовый merge положения — заполненный слот дельты заменяет прежний, отсутствующий

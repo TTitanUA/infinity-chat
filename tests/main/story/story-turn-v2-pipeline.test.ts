@@ -397,7 +397,7 @@ describe('runStoryTurnV2Pipeline', () => {
       playerRoleEntityId: 'hero',
     });
 
-    expect(result.presenceOverride).toEqual({ present: ['hero', 'anna'], location: null });
+    expect(result.presenceOverride).toEqual({ present: ['hero', 'anna'], location: null, concealed: null });
     expect(result.debug.sceneState.present).toEqual(['hero', 'anna']);
     expect(result.debug.activeNpcEntityIds).toEqual(['anna']);
     expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['anna']);
@@ -545,10 +545,202 @@ describe('runStoryTurnV2Pipeline', () => {
       ]),
     });
 
-    expect(result.presenceOverride).toEqual({ present: ['hero', 'tim'], location: null });
+    expect(result.presenceOverride).toEqual({ present: ['hero', 'tim'], location: null, concealed: null });
     expect(result.debug.sceneState.present).toEqual(['hero', 'tim']);
     expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['tim']);
     // OOC-интерпретатор (1) + агент Тимофея (1); планировщик короткозамкнут (≤1 present-НПС).
     expect(adapter.completeChat).toHaveBeenCalledTimes(2);
+  });
+
+  // Скрытое присутствие (hidden presence / eavesdropping): Сэм скрыт (shared.concealedPresent),
+  // подслушивает сцену. Контракт агента (story-npc-agent) — action:null + line:null означает
+  // «остался незамеченным», непустые action/line — сознательное раскрытие.
+  describe('скрытое присутствие (concealment)', () => {
+    it('скрытый НПС остаётся незамеченным (action/line null) — не входит в npcPublicOutputs, revealedEntityIds пуст', async () => {
+      const adapter = adapterReturning(
+        JSON.stringify({
+          dag: [
+            { npcEntityId: 'anna', dependsOn: [] },
+            { npcEntityId: 'sam', dependsOn: [] },
+          ],
+          beatHint: null,
+        }),
+        JSON.stringify({ line: 'Тихо здесь.' }),
+        // Сэм решает остаться скрытым: пустой JSON → action/line/perception по умолчанию null/[].
+        JSON.stringify({}),
+      );
+      const reranker = passthroughReranker();
+
+      const result = await runStoryTurnV2Pipeline({
+        ...baseInput(adapter, reranker),
+        // conditions: {} — SHARED-фикстура выше не несёт этого поля (optional-chaining держит её
+        // валидной для всех прочих тестов), но concealStorySceneSharedMemoryForOpenNpc читает его
+        // напрямую (Object.entries), поэтому концелмент-ветке нужен явный объект.
+        shared: { ...SHARED, present: ['anna', 'sam'], concealedPresent: ['sam'], conditions: {} },
+        npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'sam', 'Сэм')],
+      });
+
+      expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['anna']);
+      expect(result.concealment).toEqual({ concealedEntityIds: ['sam'], revealedEntityIds: [] });
+    });
+
+    it('скрытый НПС раскрывается (непустая реплика) — входит в npcPublicOutputs и в revealedEntityIds', async () => {
+      const adapter = adapterReturning(
+        JSON.stringify({
+          dag: [
+            { npcEntityId: 'anna', dependsOn: [] },
+            { npcEntityId: 'sam', dependsOn: [] },
+          ],
+          beatHint: null,
+        }),
+        JSON.stringify({ line: 'Тихо здесь.' }),
+        // Сэм решает выдать себя: непустой line — сознательное раскрытие по контракту агента.
+        JSON.stringify({ line: 'Я не могу больше молчать!' }),
+      );
+      const reranker = passthroughReranker();
+
+      const result = await runStoryTurnV2Pipeline({
+        ...baseInput(adapter, reranker),
+        shared: { ...SHARED, present: ['anna', 'sam'], concealedPresent: ['sam'], conditions: {} },
+        npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'sam', 'Сэм')],
+      });
+
+      expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['anna', 'sam']);
+      expect(result.concealment).toEqual({ concealedEntityIds: ['sam'], revealedEntityIds: ['sam'] });
+    });
+
+    it('без скрытых участников в ходе result.concealment строго null (не пустой объект)', async () => {
+      const adapter = adapterReturning(
+        JSON.stringify({
+          dag: [
+            { npcEntityId: 'anna', dependsOn: [] },
+            { npcEntityId: 'max', dependsOn: [] },
+          ],
+          beatHint: null,
+        }),
+        JSON.stringify({ line: 'Доброе утро.' }),
+        JSON.stringify({ line: 'И тебе.' }),
+      );
+      const reranker = passthroughReranker();
+
+      const result = await runStoryTurnV2Pipeline(baseInput(adapter, reranker));
+
+      expect(result.concealment).toBeNull();
+    });
+
+    it('открытый НПС получает файрволленный shared (скрытый исключён из present), сам скрытый — полный shared', async () => {
+      const adapter = adapterReturning(
+        JSON.stringify({
+          dag: [
+            { npcEntityId: 'anna', dependsOn: [] },
+            { npcEntityId: 'max', dependsOn: [] },
+            { npcEntityId: 'sam', dependsOn: [] },
+          ],
+          beatHint: null,
+        }),
+        JSON.stringify({ line: 'Реплика Анны.' }),
+        JSON.stringify({ line: 'Реплика Макса.' }),
+        JSON.stringify({}),
+      );
+      const reranker = passthroughReranker();
+
+      await runStoryTurnV2Pipeline({
+        ...baseInput(adapter, reranker),
+        shared: { ...SHARED, present: ['anna', 'max', 'sam'], concealedPresent: ['sam'], conditions: {} },
+        npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'max', 'Макс'), npc(adapter, 'sam', 'Сэм')],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+        ]),
+      });
+
+      const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+      // Порядок вызовов: планировщик (0), затем НПС-агенты в порядке orderedEntityIds (anna, max, sam).
+      const annaMessages = (calls[1]?.[0] as { messages: { content: string }[] }).messages
+        .map((message) => message.content)
+        .join('\n');
+      const maxMessages = (calls[2]?.[0] as { messages: { content: string }[] }).messages
+        .map((message) => message.content)
+        .join('\n');
+      const samMessages = (calls[3]?.[0] as { messages: { content: string }[] }).messages
+        .map((message) => message.content)
+        .join('\n');
+
+      // Открытые НПС не видят скрытого Сэма в списке соседей («Рядом с тобой») — файрвол вырезал
+      // его из их openShared.present. (Сэм всё же мелькает в блоке «Физически НЕ в сцене» — открытым
+      // он неотличим от ушедшего, это отдельный, сознательный приём того же файрвола, не баг.)
+      expect(annaMessages).toContain('Рядом с тобой:\n- Макс');
+      expect(annaMessages).not.toContain('Рядом с тобой:\n- Сэм');
+      expect(maxMessages).toContain('Рядом с тобой:\n- Анна');
+      expect(maxMessages).not.toContain('Рядом с тобой:\n- Сэм');
+      // Сам скрытый получает полный (нефильтрованный) shared: видит настоящих соседей и своё «Ты СКРЫТ».
+      expect(samMessages).toContain('Ты СКРЫТ');
+      expect(samMessages).toContain('Рядом с тобой:');
+      expect(samMessages).toContain('Анна');
+      expect(samMessages).toContain('Макс');
+    });
+
+    it('скрыт ИГРОК — открытому НПС уходит опустошённый visibleAction (стимул «пуст»)', async () => {
+      const adapter = adapterReturning(JSON.stringify({ line: 'Кто здесь?' }));
+      const reranker = passthroughReranker();
+
+      await runStoryTurnV2Pipeline({
+        ...baseInput(adapter, reranker),
+        shared: { ...SHARED, present: ['hero', 'anna'], concealedPresent: ['hero'], conditions: {} },
+        npcs: [npc(adapter, 'anna', 'Анна')],
+        playerRoleEntityId: 'hero',
+        inputSplit: {
+          rawInput: 'я подкрадываюсь к двери',
+          playerAction: 'я подкрадываюсь к двери',
+          playerSelfReport: '',
+          oocDirective: '',
+          privateAsides: [],
+        },
+      });
+
+      // Один present-НПС (hero — игрок, не НПС) → планировщик короткозамкнут: единственный вызов —
+      // агент Анны.
+      const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+      expect(calls).toHaveLength(1);
+      const annaMessages = (calls[0]?.[0] as { messages: { content: string }[] }).messages
+        .map((message) => message.content)
+        .join('\n');
+
+      // Игрок скрыт — Анна (открытая) не воспринимает его действие: visibleAction опустошён до '—'.
+      expect(annaMessages).toContain('Сейчас игрок: —');
+      expect(annaMessages).not.toContain('подкрадываюсь');
+    });
+
+    it('молчащий скрытый НПС никогда не попадает в блок писателя "промолчали" — только в блок "скрыто присутствуют"', async () => {
+      const adapter = adapterReturning(
+        JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),
+        JSON.stringify({ line: 'Тихо.' }),
+      );
+      const reranker = passthroughReranker();
+
+      const result = await runStoryTurnV2Pipeline({
+        ...baseInput(adapter, reranker),
+        // Планировщик выбрал реактором только Анну — Сэм (скрытый) остался вне dag, но present.
+        shared: { ...SHARED, present: ['anna', 'sam'], concealedPresent: ['sam'], conditions: {} },
+        npcs: [npc(adapter, 'anna', 'Анна'), npc(adapter, 'sam', 'Сэм')],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['sam', 'Сэм'],
+        ]),
+      });
+
+      const lines = result.writerTurnInstruction.split('\n');
+      const silentHeaderIndex = lines.findIndex((line) =>
+        line.startsWith('Присутствуют, но промолчали'),
+      );
+
+      expect(silentHeaderIndex).toBeGreaterThanOrEqual(0);
+      // silentNpcEntityIds пуст: единственный кандидат (Сэм) отфильтрован как скрытый (см. пайплайн:
+      // silentNpcEntityIds = presentNpcEntityIds.filter(id => !reactorSet.has(id) && !concealedSet.has(id))).
+      expect(lines[silentHeaderIndex + 1]).toBe('none');
+      // Сэм вместо этого — в отдельном блоке «скрыто присутствуют».
+      expect(result.writerTurnInstruction).toContain('Скрыто присутствуют и подслушивают: Сэм.');
+    });
   });
 });

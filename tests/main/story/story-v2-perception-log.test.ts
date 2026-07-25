@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStoryV2PerceptionDeltas,
   buildStoryV2PerceptionLogByEntityId,
+  withStoryV2ConcealmentFallback,
   withStoryV2PerceptionDeltas,
   withStoryV2SpokeDeltas,
 } from '@main/story/story-v2-perception-log';
@@ -93,6 +94,124 @@ describe('withStoryV2PerceptionDeltas (fold into scene delta)', () => {
     expect(delta?.scene).toEqual({
       currentThread: 'Спор о наследстве.',
       perceptionDeltas: perception,
+    });
+  });
+});
+
+describe('withStoryV2ConcealmentFallback (скрытое присутствие: fallback-раскрытие при фейле 9a-экстракта)', () => {
+  const labels: Record<string, string> = { anna: 'Анна', boris: 'Борис', vera: 'Вера' };
+  const labelOf = (entityId: string): string => labels[entityId] ?? entityId;
+
+  it('concealment === null — отдаёт sceneDelta как есть (без фолбэка не во что вкладывать)', () => {
+    const sceneDelta = sceneOnlyDelta();
+    expect(withStoryV2ConcealmentFallback(sceneDelta, null, 3, labelOf)).toBe(sceneDelta);
+  });
+
+  it('revealedEntityIds пуст — короткое замыкание держится, даже если concealedEntityIds непуст и sceneDelta === null', () => {
+    const sceneDelta = sceneOnlyDelta();
+    const concealment = { concealedEntityIds: ['anna', 'boris'], revealedEntityIds: [] };
+
+    // Нечего раскрывать в этот ход — вкладывать нечего, дельта не трогается.
+    expect(withStoryV2ConcealmentFallback(sceneDelta, concealment, 3, labelOf)).toBe(sceneDelta);
+    // Тот же короткий путь держится и когда самой дельты экстракта тоже нет: null → null, а не
+    // синтезируется пустая дельта на пустом месте.
+    expect(withStoryV2ConcealmentFallback(null, concealment, 3, labelOf)).toBeNull();
+  });
+
+  it('sceneDelta === null и есть раскрытые — собирает минимальную валидную дельту вместо потерянного экстракта', () => {
+    const concealment = { concealedEntityIds: ['anna', 'boris'], revealedEntityIds: ['boris'] };
+
+    const delta = withStoryV2ConcealmentFallback(null, concealment, 5, labelOf);
+
+    expect(delta).toEqual({
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: {
+        // Борис раскрылся — его больше нет в concealedPresent, Анна осталась.
+        concealedPresent: ['anna'],
+        sceneChanges: [
+          {
+            turnIndex: 5,
+            kind: 'character-revealed',
+            detail: 'Борис обнаруживает себя — оказывается, всё это время был здесь.',
+            entityId: 'boris',
+          },
+        ],
+      },
+      debug: { mechanicsUsed: ['scene-concealment-v2'], rationale: '' },
+    });
+  });
+
+  it('sceneDelta с несвязанными полями — прочие поля дельты и несвязанные scene-поля выживают, а устаревшие concealedPresent/sceneChanges ПОЛНОСТЬЮ заменяются (не сливаются)', () => {
+    const sceneDelta: StoryMechanicsStateDelta = {
+      version: 1,
+      stats: [{ key: 'tension', delta: 1 }],
+      flags: [{ key: 'alarmed', value: true }],
+      scene: {
+        location: 'Кухня',
+        // Устаревшие значения из прошлого хода/повреждённого экстракта — фолбэк должен их перебить,
+        // а не дописать поверх.
+        concealedPresent: ['stale'],
+        sceneChanges: [
+          { turnIndex: 0, kind: 'character-added', detail: 'устаревшая запись', entityId: 'ghost' },
+        ],
+      },
+      debug: { mechanicsUsed: ['scene-extract-v2'], rationale: 'экстракт отработал' },
+    };
+    const concealment = { concealedEntityIds: ['anna'], revealedEntityIds: ['boris'] };
+
+    const delta = withStoryV2ConcealmentFallback(sceneDelta, concealment, 7, labelOf);
+
+    // stats/flags/debug — из ОРИГИНАЛЬНОЙ sceneDelta, фолбэк их не трогает.
+    expect(delta?.stats).toEqual([{ key: 'tension', delta: 1 }]);
+    expect(delta?.flags).toEqual([{ key: 'alarmed', value: true }]);
+    expect(delta?.debug).toEqual({ mechanicsUsed: ['scene-extract-v2'], rationale: 'экстракт отработал' });
+    expect(delta?.scene).toEqual({
+      // location — несвязанное scene-поле, выжило.
+      location: 'Кухня',
+      // concealedPresent/sceneChanges — свежие значения фолбэка, старые полностью вытеснены.
+      concealedPresent: ['anna'],
+      sceneChanges: [
+        {
+          turnIndex: 7,
+          kind: 'character-revealed',
+          detail: 'Борис обнаруживает себя — оказывается, всё это время был здесь.',
+          entityId: 'boris',
+        },
+      ],
+    });
+  });
+
+  it('id одновременно в concealedEntityIds и revealedEntityIds — исключается из итогового concealedPresent', () => {
+    const concealment = { concealedEntityIds: ['anna', 'boris'], revealedEntityIds: ['anna'] };
+
+    const delta = withStoryV2ConcealmentFallback(null, concealment, 1, labelOf);
+
+    expect(delta?.scene).toMatchObject({ concealedPresent: ['boris'] });
+  });
+
+  it('несколько revealedEntityIds — по одной записи sceneChanges на каждого, с правильным лейблом/entityId/turnIndex', () => {
+    const concealment = { concealedEntityIds: [], revealedEntityIds: ['anna', 'vera'] };
+
+    const delta = withStoryV2ConcealmentFallback(null, concealment, 9, labelOf);
+
+    expect(delta?.scene).toEqual({
+      concealedPresent: [],
+      sceneChanges: [
+        {
+          turnIndex: 9,
+          kind: 'character-revealed',
+          detail: 'Анна обнаруживает себя — оказывается, всё это время был здесь.',
+          entityId: 'anna',
+        },
+        {
+          turnIndex: 9,
+          kind: 'character-revealed',
+          detail: 'Вера обнаруживает себя — оказывается, всё это время был здесь.',
+          entityId: 'vera',
+        },
+      ],
     });
   });
 });

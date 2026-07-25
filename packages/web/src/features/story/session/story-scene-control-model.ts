@@ -58,14 +58,49 @@ export function isSceneEntityPresent(present: readonly string[], entityId: strin
 }
 
 // Toggle a character in/out of the «в кадре» set, returning a GM edit that replaces the whole list.
+// Taking someone concealed out of present must also drop them from concealedPresent in the SAME
+// edit — the server/merge would clean it up too (invariant concealedPresent ⊆ present), but the UI
+// should send a consistent payload rather than rely on that as a silent safety net. concealedPresent
+// is only included when it actually changes, so plain present-only toggles stay present-only.
 export function buildScenePresenceEdit(
   present: readonly string[],
+  concealedPresent: readonly string[],
   entityId: string,
   shouldBePresent: boolean,
 ): GmSceneEdit {
   const without = present.filter((id) => id !== entityId);
 
-  return { present: shouldBePresent ? [...without, entityId] : without };
+  if (shouldBePresent) {
+    return { present: [...without, entityId] };
+  }
+
+  const concealedWithout = concealedPresent.filter((id) => id !== entityId);
+
+  if (concealedWithout.length === concealedPresent.length) {
+    return { present: without };
+  }
+
+  return { present: without, concealedPresent: concealedWithout };
+}
+
+export function isSceneEntityConcealed(
+  concealedPresent: readonly string[],
+  entityId: string,
+): boolean {
+  return concealedPresent.includes(entityId);
+}
+
+// Toggle a character's «Скрыт (подслушивает)» flag, returning a GM edit that replaces the whole
+// concealedPresent list (same full-replace semantics as present). Only meaningful for characters
+// currently in present — callers gate the control on that (see StorySceneControlDialog).
+export function buildSceneConcealedPresenceEdit(
+  concealedPresent: readonly string[],
+  entityId: string,
+  shouldBeConcealed: boolean,
+): GmSceneEdit {
+  const without = concealedPresent.filter((id) => id !== entityId);
+
+  return { concealedPresent: shouldBeConcealed ? [...without, entityId] : without };
 }
 
 // ── Perception window (scene-private memory) ────────────────────────────────────────────────────

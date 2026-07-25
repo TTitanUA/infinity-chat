@@ -88,6 +88,8 @@ export async function prepareStoryV2Turn(input: {
   readonly inputSplit: StoryAgenticInputSplit;
   readonly publicRecentMessages: readonly MessageRow[];
   readonly currentAssistantMessageId: string;
+  // Скрытое присутствие: дайджест транскрипта без реплик игрока (см. runStoryTurnV2Pipeline).
+  readonly recentTranscriptConcealedPlayer?: string;
   readonly recentTranscript: string;
   // B4/А1 (автономия): ambient-ход (сцена сама). Включает ambient-режим планировщика (отбор инициатора
   // по повестке) и урезанный кап инициаторов.
@@ -344,6 +346,9 @@ export async function prepareStoryV2Turn(input: {
     npcs,
     priorAssistantMessage,
     recentTranscript: input.recentTranscript,
+    ...(input.recentTranscriptConcealedPlayer === undefined
+      ? {}
+      : { recentTranscriptConcealedPlayer: input.recentTranscriptConcealedPlayer }),
     entityLabels,
     perceptionLogByEntityId,
     goalsByEntityId,

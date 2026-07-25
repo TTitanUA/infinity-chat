@@ -14,6 +14,7 @@ function liveSceneState() {
     location: 'Кухня',
     timeBlock: 'вечер',
     present: ['anna'],
+    concealedPresent: [],
     positions: [{ entityId: 'anna', pose: 'стоит у окна' }],
     conditions: { anna: [{ tag: 'устала', since: 1 }] },
     goals: { anna: [{ id: 'goal-1', text: 'узнать правду', status: 'active', since: 1 }] },
@@ -117,7 +118,10 @@ describe('StorySceneControlDialog', () => {
     expect(screen.getByText('Память сцены (восприятие)')).toBeInTheDocument();
     expect(screen.getByText('Долговременная память сессии')).toBeInTheDocument();
 
-    expect(screen.getByRole('checkbox')).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'В кадре (участвует в сцене)' })).toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: 'Скрыт (подслушивает)' }),
+    ).not.toBeChecked();
     expect(screen.getByDisplayValue('Макс прячет письмо.')).toBeInTheDocument();
     expect(screen.getByText('узнать правду')).toBeInTheDocument();
     expect(screen.getByText('Анна доверяет герою.')).toBeInTheDocument();
@@ -127,7 +131,7 @@ describe('StorySceneControlDialog', () => {
     const { applyGmStateEdit } = setupBridge();
     renderDialog();
 
-    const checkbox = await screen.findByRole('checkbox');
+    const checkbox = await screen.findByRole('checkbox', { name: 'В кадре (участвует в сцене)' });
     fireEvent.click(checkbox);
 
     await waitFor(() => {
@@ -135,6 +139,24 @@ describe('StorySceneControlDialog', () => {
         projectId: 'project-1',
         sessionId: 'scene-1',
         present: [],
+      });
+    });
+  });
+
+  it('shows the concealed toggle only while present, and toggles it through a full-list GM edit', async () => {
+    const { applyGmStateEdit } = setupBridge();
+    renderDialog();
+
+    const concealedCheckbox = await screen.findByRole('checkbox', {
+      name: 'Скрыт (подслушивает)',
+    });
+    fireEvent.click(concealedCheckbox);
+
+    await waitFor(() => {
+      expect(applyGmStateEdit).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        concealedPresent: ['anna'],
       });
     });
   });

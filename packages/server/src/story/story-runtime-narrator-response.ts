@@ -87,6 +87,7 @@ import { resolveStoryStageCall, type StoryStageCall } from './story-stage-model-
 import { formatStoryRecentTranscriptDigest } from './story-recent-transcript';
 import {
   buildStoryV2PerceptionDeltas,
+  withStoryV2ConcealmentFallback,
   withStoryV2PerceptionDeltas,
   withStoryV2SpokeDeltas,
 } from './story-v2-perception-log';
@@ -145,6 +146,13 @@ type StoryV2PostTurnContext = {
   // Осознание сцены (Волна 2): полный известный ростер сцены (participants ∪ actors) — скоуп
   // резолва arrivals в 9a (возврат/вход по имени резолвится шире present, но только в известных).
   readonly sceneRosterEntityIds: readonly string[];
+  // Скрытое присутствие: пост-OOC набор скрытых хода + детерминированные раскрытия («скрытый
+  // публично заговорил»). null — скрытых в ходе не было. 9a строит финальный concealedPresent
+  // поверх этого; при фейле экстракта детерминированные раскрытия применяются fallback-дельтой.
+  readonly concealment: {
+    readonly concealedEntityIds: readonly string[];
+    readonly revealedEntityIds: readonly string[];
+  } | null;
 };
 
 export async function createStoryNarratorResponse(input: {
@@ -275,6 +283,14 @@ export async function createStoryNarratorResponse(input: {
           input.userMessage.id,
         ])
       : '';
+    // Скрытое присутствие: вариант дайджеста БЕЗ реплик игрока — открытым НПС, пока персонаж
+    // игрока скрыт (его прошлые входы выдали бы, что он здесь). Пайплайн выбирает вариант per-NPC.
+    const recentTranscriptConcealedPlayerDigest = useV2
+      ? formatStoryRecentTranscriptDigest(
+          publicRecentMessages.filter((message) => message.role !== 'user'),
+          [assistantStreamingMessage.id, input.userMessage.id],
+        )
+      : '';
     providerSettings = decodeJson<JsonValue>(provider.settings_json);
     tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
@@ -318,6 +334,7 @@ export async function createStoryNarratorResponse(input: {
             publicRecentMessages,
             currentAssistantMessageId: assistantStreamingMessage.id,
             recentTranscript: recentTranscriptDigest,
+            recentTranscriptConcealedPlayer: recentTranscriptConcealedPlayerDigest,
             ...(input.ambient === true ? { ambient: true } : {}),
             ...(input.signal === undefined ? {} : { signal: input.signal }),
             ...(input.journal === undefined ? {} : { journal: input.journal }),
@@ -345,6 +362,7 @@ export async function createStoryNarratorResponse(input: {
         turnCount: stateBefore.scene.turnCount ?? 0,
         goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
         presenceOverride: v2Result.presenceOverride,
+        concealment: v2Result.concealment,
         playerRoleEntityId: preparedSceneContext.sceneSetup.playerRoleEntityId,
         sceneRosterEntityIds: [
           ...new Set([
@@ -880,6 +898,10 @@ async function updateStoryV2SceneStateSafely(input: {
           playerRoleEntityId: input.context.playerRoleEntityId,
           // Осознание сцены (Волна 2): скоуп резолва arrivals — participants ∪ actors.
           rosterEntityIds: input.context.sceneRosterEntityIds,
+          // Скрытое присутствие: база скрытых хода + детерминированные раскрытия из пайплайна.
+          ...(input.context.concealment === null
+            ? {}
+            : { concealment: input.context.concealment }),
         })
       : null;
     // perceptionLog пишется детерминированно из NpcPrivateProposal.perceptionDeltas (не из LLM):
@@ -896,9 +918,20 @@ async function updateStoryV2SceneStateSafely(input: {
     // #B: OOC-переопределение присутствия/локации — авторитетный новый состав хода; вкладываем его в
     // дельту, чтобы изоляция держалась дальше (present из override — только если 9a-экстракт present
     // не трогал: его сужение построено поверх post-override shared и уже учитывает состав).
+    // Скрытое присутствие: при фейле LLM-экстракта детерминированные раскрытия («скрытый публично
+    // заговорил») не теряем — иначе раскрывшийся остался бы «скрытым» в снапшоте. При живом
+    // экстракте скрытость уже в sceneDelta (buildStorySceneConcealmentDelta).
+    const deltaWithConcealment = extractResult.ok
+      ? sceneDelta
+      : withStoryV2ConcealmentFallback(
+          sceneDelta,
+          input.context.concealment,
+          input.context.turnIndex,
+          (entityId) => input.context.entityLabels.get(entityId) ?? entityId,
+        );
     const delta = mergeStoryPresenceOverrideIntoDelta(
       withStoryV2SpokeDeltas(
-        withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas),
+        withStoryV2PerceptionDeltas(deltaWithConcealment, perceptionDeltas),
         spokeDeltas,
         input.context.turnCount + 1,
       ),
@@ -962,6 +995,7 @@ function summarizeStorySceneExtractDelta(
     changed: true,
     ...(scene.location !== undefined ? { location: scene.location } : {}),
     ...(scene.present !== undefined ? { present: scene.present } : {}),
+    ...(scene.concealedPresent !== undefined ? { concealedPresent: scene.concealedPresent } : {}),
     ...(scene.timeBlock !== undefined && scene.timeBlock !== null
       ? { timeBlock: scene.timeBlock }
       : {}),

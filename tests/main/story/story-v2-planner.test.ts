@@ -927,3 +927,190 @@ describe('Ф4 background — фоновая реакция без агента',
     });
   });
 });
+
+describe('Скрытое присутствие (concealed) — buildStoryPlannerMessages', () => {
+  it('renders the [СКРЫТ] tag for a concealed NPC and not for non-concealed ones in the same call', () => {
+    const presentNpcs: StoryActiveNpc[] = [
+      { entityId: 'anna', label: 'Анна', concealed: true },
+      { entityId: 'max', label: 'Макс', concealed: false },
+      { entityId: 'sam', label: 'Сэм' },
+    ];
+
+    const messages = buildStoryPlannerMessages({
+      plannerView: { ...PLANNER_VIEW, present: ['anna', 'max', 'sam'] },
+      stimulus: STIMULUS,
+      presentNpcs,
+      addressedEntityIds: [],
+    });
+
+    const userMessage = messages.find((message) => message.role === 'user');
+    const content = typeof userMessage?.content === 'string' ? userMessage.content : '';
+
+    expect(content).toContain(
+      '- anna (Анна) [инициатива: med] [СКРЫТ — подслушивает, остальные о нём не знают] [молчит всю сцену]',
+    );
+    // concealed: false и отсутствие поля — тег не рендерится вовсе.
+    expect(content).not.toContain('max (Макс) [инициатива: med] [СКРЫТ');
+    expect(content).not.toContain('sam (Сэм) [инициатива: med] [СКРЫТ');
+  });
+
+  it('adds the hasConcealed system instruction iff at least one present NPC is concealed', () => {
+    const systemOf = (presentNpcs: StoryActiveNpc[]): string => {
+      const messages = buildStoryPlannerMessages({
+        plannerView: { ...PLANNER_VIEW, present: presentNpcs.map((npc) => npc.entityId) },
+        stimulus: STIMULUS,
+        presentNpcs,
+        addressedEntityIds: [],
+      });
+      const systemMessage = messages.find((message) => message.role === 'system');
+
+      return typeof systemMessage?.content === 'string' ? systemMessage.content : '';
+    };
+
+    const withConcealed: StoryActiveNpc[] = [
+      { entityId: 'anna', label: 'Анна', concealed: true },
+      { entityId: 'max', label: 'Макс' },
+    ];
+    const withoutConcealed: StoryActiveNpc[] = [
+      { entityId: 'anna', label: 'Анна' },
+      { entityId: 'max', label: 'Макс' },
+    ];
+
+    expect(systemOf(withConcealed)).toContain(
+      'НПС с пометкой [СКРЫТ] тайно присутствует в сцене (подслушивает) — остальные о нём НЕ знают.',
+    );
+    // stimulusConcealedFromScene не передан — свой отдельный инструктаж не должен всплыть заодно.
+    expect(systemOf(withConcealed)).not.toContain('персонаж игрока в сцене СКРЫТ');
+    expect(systemOf(withoutConcealed)).not.toContain('НПС с пометкой [СКРЫТ] тайно присутствует в сцене');
+  });
+
+  it('adds the stimulusConcealedFromScene instruction independently of concealed NPCs (and vice versa)', () => {
+    // (b) стимул скрыт, скрытых НПС нет вовсе — только «стимул скрыт», без «hasConcealed».
+    const stimulusOnlyMessages = buildStoryPlannerMessages({
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: PRESENT, // ни один не concealed
+      addressedEntityIds: [],
+      stimulusConcealedFromScene: true,
+    });
+    const stimulusOnlySystem = stimulusOnlyMessages.find((message) => message.role === 'system');
+    const stimulusOnlyContent =
+      typeof stimulusOnlySystem?.content === 'string' ? stimulusOnlySystem.content : '';
+
+    expect(stimulusOnlyContent).toContain(
+      'ВАЖНО: персонаж игрока в сцене СКРЫТ — открытые персонажи НЕ видят и НЕ слышат его действие из visibleAction',
+    );
+    expect(stimulusOnlyContent).not.toContain('НПС с пометкой [СКРЫТ] тайно присутствует в сцене');
+
+    // (c) оба флага истинны — оба инструктажа присутствуют одновременно.
+    const bothPresentNpcs: StoryActiveNpc[] = [
+      { entityId: 'anna', label: 'Анна', concealed: true },
+      { entityId: 'max', label: 'Макс' },
+    ];
+    const bothMessages = buildStoryPlannerMessages({
+      plannerView: { ...PLANNER_VIEW, present: ['anna', 'max'] },
+      stimulus: STIMULUS,
+      presentNpcs: bothPresentNpcs,
+      addressedEntityIds: [],
+      stimulusConcealedFromScene: true,
+    });
+    const bothSystem = bothMessages.find((message) => message.role === 'system');
+    const bothContent = typeof bothSystem?.content === 'string' ? bothSystem.content : '';
+
+    expect(bothContent).toContain('НПС с пометкой [СКРЫТ] тайно присутствует в сцене');
+    expect(bothContent).toContain('ВАЖНО: персонаж игрока в сцене СКРЫТ');
+  });
+
+  it('renders no concealment text anywhere when nobody is concealed and the stimulus is visible (d)', () => {
+    const messages = buildStoryPlannerMessages({
+      plannerView: PLANNER_VIEW,
+      stimulus: STIMULUS,
+      presentNpcs: PRESENT,
+      addressedEntityIds: [],
+    });
+    const all = messages
+      .map((message) => (typeof message.content === 'string' ? message.content : ''))
+      .join('\n');
+
+    expect(all).not.toContain('СКРЫТ');
+  });
+});
+
+describe('Скрытое присутствие (concealed) — normalizeStoryReactorPlan', () => {
+  const present = ['anna', 'max', 'sam'];
+  const initiative = initiativeMap([
+    ['anna', 'med'],
+    ['max', 'med'],
+    ['sam', 'med'],
+  ]);
+
+  it('excludes a concealed id from stimulusRead-derived semanticTargets', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [],
+      beatHint: null,
+      stimulusRead: { speechAct: 'question', targets: ['sam', 'max'] },
+    };
+    const concealedIds = new Set(['sam']);
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative, undefined, concealedIds);
+
+    // sam — смысловой адресат, но скрыт: исключён из семантического пола, реагирует только max.
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['max']);
+  });
+
+  it('fallback pick never chooses a concealed NPC over an open one, even with lower initiative', () => {
+    const parsed: StoryPlannerOutput = { dag: [], beatHint: null };
+    // Наивный pickStoryTopInitiative выбрал бы sam (high) — он скрыт и должен быть пропущен;
+    // среди открытых (anna low, max med) побеждает max.
+    const skewed = initiativeMap([
+      ['anna', 'low'],
+      ['max', 'med'],
+      ['sam', 'high'],
+    ]);
+    const concealedIds = new Set(['sam']);
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], skewed, undefined, concealedIds);
+
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['max']);
+  });
+
+  it('fallback pick allows a concealed NPC as a last resort when every present id is concealed', () => {
+    const parsed: StoryPlannerOutput = { dag: [], beatHint: null };
+    const concealedIds = new Set(['anna', 'max', 'sam']);
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative, undefined, concealedIds);
+
+    // Сцена не должна остаться совсем без реактора — берём кого-то, даже скрытого.
+    expect(normalized.dag).toHaveLength(1);
+    expect(concealedIds.has(normalized.dag[0]!.npcEntityId)).toBe(true);
+  });
+
+  it('excludes a concealed id from the resulting background list', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [{ npcEntityId: 'anna', dependsOn: [] }],
+      beatHint: null,
+      background: ['max', 'sam'],
+    };
+    const concealedIds = new Set(['sam']);
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative, undefined, concealedIds);
+
+    expect(normalized.background).toEqual(['max']);
+  });
+
+  it('keeps a concealed NPC chosen explicitly as a named reactor in the parsed dag untouched', () => {
+    const parsed: StoryPlannerOutput = {
+      dag: [
+        { npcEntityId: 'sam', dependsOn: [] },
+        { npcEntityId: 'anna', dependsOn: [] },
+      ],
+      beatHint: null,
+    };
+    const concealedIds = new Set(['sam']);
+
+    const normalized = normalizeStoryReactorPlan(parsed, present, [], initiative, undefined, concealedIds);
+
+    // Явный выбор планировщика (dag) не фильтруется concealedIds — только семантика/фолбэк/background.
+    expect(normalized.dag.map((node) => node.npcEntityId)).toEqual(['sam', 'anna']);
+  });
+});

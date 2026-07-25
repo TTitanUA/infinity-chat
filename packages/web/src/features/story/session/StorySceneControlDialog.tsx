@@ -27,9 +27,11 @@ import {
 } from './story-gm-panel-model';
 import {
   buildSceneClearAllConditionsEdit,
+  buildSceneConcealedPresenceEdit,
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
   formatSceneChangeLabel,
+  isSceneEntityConcealed,
   isSceneEntityPresent,
   removeScenePerceptionEntry,
   scenePerceptionDraftDiffers,
@@ -105,6 +107,9 @@ export function StorySceneControlDialog({
         projectId,
         sessionId,
         ...(edit.present === undefined ? {} : { present: [...edit.present] }),
+        ...(edit.concealedPresent === undefined
+          ? {}
+          : { concealedPresent: [...edit.concealedPresent] }),
         ...(edit.positions === undefined ? {} : { positions: [...edit.positions] }),
         ...(edit.conditionDeltas === undefined ? {} : { conditionDeltas: [...edit.conditionDeltas] }),
         ...(edit.goalDeltas === undefined ? {} : { goalDeltas: [...edit.goalDeltas] }),
@@ -511,6 +516,7 @@ function PresenceSection({
   readonly onApply: (edit: GmSceneEdit) => void;
 }): JSX.Element {
   const present = isSceneEntityPresent(live.present, entityId);
+  const concealed = isSceneEntityConcealed(live.concealedPresent, entityId);
 
   return (
     <section className={styles.section}>
@@ -520,7 +526,14 @@ function PresenceSection({
           checked={present}
           disabled={busy}
           onChange={(event) =>
-            onApply(buildScenePresenceEdit(live.present, entityId, event.target.checked))
+            onApply(
+              buildScenePresenceEdit(
+                live.present,
+                live.concealedPresent,
+                entityId,
+                event.target.checked,
+              ),
+            )
           }
           type="checkbox"
         />
@@ -530,6 +543,31 @@ function PresenceSection({
         Ручной контрол поверх OOC-присутствия: уберите галочку, чтобы персонаж не реагировал, пока вы
         не вернёте его.
       </p>
+      {present ? (
+        <label className={styles.presenceRow}>
+          <input
+            checked={concealed}
+            disabled={busy}
+            onChange={(event) =>
+              onApply(
+                buildSceneConcealedPresenceEdit(
+                  live.concealedPresent,
+                  entityId,
+                  event.target.checked,
+                ),
+              )
+            }
+            type="checkbox"
+          />
+          Скрыт (подслушивает)
+        </label>
+      ) : null}
+      {present ? (
+        <p className={styles.hint}>
+          Персонаж физически в сцене, но не обнаружен: слышит происходящее, но открытые НПС о нём не
+          знают, пока его не раскроют.
+        </p>
+      ) : null}
     </section>
   );
 }

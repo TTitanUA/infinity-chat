@@ -110,6 +110,7 @@ import {
 } from '@shared/story-settings';
 import {
   resolveStoryScenePresent,
+  resolveStorySceneConcealedPresent,
   storyMechanicsStateSchema,
   type StoryMechanicsState,
   type StoryMechanicsStateDelta,
@@ -334,6 +335,9 @@ export function createStoryScenesService(
 
       if (parsed.present !== undefined) {
         scene.present = parsed.present;
+      }
+      if (parsed.concealedPresent !== undefined) {
+        scene.concealedPresent = parsed.concealedPresent;
       }
       if (parsed.positions !== undefined) {
         scene.positions = parsed.positions;
@@ -2751,6 +2755,7 @@ async function buildStoryLiveSceneStateDto(
       location: '',
       timeBlock: null,
       present: [],
+      concealedPresent: [],
       positions: [],
       conditions: {},
       goals: {},
@@ -2769,6 +2774,9 @@ async function buildStoryLiveSceneStateDto(
     // Эффективный present (как его видит рантайм): легаси-снапшот без present → все participants,
     // иначе явный список. Пульт сцены должен показывать, кто РЕАЛЬНО в кадре, а не пустой набор.
     present: resolveStoryScenePresent(state.scene),
+    // Скрытое присутствие (подслушивание): подмножество эффективного present, отдаётся readback'ом
+    // (защита от снапшота, записанного до гигиены мёржа — см. resolveStorySceneConcealedPresent).
+    concealedPresent: resolveStorySceneConcealedPresent(state.scene),
     positions: state.scene.positions ?? [],
     conditions: state.scene.conditions ?? {},
     goals: state.scene.goals ?? {},

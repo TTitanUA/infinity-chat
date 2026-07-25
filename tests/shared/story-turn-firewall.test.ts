@@ -6,6 +6,8 @@ import type {
 } from '@shared/story-scene-memory';
 import type { StorySubjectiveState } from '@shared/story-subjective';
 import {
+  buildStoryConcealedMentionMatcher,
+  concealStorySceneSharedMemoryForOpenNpc,
   selectNonSensitivePrivateMemory,
   selectStoryDedicatedNpcSceneView,
   selectStoryPlannerSceneView,
@@ -104,6 +106,213 @@ describe('scene-memory slices keep the firewall', () => {
     expect(selectStorySharedNpcSceneView(memory, 'ghost')).toBeNull();
   });
 });
+
+describe('concealStorySceneSharedMemoryForOpenNpc (hidden presence / подслушивание)', () => {
+  it('is a no-op and returns the identical shared reference when concealedEntityIds is empty', () => {
+    const shared = concealableSharedMemory();
+
+    const result = concealStorySceneSharedMemoryForOpenNpc({
+      shared,
+      concealedEntityIds: [],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(result).toBe(shared);
+  });
+
+  it('prunes present/positions/conditions of the concealed id and always zeroes concealedPresent in the output', () => {
+    const shared = concealableSharedMemory();
+
+    const result = concealStorySceneSharedMemoryForOpenNpc({
+      shared,
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(result.present).toEqual(['anna', 'max']);
+    expect(result.positions.map((entry) => entry.entityId)).toEqual(['anna']);
+    expect(result.conditions).toEqual({ anna: shared.conditions.anna });
+    expect(result.conditions).not.toHaveProperty('tikhon');
+    // Выход для ОТКРЫТОГО потребителя всегда несёт пустой concealedPresent — независимо от входа
+    // (сам факт «кто-то скрыт» не должен светиться в срезе того, от кого его прячут).
+    expect(result.concealedPresent).toEqual([]);
+  });
+
+  it('drops a beat that mentions the concealed name, keeps an unrelated beat', () => {
+    const shared = concealableSharedMemory({
+      beats: [
+        { id: 'b1', text: 'Анна вошла на кухню', turnIndex: 0 },
+        { id: 'b2', text: 'Тихон затаился за бочками', turnIndex: 1 },
+      ],
+    });
+
+    const result = concealStorySceneSharedMemoryForOpenNpc({
+      shared,
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(result.beats.map((entry) => entry.id)).toEqual(['b1']);
+  });
+
+  it('drops an open question that mentions the concealed name, keeps an unrelated one', () => {
+    const shared = concealableSharedMemory({
+      openQuestions: [
+        { id: 'note', text: 'кто оставил записку?', status: 'open' },
+        { id: 'tikhon-hidden', text: 'где прячется Тихон?', status: 'open' },
+      ],
+    });
+
+    const result = concealStorySceneSharedMemoryForOpenNpc({
+      shared,
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(result.openQuestions.map((entry) => entry.id)).toEqual(['note']);
+  });
+
+  it('nulls currentThread when it mentions the concealed name, passes it through otherwise (incl. already-null)', () => {
+    const mentioning = concealStorySceneSharedMemoryForOpenNpc({
+      shared: concealableSharedMemory({ currentThread: 'где прячется Тихон' }),
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(mentioning.currentThread).toBeNull();
+
+    const unrelated = concealStorySceneSharedMemoryForOpenNpc({
+      shared: concealableSharedMemory({ currentThread: 'кто оставил записку' }),
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(unrelated.currentThread).toBe('кто оставил записку');
+
+    const alreadyNull = concealStorySceneSharedMemoryForOpenNpc({
+      shared: concealableSharedMemory({ currentThread: null }),
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(alreadyNull.currentThread).toBeNull();
+  });
+
+  it('scrubs sceneChanges entries mentioning the concealed name when sceneChanges is defined', () => {
+    const shared = concealableSharedMemory({
+      sceneChanges: [
+        {
+          turnIndex: 1,
+          kind: 'character-concealed',
+          detail: 'Тихон спрятался за бочками',
+          entityId: 'tikhon',
+        },
+        { turnIndex: 0, kind: 'character-added', detail: 'Анна присоединилась к сцене', entityId: 'anna' },
+      ],
+    });
+
+    const result = concealStorySceneSharedMemoryForOpenNpc({
+      shared,
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(result.sceneChanges?.map((entry) => entry.detail)).toEqual(['Анна присоединилась к сцене']);
+  });
+
+  it('omits the sceneChanges key entirely when it was undefined on the input', () => {
+    const shared = concealableSharedMemory();
+
+    expect(shared.sceneChanges).toBeUndefined();
+
+    const result = concealStorySceneSharedMemoryForOpenNpc({
+      shared,
+      concealedEntityIds: ['tikhon'],
+      concealedNames: ['Тихон'],
+    });
+
+    expect(result).not.toHaveProperty('sceneChanges');
+  });
+});
+
+describe('buildStoryConcealedMentionMatcher', () => {
+  it('normalizes case and ё/е before matching, in both directions', () => {
+    const matcherYo = buildStoryConcealedMentionMatcher(['Алёна']);
+
+    // ё в имени, обычная «е» в тексте — должно совпасть.
+    expect(matcherYo('здесь была Алена')).toBe(true);
+    // ё в имени, ё + другой регистр в тексте — тоже совпадает.
+    expect(matcherYo('ЗДЕСЬ БЫЛА АЛЁНА')).toBe(true);
+
+    const matcherYe = buildStoryConcealedMentionMatcher(['Семен']);
+
+    // обычная «е» в имени, ё в тексте — обратное направление тоже должно совпасть.
+    expect(matcherYe('здесь был Сёмен')).toBe(true);
+  });
+
+  it('drops a name shorter than 2 chars after normalization, even if that literal char is in the text', () => {
+    const matcher = buildStoryConcealedMentionMatcher(['Я', 'Э']);
+
+    expect(matcher('Я стою у двери, Э!')).toBe(false);
+  });
+
+  it('always returns false when the names list is empty', () => {
+    const matcher = buildStoryConcealedMentionMatcher([]);
+
+    expect(matcher('')).toBe(false);
+    expect(matcher('Тихон затаился за бочками')).toBe(false);
+  });
+
+  it('ловит склонения имени через токен-стемы (живой лик beatHint 2026-07-25)', () => {
+    const matcher = buildStoryConcealedMentionMatcher(['Тимофей Ковач']);
+
+    // Родительный падеж первого имени — полная форма «Тимофей Ковач» здесь не подстрока.
+    expect(matcher('…что спровоцирует скрытое наблюдение Тимофея.')).toBe(true);
+    // Склонение фамилии отдельно от имени.
+    expect(matcher('бросил взгляд в сторону Ковача')).toBe(true);
+    // Короткое имя (4 буквы) — стем без последнего символа ловит «Лики/Ликой».
+    const short = buildStoryConcealedMentionMatcher(['Лика']);
+    expect(short('вопрос повис из-за Лики')).toBe(true);
+    // Текст без упоминаний скрытого — не матчится.
+    expect(matcher('Марта переставляет кружки за стойкой')).toBe(false);
+  });
+});
+
+// Расширенная shared-память с скрытым (Тихон) для сценариев скрытого присутствия. Отдельно от
+// sharedMemory() выше, т.к. concealStorySceneSharedMemoryForOpenNpc трогает conditions/sceneChanges,
+// которых нет в базовом хелпере. sceneChanges намеренно НЕ задан по умолчанию — так по умолчанию
+// покрыт случай «input.sceneChanges === undefined», а тесты, которым он нужен, передают override.
+function concealableSharedMemory(
+  overrides: Partial<StorySceneSharedMemory> = {},
+): StorySceneSharedMemory {
+  return {
+    location: 'Кухня',
+    timeBlock: 'вечер',
+    present: ['anna', 'max', 'tikhon'],
+    concealedPresent: ['tikhon'],
+    currentThread: 'кто оставил записку',
+    tone: 'напряжённый',
+    tempo: 'размеренный',
+    objectStates: [],
+    positions: [
+      { entityId: 'anna', pose: 'у плиты' },
+      { entityId: 'tikhon', pose: 'затаился за бочками' },
+    ],
+    openQuestions: [
+      { id: 'note', text: 'кто оставил записку?', status: 'open' },
+      { id: 'tikhon-hidden', text: 'где прячется Тихон?', status: 'open' },
+    ],
+    beats: [
+      { id: 'b1', text: 'Анна вошла на кухню', turnIndex: 0 },
+      { id: 'b2', text: 'Тихон затаился за бочками', turnIndex: 1 },
+    ],
+    conditions: {
+      anna: [{ tag: 'встревожена', since: 0 }],
+      tikhon: [{ tag: 'напряжён', since: 1 }],
+    },
+    ...overrides,
+  };
+}
 
 function sceneMemory(): StorySceneMemory {
   return {

@@ -13,6 +13,7 @@ import {
   MAX_STORY_SCENE_GOALS_PER_ENTITY,
   MAX_STORY_SCENE_CHANGES,
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
+  resolveStorySceneConcealedPresent,
   resolveStoryScenePresent,
   STORY_SCENE_BEATS_RETAINED,
   STORY_SCENE_OPEN_QUESTIONS_RETAINED,
@@ -561,6 +562,164 @@ describe('story mechanics state', () => {
 
     expect(second.state.scene.present).toEqual(['hero']);
     expect(second.state.scene.currentThread).toBeNull();
+  });
+
+  describe('concealed present (hidden presence / подслушивание)', () => {
+    it('fully replaces concealedPresent from a scene delta rather than merging/appending', () => {
+      const state = createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const first = applyStoryMechanicsDelta({
+        state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { present: ['hero', 'roommate'], concealedPresent: ['hero', 'roommate'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Both hide.' },
+        },
+      });
+
+      expect(first.state.scene.concealedPresent).toEqual(['hero', 'roommate']);
+
+      const second = applyStoryMechanicsDelta({
+        state: first.state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { concealedPresent: ['roommate'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Hero revealed.' },
+        },
+      });
+
+      // Полная замена, а не мёрж/аппенд — 'hero' не должен всплыть рядом с 'roommate'.
+      expect(second.state.scene.concealedPresent).toEqual(['roommate']);
+    });
+
+    it('prunes a departed entity from concealedPresent when present narrows in a LATER delta', () => {
+      const state = createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const turn1 = applyStoryMechanicsDelta({
+        state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { present: ['hero', 'roommate'], concealedPresent: ['roommate'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Roommate hides.' },
+        },
+      });
+
+      expect(turn1.state.scene.concealedPresent).toEqual(['roommate']);
+
+      const turn2 = applyStoryMechanicsDelta({
+        state: turn1.state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { present: ['hero'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Roommate left, unrelated channel.' },
+        },
+      });
+
+      // 'roommate' выпала из present ДРУГИМ каналом (не concealedPresent) на СЛЕДУЮЩЕМ ходу —
+      // гигиена инварианта «скрытый ⊆ present» снимает и скрытость, иначе она пережила бы уход.
+      expect(turn2.state.scene.concealedPresent).not.toContain('roommate');
+      expect(turn2.state.scene.concealedPresent).toEqual([]);
+    });
+
+    it('prunes a concealed id excluded by present-narrowing within the SAME delta', () => {
+      const state = createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const seeded = applyStoryMechanicsDelta({
+        state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { present: ['hero', 'roommate'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Both present.' },
+        },
+      });
+
+      const narrowed = applyStoryMechanicsDelta({
+        state: seeded.state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          // 'roommate' одновременно помечена скрытой И исключена сужением present В ОДНОМ ходе.
+          scene: { present: ['hero'], concealedPresent: ['hero', 'roommate'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Roommate leaves while being hidden.' },
+        },
+      });
+
+      expect(narrowed.state.scene.concealedPresent).toEqual(['hero']);
+    });
+
+    it('leaves an existing concealedPresent untouched when a later delta does not mention it', () => {
+      const state = createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const seeded = applyStoryMechanicsDelta({
+        state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { present: ['hero', 'roommate'], concealedPresent: ['roommate'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Roommate hides.' },
+        },
+      });
+
+      expect(seeded.state.scene.concealedPresent).toEqual(['roommate']);
+
+      const unrelated = applyStoryMechanicsDelta({
+        state: seeded.state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { location: 'Hallway' },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Unrelated field changes.' },
+        },
+      });
+
+      expect(unrelated.state.scene.concealedPresent).toEqual(['roommate']);
+      expect(unrelated.state.scene.location).toBe('Hallway');
+    });
+
+    it('has no concealedPresent key at all when no delta ever set it', () => {
+      const state = createInitialStoryMechanicsState({
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const result = applyStoryMechanicsDelta({
+        state,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { present: ['hero'] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Present set, concealment never touched.' },
+        },
+      });
+
+      expect(result.state.scene).not.toHaveProperty('concealedPresent');
+    });
   });
 
   it('upserts object states and positions by their key', () => {
@@ -2016,6 +2175,45 @@ describe('resolveStoryScenePresent', () => {
   it('honors an explicit EMPTY present as «nobody in frame» rather than reverting to participants', () => {
     // Регрессия бага пульта: пустой present должен означать «никого», а не «вернуть всех участников».
     expect(resolveStoryScenePresent(scene({ present: [] }))).toEqual([]);
+  });
+});
+
+describe('resolveStorySceneConcealedPresent (hidden presence / подслушивание)', () => {
+  function scene(overrides: Partial<StoryMechanicsSceneState> = {}): StoryMechanicsSceneState {
+    return {
+      location: 'Кухня',
+      participants: ['hero', 'roommate'],
+      timeBlock: null,
+      toneTags: [],
+      objective: null,
+      ...overrides,
+    };
+  }
+
+  it('returns [] when scene.concealedPresent is undefined', () => {
+    expect(resolveStorySceneConcealedPresent(scene())).toEqual([]);
+  });
+
+  it('returns [] when scene.concealedPresent is an empty array', () => {
+    expect(resolveStorySceneConcealedPresent(scene({ concealedPresent: [] }))).toEqual([]);
+  });
+
+  it('filters out a concealed id that is no longer in the effective present (defensive re-filter on read)', () => {
+    // Сырой сценовый объект (не обязательно продукт mergeStorySceneState — например, старый снапшот
+    // до гигиены мёржа, или собранный руками): concealedPresent держит 'roommate', которой уже нет
+    // в present. Резолвер обязан отфильтровать её сам, не полагаясь только на гигиену мёржа.
+    const raw = scene({ present: ['hero'], concealedPresent: ['hero', 'roommate'] });
+
+    expect(resolveStorySceneConcealedPresent(raw)).toEqual(['hero']);
+  });
+
+  it('falls back to participants when scene.present is undefined', () => {
+    // present не задан (легаси-снапшот) → resolveStoryScenePresent откатывается на participants,
+    // где 'roommate' есть — значит скрытая 'roommate' должна пройти фильтр.
+    const raw = scene({ participants: ['hero', 'roommate'], concealedPresent: ['roommate'] });
+
+    expect(raw.present).toBeUndefined();
+    expect(resolveStorySceneConcealedPresent(raw)).toEqual(['roommate']);
   });
 });
 

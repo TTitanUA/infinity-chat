@@ -1,6 +1,7 @@
 import type { StorySceneSharedMemory } from '@shared/story-scene-memory';
 import type { StorySceneDirection } from '@shared/story-scene-settings';
 import {
+  resolveStorySceneConcealedPresent,
   resolveStoryScenePresent,
   type StoryMechanicsSceneState,
   type StorySceneOpenQuestion,
@@ -47,6 +48,7 @@ export function buildStorySceneSharedMemory(input: {
     location: scene.location,
     timeBlock: scene.timeBlock,
     present,
+    concealedPresent: resolveStorySceneConcealedPresent(scene),
     currentThread: scene.currentThread ?? null,
     tone: sceneDirection.toneTags.length > 0 ? sceneDirection.toneTags.join(', ') : null,
     tempo: sceneDirection.tempo === 'auto' ? null : sceneDirection.tempo,

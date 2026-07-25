@@ -4,7 +4,7 @@ import {
   type StoryCandidate,
   type StoryNpcPublicOutput,
 } from '@shared/story-scene-memory';
-import { formatStoryScenePositionSummary } from '@shared/story-state';
+import { formatStoryScenePositionSummary, type StoryScenePosition } from '@shared/story-state';
 import type { StoryPublicPlayerStimulus, StoryWriterSceneView } from '@shared/story-turn-firewall';
 
 /**
@@ -58,6 +58,13 @@ export type StoryWriterTurnInput = {
   // через OOC/пульт). Подаётся ТОЛЬКО когда кто-то реально ушёл — иначе undefined/пусто (блок не
   // печатается, промпт байт-в-байт прежний).
   readonly departedEntityIds?: readonly string[];
+  // Скрытое присутствие: кто в сцене скрыт (подслушивает) и ОСТАЁТСЯ скрытым в этот ход. Писатель
+  // всеведущ и знает о них, но пока персонаж скрыт — его нельзя называть в прозе: транскрипт хода
+  // читают НПС следующего хода, и имя выдало бы скрытого всей сцене. Пусто/omit — блока нет.
+  readonly concealedEntityIds?: readonly string[];
+  // Скрытое присутствие: кто в ЭТОТ ход сознательно раскрывает себя (его публичный выход есть в
+  // npcPublicOutputs) — писатель показывает момент обнаружения. Пусто/omit — блока нет.
+  readonly revealedEntityIds?: readonly string[];
 };
 
 // Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
@@ -71,6 +78,8 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
   // а отключённый всё равно «участвует»). Раньше скоупились только conditions, но не positions.
   const presentSet = new Set(shared.present);
   const presentPositions = shared.positions.filter((entry) => presentSet.has(entry.entityId));
+  const concealedSet = new Set(input.concealedEntityIds ?? []);
+  const positionByEntityId = new Map(shared.positions.map((entry) => [entry.entityId, entry]));
 
   return [
     'Ты пишешь прозу следующего бита интерактивной истории. Пиши только прозу — без списков, JSON и служебных пометок.',
@@ -86,7 +95,11 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     'Состояние сцены:',
     `location: ${shared.location}`,
     `timeBlock: ${shared.timeBlock ?? 'none'}`,
-    `present: ${formatStoryWriterList(shared.present.map(labelOf))}`,
+    `present: ${formatStoryWriterList(
+      shared.present.map((entityId) =>
+        concealedSet.has(entityId) ? `${labelOf(entityId)} (скрыт)` : labelOf(entityId),
+      ),
+    )}`,
     // Осознание сцены (Волна 1): завязка раньше жила только в system-промпте (openingSituation) и
     // спорила со свежей turn-инструкцией; хвост битов писателю не подавался вовсе — «состояние
     // есть, истории нет» (проза переоткрывала уже случившееся).
@@ -124,6 +137,12 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
       labelOf,
     ),
     ...formatStoryWriterDepartedBlock(input.departedEntityIds ?? [], labelOf),
+    ...formatStoryWriterConcealedBlock(
+      input.concealedEntityIds ?? [],
+      positionByEntityId,
+      labelOf,
+    ),
+    ...formatStoryWriterRevealedBlock(input.revealedEntityIds ?? [], labelOf),
     '',
     'Релевантная память (top-k):',
     input.topK.length === 0
@@ -196,6 +215,51 @@ function formatStoryWriterDepartedBlock(
   return [
     '',
     `Покинули сцену: ${departedEntityIds.map(labelOf).join(', ')} — не возвращай их в кадр.`,
+  ];
+}
+
+// Скрытое присутствие: скрытые (подслушивающие) участники — писателю отдельным блоком. Ключевое
+// правило — НЕ называть скрытого в прозе: финальная проза хода попадает в транскрипт, который на
+// следующем ходу читают НПС, и имя выдало бы скрытого всей сцене. Печатаем ТОЛЬКО когда скрытые
+// есть (иначе промпт байт-в-байт прежний).
+function formatStoryWriterConcealedBlock(
+  concealedEntityIds: readonly string[],
+  positionByEntityId: ReadonlyMap<string, StoryScenePosition>,
+  labelOf: (entityId: string) => string,
+): string[] {
+  if (concealedEntityIds.length === 0) {
+    return [];
+  }
+
+  const entries = concealedEntityIds
+    .map((entityId) => {
+      const anchor = positionByEntityId.get(entityId)?.anchor?.trim() ?? '';
+
+      return `${labelOf(entityId)}${anchor.length > 0 ? ` (${anchor})` : ''}`;
+    })
+    .join(', ');
+
+  return [
+    '',
+    `Скрыто присутствуют и подслушивают: ${entries}. Персонажи сцены о них НЕ знают. В прозе этого хода НЕ называй скрытых по имени, не описывай их действий и не выдавай их присутствия поведением других персонажей (никаких «кто-то наблюдает», косых взглядов в их сторону и т.п.) — для читателя сцена выглядит так, будто их здесь нет. Реплик и действий скрытым не пиши.`,
+  ];
+}
+
+// Скрытое присутствие: сознательное раскрытие в этот ход — публичный выход скрытого уже в списке
+// выходов, писателю нужно показать сам момент обнаружения.
+function formatStoryWriterRevealedBlock(
+  revealedEntityIds: readonly string[],
+  labelOf: (entityId: string) => string,
+): string[] {
+  if (revealedEntityIds.length === 0) {
+    return [];
+  }
+
+  return [
+    '',
+    `Раскрывают себя в этот ход: ${revealedEntityIds
+      .map(labelOf)
+      .join(', ')} — до сих пор этот персонаж скрыто присутствовал в сцене (подслушивал), остальные о нём не знали. Покажи момент обнаружения: как он выдаёт себя (его публичный выход выше) и как присутствующие внезапно осознают, что он был здесь и всё слышал.`,
   ];
 }
 

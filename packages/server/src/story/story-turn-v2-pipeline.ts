@@ -14,6 +14,8 @@ import {
 import { isStoryConditionObservable, type StoryNpcAgenda } from '@shared/story-state';
 import type { StoryStageTrace } from './story-llm-json';
 import {
+  buildStoryConcealedMentionMatcher,
+  concealStorySceneSharedMemoryForOpenNpc,
   selectStoryDedicatedNpcSceneView,
   selectStoryPlannerSceneView,
   selectStoryWriterSceneView,
@@ -128,6 +130,13 @@ export type StoryTurnV2Result = {
   // #B: финальный состав/локация хода после OOC-интерпретации (null — без изменений). Персистится
   // в снапшот вызывающим, чтобы изоляция держалась между ходами.
   readonly presenceOverride: StoryOocPresenceOverride | null;
+  // Скрытое присутствие: пост-OOC набор скрытых этого хода + детерминированные раскрытия («скрытый
+  // публично заговорил/действовал» — сознательный акт по контракту агента). null — скрытых в ходе
+  // не было. Write-back (9a) строит финальный concealedPresent поверх этих данных + прозы.
+  readonly concealment: {
+    readonly concealedEntityIds: readonly string[];
+    readonly revealedEntityIds: readonly string[];
+  } | null;
   // B4/А3: молчащий present-НПС с «кипящей» повесткой (или null) — клиент подсветит на «переждать».
   readonly preemptionNudge: StoryPreemptionNudge | null;
   readonly debug: StoryTurnV2Debug;
@@ -157,6 +166,10 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly npcs: readonly StoryV2Npc[];
   readonly priorAssistantMessage: string | null;
   readonly recentTranscript: string;
+  // Скрытое присутствие: вариант дайджеста транскрипта БЕЗ реплик игрока — подаётся открытым НПС,
+  // пока персонаж игрока скрыт (его прошлые входы не должны выдавать, что он здесь). Omit —
+  // fallback на recentTranscript (back-compat/скрытых игроков нет).
+  readonly recentTranscriptConcealedPlayer?: string;
   readonly entityLabels?: ReadonlyMap<string, string>;
   // Окно восприятия на персонажа из прошлых ходов (scene.perceptionLog). Подаётся в приватный слой
   // памяти каждого активного НПС, чтобы агент видел, что сам подмечал ранее (петля «noticed»).
@@ -208,6 +221,9 @@ export async function runStoryTurnV2Pipeline(input: {
     oocDirective: stimulus.oocDirective,
     location: input.shared.location,
     present: input.shared.present,
+    ...(input.shared.concealedPresent === undefined
+      ? {}
+      : { concealed: input.shared.concealedPresent }),
     roster: buildStoryOocPresenceRoster({
       present: input.shared.present,
       participants: input.participants ?? [],
@@ -216,7 +232,7 @@ export async function runStoryTurnV2Pipeline(input: {
       playerRoleEntityId: input.playerRoleEntityId ?? null,
     }),
   });
-  const shared: StorySceneSharedMemory =
+  const sharedAfterOverride: StorySceneSharedMemory =
     presenceOverride === null
       ? input.shared
       : {
@@ -224,6 +240,19 @@ export async function runStoryTurnV2Pipeline(input: {
           present: presenceOverride.present,
           ...(presenceOverride.location !== null ? { location: presenceOverride.location } : {}),
         };
+  // Скрытое присутствие: пост-OOC набор скрытых, ужатый до эффективного present (OOC мог и увести
+  // скрытого из сцены — тогда скрытость снимается вместе с присутствием). `shared` ниже несёт уже
+  // согласованный concealedPresent — единый источник для стадий и write-back.
+  const concealedEntityIds = (
+    presenceOverride?.concealed ?? sharedAfterOverride.concealedPresent ?? []
+  ).filter((entityId) => sharedAfterOverride.present.includes(entityId));
+  const concealedSet = new Set(concealedEntityIds);
+  const playerConcealed =
+    input.playerRoleEntityId != null && concealedSet.has(input.playerRoleEntityId);
+  const shared: StorySceneSharedMemory = {
+    ...sharedAfterOverride,
+    concealedPresent: concealedEntityIds,
+  };
 
   const pool = buildStoryCandidatePool({
     shared,
@@ -237,12 +266,18 @@ export async function runStoryTurnV2Pipeline(input: {
   const absentEntityIds = (input.participants ?? []).filter(
     (entityId) => !shared.present.includes(entityId),
   );
+  // Для ОТКРЫТЫХ НПС скрытый неотличим от отсутствующего: он уходит в тот же absent-блок
+  // («физически НЕ в сцене») — правдиво с их точки зрения и глушит обращения к нему.
+  const openAbsentEntityIds = [...absentEntityIds, ...concealedEntityIds];
 
   // Приватный асайд (`(Приватно <Адресат>: ...)`, in-scene firewall): резолвим сырой адресат в
   // present-НПС детерминированным матчем. Резолвленные асайды идут ТОЛЬКО в приватный playerAside
   // своего адресата + всеведущему писателю; нерезолвленные (адресат не найден среди present) —
   // fail-open: их текст уходит в ПУБЛИЧНОЕ действие, чтобы информация не потерялась молча.
-  const presentNpcsForAside = input.npcs.filter((npc) => shared.present.includes(npc.entityId));
+  // Скрытые исключены из адресатов асайда: шепнуть можно только тому, о чьём присутствии знаешь.
+  const presentNpcsForAside = input.npcs.filter(
+    (npc) => shared.present.includes(npc.entityId) && !concealedSet.has(npc.entityId),
+  );
   const resolvedAsides: {
     readonly addresseeEntityIds: string[];
     readonly addresseeLabels: string[];
@@ -284,6 +319,24 @@ export async function runStoryTurnV2Pipeline(input: {
   // Публичный стимул для планировщика/реранка/каждого НПС: та же oocDirective, но visibleAction
   // подменён на эффективный публичный (с добавленным нерезолвленным асайдом, без приватного текста).
   const publicStimulus = { ...stimulus, visibleAction: effectivePublicVisibleAction };
+  // Скрытый ИГРОК: открытые НПС не воспринимают его действие вовсе (он для них не в сцене) — их
+  // стимул пуст, ход для них живёт внутренней логикой сцены. Планировщик/писатель (GM-стороны) и
+  // скрытые НПС видят настоящий стимул.
+  const openStimulus = playerConcealed ? { ...publicStimulus, visibleAction: '' } : publicStimulus;
+  // Имена скрытых для лексического скраба текстовых каналов (биты/нить/вопросы/журнал/beatHint):
+  // структурная память экстракта пишется из всевидящей прозы и иначе шепнула бы соседям скрытого.
+  const concealedNames = concealedEntityIds.flatMap((entityId) => [
+    ...(npcByEntityId.get(entityId)?.names ?? []),
+    ...(input.entityLabels?.get(entityId) === undefined
+      ? []
+      : [input.entityLabels.get(entityId) as string]),
+    ...(entityId === (input.playerRoleEntityId ?? null) ? [playerLabel] : []),
+  ]);
+  const mentionsConcealed = buildStoryConcealedMentionMatcher(concealedNames);
+  const openShared =
+    concealedEntityIds.length === 0
+      ? shared
+      : concealStorySceneSharedMemoryForOpenNpc({ shared, concealedEntityIds, concealedNames });
 
   const { presentNpcEntityIds, addressedEntityIds: namedAddressedEntityIds } =
     selectStoryReactorCandidates({
@@ -293,19 +346,21 @@ export async function runStoryTurnV2Pipeline(input: {
         initiative: npc.persona.initiative,
       })),
       present: shared.present,
-      visibleAction: effectivePublicVisibleAction,
+      // Скрытый игрок: пустое действие — по имени никого не «адресует» невидимый для сцены вход.
+      visibleAction: openStimulus.visibleAction,
     });
   // Приватно адресованные — гарантированный пол реакции (как и названные по имени): к тебе
-  // обратились приватно ⇒ ты обязан отреагировать.
+  // обратились приватно ⇒ ты обязан отреагировать. Скрытого адресовать нельзя (никто не знает,
+  // что он здесь) — упоминание его имени в действии это разговор О нём, не с ним.
   const addressedEntityIds = [
     ...new Set([...namedAddressedEntityIds, ...forcedAsideAddresseeIds]),
-  ];
+  ].filter((entityId) => !concealedSet.has(entityId));
   // Ф6 turn-taking (эпистемика): детерминированный пре-пасс салиентности стимул↔интересы НПС.
   // Карта интересов каждого present-НПС собрана ТОЛЬКО из его собственных источников (persona-цели,
   // приватные атрибуты, scene.goals) — firewall держится. Реранкер (не chat) скорит; выше порога →
   // ярлык планировщику. Fail-soft внутри scoreStorySalience: сбой/нет скоров → пустая карта. Только
   // при present ≥ 2 (иначе планировщик и так не вызывается — не тратим вызов реранкера).
-  const salienceByEntityId: ReadonlyMap<string, StorySalienceTag> =
+  const rawSalienceByEntityId: ReadonlyMap<string, StorySalienceTag> =
     presentNpcEntityIds.length >= 2
       ? await scoreStorySalience({
           reranker: input.reranker,
@@ -324,6 +379,12 @@ export async function runStoryTurnV2Pipeline(input: {
           ),
         })
       : new Map();
+  // Скрытый игрок: салиентность считалась по НАСТОЯЩЕМУ действию, но открытые НПС его не видят —
+  // ярлык «задет» оставляем только скрытым (они слышали), иначе планировщик получит повод дать
+  // открытому НПС реакцию на невидимый для него стимул.
+  const salienceByEntityId: ReadonlyMap<string, StorySalienceTag> = playerConcealed
+    ? new Map([...rawSalienceByEntityId].filter(([entityId]) => concealedSet.has(entityId)))
+    : rawSalienceByEntityId;
   const presentNpcs: StoryActiveNpc[] = presentNpcEntityIds.map((entityId) => ({
     entityId,
     label: npcByEntityId.get(entityId)?.label ?? entityId,
@@ -337,13 +398,20 @@ export async function runStoryTurnV2Pipeline(input: {
     conditionTags: (shared.conditions?.[entityId] ?? [])
       .filter(isStoryConditionObservable)
       .map((condition) => `${condition.tag}${condition.severity ? ` (${condition.severity})` : ''}`),
+    // Скрытое присутствие: планировщик (GM-сторона) знает, кто подслушивает, и не даёт ему слова
+    // в открытом диалоге (см. инструкцию в story-v2-planner).
+    concealed: concealedSet.has(entityId),
   }));
   // Читаемый состав сцены для планнера и rerank-запроса писателя: лейблы вместо сырых UUID,
   // игрок помечен «(игрок)» — раньше он в промпте планнера нигде не был расшифрован.
   const presentLabels = shared.present.map((entityId) => {
     const label = input.entityLabels?.get(entityId) ?? npcByEntityId.get(entityId)?.label ?? entityId;
+    const marks = [
+      entityId === (input.playerRoleEntityId ?? null) ? 'игрок' : null,
+      concealedSet.has(entityId) ? 'скрыт — подслушивает' : null,
+    ].filter((mark): mark is string => mark !== null);
 
-    return entityId === (input.playerRoleEntityId ?? null) ? `${label} (игрок)` : label;
+    return marks.length > 0 ? `${label} (${marks.join('; ')})` : label;
   });
 
   // Именованный view: нужен и планировщику, и расчёту преэмпции (А3, повисшие вопросы).
@@ -373,6 +441,9 @@ export async function runStoryTurnV2Pipeline(input: {
     presentNpcs,
     presentLabels,
     addressedEntityIds,
+    // Скрытый игрок: планировщику видно настоящее действие (GM-сторона), но он должен знать, что
+    // открытые персонажи его НЕ воспринимают.
+    ...(playerConcealed ? { stimulusConcealedFromScene: true } : {}),
     ...(effectiveMaxReactors === undefined ? {} : { maxReactors: effectiveMaxReactors }),
     ...(input.ambient === true ? { ambient: true } : {}),
     captureTrace: (trace) => {
@@ -381,6 +452,12 @@ export async function runStoryTurnV2Pipeline(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   const activeEntityIds = planner.dag.map((node) => node.npcEntityId);
+
+  // beatHint для открытых НПС: если план упоминает скрытого (в любом падеже) — глушим. Применяется
+  // и к промпту агента, и к его rerank-запросу: сырой хинт в запросе подтягивал бы память «про
+  // скрытого» открытому НПС без текстовой опоры в его собственном ходе.
+  const openBeatHint =
+    planner.beatHint !== null && mentionsConcealed(planner.beatHint) ? null : planner.beatHint;
 
   // Per-NPC rerank: каждому активному НПС — свой top-k под его агенду/фокус.
   const npcQueryByEntityId = new Map(
@@ -393,8 +470,11 @@ export async function runStoryTurnV2Pipeline(input: {
         ),
         currentThought: npcByEntityId.get(entityId)?.currentThought ?? null,
         drive: npcByEntityId.get(entityId)?.drive ?? null,
-        beatHint: planner.beatHint,
-        visibleAction: publicStimulus.visibleAction,
+        beatHint: concealedSet.has(entityId) ? planner.beatHint : openBeatHint,
+        // Скрытый игрок: запрос открытого НПС не должен нести невидимое для него действие.
+        visibleAction: concealedSet.has(entityId)
+          ? publicStimulus.visibleAction
+          : openStimulus.visibleAction,
         addressees: collectStoryAddressees(input.npcs, entityId),
       }),
     ]),
@@ -438,11 +518,15 @@ export async function runStoryTurnV2Pipeline(input: {
 
   for (const entityId of orderedEntityIds) {
     const npc = npcByEntityId.get(entityId);
-    const sceneView = selectStoryDedicatedNpcSceneView(sceneMemory, entityId);
+    const fullSceneView = selectStoryDedicatedNpcSceneView(sceneMemory, entityId);
 
-    if (npc === undefined || sceneView === null) {
+    if (npc === undefined || fullSceneView === null) {
       continue;
     }
+
+    // Скрытый НПС видит всё (он подслушивает); открытый — срез без скрытых.
+    const isConcealedNpc = concealedSet.has(entityId);
+    const sceneView = isConcealedNpc ? fullSceneView : { ...fullSceneView, shared: openShared };
 
     const node = dependsOnByEntityId.get(entityId);
     const ancestorPublicOutputs = (node?.dependsOn ?? [])
@@ -483,22 +567,41 @@ export async function runStoryTurnV2Pipeline(input: {
       subjectiveContextBlock: npc.subjectiveContextBlock,
       profileContextBlock: npc.profileContextBlock,
       locationEntityLabel: input.locationEntityLabel ?? null,
-      absentEntityIds,
+      absentEntityIds: isConcealedNpc ? absentEntityIds : openAbsentEntityIds,
       topK: topKCandidates,
       relationFacts: input.relationFactsByEntityId?.get(entityId) ?? [],
       ancestorPublicOutputs,
-      stimulus: publicStimulus,
+      stimulus: isConcealedNpc ? publicStimulus : openStimulus,
       ...(playerAside === undefined ? {} : { playerAside }),
-      beatHint: planner.beatHint,
+      beatHint: isConcealedNpc ? planner.beatHint : openBeatHint,
       initiative: node?.initiative ?? false,
-      recentTranscript: input.recentTranscript,
+      // Скрытый игрок: открытым НПС — дайджест без его реплик (прошлые входы игрока не должны
+      // выдавать, что он здесь); скрытым и при открытом игроке — полный.
+      recentTranscript:
+        !isConcealedNpc && playerConcealed
+          ? input.recentTranscriptConcealedPlayer ?? input.recentTranscript
+          : input.recentTranscript,
+      ...(isConcealedNpc
+        ? {
+            selfConcealed: {
+              anchor:
+                shared.positions.find((entry) => entry.entityId === entityId)?.anchor ?? null,
+            },
+          }
+        : {}),
       ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
       captureTrace: (trace) => {
         npcTrace = trace;
       },
     });
 
-    publicByEntityId.set(entityId, outcome.public);
+    // Скрытый НПС, оставшийся скрытым (action и line null по контракту «остаться незамеченным»),
+    // не даёт публичного выхода вовсе: даже visibleEmotion некому видеть. Его выход не попадает ни
+    // потомкам по DAG, ни писателю (тому уйдёт блок «скрыто присутствует»). Непустой публичный
+    // выход скрытого = сознательное раскрытие — идёт дальше как обычный.
+    if (!isConcealedNpc || outcome.public.action !== null || outcome.public.line !== null) {
+      publicByEntityId.set(entityId, outcome.public);
+    }
     npcPrivateProposals.push(outcome.private);
     npcDebug.push({
       entityId,
@@ -518,10 +621,22 @@ export async function runStoryTurnV2Pipeline(input: {
     .map((entityId) => publicByEntityId.get(entityId))
     .filter((output): output is StoryNpcPublicOutput => output !== undefined);
 
+  // Скрытое присутствие: детерминированное раскрытие — скрытый произвёл публичный выход (его output
+  // прошёл гейт выше). Сознательный акт по контракту агента («остаться скрытым = action/line null»).
+  const revealedEntityIds = concealedEntityIds.filter((entityId) =>
+    publicByEntityId.has(entityId),
+  );
+  const stillConcealedEntityIds = concealedEntityIds.filter(
+    (entityId) => !publicByEntityId.has(entityId),
+  );
+
   // Ф3 turn-taking: present-НПС, которых планировщик НЕ выбрал в этот ход — писателю отдельным блоком,
   // чтобы они не исчезали из кадра (и им не выдумывались реплики). Игрок сюда не попадает (не в npcs).
+  // Скрытые сюда не входят: они не «молчат в кадре» — их в кадре нет (писателю уйдёт свой блок).
   const reactorSet = new Set(activeEntityIds);
-  const silentNpcEntityIds = presentNpcEntityIds.filter((entityId) => !reactorSet.has(entityId));
+  const silentNpcEntityIds = presentNpcEntityIds.filter(
+    (entityId) => !reactorSet.has(entityId) && !concealedSet.has(entityId),
+  );
   // Ф2→Ф3: смысловые адресаты (stimulusRead.targets), которых кап всё же оставил молчащими — писателю
   // как «к ним обратились напрямую», чтобы молчание задетого читалось битом, а не игнором.
   const semanticAddressedSet = new Set(planner.stimulusRead?.targets ?? []);
@@ -541,7 +656,11 @@ export async function runStoryTurnV2Pipeline(input: {
   });
   // Ф4: фоновые НПС (невербальная реакция без вызова агента) — планировщик их уже отобрал
   // (present − реакторы, кап). Агент для них не звался (не в dag); идут писателю пометкой «(фон)».
-  const backgroundNpcEntityIds = planner.background ?? [];
+  // Скрытые в «фон» не попадают: фон — это ЗАМЕТНАЯ невербальная реакция, а заметный скрытый —
+  // уже не скрытый.
+  const backgroundNpcEntityIds = (planner.background ?? []).filter(
+    (entityId) => !concealedSet.has(entityId),
+  );
   // Ф7 turn-taking (schisming): связные компоненты реактор-DAG = параллельные разговоры. Писателю
   // отдаём их ТОЛЬКО при реальном расколе: ≥2 групп И хотя бы одна связана в разговор (≥2 членов).
   // Все-одиночки (нет ни одного ребра) — это НЕ схизм, а просто независимые реакторы (локальная
@@ -591,6 +710,8 @@ export async function runStoryTurnV2Pipeline(input: {
     backgroundNpcEntityIds,
     ...(schismingClusters === undefined ? {} : { conversationClusters: schismingClusters }),
     ...(departedEntityIds.length === 0 ? {} : { departedEntityIds }),
+    ...(stillConcealedEntityIds.length === 0 ? {} : { concealedEntityIds: stillConcealedEntityIds }),
+    ...(revealedEntityIds.length === 0 ? {} : { revealedEntityIds }),
     stimulus: writerStimulus,
     priorAssistantMessage: input.priorAssistantMessage,
     ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
@@ -602,6 +723,10 @@ export async function runStoryTurnV2Pipeline(input: {
     npcPublicOutputs,
     npcPrivateProposals,
     presenceOverride,
+    concealment:
+      concealedEntityIds.length === 0
+        ? null
+        : { concealedEntityIds, revealedEntityIds },
     preemptionNudge,
     debug: {
       activeNpcEntityIds: activeEntityIds,

@@ -49,6 +49,9 @@ export type StoryActiveNpc = {
   // Осознание сцены (Волна 1): наблюдаемые состояния НПС компакт-тегами (`ранен (тяжёлое)`).
   // Планнер раньше был слеп к физике и мог дать слово «без сознания».
   readonly conditionTags?: readonly string[];
+  // Скрытое присутствие: НПС скрыт в сцене (подслушивает). Планировщик (GM-сторона) это знает и
+  // не даёт ему слова в открытом диалоге — только скрытную реакцию или сознательное раскрытие.
+  readonly concealed?: boolean;
 };
 
 type StoryFocusNpc = {
@@ -183,6 +186,8 @@ export async function runStoryScenePlanner(input: {
   readonly maxReactors?: number;
   // B4/А1 (автономия): ambient-ход — добавляет ambient-нудж в промпт (отбор инициатора по повестке).
   readonly ambient?: boolean;
+  // Скрытое присутствие: действие игрока невидимо для открытых персонажей (см. buildStoryPlannerMessages).
+  readonly stimulusConcealedFromScene?: boolean;
   readonly signal?: AbortSignal;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryPlannerOutput> {
@@ -211,6 +216,7 @@ export async function runStoryScenePlanner(input: {
     ...(input.presentLabels === undefined ? {} : { presentLabels: input.presentLabels }),
     addressedEntityIds,
     ...(input.ambient === true ? { ambient: true } : {}),
+    ...(input.stimulusConcealedFromScene === true ? { stimulusConcealedFromScene: true } : {}),
   });
   let lastError: unknown;
 
@@ -243,6 +249,9 @@ export async function runStoryScenePlanner(input: {
         addressedEntityIds,
         initiativeById,
         input.maxReactors,
+        new Set(
+          input.presentNpcs.filter((npc) => npc.concealed === true).map((npc) => npc.entityId),
+        ),
       );
     }
 
@@ -282,6 +291,9 @@ export function normalizeStoryReactorPlan(
   addressedIds: readonly string[],
   initiativeById: ReadonlyMap<string, StoryInitiativeScale>,
   maxReactors?: number,
+  // Скрытое присутствие: скрытых нельзя смыслово адресовать / брать fallback-реактором / ставить в
+  // background (никто в сцене о них не знает). В dag по явному выбору планировщика они допустимы.
+  concealedIds: ReadonlySet<string> = new Set(),
 ): StoryPlannerOutput {
   const present = new Set(presentIds);
   const addressed = [...new Set(addressedIds.filter((id) => present.has(id)))];
@@ -290,7 +302,9 @@ export function normalizeStoryReactorPlan(
   // кап НЕ поднимают (в отличие от именных). Кривой id отфильтрован present-set.
   const semanticTargets = [
     ...new Set(
-      (parsed.stimulusRead?.targets ?? []).filter((id) => present.has(id) && !addressedSet.has(id)),
+      (parsed.stimulusRead?.targets ?? []).filter(
+        (id) => present.has(id) && !addressedSet.has(id) && !concealedIds.has(id),
+      ),
     ),
   ];
 
@@ -322,8 +336,10 @@ export function normalizeStoryReactorPlan(
   }
 
   // Пол: хотя бы один реактор, когда present ≥ 2, но планировщик/адресация дали пусто.
+  // Скрытый fallback-реактором не берётся (он бы «промолчал» ход) — только когда открытых нет вовсе.
   if (ordered.length === 0) {
-    const top = pickStoryTopInitiative(presentIds, initiativeById);
+    const openIds = presentIds.filter((id) => !concealedIds.has(id));
+    const top = pickStoryTopInitiative(openIds.length > 0 ? openIds : presentIds, initiativeById);
 
     if (top !== undefined) {
       ordered.push(top);
@@ -338,8 +354,13 @@ export function normalizeStoryReactorPlan(
   const react = ordered.slice(0, cap);
   const reactSet = new Set(react);
   // Ф4: фоновые НПС — из выбора планировщика, только present, НЕ реакторы (не в dag), дедуп, кап.
+  // Скрытые не в счёт: фон — заметная невербальная реакция.
   const background = [
-    ...new Set((parsed.background ?? []).filter((id) => present.has(id) && !reactSet.has(id))),
+    ...new Set(
+      (parsed.background ?? []).filter(
+        (id) => present.has(id) && !reactSet.has(id) && !concealedIds.has(id),
+      ),
+    ),
   ].slice(0, STORY_BACKGROUND_CAP);
   const byId = new Map(
     parsed.dag.filter((node) => reactSet.has(node.npcEntityId)).map((node) => [node.npcEntityId, node]),
@@ -571,9 +592,14 @@ export function buildStoryPlannerMessages(input: {
   readonly addressedEntityIds: readonly string[];
   // B4/А1 (автономия): ambient-ход — нет реплики игрока, сцену двигают НПС по своей повестке.
   readonly ambient?: boolean;
+  // Скрытое присутствие: действие игрока в visibleAction НЕВИДИМО для открытых персонажей сцены
+  // (персонаж игрока скрыт — подслушивает/крадётся). Планировщику показываем настоящее действие,
+  // но открытые НПС на него реагировать не могут.
+  readonly stimulusConcealedFromScene?: boolean;
 }): ProviderChatMessage[] {
   const { plannerView, stimulus, presentNpcs, addressedEntityIds } = input;
   const ambient = input.ambient === true;
+  const hasConcealed = presentNpcs.some((npc) => npc.concealed === true);
   const addressed = new Set(addressedEntityIds);
   const formatSilenceTag = (turnsSinceLastSpoke: number | null | undefined): string => {
     if (turnsSinceLastSpoke === null || turnsSinceLastSpoke === undefined) {
@@ -666,6 +692,16 @@ export function buildStoryPlannerMessages(input: {
         'НПС с пометкой [повестка: …] — у него есть незакрытая цель или волевой драйв: своя повестка, толкающая действовать даже без прямого повода в стимуле. При равном раскладе предпочти дать слово тому, у кого есть повестка, — он не просто реагирует, а преследует своё. Чем выше «застой N» в повестке, тем дольше его цель не двигалась — тем сильнее повод дать ему слово (особенно когда хода игрока нет), чтобы он продвинул её сам; после того как он возьмёт слово, застой обнулится и очередь естественно перейдёт к другому.',
         'Разбери стимул игрока в stimulusRead: speechAct (question|accusation|request|greeting|statement|other) и targets — id тех present-НПС, к кому стимул обращён ПО СМЫСЛУ, даже без имени (напр. «кто из вас взял ключ?» → все, кто мог; обвинение → обвиняемый). Вопрос/обвинение/просьба обязывают смыслового адресата отреагировать — словом или заметным уклонением; включи его в dag.',
         'background — id present-НПС, которые НЕ берут слово (их НЕТ в dag), но заметно реагируют НЕВЕРБАЛЬНО на фоне (кивок, усмешка, переглядывание). Так двор остаётся живым без реплик. Обычно 0–4; не дублируй с dag.',
+        ...(hasConcealed
+          ? [
+              'НПС с пометкой [СКРЫТ] тайно присутствует в сцене (подслушивает) — остальные о нём НЕ знают. НЕ давай ему слова в открытом диалоге и не ставь его в background: другие не могут ему отвечать или его замечать. Включай его в dag только если происходящее его по-настоящему задевает (он отреагирует скрытно — мыслью, наблюдением) или если ему пора сознательно раскрыться. Не упоминай скрытого в beatHint.',
+            ]
+          : []),
+        ...(input.stimulusConcealedFromScene === true
+          ? [
+              'ВАЖНО: персонаж игрока в сцене СКРЫТ — открытые персонажи НЕ видят и НЕ слышат его действие из visibleAction (для них его здесь нет). Не выбирай реакторов «в ответ игроку» и не строй адресацию на него: открытые НПС продолжают свою линию сцены, как будто игрока нет. visibleAction учитывай только для скрытых участников.',
+            ]
+          : []),
         ...(presentNpcs.length >= STORY_SCHISMING_MIN_PRESENT ? [STORY_SCHISMING_RULE] : []),
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
         'OOC — авторская директива на ход (учитывай, кому реагировать и в каком порядке), но это не действие персонажа.',
@@ -694,6 +730,8 @@ export function buildStoryPlannerMessages(input: {
         ...presentNpcs.map(
           (npc) =>
             `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]${
+              npc.concealed === true ? ' [СКРЫТ — подслушивает, остальные о нём не знают]' : ''
+            }${
               addressed.has(npc.entityId) ? ' [адресован]' : ''
             }${formatSilenceTag(npc.turnsSinceLastSpoke)}${formatDanglingTag(npc.entityId)}${formatSalienceTag(npc.salientInterest)}${formatAgendaTag(npc.agenda)}${formatConditionTag(npc.conditionTags)}`,
         ),

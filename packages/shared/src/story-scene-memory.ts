@@ -158,6 +158,10 @@ export type StorySceneSharedMemory = {
   readonly location: string;
   readonly timeBlock: string | null;
   readonly present: readonly string[];
+  // Скрытое присутствие (подслушивание): подмножество present «в сцене, но не обнаружен».
+  // В срезах открытых НПС это поле ПУСТОЕ, а сами скрытые вырезаны из present/positions/conditions
+  // (см. concealStorySceneSharedMemoryForOpenNpc). optional — back-compat для сборщиков вне рантайма.
+  readonly concealedPresent?: readonly string[];
   readonly currentThread: string | null;
   readonly tone: string | null;
   readonly tempo: string | null;

@@ -618,4 +618,73 @@ describe('runStoryNpcAgent', () => {
     expect(outcome.public.line).toBe('Привет.');
     expect(adapter.completeChat).toHaveBeenCalledTimes(2);
   });
+
+  it('Скрытое присутствие: adds a «Ты СКРЫТ (anchor)» block with the null-action/null-line contract when selfConcealed has an anchor', async () => {
+    let captured: { userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ action: null, line: null }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      selfConcealed: { anchor: 'за бочками' },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    expect(userPrompt).toContain('Ты СКРЫТ (за бочками): остальные не знают, что ты здесь.');
+    // Контракт раскрытия: остаться скрытым = вернуть null и action, и line.
+    expect(userPrompt).toContain('action: null');
+    expect(userPrompt).toContain('line: null');
+    expect(userPrompt).toContain('noticed');
+    expect(userPrompt).toContain('psycheSignals');
+  });
+
+  it('Скрытое присутствие: renders «Ты СКРЫТ» without the anchor parenthetical when anchor is null', async () => {
+    let captured: { userPrompt: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ action: null, line: null }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      selfConcealed: { anchor: null },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const userPrompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    expect(userPrompt).toContain('Ты СКРЫТ: остальные не знают, что ты здесь.');
+    expect(userPrompt).not.toContain('Ты СКРЫТ (');
+  });
+
+  it('Скрытое присутствие: omits the «Ты СКРЫТ» block entirely when selfConcealed is not provided, prompt otherwise unchanged', async () => {
+    let capturedWith: { userPrompt: string } | null = null;
+    let capturedWithout: { userPrompt: string } | null = null;
+    const adapterWith = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+    const adapterWithout = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapterWith),
+      selfConcealed: undefined,
+      captureTrace: (trace) => {
+        capturedWith = trace;
+      },
+    });
+    await runStoryNpcAgent({
+      ...baseInput(adapterWithout),
+      captureTrace: (trace) => {
+        capturedWithout = trace;
+      },
+    });
+
+    const withField = (capturedWith as { userPrompt: string } | null)?.userPrompt ?? '';
+    const withoutField = (capturedWithout as { userPrompt: string } | null)?.userPrompt ?? '';
+
+    expect(withField).not.toContain('Ты СКРЫТ');
+    expect(withoutField).not.toContain('Ты СКРЫТ');
+    // undefined-поле и полностью опущенное поле дают байт-в-байт одинаковый промпт.
+    expect(withField).toBe(withoutField);
+  });
 });

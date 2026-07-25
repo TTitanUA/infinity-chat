@@ -116,6 +116,50 @@ export function withStoryV2PerceptionDeltas(
   };
 }
 
+// Скрытое присутствие: fallback-дельта скрытости при фейле 9a-экстракта. Детерминированные
+// раскрытия («скрытый публично заговорил») не должны теряться вместе с упавшим LLM-экстрактом —
+// иначе раскрывшийся в прозе персонаж остался бы «скрытым» в снапшоте. Применяется ТОЛЬКО когда
+// LLM-часть дельты отсутствует (сам экстракт кладёт скрытость через buildStorySceneConcealmentDelta).
+export function withStoryV2ConcealmentFallback(
+  sceneDelta: StoryMechanicsStateDelta | null,
+  concealment: {
+    readonly concealedEntityIds: readonly string[];
+    readonly revealedEntityIds: readonly string[];
+  } | null,
+  turnIndex: number,
+  labelOf: (entityId: string) => string,
+): StoryMechanicsStateDelta | null {
+  if (concealment === null || concealment.revealedEntityIds.length === 0) {
+    return sceneDelta;
+  }
+
+  const revealed = new Set(concealment.revealedEntityIds);
+  const sceneAdditions = {
+    concealedPresent: concealment.concealedEntityIds.filter((entityId) => !revealed.has(entityId)),
+    sceneChanges: concealment.revealedEntityIds.map((entityId) => ({
+      turnIndex,
+      kind: 'character-revealed' as const,
+      detail: `${labelOf(entityId)} обнаруживает себя — оказывается, всё это время был здесь.`,
+      entityId,
+    })),
+  };
+
+  if (sceneDelta === null) {
+    return {
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: sceneAdditions,
+      debug: { mechanicsUsed: ['scene-concealment-v2'], rationale: '' },
+    };
+  }
+
+  return {
+    ...sceneDelta,
+    scene: { ...(sceneDelta.scene ?? {}), ...sceneAdditions },
+  };
+}
+
 // Ф1 turn-taking: вкладываем «кто говорил в этот ход» + продвижение счётчика ходов в дельту сцены
 // (один снапшот за ход, как perceptionDeltas). `nextTurnCount` двигает scene.turnCount ровно на +1 за
 // ход (write-back передаёт currentTurnCount+1), чтобы шкала turnsSinceLastSpoke считала реальные ходы,

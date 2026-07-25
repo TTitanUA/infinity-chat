@@ -20,6 +20,7 @@ import {
 type CapturedGmScene = {
   readonly location?: string;
   readonly present?: readonly string[];
+  readonly concealedPresent?: readonly string[];
   readonly beats?: ReadonlyArray<{ readonly turnIndex?: number }>;
   readonly sceneChanges?: readonly unknown[];
 };
@@ -1042,7 +1043,8 @@ describe('story scenes service', () => {
           timeBlock: null,
           toneTags: [],
           objective: null,
-          present: ['character-anna'],
+          present: ['character-anna', 'hero'],
+          concealedPresent: ['character-anna'],
           perceptionLog: {
             'character-anna': [{ turnIndex: 2, text: 'Видел записку.', pinned: true }],
           },
@@ -1058,7 +1060,8 @@ describe('story scenes service', () => {
     });
 
     expect(result.snapshotId).toBe('snapshot-live-1');
-    expect(result.present).toEqual(['character-anna']);
+    expect(result.present).toEqual(['character-anna', 'hero']);
+    expect(result.concealedPresent).toEqual(['character-anna']);
     expect(result.perceptionLog).toEqual({
       'character-anna': [{ turnIndex: 2, text: 'Видел записку.', pinned: true }],
     });
@@ -1232,5 +1235,20 @@ describe('story scenes service', () => {
         }),
       }),
     );
+  });
+
+  it('maps concealedPresent into the GM state-edit delta (пульт: тумблер скрытости)', async () => {
+    const { repositories, storyState } = createRepositoriesMock({ session: readySceneSessionRow() });
+    storyState.getCurrentSnapshot.mockResolvedValue(sceneSnapshotRow({}));
+    const service = createStoryScenesService(repositories);
+
+    await service.applyGmStateEdit({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      concealedPresent: ['character-anna'],
+    });
+
+    const scene = lastGmEditScene(storyState.applyGmStateEdit);
+    expect(scene.concealedPresent).toEqual(['character-anna']);
   });
 });

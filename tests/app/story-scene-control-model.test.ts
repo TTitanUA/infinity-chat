@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   buildSceneClearAllConditionsEdit,
+  buildSceneConcealedPresenceEdit,
   buildScenePerceptionReplaceEdit,
   buildScenePresenceEdit,
   formatSceneChangeLabel,
   selectAddableSceneCharacters,
   selectSceneChangesNewestFirst,
   selectSceneCodexLocations,
+  isSceneEntityConcealed,
   isSceneEntityPresent,
   removeScenePerceptionEntry,
   scenePerceptionDraftDiffers,
@@ -31,6 +33,7 @@ function live(overrides: Partial<LiveSceneState> = {}): LiveSceneState {
     location: 'Кухня',
     timeBlock: 'вечер',
     present: ['anna'],
+    concealedPresent: [],
     positions: [
       { entityId: 'anna', pose: 'стоит у окна' },
       { entityId: 'max', pose: 'в дверях' },
@@ -63,11 +66,43 @@ describe('story scene control model', () => {
     expect(isSceneEntityPresent(['anna', 'max'], 'anna')).toBe(true);
     expect(isSceneEntityPresent(['anna'], 'max')).toBe(false);
 
-    expect(buildScenePresenceEdit(['anna'], 'max', true)).toEqual({ present: ['anna', 'max'] });
-    expect(buildScenePresenceEdit(['anna', 'max'], 'max', false)).toEqual({ present: ['anna'] });
-    // Re-adding an already-present entity does not duplicate it.
-    expect(buildScenePresenceEdit(['anna', 'max'], 'max', true)).toEqual({
+    expect(buildScenePresenceEdit(['anna'], [], 'max', true)).toEqual({
       present: ['anna', 'max'],
+    });
+    expect(buildScenePresenceEdit(['anna', 'max'], [], 'max', false)).toEqual({
+      present: ['anna'],
+    });
+    // Re-adding an already-present entity does not duplicate it.
+    expect(buildScenePresenceEdit(['anna', 'max'], [], 'max', true)).toEqual({
+      present: ['anna', 'max'],
+    });
+  });
+
+  it('reads concealed membership and toggles it via a full-list edit', () => {
+    expect(isSceneEntityConcealed(['max'], 'max')).toBe(true);
+    expect(isSceneEntityConcealed(['max'], 'anna')).toBe(false);
+
+    expect(buildSceneConcealedPresenceEdit(['anna'], 'max', true)).toEqual({
+      concealedPresent: ['anna', 'max'],
+    });
+    expect(buildSceneConcealedPresenceEdit(['anna', 'max'], 'max', false)).toEqual({
+      concealedPresent: ['anna'],
+    });
+    // Re-concealing an already-concealed entity does not duplicate it.
+    expect(buildSceneConcealedPresenceEdit(['anna', 'max'], 'max', true)).toEqual({
+      concealedPresent: ['anna', 'max'],
+    });
+  });
+
+  it('drops a character from concealedPresent when taken out of present in the same edit', () => {
+    // Not concealed → taking out of present leaves concealedPresent untouched (no-op field).
+    expect(buildScenePresenceEdit(['anna', 'max'], [], 'max', false)).toEqual({
+      present: ['anna'],
+    });
+    // Concealed → taking out of present purges it from concealedPresent too, in the SAME edit.
+    expect(buildScenePresenceEdit(['anna', 'max'], ['max'], 'max', false)).toEqual({
+      present: ['anna'],
+      concealedPresent: [],
     });
   });
 

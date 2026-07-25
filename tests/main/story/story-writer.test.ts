@@ -284,4 +284,154 @@ describe('buildStoryWriterTurnInstruction', () => {
     expect(withoutField).not.toContain('Покинули сцену');
     expect(withEmptyList).toBe(withoutField);
   });
+
+  it('marks a concealed present entity with the «(скрыт)» suffix in the present line, non-concealed ones get none', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        concealedEntityIds: ['max'],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('present: Анна | Макс (скрыт)');
+    expect(instruction).not.toContain('Анна (скрыт)');
+  });
+
+  it('renders the concealed-presence block, listing every concealed entity, with an anchor only when known (Скрытое присутствие)', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        sceneView: {
+          shared: {
+            ...SHARED,
+            present: ['anna', 'max', 'sam'],
+            positions: [
+              { entityId: 'anna', pose: 'спиной у плиты' },
+              { entityId: 'sam', pose: 'сидит', anchor: 'за бочками' },
+            ],
+          },
+        },
+        concealedEntityIds: ['max', 'sam'],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+        ]),
+      }),
+    );
+
+    // max без записи в positions → без якоря; sam с anchor → «(за бочками)».
+    expect(instruction).toContain('Скрыто присутствуют и подслушивают: Макс, Сэм (за бочками).');
+    expect(instruction).toContain('Персонажи сцены о них НЕ знают.');
+    expect(instruction).toContain('НЕ называй скрытых по имени');
+    // Якорь не выдумывается для того, у кого его нет, и пустых скобок нет.
+    expect(instruction).not.toContain('Макс (за бочками)');
+    expect(instruction).not.toContain('Макс ()');
+  });
+
+  it('omits the concealed-presence block when concealedEntityIds is empty or omitted (byte-for-byte)', () => {
+    const withEmptyList = buildStoryWriterTurnInstruction(turnInput({ concealedEntityIds: [] }));
+    const withoutField = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(withEmptyList).not.toContain('Скрыто присутствуют');
+    expect(withoutField).not.toContain('Скрыто присутствуют');
+    expect(withEmptyList).toBe(withoutField);
+  });
+
+  it('renders the «Раскрывают себя» block with labels when revealedEntityIds is non-empty', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        revealedEntityIds: ['max'],
+        entityLabels: new Map([
+          ['anna', 'Анна'],
+          ['max', 'Макс'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Раскрывают себя в этот ход: Макс —');
+    expect(instruction).toContain('до сих пор этот персонаж скрыто присутствовал в сцене (подслушивал)');
+    expect(instruction).toContain('момент обнаружения');
+  });
+
+  it('names multiple revealed characters in the order given', () => {
+    const instruction = buildStoryWriterTurnInstruction(
+      turnInput({
+        revealedEntityIds: ['max', 'sam'],
+        entityLabels: new Map([
+          ['max', 'Макс'],
+          ['sam', 'Сэм'],
+        ]),
+      }),
+    );
+
+    expect(instruction).toContain('Раскрывают себя в этот ход: Макс, Сэм —');
+  });
+
+  it('omits the «Раскрывают себя» block when revealedEntityIds is empty or omitted (byte-for-byte)', () => {
+    const withEmptyList = buildStoryWriterTurnInstruction(turnInput({ revealedEntityIds: [] }));
+    const withoutField = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(withEmptyList).not.toContain('Раскрывают себя');
+    expect(withoutField).not.toContain('Раскрывают себя');
+    expect(withEmptyList).toBe(withoutField);
+  });
+
+  it('byte-for-byte: omitting concealedEntityIds/revealedEntityIds entirely reproduces the exact prior-style prompt', () => {
+    const withUndefinedFields = buildStoryWriterTurnInstruction(
+      turnInput({ concealedEntityIds: undefined, revealedEntityIds: undefined }),
+    );
+    const withoutFieldsAtAll = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(withUndefinedFields).toEqual(withoutFieldsAtAll);
+    expect(withUndefinedFields).not.toContain('Скрыто присутствуют');
+    expect(withUndefinedFields).not.toContain('Раскрывают себя');
+
+    // Сверка со «снапшотом» прежнего промпта целиком (базовый turnInput()) — ловит случайно
+    // добавленную пустую строку/заголовок, которую точечные toContain-проверки выше не заметят.
+    const expected = [
+      'Ты пишешь прозу следующего бита интерактивной истории. Пиши только прозу — без списков, JSON и служебных пометок.',
+      'Источник истины — актуальное состояние сцены ниже. Не сбрасывай уже установленное (локация, предметы, позы, расположение): оно сохраняется между ходами.',
+      'positions и conditions — жёсткие физические ограничения. Не давай персонажу действий, несовместимых с его позой/расположением/состоянием (например: тот, кто стоит спиной, не «смотрит на» собеседника без явного поворота; связанный/удерживаемый не двигается свободно). Если поза меняется — сначала опиши само движение.',
+      'В сцене физически присутствуют ТОЛЬКО персонажи из present. Не давай реплик, действий, взглядов или внутренних состояний тем, кого нет в present — даже если они фигурировали в предыдущем фрагменте прозы или в памяти: считай, что они ушли или находятся вне сцены. Не возвращай их в кадр по своей инициативе.',
+      'Не выдумывай скрытые мотивации или факты сверх данного. Реакции НПС бери только из их публичных выходов ниже — у тебя нет доступа к их приватным мыслям.',
+      'Ни один персонаж не обращается к самому себе и не отвечает на собственную реплику: реплики, взгляды и реакции всегда направлены на ДРУГИХ участников. Каждую реплику приписывай ровно тому персонажу, чей это публичный выход.',
+      'Не давай каждому присутствующему персонажу действие или реплику каждый ход; часть может оставаться на фоне. Избегай дословного повтора недавних жестов.',
+      'Промолчавшие в этот ход НПС (список ниже) НЕ исчезли — они по-прежнему в сцене. Можешь отметить их присутствие лёгким штрихом (жест, взгляд, продолжение прежнего занятия) или оставить на фоне, но НЕ придумывай им реплик и не делай молчащего центром. Молчание — часть сцены, а не «персонажа тут нет». Если промолчавший помечен «(к нему обратились)» — покажи его молчание как заметный бит (пауза, отведённый взгляд, уклонение): это осмысленный отказ ответить, а не игнор. Помеченный «(фон)» — дай короткий НЕВЕРБАЛЬНЫЙ штрих (кивок, усмешка, переглядывание), без реплик и без новых фактов.',
+      'OOC — авторская директива на ход: учитывай направление, но не превращай её в реплику или действие персонажа.',
+      '',
+      'Состояние сцены:',
+      'location: Кухня',
+      'timeBlock: утро',
+      'present: anna | max',
+      'objective: none',
+      'currentThread: кто оставил записку',
+      'tone: напряжённый',
+      'tempo: steady',
+      'objectStates: дверь: приоткрыта',
+      'positions: anna: спиной у плиты',
+      'conditions: none',
+      'openQuestions: кто оставил записку?',
+      'recentBeats (это уже случилось — не переоткрывай): none',
+      '',
+      'Действие игрока: я вхожу на кухню',
+      'OOC-директива: мягче',
+      '',
+      'Публичные выходы НПС в этот ход (только это видно снаружи):',
+      '- anna: действие: отводит взгляд; реплика: Доброе утро.',
+      '',
+      'Присутствуют, но промолчали в этот ход (в кадре, реплик им не придумывай):',
+      'none',
+      '',
+      'Релевантная память (top-k):',
+      '[mem:1] Анна боится Макса',
+      '',
+      'Предыдущий фрагмент прозы (только для манеры, не копируй):',
+      'Утро было тихим.',
+    ].join('\n');
+
+    expect(withoutFieldsAtAll).toBe(expected);
+  });
 });

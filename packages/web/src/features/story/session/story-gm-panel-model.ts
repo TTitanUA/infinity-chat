@@ -18,6 +18,8 @@ import {
 export type GmSceneEdit = {
   // Ручная замена состава «в кадре» целиком (пульт сцены: тумблер присутствия).
   readonly present?: readonly string[];
+  // Ручная замена набора скрытых («подслушивают») целиком (пульт сцены: тумблер скрытости).
+  readonly concealedPresent?: readonly string[];
   readonly positions?: readonly StoryScenePosition[];
   readonly conditionDeltas?: readonly StorySceneConditionDelta[];
   readonly goalDeltas?: readonly StorySceneGoalDelta[];

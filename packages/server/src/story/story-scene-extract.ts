@@ -53,6 +53,10 @@ export type StorySceneExtractionDraft = {
   // Симметрия departures: лексический гейт по маркеру прихода + резолв ТОЛЬКО по известному
   // ростеру сцены (participants ∪ actors) — писатель не может «завести» в present незнакомца.
   readonly arrivals: readonly StorySceneExtractionArrivalDraft[];
+  // Скрытое присутствие: кто в этом ходе спрятался/затаился (conceals) и кого из скрытых заметили
+  // или кто сам себя выдал (reveals). Лексические гейты + резолв по present/скрытым — в билдере.
+  readonly conceals: readonly StorySceneExtractionConcealmentDraft[];
+  readonly reveals: readonly StorySceneExtractionConcealmentDraft[];
 };
 
 // Позы v2: событие движения/переодевания, а НЕ пере-съёмка позы. Заполнены только реально
@@ -93,6 +97,11 @@ export type StorySceneExtractionDepartureDraft = {
 };
 
 export type StorySceneExtractionArrivalDraft = {
+  readonly who: string;
+  readonly reason: string | null;
+};
+
+export type StorySceneExtractionConcealmentDraft = {
   readonly who: string;
   readonly reason: string | null;
 };
@@ -204,6 +213,12 @@ export function parseStorySceneExtraction(rawText: string): StorySceneExtraction
     goals: coerceGoalDrafts(extracted.goals),
     departures: coerceDepartureDrafts(extracted.departures),
     arrivals: coerceArrivalDrafts(extracted.arrivals ?? extracted.entered ?? extracted.returned),
+    conceals: coerceConcealmentDrafts(
+      extracted.conceals ?? extracted.hidden ?? extracted.concealments,
+    ),
+    reveals: coerceConcealmentDrafts(
+      extracted.reveals ?? extracted.revealed ?? extracted.discovered,
+    ),
   };
 }
 
@@ -232,6 +247,13 @@ export function buildStorySceneStateDelta(input: {
   // резолва arrivals (возврат/вход по имени резолвится ШИРЕ present, но только в известных).
   // Omit → arrivals не применяются (back-compat).
   readonly rosterEntityIds?: readonly string[];
+  // Скрытое присутствие: пост-OOC база скрытых этого хода + детерминированные раскрытия («скрытый
+  // публично заговорил» — из пайплайна, без лексического гейта: это выход агента, не проза).
+  // Omit → база берётся из shared.concealedPresent, детерминированных раскрытий нет.
+  readonly concealment?: {
+    readonly concealedEntityIds: readonly string[];
+    readonly revealedEntityIds: readonly string[];
+  };
 }): StoryMechanicsStateDelta | null {
   const { shared, draft } = input;
   const turnIndex = Number.isFinite(input.turnIndex) && input.turnIndex >= 0 ? input.turnIndex : 0;
@@ -362,6 +384,28 @@ export function buildStorySceneStateDelta(input: {
 
   if (nextPresent !== null) {
     scene.present = nextPresent;
+  }
+
+  // Скрытое присутствие: детерминированные раскрытия + нарративные conceals/reveals с лексическими
+  // гейтами. База — пост-OOC набор скрытых (shared уже несёт его); эффективный present — после
+  // departures/arrivals этого хода.
+  const concealment = buildStorySceneConcealmentDelta({
+    baseConcealed: input.concealment?.concealedEntityIds ?? shared.concealedPresent ?? [],
+    deterministicReveals: input.concealment?.revealedEntityIds ?? [],
+    conceals: draft.conceals ?? [],
+    reveals: draft.reveals ?? [],
+    effectivePresent: nextPresent ?? [...shared.present],
+    storedConcealed: shared.concealedPresent ?? [],
+    idByName,
+    entityLabels: input.entityLabels,
+    entityNames: input.entityNames,
+    narratorProse: prose,
+    turnIndex,
+  });
+
+  if (concealment !== null) {
+    scene.concealedPresent = concealment.concealedPresent;
+    sceneChangeEntries.push(...concealment.sceneChanges);
   }
   if (sceneChangeEntries.length > 0) {
     // Кап дельта-схемы: sceneChanges ≤ 8 за ход.
@@ -874,12 +918,118 @@ function buildStorySceneDeparturesDelta(input: {
   return { present: nextPresent, sceneChanges };
 }
 
+// Скрытое присутствие: лексические гейты на нарративное укрытие/обнаружение (страховка от
+// галлюцинации локалки без текстовой опоры, как у departures/arrivals).
+const STORY_SCENE_CONCEAL_LEXICAL_GATE =
+  /спрятал|пряч[еу]|притаил|затаил|укрыл(ся|ась)|укрыти|скрыл(ся|ась)|юркнул|шмыгнул|незамет|подслуш|подсматр|подгляд|тайком|крадуч|бесшумн|в тени|исподтишка/iu;
+const STORY_SCENE_REVEAL_LEXICAL_GATE =
+  /замети|увидел|увидела|обнаружил|обнаружен|раскрыл|раскрыт|выдал[аи]? себя|вы(шел|шла) из|выступил|показал(ся|ась)|обернул|застука|застигнут|попал(ся|ась)/iu;
+
+/**
+ * Дельта скрытого присутствия за ход. Порядок применения:
+ *  1) нарративные conceals (гейт + резолв ТОЛЬКО среди эффективного present; уже скрытые — no-op);
+ *  2) детерминированные раскрытия из пайплайна (скрытый публично заговорил — без гейта);
+ *  3) нарративные reveals (гейт + резолв ТОЛЬКО среди скрытых).
+ * Раскрытие побеждает укрытие того же хода. Финальный набор ⊆ effectivePresent. Возвращает null,
+ * если набор не отличается от записанного в снапшоте (storedConcealed) — дельта не нужна (OOC-канал
+ * сам доложит свою, см. mergeStoryPresenceOverrideIntoDelta).
+ */
+function buildStorySceneConcealmentDelta(input: {
+  readonly baseConcealed: readonly string[];
+  readonly deterministicReveals: readonly string[];
+  readonly conceals: readonly StorySceneExtractionConcealmentDraft[];
+  readonly reveals: readonly StorySceneExtractionConcealmentDraft[];
+  readonly effectivePresent: readonly string[];
+  readonly storedConcealed: readonly string[];
+  readonly idByName: ReadonlyMap<string, string>;
+  readonly entityLabels: ReadonlyMap<string, string> | undefined;
+  readonly entityNames: ReadonlyMap<string, string> | undefined;
+  readonly narratorProse: string;
+  readonly turnIndex: number;
+}): { readonly concealedPresent: string[]; readonly sceneChanges: StorySceneChangeEntry[] } | null {
+  const presentSet = new Set(input.effectivePresent);
+  const labelOf = (entityId: string): string =>
+    input.entityLabels?.get(entityId) ?? input.entityNames?.get(entityId) ?? entityId;
+  const sceneChanges: StorySceneChangeEntry[] = [];
+  const concealed = new Set(input.baseConcealed.filter((entityId) => presentSet.has(entityId)));
+
+  // 1. Нарративные укрытия (только при текстовой опоре в прозе).
+  if (input.conceals.length > 0 && STORY_SCENE_CONCEAL_LEXICAL_GATE.test(input.narratorProse)) {
+    for (const entry of input.conceals) {
+      const entityId = resolveStoryEntityIdByName(entry.who, input.idByName);
+
+      if (
+        entityId === null ||
+        !presentSet.has(entityId) ||
+        concealed.has(entityId) ||
+        concealed.size >= 16
+      ) {
+        continue;
+      }
+
+      concealed.add(entityId);
+      const reason = entry.reason?.trim();
+      sceneChanges.push({
+        turnIndex: input.turnIndex,
+        kind: 'character-concealed',
+        detail: `${labelOf(entityId)} скрывается в сцене${reason ? ` (${reason})` : ''}.`,
+        entityId,
+      });
+    }
+  }
+
+  // 2. Детерминированные раскрытия (публичный выход скрытого) — раскрытие побеждает укрытие.
+  for (const entityId of input.deterministicReveals) {
+    if (!concealed.delete(entityId)) {
+      continue;
+    }
+
+    sceneChanges.push({
+      turnIndex: input.turnIndex,
+      kind: 'character-revealed',
+      detail: `${labelOf(entityId)} обнаруживает себя — оказывается, всё это время был здесь.`,
+      entityId,
+    });
+  }
+
+  // 3. Нарративные раскрытия («его заметили») — только среди всё ещё скрытых, с гейтом.
+  if (input.reveals.length > 0 && STORY_SCENE_REVEAL_LEXICAL_GATE.test(input.narratorProse)) {
+    for (const entry of input.reveals) {
+      const entityId = resolveStoryEntityIdByName(entry.who, input.idByName);
+
+      if (entityId === null || !concealed.delete(entityId)) {
+        continue;
+      }
+
+      const reason = entry.reason?.trim();
+      sceneChanges.push({
+        turnIndex: input.turnIndex,
+        kind: 'character-revealed',
+        detail: `${labelOf(entityId)} обнаружен${reason ? ` (${reason})` : ''} — оказывается, был здесь всё это время.`,
+        entityId,
+      });
+    }
+  }
+
+  // Стабильный порядок — как в effectivePresent.
+  const next = input.effectivePresent.filter((entityId) => concealed.has(entityId));
+  const stored = input.storedConcealed;
+  const changed =
+    next.length !== stored.length || next.some((entityId, index) => entityId !== stored[index]);
+
+  // При любом событии скрытости дельту отдаём, даже если набор совпал со снапшотом: OOC-канал
+  // кладёт свой concealedPresent только когда экстракт поле не тронул (mergeStoryPresenceOverride-
+  // IntoDelta) — иначе «OOC спрятал X + X тут же раскрылся» перезаписалось бы устаревшим набором OOC.
+  return changed || sceneChanges.length > 0 ? { concealedPresent: next, sceneChanges } : null;
+}
+
 function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): ProviderChatMessage[] {
   // Говорим с моделью собственным именем персонажа (как в прозе), роль-label — фолбэк. Так модель
   // реже выдаёт одного персонажа сразу и ролью, и именем, а резолвер who→id всё равно знает оба.
   const labelOf = (entityId: string): string =>
     input.entityNames?.get(entityId) || input.entityLabels?.get(entityId) || entityId;
   const present = input.shared.present.map(labelOf);
+  const concealedNames = (input.shared.concealedPresent ?? []).map(labelOf);
   const openQuestions = input.shared.openQuestions.filter((question) => question.status === 'open');
   const recentBeats = input.shared.beats.slice(-8);
   const currentConditions = formatStorySceneConditionLines(
@@ -909,8 +1059,10 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '- goals: цели персонажей на сцену — чего персонаж теперь явно хочет добиться, {"who":"имя","op":"add"|"close","text":"короткая цель"}. op:"add" — у персонажа появилась новая конкретная цель в этом ходе; op:"close" — он её достиг или отбросил. Чтобы закрыть цель, СКОПИРУЙ её текст из списка целей ниже ДОСЛОВНО. Добавляй цель только когда персонаж действительно её обозначил действием или словами; не выдумывай.',
     '- departures: персонажи, которые в этом ходе ЯВНО И ОКОНЧАТЕЛЬНО покинули локацию (ушёл, уехал, вышел и не вернулся в этом же ходе), {"who":"имя","reason":"причина ухода или null"}. Указывай ТОЛЬКО когда уход явный и окончательный; сомневаешься — не указывай. Персонаж, который просто отошёл в сторону, вышел ненадолго или вне поля зрения — сюда не идёт.',
     '- arrivals: персонажи из списка «за сценой», которые в этом ходе ЯВНО вошли в локацию или вернулись (вошёл, вернулся, появился, присоединился), {"who":"имя","reason":"как вошёл или null"}. Только имена из списка «за сценой»; новых персонажей не выдумывай. Сомневаешься — не указывай.',
+    '- conceals: присутствующие, которые в этом ходе ЯВНО спрятались, затаились или начали тайно подслушивать (притаился, юркнул за стойку, остался незамеченным), {"who":"имя","reason":"где/как укрылся или null"}. Только явное укрытие; сомневаешься — не указывай.',
+    '- reveals: скрытые персонажи (список «скрыты» ниже), которых в этом ходе ЗАМЕТИЛИ или которые сами себя выдали (обнаружен, вышел из укрытия, выдал себя), {"who":"имя","reason":"как обнаружен или null"}. Только имена из списка скрытых; если скрытых нет — верни пустой массив.',
     'В movements, conditions, goals и departures используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
-    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"movements":[],"objectStates":[],"conditions":[],"goals":[],"departures":[],"arrivals":[]}',
+    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"movements":[],"objectStates":[],"conditions":[],"goals":[],"departures":[],"arrivals":[],"conceals":[],"reveals":[]}',
   ].join('\n');
 
   // Кандидаты на arrivals: известный ростер сцены минус текущие present (осознание сцены, Волна 2).
@@ -933,6 +1085,11 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
       input.shared.timeBlock ? `, ${input.shared.timeBlock}` : ''
     }.`,
     `Присутствуют: ${present.length > 0 ? present.join(', ') : 'неизвестно'}.`,
+    ...(concealedNames.length > 0
+      ? [
+          `Скрыты (тайно присутствуют, подслушивают — остальные о них не знают): ${concealedNames.join(', ')}.`,
+        ]
+      : []),
     ...(offstage.length > 0 ? [`За сценой (могут войти или вернуться): ${offstage.join(', ')}.`] : []),
     '',
     'Открытые вопросы:',
@@ -1294,6 +1451,48 @@ function coerceArrivalDrafts(value: unknown): StorySceneExtractionArrivalDraft[]
   }
 
   const drafts: StorySceneExtractionArrivalDraft[] = [];
+
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const who = coerceNullableString(entry, 160);
+
+      if (who !== null) {
+        drafts.push({ who, reason: null });
+      }
+
+      continue;
+    }
+
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
+
+    if (who === null) {
+      continue;
+    }
+
+    drafts.push({
+      who,
+      reason: coerceNullableString(entry.reason ?? entry.note ?? entry.detail, 240),
+    });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
+}
+
+// Conceals/reveals — та же терпимая коэрсия, что departures/arrivals.
+function coerceConcealmentDrafts(value: unknown): StorySceneExtractionConcealmentDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionConcealmentDraft[] = [];
 
   for (const entry of value) {
     if (typeof entry === 'string') {

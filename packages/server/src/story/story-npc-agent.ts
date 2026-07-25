@@ -193,6 +193,10 @@ export async function runStoryNpcAgent(input: {
   // здесь физически нет — иначе их профиль и свежие реплики в транскрипте перевешивают отсутствие
   // в «Рядом:», и НПС беседует с пустотой.
   readonly absentEntityIds?: readonly string[];
+  // Скрытое присутствие: ЭТОТ НПС скрыт в сцене (подслушивает). anchor — где именно (из его позы),
+  // null — без якоря. Контракт раскрытия: непустые action/line = сознательно себя обнаружить;
+  // остаться скрытым = action и line null, наблюдения — в noticed/psycheSignals.
+  readonly selfConcealed?: { readonly anchor: string | null };
   readonly topK: readonly StoryCandidate[];
   // Объективные связи как гарантированный факт (тип родства и т.п.), вне рерайта (фикс «плавает в
   // родстве»). Общее канон-знание — одни и те же строки для всех НПС сцены.
@@ -311,6 +315,7 @@ function buildStoryNpcAgentMessages(input: {
   readonly profileContextBlock?: string;
   readonly locationEntityLabel?: string | null;
   readonly absentEntityIds?: readonly string[];
+  readonly selfConcealed?: { readonly anchor: string | null };
   readonly topK: readonly StoryCandidate[];
   readonly relationFacts?: readonly string[];
   readonly ancestorPublicOutputs: readonly StoryNpcPublicOutput[];
@@ -427,6 +432,18 @@ function buildStoryNpcAgentMessages(input: {
   }
   if (selfPosition?.outfit !== undefined) {
     userLines.push(`На тебе: ${selfPosition.outfit}.`);
+  }
+
+  // Скрытое присутствие: этот НПС подслушивает. Статус + контракт раскрытия — заговорить или
+  // сделать видимое действие означает выдать себя (пайплайн детерминированно снимет скрытость).
+  if (input.selfConcealed !== undefined) {
+    const anchor = input.selfConcealed.anchor?.trim() ?? '';
+    userLines.push(
+      '',
+      `Ты СКРЫТ${anchor.length > 0 ? ` (${anchor})` : ''}: остальные не знают, что ты здесь. Ты видишь и слышишь всё, что происходит в сцене.`,
+      'Пока хочешь оставаться незамеченным — верни action: null и line: null, а свои наблюдения и мысли пиши в noticed и psycheSignals.',
+      'Непустые action или line — это сознательное решение выдать себя: тебя сразу обнаружат. Делай это только если твой персонаж действительно решил раскрыться или вмешаться.',
+    );
   }
 
   // Фантом-файрвол субъективки не задет: conditions извлекаются 9a-экстрактом из ФИНАЛЬНОЙ

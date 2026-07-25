@@ -802,6 +802,9 @@ export const storyLiveSceneStateDtoSchema = z
     timeBlock: z.string().nullable(),
     // Текущий состав «в кадре» (entityId), которым управляет тумблер присутствия в пульте сцены.
     present: z.array(z.string()),
+    // Скрытое присутствие (подслушивание): подмножество present, которым управляет тумблер
+    // «Скрыт (подслушивает)» в пульте сцены.
+    concealedPresent: z.array(z.string()),
     positions: z.array(storyScenePositionSchema),
     conditions: z.record(z.string(), z.array(storySceneConditionSchema)),
     goals: z.record(z.string(), z.array(storySceneGoalSchema)),
@@ -829,6 +832,8 @@ export const applyStoryGmStateEditInputSchema = z
     sessionId: entityIdSchema,
     // Ручная замена состава «в кадре» целиком (пульт сцены: тумблер присутствия).
     present: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    // Ручная замена набора скрытых («подслушивают») целиком (пульт сцены: тумблер скрытости).
+    concealedPresent: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
     positions: z.array(storyScenePositionSchema).max(24).optional(),
     conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
     goalDeltas: z.array(storySceneGoalDeltaSchema).max(32).optional(),
