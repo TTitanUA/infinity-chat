@@ -133,6 +133,13 @@ export type DeleteStorySubjectiveProposalsAfterMessageInput = {
   readonly anchorMessageId: string;
 };
 
+export type RollbackStorySubjectiveStatesForMessagesInput = {
+  readonly sessionId: string;
+  // Ассистентские сообщения выкидываемой ветки: применённые из них предложения проигрываются
+  // назад по pre-image журналу. Вызывается ДО удаления сообщений (FK журнала — CASCADE).
+  readonly assistantMessageIds: readonly string[];
+};
+
 export type StorySubjectiveRepository = {
   upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
   deleteState(input: DeleteStorySubjectiveStateInput): Promise<void>;
@@ -164,6 +171,12 @@ export type StorySubjectiveRepository = {
   applyProposalAndUpdateAssistantMetadata(
     input: ApplyStorySubjectiveProposalAndUpdateAssistantMetadataInput,
   ): Promise<StorySubjectiveProposalRow>;
+  // Откат перегенерации: проигрывает pre-image журнал применённых предложений выкидываемой ветки
+  // назад (восстановить прежнее значение состояния или удалить строку, если её не было) и удаляет
+  // записи журнала. Возвращает число откаченных состояний.
+  rollbackAppliedStatesForMessages(
+    input: RollbackStorySubjectiveStatesForMessagesInput,
+  ): Promise<number>;
 };
 
 const STATE_COLUMNS = [
@@ -485,6 +498,23 @@ export function createStorySubjectiveRepository(
       return db.transaction().execute(async (trx) => {
         const proposal = await selectPendingProposalForUpdate(trx, input);
 
+        // Pre-image (откат перегенерации): ДО upsert-in-place сохраняем прежнюю строку состояния
+        // (или факт её отсутствия) в журнал, ключуя ходом-источником предложения. Без этого
+        // «Применить» терял прежнее значение навсегда, и перегенерация читала мутированную
+        // психику. Предложения без assistant_message_id (ручные, вне хода) не журналируем —
+        // откат ветки их не касается.
+        if (proposal.assistant_message_id !== null) {
+          await captureStorySubjectivePreimage(trx, {
+            projectId: input.projectId,
+            sessionId: input.sessionId,
+            assistantMessageId: proposal.assistant_message_id,
+            holderEntityId: proposal.holder_entity_id,
+            targetEntityId: proposal.target_entity_id,
+            kind: proposal.kind,
+            stateKey: proposal.state_key,
+          });
+        }
+
         await upsertStorySubjectiveState(trx, {
           projectId: input.projectId,
           sessionId: input.sessionId,
@@ -517,7 +547,215 @@ export function createStorySubjectiveRepository(
         return resolved;
       });
     },
+
+    async rollbackAppliedStatesForMessages(input) {
+      if (input.assistantMessageIds.length === 0) {
+        return 0;
+      }
+
+      return db.transaction().execute(async (trx) => {
+        const discardedSet = new Set(input.assistantMessageIds);
+        // DESC по времени: при нескольких применениях к одной identity внутри ветки последним
+        // проигрывается САМЫЙ РАННИЙ pre-image — он и несёт значение «до ветки».
+        const preimages = await trx
+          .selectFrom('story_subjective_preimages')
+          .selectAll()
+          .where('session_id', '=', input.sessionId)
+          .where('assistant_message_id', 'in', [...input.assistantMessageIds])
+          .orderBy('created_at', 'desc')
+          .orderBy('id', 'desc')
+          .execute();
+        let rolledBack = 0;
+
+        for (const preimage of preimages) {
+          const identity = normalizeStorySubjectiveIdentity({
+            holderEntityId: preimage.holder_entity_id,
+            kind: preimage.kind,
+            stateKey: preimage.state_key,
+            targetEntityId: preimage.target_entity_id,
+          });
+          const scope = resolveStorySubjectiveScope(identity.kind);
+          const targetIdentity = identity.targetEntityId ?? '__none__';
+
+          // Гвард «последний писатель»: восстанавливаем ТОЛЬКО когда текущее значение identity
+          // порождено выкидываемой веткой (source_message_id ∈ discarded). Project-scope
+          // durable-психика разделяется сессиями — если поверх успела записать другая сцена или
+          // более поздний ход, её значение не трогаем (журнальная запись просто вычитывается):
+          // иначе откат сцены A молча уничтожал бы психику, применённую в сцене B, а stale-журнал
+          // B позже воскрешал бы значение уже выкинутой ветки.
+          const currentQuery = trx
+            .selectFrom('story_subjective_states')
+            .select(['source_message_id'])
+            .where('project_id', '=', preimage.project_id)
+            .where('holder_entity_id', '=', preimage.holder_entity_id)
+            .where('kind', '=', identity.kind)
+            .where('state_key', '=', identity.stateKey)
+            .where('target_entity_identity', '=', targetIdentity)
+            .where('scope', scope === 'project' ? '=' : '<>', 'project');
+          const current = await (scope === 'project'
+            ? currentQuery
+            : currentQuery.where('session_id', '=', preimage.session_id)
+          ).executeTakeFirst();
+
+          if (
+            current === undefined ||
+            current.source_message_id === null ||
+            !discardedSet.has(current.source_message_id)
+          ) {
+            continue;
+          }
+
+          // Delete-then-restore вместо upsert: прежняя строка возвращается вербатим (включая id и
+          // таймстампы), без ON CONFLICT-акробатики по двум partial-индексам.
+          const deleteQuery = trx
+            .deleteFrom('story_subjective_states')
+            .where('project_id', '=', preimage.project_id)
+            .where('holder_entity_id', '=', preimage.holder_entity_id)
+            .where('kind', '=', identity.kind)
+            .where('state_key', '=', identity.stateKey)
+            .where('target_entity_identity', '=', targetIdentity)
+            .where('scope', scope === 'project' ? '=' : '<>', 'project');
+
+          await (scope === 'project'
+            ? deleteQuery
+            : deleteQuery.where('session_id', '=', preimage.session_id)
+          ).execute();
+          rolledBack += 1;
+
+          const previous = decodeJson<Record<string, JsonValue>>(preimage.previous_state_json);
+
+          if (previous !== null && typeof previous === 'object' && !Array.isArray(previous)) {
+            // JSON-копия provenance не получает SET NULL/CASCADE каскадами, в отличие от живой
+            // строки: сессия/сообщение из снимка могли быть удалены между apply и откатом.
+            // Ревалидируем и зеркалим SET NULL-семантику вручную — иначе restore падает FK или
+            // scope-триггером, и перегенерация ломается навсегда.
+            const snapshotSessionId = String(previous.session_id ?? preimage.session_id);
+            const sessionAlive = await trx
+              .selectFrom('sessions')
+              .select('id')
+              .where('id', '=', snapshotSessionId)
+              .where('project_id', '=', preimage.project_id)
+              .executeTakeFirst();
+            const restoredSessionId =
+              sessionAlive === undefined ? preimage.session_id : snapshotSessionId;
+            let sourceMessageId =
+              typeof previous.source_message_id === 'string' ? previous.source_message_id : null;
+
+            if (sourceMessageId !== null) {
+              const messageAlive = await trx
+                .selectFrom('messages')
+                .select('id')
+                .where('id', '=', sourceMessageId)
+                .where('project_id', '=', preimage.project_id)
+                .where('session_id', '=', restoredSessionId)
+                .executeTakeFirst();
+
+              if (messageAlive === undefined) {
+                sourceMessageId = null;
+              }
+            }
+
+            await trx
+              .insertInto('story_subjective_states')
+              .values({
+                id: String(previous.id ?? createId()),
+                project_id: preimage.project_id,
+                session_id: restoredSessionId,
+                scope: previous.scope as never,
+                holder_entity_id: preimage.holder_entity_id,
+                target_entity_id: preimage.target_entity_id,
+                kind: preimage.kind,
+                state_key: preimage.state_key,
+                value_json: jsonb(previous.value_json ?? null),
+                confidence: Number(previous.confidence ?? 0),
+                evidence_json: jsonb(previous.evidence_json ?? []),
+                source_message_id: sourceMessageId,
+                source: previous.source as never,
+                created_at: String(previous.created_at ?? nowIso()),
+                updated_at: String(previous.updated_at ?? nowIso()),
+              })
+              .execute();
+          }
+        }
+
+        if (preimages.length > 0) {
+          await trx
+            .deleteFrom('story_subjective_preimages')
+            .where('session_id', '=', input.sessionId)
+            .where('assistant_message_id', 'in', [...input.assistantMessageIds])
+            .execute();
+        }
+
+        return rolledBack;
+      });
+    },
   };
+}
+
+// Прежняя строка состояния по identity (зеркалит семантику двух partial-unique индексов) → строка
+// pre-image журнала. previous_state_json NULL — состояния не было (откат = удалить).
+async function captureStorySubjectivePreimage(
+  db: StorySubjectiveExecutor,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly assistantMessageId: string;
+    readonly holderEntityId: string;
+    readonly targetEntityId: string | null;
+    readonly kind: StorySubjectiveKind;
+    readonly stateKey: string;
+  },
+): Promise<void> {
+  const identity = normalizeStorySubjectiveIdentity({
+    holderEntityId: input.holderEntityId,
+    kind: input.kind,
+    stateKey: input.stateKey,
+    targetEntityId: input.targetEntityId,
+  });
+  const scope = resolveStorySubjectiveScope(identity.kind);
+  const selectQuery = db
+    .selectFrom('story_subjective_states')
+    .selectAll()
+    .where('project_id', '=', input.projectId)
+    .where('holder_entity_id', '=', input.holderEntityId)
+    .where('kind', '=', identity.kind)
+    .where('state_key', '=', identity.stateKey)
+    .where('target_entity_identity', '=', identity.targetEntityId ?? '__none__')
+    .where('scope', scope === 'project' ? '=' : '<>', 'project');
+  const existing = await (scope === 'project'
+    ? selectQuery
+    : selectQuery.where('session_id', '=', input.sessionId)
+  ).executeTakeFirst();
+
+  await db
+    .insertInto('story_subjective_preimages')
+    .values({
+      id: createId(),
+      project_id: input.projectId,
+      session_id: input.sessionId,
+      assistant_message_id: input.assistantMessageId,
+      holder_entity_id: input.holderEntityId,
+      target_entity_id: identity.targetEntityId,
+      kind: identity.kind,
+      state_key: identity.stateKey,
+      previous_state_json:
+        existing === undefined
+          ? null
+          : jsonb({
+              id: existing.id,
+              session_id: existing.session_id,
+              scope: existing.scope,
+              value_json: existing.value_json,
+              confidence: existing.confidence,
+              evidence_json: existing.evidence_json,
+              source_message_id: existing.source_message_id,
+              source: existing.source,
+              created_at: existing.created_at,
+              updated_at: existing.updated_at,
+            }),
+      created_at: nowIso(),
+    })
+    .execute();
 }
 
 async function upsertStorySubjectiveState(

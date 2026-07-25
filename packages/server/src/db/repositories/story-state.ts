@@ -53,6 +53,19 @@ export type ApplyStoryGmStateEditRepositoryResult = {
   readonly applyResult: ApplyStoryMechanicsDeltaResult;
 };
 
+export type TruncateStoryStateForDiscardedMessagesInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  // Ассистентские сообщения выкидываемой ветки. Вызывается ДО удаления сообщений (пока снапшоты
+  // хода находимы по source_message_id).
+  readonly discardedAssistantMessageIds: readonly string[];
+};
+
+export type TruncateStoryStateForDiscardedMessagesResult = {
+  readonly baseRevision: number;
+  readonly deletedSnapshots: number;
+};
+
 export type StoryStateRepository = {
   getOrCreateInitialSnapshot(
     input: GetOrCreateInitialSnapshotInput,
@@ -67,6 +80,16 @@ export type StoryStateRepository = {
   applyGmStateEdit(
     input: ApplyStoryGmStateEditInput,
   ): Promise<ApplyStoryGmStateEditRepositoryResult>;
+  // Откат перегенерации: детерминированное усечение цепочки ревизий по выкидываемой ветке.
+  // FK-каскад снимает только снапшоты с source_message_id выкинутых сообщений — GM-ревизии пульта
+  // (source_message_id=NULL), легшие ПОВЕРХ хода, оставались верхними, и состояние «застывало»
+  // мутированным. Здесь: база = ревизия ПЕРЕД первым снапшотом ветки; удаляем ВСЁ выше базы
+  // (включая GM-ревизии; семантика подтверждена — правки поверх выкидываемого хода уходят вместе
+  // с ним); инвариант-ассерт «текущая ревизия == база» — fail-loud вместо тихой генерации поверх
+  // мутированного стейта. null — ветка не писала состояние (усекать нечего).
+  truncateForDiscardedMessages(
+    input: TruncateStoryStateForDiscardedMessagesInput,
+  ): Promise<TruncateStoryStateForDiscardedMessagesResult | null>;
   listDeltasForSession(sessionId: string): Promise<StoryStateDeltaRow[]>;
 };
 
@@ -333,6 +356,128 @@ export function createStoryStateRepository(db: Kysely<InfinityDatabase>): StoryS
           .executeTakeFirstOrThrow();
 
         return { baseSnapshot, snapshot, applyResult };
+      });
+    },
+
+    truncateForDiscardedMessages(input) {
+      if (input.discardedAssistantMessageIds.length === 0) {
+        return Promise.resolve(null);
+      }
+
+      return db.transaction().execute(async (trx) => {
+        await lockStoryStateSession(trx, input.sessionId);
+        await validateSessionProjectScope(trx, input);
+
+        const discardedIds = [...input.discardedAssistantMessageIds];
+        // Снапшоты выкидываемой ветки — по source_message_id (уникален на снапшот хода).
+        const branchSnapshots = await trx
+          .selectFrom('story_state_snapshots')
+          .select(['revision'])
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where('source_message_id', 'in', discardedIds)
+          .execute();
+        // Хронологический якорь ветки: сообщения ещё живы (усечение идёт до deleteMessagesAfter).
+        // Ловит GM-ревизии (source NULL), легшие поверх выкидываемого хода, даже когда сам ход
+        // снапшота не записал (интерлив «пустой ход → GM-правка → ход со снапшотом»).
+        const discardedMessages = await trx
+          .selectFrom('messages')
+          .select(['created_at'])
+          .where('session_id', '=', input.sessionId)
+          .where('id', 'in', discardedIds)
+          .execute();
+        const minBranchRevision =
+          branchSnapshots.length === 0
+            ? null
+            : Math.min(...branchSnapshots.map((row) => row.revision));
+        const minDiscardedCreatedAt =
+          discardedMessages.length === 0
+            ? null
+            : discardedMessages
+                .map((row) => row.created_at)
+                .reduce((left, right) => (left <= right ? left : right));
+
+        // Обречённые ревизии: (а) всё от первого снапшота ветки и выше; (б) GM-ревизии
+        // (source_message_id NULL), созданные после начала выкидываемой ветки. Ревизия 0
+        // (ленивый rev0-сид, тоже source NULL) неуничтожима.
+        const doomed = await trx
+          .selectFrom('story_state_snapshots')
+          .select(['id', 'revision'])
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where((eb) =>
+            eb.or([
+              ...(minBranchRevision === null ? [] : [eb('revision', '>=', minBranchRevision)]),
+              ...(minDiscardedCreatedAt === null
+                ? []
+                : [
+                    eb.and([
+                      eb('source_message_id', 'is', null),
+                      eb('revision', '>', 0),
+                      eb('created_at', '>=', minDiscardedCreatedAt),
+                    ]),
+                  ]),
+            ]),
+          )
+          .execute();
+
+        if (doomed.length === 0) {
+          // Ветка состояния не писала и поверх неё ничего не легло — усекать нечего.
+          return null;
+        }
+
+        const doomedIds = doomed.map((row) => row.id);
+        // База — максимальная ВЫЖИВАЮЩАЯ ревизия (а не min(ветка)−1): устойчиво к историческим
+        // дырам в цепочке от каскада публичного messages:delete среднего хода.
+        const survivor = await trx
+          .selectFrom('story_state_snapshots')
+          .select(['revision'])
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where('id', 'not in', doomedIds)
+          .orderBy('revision', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+
+        if (survivor === undefined) {
+          throw new RangeError(
+            'Story state truncation would delete every revision including the initial one.',
+          );
+        }
+
+        // Дельты — явным удалением по ветке (не полагаемся на порядок каскадов при последующем
+        // удалении сообщений).
+        await trx
+          .deleteFrom('story_state_deltas')
+          .where('session_id', '=', input.sessionId)
+          .where('assistant_message_id', 'in', discardedIds)
+          .execute();
+
+        await trx
+          .deleteFrom('story_state_snapshots')
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where('id', 'in', doomedIds)
+          .execute();
+
+        const current = await getCurrentSnapshotRow(trx, {
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+        });
+
+        // Инвариант: после усечения текущая ревизия — ровно максимальная выжившая. Несовпадение
+        // означает неотслеживаемую ревизию; громкая ошибка лучше тихой генерации поверх
+        // мутированного состояния.
+        if (current === null || current.revision !== survivor.revision) {
+          throw new RangeError(
+            `Story state truncation invariant violated: expected revision ${survivor.revision}, got ${current?.revision ?? 'none'}.`,
+          );
+        }
+
+        return {
+          baseRevision: survivor.revision,
+          deletedSnapshots: doomed.length,
+        };
       });
     },
 

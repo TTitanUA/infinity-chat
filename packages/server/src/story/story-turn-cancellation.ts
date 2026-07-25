@@ -32,38 +32,57 @@ export function storyTurnKey(projectId: string, sessionId: string): string {
 }
 
 export type StoryTurnRegistry = {
-  // Запускает ход под свежим AbortController; снимает регистрацию по завершении (в т.ч. при ошибке).
+  // Запускает ход под свежим AbortController; снимает регистрацию по завершении (в т.ч. при
+  // ошибке). Прежний активный ход сессии обрывается И ДОЖИДАЕТСЯ (join) до старта нового: без
+  // join абортированный ход продолжал дописывать write-back'и (9a/9b) параллельно деструктивному
+  // каскаду перегенерации — гонка «каскад отката vs живой ход» (ревью отката, находка № 1).
   run<T>(key: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
   // Обрывает активный ход по ключу. true — был активный ход, false — обрывать нечего.
   cancel(key: string): boolean;
 };
 
 export function createStoryTurnRegistry(): StoryTurnRegistry {
-  const active = new Map<string, AbortController>();
+  const active = new Map<string, { controller: AbortController; settled: Promise<void> }>();
 
   return {
     async run(key, fn) {
-      // На сессию допускаем один активный ход: новый страхующе обрывает предыдущий.
-      active.get(key)?.abort();
+      // На сессию допускаем один активный ход: новый обрывает предыдущий и ЖДЁТ его полного
+      // завершения (включая пост-прозные стадии), прежде чем начать собственную работу.
+      const previous = active.get(key);
+
+      if (previous !== undefined) {
+        previous.controller.abort();
+        await previous.settled;
+      }
+
       const controller = new AbortController();
-      active.set(key, controller);
+      const entry = { controller, settled: Promise.resolve() };
+
+      active.set(key, entry);
+
+      const execution = fn(controller.signal);
+
+      entry.settled = execution.then(
+        () => undefined,
+        () => undefined,
+      );
 
       try {
-        return await fn(controller.signal);
+        return await execution;
       } finally {
-        if (active.get(key) === controller) {
+        if (active.get(key) === entry) {
           active.delete(key);
         }
       }
     },
     cancel(key) {
-      const controller = active.get(key);
+      const entry = active.get(key);
 
-      if (controller === undefined) {
+      if (entry === undefined) {
         return false;
       }
 
-      controller.abort();
+      entry.controller.abort();
 
       return true;
     },

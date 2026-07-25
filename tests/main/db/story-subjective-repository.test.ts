@@ -674,6 +674,198 @@ describe('story subjective repository', () => {
     }
   });
 
+  it('rollbackAppliedStatesForMessages restores the pre-apply value of an existing state', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, userMessage, assistantMessage } =
+        await createStoryFixture(repos);
+
+      // Прежнее durable-значение (до хода): его и должен вернуть откат.
+      const before = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({ summary: 'Anna is wary of the player.', band: -1 }),
+      });
+      const proposal = await repos.storySubjective.createProposal({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        proposedValue: subjectiveValue({ summary: 'Anna suddenly adores the player.', band: 3 }),
+        source: 'extractor',
+        userMessageId: userMessage.id,
+        assistantMessageId: assistantMessage.id,
+      });
+
+      await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: proposal.id,
+      });
+
+      const mutated = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+
+      expect(mutated[0]?.value_json).toMatchObject({ summary: 'Anna suddenly adores the player.' });
+
+      const rolledBack = await repos.storySubjective.rollbackAppliedStatesForMessages({
+        sessionId: session.id,
+        assistantMessageIds: [assistantMessage.id],
+      });
+      const restored = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+
+      expect(rolledBack).toBe(1);
+      expect(restored).toHaveLength(1);
+      expect(restored[0]).toMatchObject({
+        id: before.id,
+        value_json: expect.objectContaining({ summary: 'Anna is wary of the player.', band: -1 }),
+      });
+
+      // Журнал вычитан: повторный откат — no-op.
+      expect(
+        await repos.storySubjective.rollbackAppliedStatesForMessages({
+          sessionId: session.id,
+          assistantMessageIds: [assistantMessage.id],
+        }),
+      ).toBe(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rollbackAppliedStatesForMessages leaves a state alone when a later writer overwrote it (last-writer guard)', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, userMessage, assistantMessage } =
+        await createStoryFixture(repos);
+      // Второй ход той же сессии — более поздний писатель той же identity.
+      const laterAssistant = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Later turn.',
+      });
+      const firstProposal = await repos.storySubjective.createProposal({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        proposedValue: subjectiveValue({ summary: 'First turn value.', band: 1 }),
+        source: 'extractor',
+        userMessageId: userMessage.id,
+        assistantMessageId: assistantMessage.id,
+      });
+      const laterProposal = await repos.storySubjective.createProposal({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        proposedValue: subjectiveValue({ summary: 'Later turn value.', band: 2 }),
+        source: 'extractor',
+        userMessageId: userMessage.id,
+        assistantMessageId: laterAssistant.id,
+      });
+
+      await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: firstProposal.id,
+      });
+      await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: laterProposal.id,
+      });
+
+      // Откатываем ПЕРВЫЙ ход: текущее значение написано ПОЗДНИМ (не выкидываемым) — не трогаем.
+      const rolledBack = await repos.storySubjective.rollbackAppliedStatesForMessages({
+        sessionId: session.id,
+        assistantMessageIds: [assistantMessage.id],
+      });
+      const states = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+
+      expect(rolledBack).toBe(0);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.value_json).toMatchObject({ summary: 'Later turn value.' });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rollbackAppliedStatesForMessages deletes a state that did not exist before the apply', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, userMessage, assistantMessage } =
+        await createStoryFixture(repos);
+      const proposal = await repos.storySubjective.createProposal({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'belief',
+        stateKey: 'player-keeps-promises',
+        proposedValue: subjectiveValue({ summary: 'Anna believes the player keeps promises.' }),
+        source: 'extractor',
+        userMessageId: userMessage.id,
+        assistantMessageId: assistantMessage.id,
+      });
+
+      await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: proposal.id,
+      });
+
+      expect(
+        await repos.storySubjective.listStatesForHolders({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityIds: [anna.id],
+        }),
+      ).toHaveLength(1);
+
+      const rolledBack = await repos.storySubjective.rollbackAppliedStatesForMessages({
+        sessionId: session.id,
+        assistantMessageIds: [assistantMessage.id],
+      });
+
+      expect(rolledBack).toBe(1);
+      expect(
+        await repos.storySubjective.listStatesForHolders({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityIds: [anna.id],
+        }),
+      ).toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('normalizes self/default identities before direct state and proposal writes', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

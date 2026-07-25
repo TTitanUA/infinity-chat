@@ -469,6 +469,144 @@ describe('story state repository', () => {
       await cleanup();
     }
   });
+
+  it('truncateForDiscardedMessages removes GM revisions layered on top of the discarded turn', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session } = await createStoryProject(repos);
+      await repos.storyState.getOrCreateInitialSnapshot({
+        projectId: project.id,
+        sessionId: session.id,
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+      const user = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Drink coffee.',
+      });
+      const assistant = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Coffee helps.',
+      });
+      await repos.storyState.applyDelta({
+        projectId: project.id,
+        sessionId: session.id,
+        userMessageId: user.id,
+        assistantMessageId: assistant.id,
+        delta: storyDelta({ stats: [{ id: 'energy', delta: 2 }] }),
+      });
+      // Пультовая правка ПОВЕРХ хода: ревизия без source_message_id — FK-каскад удаления
+      // сообщений её не снимет, и без явного усечения состояние «застывало» мутированным.
+      await repos.storyState.applyGmStateEdit({
+        projectId: project.id,
+        sessionId: session.id,
+        delta: storyDelta({ stats: [{ id: 'energy', delta: 5 }] }),
+      });
+
+      expect((await repos.storyState.getCurrentSnapshot({ sessionId: session.id }))?.revision).toBe(
+        2,
+      );
+
+      const result = await repos.storyState.truncateForDiscardedMessages({
+        projectId: project.id,
+        sessionId: session.id,
+        discardedAssistantMessageIds: [assistant.id],
+      });
+
+      expect(result).toEqual({ baseRevision: 0, deletedSnapshots: 2 });
+
+      const current = await repos.storyState.getCurrentSnapshot({ sessionId: session.id });
+
+      expect(current).toMatchObject({
+        revision: 0,
+        source_message_id: null,
+        state_json: {
+          stats: [expect.objectContaining({ id: 'energy', value: 1 })],
+        },
+      });
+      expect(await repos.storyState.listDeltasForSession(session.id)).toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('truncateForDiscardedMessages is a no-op when the branch wrote no state', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session } = await createStoryProject(repos);
+      await repos.storyState.getOrCreateInitialSnapshot({
+        projectId: project.id,
+        sessionId: session.id,
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+
+      const result = await repos.storyState.truncateForDiscardedMessages({
+        projectId: project.id,
+        sessionId: session.id,
+        discardedAssistantMessageIds: ['missing-assistant'],
+      });
+
+      expect(result).toBeNull();
+      expect((await repos.storyState.getCurrentSnapshot({ sessionId: session.id }))?.revision).toBe(
+        0,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('truncateForDiscardedMessages catches a GM revision layered on a snapshot-less discarded turn (chronological anchor)', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session } = await createStoryProject(repos);
+      await repos.storyState.getOrCreateInitialSnapshot({
+        projectId: project.id,
+        sessionId: session.id,
+        projectSettings: storyProjectSettings(),
+        sceneSetup: confirmedSceneSetup(),
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Drink coffee.',
+      });
+      // Ход снапшота НЕ записал (экстракт упал) — но пультовая правка легла ПОВЕРХ него.
+      const assistant = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Coffee helps.',
+      });
+      await repos.storyState.applyGmStateEdit({
+        projectId: project.id,
+        sessionId: session.id,
+        delta: storyDelta({ stats: [{ id: 'energy', delta: 5 }] }),
+      });
+
+      const result = await repos.storyState.truncateForDiscardedMessages({
+        projectId: project.id,
+        sessionId: session.id,
+        discardedAssistantMessageIds: [assistant.id],
+      });
+
+      // Хронологический якорь: GM-ревизия создана после выкидываемого сообщения → уходит с веткой.
+      expect(result).toEqual({ baseRevision: 0, deletedSnapshots: 1 });
+      expect((await repos.storyState.getCurrentSnapshot({ sessionId: session.id }))?.revision).toBe(
+        0,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
 });
 
 async function createMigratedRepositories() {

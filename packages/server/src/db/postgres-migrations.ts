@@ -46,6 +46,7 @@ import dropRelationsSummaryProfileFieldSql from '../../../../migrations/postgres
 import seedCharacterBoundariesFieldSql from '../../../../migrations/postgres/0045_seed_character_boundaries_field.sql?raw';
 import dropStoryCharacterAgentsSql from '../../../../migrations/postgres/0046_drop_story_character_agents.sql?raw';
 import storyAttributeHistorySql from '../../../../migrations/postgres/0047_story_attribute_history.sql?raw';
+import storySubjectivePreimagesSql from '../../../../migrations/postgres/0048_story_subjective_preimages.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -282,5 +283,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0047_story_attribute_history',
     name: 'story attribute history: append-on-change value snapshots stamped with the time spine',
     sql: storyAttributeHistorySql,
+  },
+  {
+    id: '0048_story_subjective_preimages',
+    name: 'pre-image journal for durable subjective states: makes applied turn proposals revertible on turn regenerate',
+    sql: storySubjectivePreimagesSql,
   },
 ];

@@ -12,6 +12,7 @@ import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryNpcPrivateProposal } from '@shared/story-scene-memory';
 import { readCurrentThoughtLifecycle } from './story-current-thought-lifecycle';
+import { isStoryTurnAbort } from './story-turn-cancellation';
 import {
   createStoryNpcPsycheSignalProposalDrafts,
   dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
@@ -311,6 +312,13 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
       },
     });
 
+    // Абортированный ход (регенерация уже обрывает его и ждёт) не коммитит write-back'и: его
+    // ветка выкидывается, и свежие предложения либо осиротели бы (SET NULL), либо упали бы FK
+    // на удалённом сообщении (ревью отката, находка № 1).
+    if (input.signal?.aborted === true) {
+      return input.assistantMessage;
+    }
+
     const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
       projectId: input.project.id,
       sessionId: input.session.id,
@@ -340,6 +348,12 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
 
     return result.assistantMessage;
   } catch (error) {
+    // Аборт — не ошибка экстракции: сообщение ветки может быть уже удалено каскадом отката, и
+    // metadata-запись сама упадёт на несуществующей строке. Выходим без записи.
+    if (isStoryTurnAbort(input.signal, error)) {
+      return input.assistantMessage;
+    }
+
     return input.repositories.messages.updateMessage({
       id: input.assistantMessage.id,
       metadata: mergeStoryV2SubjectiveExtractMetadata(

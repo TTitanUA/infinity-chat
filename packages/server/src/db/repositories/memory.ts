@@ -184,6 +184,10 @@ export type MemoryRepository = {
   listCandidates(input: ListMemoryCandidatesInput): Promise<MemoryCandidateRow[]>;
   approveCandidate(input: ApproveMemoryCandidateInput): Promise<ApproveMemoryCandidateResult>;
   rejectCandidate(input: RejectMemoryCandidateInput): Promise<RejectMemoryCandidateResult>;
+  // Откат/редактирование хода игрока: pending-кандидаты, извлечённые из ПРЕЖНЕГО текста этого
+  // сообщения, устаревают (контент сменился). Одобренные (memory_items) не трогаем — их автор
+  // принял явно. Возвращает число удалённых.
+  deletePendingCandidatesForSourceMessage(sourceMessageId: string): Promise<number>;
   listEvents(input: ListMemoryEventsInput): Promise<MemoryEventRow[]>;
 };
 
@@ -1133,6 +1137,16 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
 
         return { candidate: rejected, event };
       });
+    },
+
+    async deletePendingCandidatesForSourceMessage(sourceMessageId) {
+      const result = await db
+        .deleteFrom('memory_candidates')
+        .where('source_message_id', '=', sourceMessageId)
+        .where('status', '=', 'pending')
+        .executeTakeFirst();
+
+      return Number(result.numDeletedRows);
     },
 
     listEvents(input) {

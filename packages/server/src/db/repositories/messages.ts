@@ -109,6 +109,9 @@ export type MessagesRepository = {
   updateMessageContent(input: UpdateMessageContentInput): Promise<MessageRow | null>;
   deleteMessage(input: DeleteMessageInput): Promise<MessageRow | null>;
   deleteMessagesAfter(input: DeleteMessagesAfterInput): Promise<number>;
+  // Сообщения СТРОГО ПОСЛЕ якоря (выкидываемая ветка при регенерации/откате). Читается ДО
+  // deleteMessagesAfter — чтобы откатить write-back'и ветки, пока message-ссылки ещё целы.
+  listMessagesAfter(input: DeleteMessagesAfterInput): Promise<MessageRow[]>;
   findNearestCompleteUserBefore(
     input: FindNearestCompleteUserBeforeInput,
   ): Promise<MessageRow | null>;
@@ -488,6 +491,29 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         .executeTakeFirst();
 
       return message === undefined ? null : toMessageRow(message);
+    },
+
+    async listMessagesAfter(input) {
+      const target = await db
+        .selectFrom('messages')
+        .select(['order_index'])
+        .where('id', '=', input.messageId)
+        .where('session_id', '=', input.sessionId)
+        .executeTakeFirst();
+
+      if (target === undefined) {
+        return [];
+      }
+
+      const rows = await db
+        .selectFrom('messages')
+        .select(MESSAGE_ROW_COLUMNS)
+        .where('session_id', '=', input.sessionId)
+        .where('order_index', '>', target.order_index)
+        .orderBy('order_index', 'asc')
+        .execute();
+
+      return rows.map(toMessageRow);
     },
 
     async deleteMessagesAfter(input) {

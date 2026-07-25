@@ -379,19 +379,23 @@ export function createStoryRuntimeService(
 
     async rollbackToMessage(input, emit) {
       const parsed = ipcContracts['storyRuntime:rollbackToMessage'].input.parse(input);
-      const preparedTurn = await prepareStoryRollbackTurn({
-        repositories,
-        projectId: parsed.projectId,
-        sessionId: parsed.sessionId,
-        targetUserMessageId: parsed.targetUserMessageId,
-        content: parsed.content,
-        ...(contextDependencies.tokenizerRuntime === undefined
-          ? {}
-          : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
-      });
 
-      return turnRegistry.run(storyTurnKey(parsed.projectId, parsed.sessionId), (signal) =>
-        createStoryNarratorResponse({
+      // Prepare (деструктивный каскад отката ветки) — ВНУТРИ turnRegistry.run: реестр сначала
+      // обрывает и ДОЖИДАЕТСЯ прежний ход сессии, и только потом каскад трогает БД. Иначе живой
+      // ход дописывал write-back'и параллельно откату (ревью отката, находка № 1).
+      return turnRegistry.run(storyTurnKey(parsed.projectId, parsed.sessionId), async (signal) => {
+        const preparedTurn = await prepareStoryRollbackTurn({
+          repositories,
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId,
+          targetUserMessageId: parsed.targetUserMessageId,
+          content: parsed.content,
+          ...(contextDependencies.tokenizerRuntime === undefined
+            ? {}
+            : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
+        });
+
+        return createStoryNarratorResponse({
           repositories,
           adapterRegistry,
           contextDependencies,
@@ -402,21 +406,23 @@ export function createStoryRuntimeService(
           signal,
           responsePlan: preparedTurn.responsePlan,
           ...(journal === undefined ? {} : { journal }),
-        }),
-      );
+        });
+      });
     },
 
     async regenerateAssistantMessage(input, emit) {
       const parsed = ipcContracts['storyRuntime:regenerateAssistantMessage'].input.parse(input);
-      const preparedTurn = await prepareStoryRegenerateAssistantTurn({
-        repositories,
-        projectId: parsed.projectId,
-        sessionId: parsed.sessionId,
-        assistantMessageId: parsed.assistantMessageId,
-      });
 
-      return turnRegistry.run(storyTurnKey(parsed.projectId, parsed.sessionId), (signal) =>
-        createStoryNarratorResponse({
+      // Prepare внутри run — см. комментарий в rollbackToMessage.
+      return turnRegistry.run(storyTurnKey(parsed.projectId, parsed.sessionId), async (signal) => {
+        const preparedTurn = await prepareStoryRegenerateAssistantTurn({
+          repositories,
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId,
+          assistantMessageId: parsed.assistantMessageId,
+        });
+
+        return createStoryNarratorResponse({
           repositories,
           adapterRegistry,
           contextDependencies,
@@ -430,8 +436,8 @@ export function createStoryRuntimeService(
           ...(parsed.instructions === undefined || parsed.instructions.length === 0
             ? {}
             : { transientInstruction: parsed.instructions }),
-        }),
-      );
+        });
+      });
     },
   };
 }

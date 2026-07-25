@@ -61,6 +61,7 @@ export interface InfinityDatabase {
   story_entity_revisions: StoryEntityRevisionsTable;
   story_subjective_states: StorySubjectiveStatesTable;
   story_subjective_proposals: StorySubjectiveProposalsTable;
+  story_subjective_preimages: StorySubjectivePreimagesTable;
   app_journal_entries: AppJournalEntriesTable;
   copilot_proposals: CopilotProposalsTable;
 }
@@ -566,6 +567,22 @@ export interface StorySubjectiveStatesTable {
   updated_at: TimestampColumn;
 }
 
+// Pre-image журнал durable-субъективки (откат перегенерации): прежняя строка состояния на момент
+// «Применить» предложения хода. previous_state_json NULL — состояния до применения не было
+// (откат = удалить строку по identity).
+export interface StorySubjectivePreimagesTable {
+  id: string;
+  project_id: string;
+  session_id: string;
+  assistant_message_id: string;
+  holder_entity_id: string;
+  target_entity_id: string | null;
+  kind: StorySubjectiveKind;
+  state_key: string;
+  previous_state_json: JsonColumn | null;
+  created_at: TimestampColumn;
+}
+
 export interface StorySubjectiveProposalsTable {
   id: string;
   project_id: string;
@@ -712,6 +729,7 @@ export type StorySubjectiveStateRow = Selectable<StorySubjectiveStatesTable>;
 export type NewStorySubjectiveStateRow = Insertable<StorySubjectiveStatesTable>;
 export type StorySubjectiveProposalRow = Selectable<StorySubjectiveProposalsTable>;
 export type NewStorySubjectiveProposalRow = Insertable<StorySubjectiveProposalsTable>;
+export type StorySubjectivePreimageRow = Selectable<StorySubjectivePreimagesTable>;
 export type AppJournalEntryRow = Selectable<AppJournalEntriesTable>;
 export type NewAppJournalEntryRow = Insertable<AppJournalEntriesTable>;
 export type CopilotProposalRow = Selectable<CopilotProposalsTable>;

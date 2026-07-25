@@ -66,6 +66,11 @@ type StoryExtractionJobValidation =
       readonly status: 'fresh';
       readonly sourceMessages?: readonly MessageRow[];
       readonly fallbackSourceMessageId?: string;
+      // Проба свежести (откат перегенерации): контент хода игрока на момент claim. Валидация в
+      // claim не спасает от редактирования хода ВО ВРЕМЯ многосекундного LLM-вызова — перед
+      // персистом кандидаты сверяются с актуальным контентом и при расхождении отбрасываются
+      // (иначе stale-кандидаты из прежнего текста «воскресали» после чистки rollback-каскада).
+      readonly freshnessProbe?: { readonly messageId: string; readonly content: string };
     }
   | { readonly status: 'stale' };
 
@@ -207,6 +212,25 @@ export async function claimAndRunMemoryExtractionJob(
           })
         : candidatesForReview;
 
+    // Проба свежести перед персистом (откат перегенерации): пока крутился LLM-вызов, ход игрока
+    // могли отредактировать (rollback) — кандидаты из ПРЕЖНЕГО текста больше не валидны, а чистка
+    // rollback-каскада уже прошла и их не увидит.
+    if (storyValidation.status === 'fresh' && storyValidation.freshnessProbe !== undefined) {
+      const probe = storyValidation.freshnessProbe;
+      const liveMessage = await dependencies.repositories.messages.getMessage(probe.messageId);
+
+      if (liveMessage === null || liveMessage.content !== probe.content) {
+        await dependencies.jobQueue.updateProgress(job.id, {
+          progress: 1,
+          userStatus: 'Ход истории изменился во время извлечения памяти',
+          detailsPatch: staleStoryTurnResult,
+        });
+        await dependencies.jobQueue.complete(job.id, staleStoryTurnResult);
+
+        return staleStoryTurnResult;
+      }
+    }
+
     await dependencies.jobQueue.updateProgress(job.id, {
       progress: 0.65,
       userStatus: 'Сохраняем кандидаты памяти',
@@ -293,6 +317,7 @@ async function validateStoryExtractionJob(
     status: 'fresh',
     sourceMessages: projectStoryMessagesForMemoryVisible([userMessage]),
     fallbackSourceMessageId: userMessage.id,
+    freshnessProbe: { messageId: userMessage.id, content: userMessage.content },
   };
 }
 

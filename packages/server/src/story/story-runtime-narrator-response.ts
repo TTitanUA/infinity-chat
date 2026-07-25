@@ -648,6 +648,8 @@ export async function createStoryNarratorResponse(input: {
           // B5: канал `(Я:)` → durable-психика персонажа игрока. Берём первого player-актёра.
           playerSelfReportHolderEntityId:
             agenticActors.find((actor) => actor.controller === 'player')?.entityId ?? null,
+          // Абортированный ход не коммитит write-back'и (гонка с каскадом отката перегенерации).
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
         })
       : completedAssistantMessage;
   // extractionCall !== null здесь эквивалентно `useV2 && v2PostTurnContext !== null` (см. его
@@ -668,6 +670,7 @@ export async function createStoryNarratorResponse(input: {
       userMessageId: input.userMessage.id,
       assistantMessage,
       context: v2PostTurnContext,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
   } else {
     await updateStorySceneContinuitySafely({
@@ -728,7 +731,9 @@ export async function createStoryNarratorResponse(input: {
     ],
   } as const;
 
-  void runStoryMemoryExtractionPolicySafely(
+  // Откат перегенерации: постановка джоба awaited (сама экстракция всё равно асинхронна в
+  // воркере) — иначе быстрый ретрай гонялся с fire-and-forget-постановкой на границе хода.
+  await runStoryMemoryExtractionPolicySafely(
     input.contextDependencies.memoryExtractionPolicy,
     input.journal,
     memoryExtractionInput,
@@ -740,12 +745,23 @@ export async function createStoryNarratorResponse(input: {
   };
 }
 
-// «Стоп»: недописанный ответ нарратора удаляется из истории (best-effort). Снапшот/дельта ещё не
-// записаны (извлечение не дошло), а ход игрока убирает вызывающий код (sendTurn).
+// «Стоп»: недописанный ответ нарратора удаляется из истории (best-effort). Обычно снапшот/дельта
+// ещё не записаны (извлечение не дошло), но на границе аборта возможна гонка «applyDelta успел
+// до отмены» — усечение цепочки снимает и этот хвост (no-op, когда ветка ничего не писала).
 async function discardStoryCancelledAssistantMessage(
   repositories: Repositories,
   assistantMessage: MessageRow,
 ): Promise<void> {
+  try {
+    await repositories.storyState.truncateForDiscardedMessages({
+      projectId: assistantMessage.project_id,
+      sessionId: assistantMessage.session_id,
+      discardedAssistantMessageIds: [assistantMessage.id],
+    });
+  } catch {
+    // best-effort: гонка/недоступность состояния не должна мешать убрать само сообщение.
+  }
+
   try {
     await repositories.messages.deleteMessage({
       id: assistantMessage.id,
@@ -786,8 +802,14 @@ async function updateStoryV2SceneStateSafely(input: {
   readonly userMessageId: string;
   readonly assistantMessage: MessageRow;
   readonly context: StoryV2PostTurnContext;
+  // Аборт хода (гонка с каскадом отката): абортированный ход не коммитит write-back'и.
+  readonly signal?: AbortSignal;
 }): Promise<MessageRow> {
   let trace: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+
+  if (isStoryTurnAbort(input.signal)) {
+    return input.assistantMessage;
+  }
 
   // Осознание сцены (Волна 2, D3): LLM-экстракт — best-effort. Раньше его фейл (не-ok/throw)
   // ранним return'ом молча ронял ВСЮ дельту хода, включая детерминированные части — уже
@@ -802,6 +824,7 @@ async function updateStoryV2SceneStateSafely(input: {
       providerId: input.providerId,
       model: input.model,
       settings: input.settings,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
       shared: input.context.shared,
       stimulus: input.context.stimulus,
       npcPublicOutputs: input.context.npcPublicOutputs,
@@ -821,6 +844,13 @@ async function updateStoryV2SceneStateSafely(input: {
       error: error instanceof Error ? error.message : String(error),
       rawText: '',
     };
+  }
+
+  // Ход оборван во время LLM-экстракта (регенерация уже обрывает его и ждёт): не коммитим НИЧЕГО —
+  // ветка выкидывается, applyDelta/metadata упали бы на удалённых строках или наследили бы под
+  // каскадом отката (ревью отката, находка № 1).
+  if (isStoryTurnAbort(input.signal)) {
+    return input.assistantMessage;
   }
 
   if (!extractResult.ok) {
@@ -895,6 +925,12 @@ async function updateStoryV2SceneStateSafely(input: {
       ...(trace === null ? {} : { trace }),
     });
   } catch (error) {
+    // Аборт — не ошибка экстракции: сообщение ветки может быть уже удалено каскадом отката, и
+    // metadata-запись сама упала бы на несуществующей строке. Выходим без записи.
+    if (isStoryTurnAbort(input.signal, error)) {
+      return input.assistantMessage;
+    }
+
     await recordStorySceneExtractV2FailureJournal(input.journal, {
       projectId: input.projectId,
       sessionId: input.sessionId,
