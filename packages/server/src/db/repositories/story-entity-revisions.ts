@@ -1,8 +1,14 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
-import { deleteStoryAttributeHistoryForSceneInExecutor } from './story-attribute-history';
-import { deleteStoryRelationHistoryForSceneInExecutor } from './story-relation-history';
+import {
+  deleteStoryAttributeHistoryForSceneInExecutor,
+  deleteStoryAttributeHistoryForSessionInExecutor,
+} from './story-attribute-history';
+import {
+  deleteStoryRelationHistoryForSceneInExecutor,
+  deleteStoryRelationHistoryForSessionInExecutor,
+} from './story-relation-history';
 import type {
   InfinityDatabase,
   JsonValue,
@@ -68,6 +74,19 @@ export type StorySceneRevisionSummary = {
 export type RevertStorySceneInput = {
   readonly projectId: string;
   readonly sourceSceneKey: string;
+};
+
+// Провенанс-фильтр отката: канал storyScenes:revertScene живёт на легаси-ключе scene key
+// (= title сессии, неуникален и ломается переименованием), а транзакция resetGeneratedData —
+// на source_session_id. Фильтр применяется КО ВСЕМУ: выборке ревизий, их удалению и снятию
+// relation/attribute-history.
+export type RevertStorySceneRevisionsFilter =
+  | { readonly kind: 'sceneKey'; readonly sourceSceneKey: string }
+  | { readonly kind: 'sessionId'; readonly sourceSessionId: string };
+
+export type RevertStorySceneRevisionsInput = {
+  readonly projectId: string;
+  readonly filter: RevertStorySceneRevisionsFilter;
 };
 
 export type RevertStorySceneResult = {
@@ -249,61 +268,93 @@ export function createStoryEntityRevisionsRepository(
       return db.transaction().execute(async (trx) => {
         await lockStoryRevisionScene(trx, input.projectId, input.sourceSceneKey);
 
-        const revisions = (
-          await trx
-            .selectFrom('story_entity_revisions')
-            .select(REVISION_COLUMNS)
-            .where('project_id', '=', input.projectId)
-            .where('source_scene_key', '=', input.sourceSceneKey)
-            .orderBy('applied_at', 'desc')
-            .orderBy('id', 'desc')
-            .forUpdate()
-            .execute()
-        ).map(toRevisionRow);
-
-        const result = {
-          removedRevisions: 0,
-          archivedEntities: 0,
-          archivedRelations: 0,
-          deletedSubjectiveStates: 0,
-          restoredTargets: 0,
-          skippedDiverged: 0,
-        };
-
-        for (const revision of revisions) {
-          const outcome = await revertStoryRevision(trx, input.projectId, revision);
-
-          result.archivedEntities += outcome.archivedEntities;
-          result.archivedRelations += outcome.archivedRelations;
-          result.deletedSubjectiveStates += outcome.deletedSubjectiveStates;
-          result.restoredTargets += outcome.restoredTargets;
-          result.skippedDiverged += outcome.skippedDiverged;
-        }
-
-        const deleted = await trx
-          .deleteFrom('story_entity_revisions')
-          .where('project_id', '=', input.projectId)
-          .where('source_scene_key', '=', input.sourceSceneKey)
-          .executeTakeFirst();
-
-        result.removedRevisions = Number(deleted.numDeletedRows ?? 0n);
-
-        // Снимаем историю правок связей этой сцены (Ф2b) — её durable-вклад только что инвертирован.
-        await deleteStoryRelationHistoryForSceneInExecutor(trx, {
+        return revertStorySceneRevisionsInExecutor(trx, {
           projectId: input.projectId,
-          sourceSceneKey: input.sourceSceneKey,
+          filter: { kind: 'sceneKey', sourceSceneKey: input.sourceSceneKey },
         });
-
-        // То же для истории атрибутов (Fix 10-real Шаг 2) — её durable-вклад тоже инвертирован.
-        await deleteStoryAttributeHistoryForSceneInExecutor(trx, {
-          projectId: input.projectId,
-          sourceSceneKey: input.sourceSceneKey,
-        });
-
-        return result;
       });
     },
   };
+}
+
+// Core-логика отката durable-вклада сцены (ревизии + relation/attribute-history), параметризованная
+// провенанс-фильтром. Инверсия newest-first со slice-гвардом (см. shapka файла); ревизии и история
+// удаляются безусловно. Лок (advisory по scene key либо forUpdate сессии в resetGeneratedData)
+// берёт вызывающий код — executor рассчитывает работать внутри его транзакции.
+export async function revertStorySceneRevisionsInExecutor(
+  trx: Transaction<InfinityDatabase>,
+  input: RevertStorySceneRevisionsInput,
+): Promise<RevertStorySceneResult> {
+  const revisionsQuery = trx
+    .selectFrom('story_entity_revisions')
+    .select(REVISION_COLUMNS)
+    .where('project_id', '=', input.projectId)
+    .orderBy('applied_at', 'desc')
+    .orderBy('id', 'desc')
+    .forUpdate();
+  const revisions = (
+    await (input.filter.kind === 'sceneKey'
+      ? revisionsQuery.where('source_scene_key', '=', input.filter.sourceSceneKey)
+      : revisionsQuery.where('source_session_id', '=', input.filter.sourceSessionId)
+    ).execute()
+  ).map(toRevisionRow);
+
+  const result = {
+    removedRevisions: 0,
+    archivedEntities: 0,
+    archivedRelations: 0,
+    deletedSubjectiveStates: 0,
+    restoredTargets: 0,
+    skippedDiverged: 0,
+  };
+
+  for (const revision of revisions) {
+    const outcome = await revertStoryRevision(trx, input.projectId, revision);
+
+    result.archivedEntities += outcome.archivedEntities;
+    result.archivedRelations += outcome.archivedRelations;
+    result.deletedSubjectiveStates += outcome.deletedSubjectiveStates;
+    result.restoredTargets += outcome.restoredTargets;
+    result.skippedDiverged += outcome.skippedDiverged;
+  }
+
+  const deleteQuery = trx
+    .deleteFrom('story_entity_revisions')
+    .where('project_id', '=', input.projectId);
+  const deleted = await (input.filter.kind === 'sceneKey'
+    ? deleteQuery.where('source_scene_key', '=', input.filter.sourceSceneKey)
+    : deleteQuery.where('source_session_id', '=', input.filter.sourceSessionId)
+  ).executeTakeFirst();
+
+  result.removedRevisions = Number(deleted.numDeletedRows ?? 0n);
+
+  if (input.filter.kind === 'sceneKey') {
+    // Снимаем историю правок связей этой сцены (Ф2b) — её durable-вклад только что инвертирован.
+    await deleteStoryRelationHistoryForSceneInExecutor(trx, {
+      projectId: input.projectId,
+      sourceSceneKey: input.filter.sourceSceneKey,
+    });
+
+    // То же для истории атрибутов (Fix 10-real Шаг 2) — её durable-вклад тоже инвертирован.
+    await deleteStoryAttributeHistoryForSceneInExecutor(trx, {
+      projectId: input.projectId,
+      sourceSceneKey: input.filter.sourceSceneKey,
+    });
+  } else {
+    // Session-фильтр: history-таблицы тоже несут source_session_id — снимаем по нему, чтобы
+    // одноимённая или переименованная сцена не оставила/не потеряла чужие строки.
+    await deleteStoryRelationHistoryForSessionInExecutor(trx, {
+      projectId: input.projectId,
+      sourceSessionId: input.filter.sourceSessionId,
+    });
+
+    await deleteStoryAttributeHistoryForSessionInExecutor(trx, {
+      projectId: input.projectId,
+      sourceSessionId: input.filter.sourceSessionId,
+    });
+  }
+
+  return result;
 }
 
 type RevertOutcome = {

@@ -25,6 +25,7 @@ import {
   createStoryTurnRegistry,
   StoryTurnCancelledError,
   storyTurnKey,
+  type StoryTurnRegistry,
 } from '@main/story/story-turn-cancellation';
 import {
   applyStorySubjectiveProposal,
@@ -44,6 +45,10 @@ export type {
 
 type StoryRuntimeServiceDependencies = StoryRuntimeContextDependencies & {
   readonly storySceneCheckpoints?: Pick<StorySceneCheckpointsService, 'enqueueDueCheckpoint'>;
+  // Общий реестр ходов (редизайн resetGenerated): storyScenes.resetGenerated обрывает и джойнит
+  // активный ход через ТОТ ЖЕ инстанс, что регистрирует ходы здесь. Опционален — тесты и
+  // одиночные вызовы без сцен-сервиса получают собственный реестр.
+  readonly turnRegistry?: StoryTurnRegistry;
 };
 
 export type StoryRuntimeService = {
@@ -101,7 +106,7 @@ export function createStoryRuntimeService(
   contextDependencies: StoryRuntimeServiceDependencies = {},
 ): StoryRuntimeService {
   // По одному активному ходу на сессию; «Стоп» обрывает его (см. story-turn-cancellation).
-  const turnRegistry = createStoryTurnRegistry();
+  const turnRegistry = contextDependencies.turnRegistry ?? createStoryTurnRegistry();
 
   const knowledgeDependencies: StoryCharacterSetupKnowledgeDependencies = {
     repositories,

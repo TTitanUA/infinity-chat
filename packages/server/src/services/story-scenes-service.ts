@@ -1,6 +1,7 @@
 import { decodeJson } from '@main/db/json';
 import { createId } from '@main/db/ids';
 import type {
+  JsonValue as DbJsonValue,
   MessageRow,
   ProjectRow,
   SessionRow,
@@ -83,6 +84,12 @@ import type {
 import type { StorySceneBeliefExtractor } from '@main/story/story-scene-belief-extractor';
 import type { StoryScenePhantomExtractor } from '@main/story/story-scene-phantom-extractor';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
+import type { MemorySemanticIndexer } from '@main/memory/memory-semantic-indexer';
+import {
+  createStoryTurnRegistry,
+  storyTurnKey,
+  type StoryTurnRegistry,
+} from '@main/story/story-turn-cancellation';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
   storyCompletionGatheringSchema,
@@ -234,12 +241,19 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneBeliefExtractor?: StorySceneBeliefExtractor;
   readonly storyScenePhantomExtractor?: StoryScenePhantomExtractor;
   readonly storySceneGoalDraftGenerator?: StorySceneGoalDraftGenerator;
+  // Общий с storyRuntime реестр ходов: resetGenerated обрывает активный ход и джойнит его полное
+  // завершение (включая пост-прозовые стадии 9a/9b) до начала отката. Дефолт — собственный
+  // инстанс (тесты и вызовы без общего реестра).
+  readonly turnRegistry?: StoryTurnRegistry;
+  // Best-effort чистка векторов удалённой сессионной памяти после отката сцены.
+  readonly memorySemanticIndexer?: MemorySemanticIndexer;
 };
 
 export function createStoryScenesService(
   repositories: Repositories,
   dependencies: StoryScenesServiceDependencies = {},
 ): StoryScenesService {
+  const turnRegistry = dependencies.turnRegistry ?? createStoryTurnRegistry();
   const storyCodexApplyDependencies: StoryCompletionCodexApplyDependencies = {
     listEntities: (input) => repositories.storyCodex.listEntities(input),
     createEntity: (input) => repositories.storyCodex.createEntity(input),
@@ -732,37 +746,66 @@ export function createStoryScenesService(
       const session = await loadSession(repositories, parsed.sessionId);
       await requireStoryProjectScope(repositories, parsed.projectId, session);
       const storySettings = requireStorySceneSession(session);
-      const sceneSetup =
-        storySettings.sceneSetup === undefined
-          ? undefined
-          : storyScenePreparationSchema.parse({
-              ...storySettings.sceneSetup,
-              confirmed: false,
-              confirmedAt: null,
-            });
-      const nextStorySettings = storySceneSessionSettingsSchema.parse({
-        sessionKind: 'scene',
-        phase: 'draft',
-        preparationRequired: true,
-        ...(sceneSetup === undefined ? {} : { sceneSetup }),
-      });
 
-      // Очистка сцены откатывает и долговечный вклад этой сцены в проект: ревизии сущностей/связей/
-      // субъективных состояний (по scene key = заголовок сессии). revertScene пропускает цели, которые
-      // позже изменили другие сцены, поэтому чужой канон не страдает. Канон-события и сессионные данные
-      // снимает resetGeneratedData ниже.
-      await repositories.storyEntityRevisions.revertScene({
-        projectId: parsed.projectId,
-        sourceSceneKey: session.title,
-      });
+      // Ранний фазовый гейт — дружелюбный отказ ДО обрыва активного хода; авторитетная проверка
+      // повторяется ПОД локом в buildSettings (фаза могла смениться конкурентным вызовом).
+      assertStorySceneResettable(storySettings);
 
-      return mapSession(
-        await repositories.storySceneReset.resetGeneratedData({
+      // Reset живёт в ТОМ ЖЕ реестре, что и ходы: активный ход обрывается и джойнится целиком
+      // (включая пост-прозовые write-back'и 9a/9b) до начала отката — иначе хвост хода воскрешал
+      // бы строки в уже очищенной сцене. Опоздавший новый ход встанет в очередь реестра и упрётся
+      // в phase=draft.
+      const result = await turnRegistry.run(storyTurnKey(parsed.projectId, session.id), () =>
+        repositories.storySceneReset.resetGeneratedData({
           projectId: parsed.projectId,
           sessionId: session.id,
-          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+          buildSettings: (currentSettingsJson) => {
+            const freshSettings = requireStorySceneSettings(currentSettingsJson);
+
+            assertStorySceneResettable(freshSettings);
+
+            const sceneSetup =
+              freshSettings.sceneSetup === undefined
+                ? undefined
+                : storyScenePreparationSchema.parse({
+                    ...freshSettings.sceneSetup,
+                    confirmed: false,
+                    confirmedAt: null,
+                  });
+            const nextStorySettings = storySceneSessionSettingsSchema.parse({
+              sessionKind: 'scene',
+              phase: 'draft',
+              preparationRequired: true,
+              ...(sceneSetup === undefined ? {} : { sceneSetup }),
+            });
+
+            return mergeSessionStorySettings(currentSettingsJson as DbJsonValue, nextStorySettings);
+          },
         }),
       );
+
+      // Пост-транзакция, best-effort: векторы удалённой сессионной памяти в семантическом индексе
+      // (как чистка при удалении проекта) — сбой не откатывает уже применённый reset.
+      if (dependencies.memorySemanticIndexer !== undefined) {
+        for (const memoryItemId of result.deletedMemoryItemIds) {
+          try {
+            await dependencies.memorySemanticIndexer.deleteItem(memoryItemId);
+          } catch (error) {
+            console.warn('Memory vector cleanup after scene reset failed.', error);
+          }
+        }
+      }
+
+      // У незавершённой сцены durable-ревизий быть не должно (их пишет только completion-apply) —
+      // ненулевой результат означает легаси-строки или write-back мимо гейтов, фиксируем в логе.
+      if (result.revert.removedRevisions > 0 || result.revert.skippedDiverged > 0) {
+        console.warn(
+          `Scene reset reverted unexpected durable revisions (session ${session.id}): ` +
+            `removed=${result.revert.removedRevisions}, skippedDiverged=${result.revert.skippedDiverged}.`,
+        );
+      }
+
+      return mapSession(result.session);
     },
 
     async complete(input) {
@@ -3187,7 +3230,13 @@ function readExistingSceneSetup(session: SessionRow): unknown {
 }
 
 function requireStorySceneSession(session: SessionRow): StorySceneSessionSettings {
-  const settings = decodeJson<unknown>(session.settings_json);
+  return requireStorySceneSettings(session.settings_json);
+}
+
+// То же требование «сессия — сцена истории», но по сырому settings_json: buildSettings-колбэк
+// отката читает настройки из forUpdate-строки внутри транзакции, где SessionRow сервису недоступен.
+function requireStorySceneSettings(settingsJson: unknown): StorySceneSessionSettings {
+  const settings = decodeJson<unknown>(settingsJson);
 
   if (!isRecord(settings) || !isRecord(settings.story)) {
     throw new RangeError('Сессия не является сценой истории.');
@@ -3200,6 +3249,20 @@ function requireStorySceneSession(session: SessionRow): StorySceneSessionSetting
   }
 
   return parsed.data;
+}
+
+// Фазовый гейт очистки сцены: разрешена только незавершённая (draft|ready|playing). Reset
+// completing уничтожил бы партиалы сбора итогов, reset completed оставил бы висеть повышенную
+// память, supersession-пометки и хребет времени — полный откат завершённой сцены = отдельная
+// инициатива, здесь запрещаем явно вместо тихой порчи.
+function assertStorySceneResettable(storySettings: StorySceneSessionSettings): void {
+  if (storySettings.phase === 'completing') {
+    throw new RangeError('Идёт сбор итогов — завершите или отмените его на экране завершения.');
+  }
+
+  if (storySettings.phase === 'completed') {
+    throw new RangeError('Завершённую сцену нельзя очистить: её итоги уже применены к проекту.');
+  }
 }
 
 // Посекционный сбор завершения: правки сцены заморожены, пока сбор не финализирован/отменён —

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Sparkles, X } from 'lucide-react';
 import { IconButton } from '@shared/ui';
 import {
@@ -12,6 +13,7 @@ import {
   type StoryScenePreparationPositionDraft,
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
+import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import {
   StorySceneActorSetupDialog,
   type StorySceneActorSetupValues,
@@ -39,6 +41,7 @@ import {
   type StorySceneForm,
   type StorySceneScreenLoadStatus,
 } from './story-scene-screen-content';
+import { storyQueryKeys } from './story-query-keys';
 import {
   DeleteSceneDialog,
   ResetSceneGeneratedDialog,
@@ -62,6 +65,7 @@ export function StorySceneScreen({
   projectId,
   sceneId,
 }: StorySceneScreenProps): JSX.Element {
+  const queryClient = useQueryClient();
   const openCopilotPanel = useCopilotPanelController((state) => state.open);
   const setOpenSceneId = useCopilotPanelController((state) => state.setOpenSceneId);
   const consumeStagedScenePatch = useCopilotPanelController(
@@ -90,6 +94,9 @@ export function StorySceneScreen({
   );
   const scenePhase = getStoryScenePhase(session);
   const isEditable = scenePhase === 'draft';
+  // Фазовые гейты отката (00plans/story-scene-reset-redesign-plan.md): завершённую сцену очистить
+  // нельзя (итоги уже применены к проекту), во время сбора итогов — тоже (партиалы сбора).
+  const canResetGenerated = scenePhase !== 'completed' && scenePhase !== 'completing';
   const title = form?.title.trim() || session?.title || 'Сцена';
   // Гейт кнопки «Запустить сцену» синхронизирован с той же валидацией, что и реальный сабмит
   // (saveScene({requireValid: true}) → handleStartScene) — location/участники/opening. «Цели
@@ -264,7 +271,7 @@ export function StorySceneScreen({
   }
 
   function handleResetGeneratedRequest(): void {
-    if (loadStatus !== 'loaded' || session === null) {
+    if (loadStatus !== 'loaded' || session === null || !canResetGenerated) {
       return;
     }
 
@@ -299,6 +306,17 @@ export function StorySceneScreen({
 
       setSession(resetSession);
       setForm(createSceneForm(resetSession, characters));
+      // Синхронизируем кэш гейта (StoryProjectSessionGate читает этот ключ) и выбрасываем кэши
+      // хода очищенной сцены — как на экране живой сцены (StorySessionScreen.resetSceneMutation).
+      queryClient.setQueryData(storyScenePreparationSessionQueryKey(sceneId), resetSession);
+      queryClient.removeQueries({ queryKey: storyQueryKeys.sessionMessagePages(sceneId) });
+      queryClient.removeQueries({ queryKey: storyQueryKeys.contextState(projectId, sceneId) });
+      queryClient.removeQueries({ queryKey: ['storySceneCheckpoints', projectId, sceneId] });
+      queryClient.removeQueries({
+        queryKey: ['storyRuntime', 'pendingSubjectiveProposals', projectId, sceneId],
+      });
+      queryClient.removeQueries({ queryKey: ['story-scene-control-live', sceneId] });
+      queryClient.removeQueries({ queryKey: ['story-scene-control-memory', projectId, sceneId] });
       setSaveErrorMessage('');
       setSaveStatus('saved');
       setValidationErrors({});
@@ -521,6 +539,7 @@ export function StorySceneScreen({
   return (
     <section aria-labelledby="story-scene-title" className={styles.screen}>
       <StorySceneScreenHeader
+        canResetGenerated={canResetGenerated}
         deleteStatus={deleteStatus}
         isEditable={isEditable}
         isReadyToStart={isReadyToStart}

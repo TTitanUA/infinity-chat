@@ -207,6 +207,8 @@ export type {
   RecordStoryRevisionInput,
   RevertStorySceneInput,
   RevertStorySceneResult,
+  RevertStorySceneRevisionsFilter,
+  RevertStorySceneRevisionsInput,
   StoryEntityRevisionsRepository,
   StorySceneRevisionSummary,
   StoryRevisionOp,
@@ -227,6 +229,7 @@ export type {
 } from './story-attribute-history';
 export type {
   ResetStorySceneGeneratedDataInput,
+  ResetStorySceneGeneratedDataResult,
   StorySceneResetRepository,
 } from './story-scene-reset';
 export type {

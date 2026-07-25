@@ -1,7 +1,9 @@
 // @vitest-environment node
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
+import type { MemorySemanticIndexer } from '@main/memory/memory-semantic-indexer';
+import { storyTurnKey, type StoryTurnRegistry } from '@main/story/story-turn-cancellation';
 import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 import {
   completedSceneSessionRow,
@@ -817,6 +819,8 @@ describe('story scenes service', () => {
   it('resets generated scene data and reopens preparation editing', async () => {
     const { repositories, messages, storySceneReset, storyEntityRevisions } = createRepositoriesMock(
       {
+        // Незавершённая играемая сцена: reset разрешён только для draft|ready|playing (фазовые
+        // гейты отклоняют completing/completed).
         session: sessionRow({
           title: 'Поезд',
           last_message_at: timestamp,
@@ -824,11 +828,9 @@ describe('story scenes service', () => {
             custom: { keep: true },
             story: {
               sessionKind: 'scene',
-              phase: 'completed',
+              phase: 'playing',
               preparationRequired: false,
               readyAt: timestamp,
-              completedAt: timestamp,
-              completionReview: completionReviewPacket(),
               sceneSetup: preparedSceneSetup(),
             },
           },
@@ -842,36 +844,15 @@ describe('story scenes service', () => {
       sessionId: 'scene-1',
     });
 
-    // Очистка откатывает долговечный вклад сцены в проект по scene key (= заголовок сессии).
-    expect(storyEntityRevisions.revertScene).toHaveBeenCalledWith({
-      projectId: 'story-project-1',
-      sourceSceneKey: 'Поезд',
-    });
+    // Откат durable-вклада переехал ВНУТРЬ транзакции resetGeneratedData (по source_session_id);
+    // отдельный revertScene по scene key из сервиса больше не зовётся.
+    expect(storyEntityRevisions.revertScene).not.toHaveBeenCalled();
 
+    // Настройки пересобираются колбэком ПОД локом транзакции (авторитетные фазовые гейты).
     expect(storySceneReset.resetGeneratedData).toHaveBeenCalledWith({
       projectId: 'story-project-1',
       sessionId: 'scene-1',
-      settings: {
-        custom: { keep: true },
-        story: {
-          sessionKind: 'scene',
-          phase: 'draft',
-          preparationRequired: true,
-          sceneSetup: {
-            ...preparedSceneSetup(),
-            actors: [],
-            ...defaultStoryScenePlayerRole,
-            sceneDirection: {
-              tempo: 'auto',
-              toneTags: [],
-              notes: '',
-              maxReactors: 3,
-            },
-            confirmed: false,
-            confirmedAt: null,
-          },
-        },
-      },
+      buildSettings: expect.any(Function),
     });
     expect(messages.withSessionMessageOrderLock).not.toHaveBeenCalled();
     expect(result.lastMessageAt).toBeNull();
@@ -881,9 +862,17 @@ describe('story scenes service', () => {
         phase: 'draft',
         preparationRequired: true,
         sceneSetup: {
+          ...preparedSceneSetup(),
+          actors: [],
+          ...defaultStoryScenePlayerRole,
+          sceneDirection: {
+            tempo: 'auto',
+            toneTags: [],
+            notes: '',
+            maxReactors: 3,
+          },
           confirmed: false,
           confirmedAt: null,
-          location: 'Кухня',
         },
       },
     });
@@ -1350,6 +1339,195 @@ describe('story scenes service', () => {
         }),
       ).rejects.toThrow(FROZEN_MESSAGE);
       expect(sessions.updateSession).not.toHaveBeenCalled();
+    });
+  });
+
+  // Редизайн resetGenerated (00plans/story-scene-reset-redesign-plan.md): фазовые гейты
+  // (незавершённые draft|ready|playing разрешены, completing/completed отклонены), авторитетный
+  // повтор гейтов ПОД локом в buildSettings-колбэке, исполнение внутри общего реестра ходов и
+  // пост-транзакционная best-effort чистка векторов удалённой сессионной памяти.
+  describe('resetGenerated: фазовые гейты, реестр ходов и пост-транзакция', () => {
+    const resetRequest = { projectId: 'story-project-1', sessionId: 'scene-1' } as const;
+    const emptyRevert = {
+      removedRevisions: 0,
+      archivedEntities: 0,
+      archivedRelations: 0,
+      deletedSubjectiveStates: 0,
+      restoredTargets: 0,
+      skippedDiverged: 0,
+    };
+
+    it('rejects resetGenerated on a completed scene before starting the reset transaction', async () => {
+      const { repositories, storySceneReset } = createRepositoriesMock({
+        session: completedSceneSessionRow(completionReviewPacket()),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(service.resetGenerated(resetRequest)).rejects.toThrow(
+        'Завершённую сцену нельзя очистить: её итоги уже применены к проекту.',
+      );
+      expect(storySceneReset.resetGeneratedData).not.toHaveBeenCalled();
+    });
+
+    it('rejects resetGenerated while completion gathering is running', async () => {
+      const { repositories, storySceneReset } = createRepositoriesMock({
+        session: completingSceneSessionRow(completionGatheringFixture()),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(service.resetGenerated(resetRequest)).rejects.toThrow(
+        'Идёт сбор итогов — завершите или отмените его на экране завершения.',
+      );
+      expect(storySceneReset.resetGeneratedData).not.toHaveBeenCalled();
+    });
+
+    it('resets a ready scene back to draft with confirmation cleared', async () => {
+      const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+      const service = createStoryScenesService(repositories);
+
+      const result = await service.resetGenerated(resetRequest);
+
+      expect(result.settings).toMatchObject({
+        story: {
+          phase: 'draft',
+          preparationRequired: true,
+          sceneSetup: { confirmed: false, confirmedAt: null },
+        },
+      });
+    });
+
+    // Идемпотентность: повторный reset уже draft-сцены (в т.ч. без sceneSetup) проходит без ошибок.
+    it('passes on an already draft scene: repeated reset is idempotent', async () => {
+      const { repositories, storySceneReset } = createRepositoriesMock({
+        session: sceneSessionRow(),
+      });
+      const service = createStoryScenesService(repositories);
+
+      const result = await service.resetGenerated(resetRequest);
+
+      expect(storySceneReset.resetGeneratedData).toHaveBeenCalledTimes(1);
+      expect(result.settings).toMatchObject({
+        story: { phase: 'draft', preparationRequired: true },
+      });
+    });
+
+    // Авторитетный гейт ПОД локом: транзакция читает настройки forUpdate'ом и зовёт
+    // buildSettings-колбэк — он обязан повторить фазовые гейты, чтобы конкурентная смена фазы
+    // между ранней проверкой сервиса и локом не проскочила.
+    it('re-throws the phase gates inside the buildSettings callback (authoritative check under the lock)', async () => {
+      const { repositories, storySceneReset } = createRepositoriesMock({
+        session: readySceneSessionRow(),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await service.resetGenerated(resetRequest);
+
+      const resetInput = storySceneReset.resetGeneratedData.mock.calls[0]?.[0];
+
+      if (resetInput === undefined) {
+        throw new Error('resetGeneratedData was not called.');
+      }
+
+      expect(() =>
+        resetInput.buildSettings(completedSceneSessionRow(completionReviewPacket()).settings_json),
+      ).toThrow('Завершённую сцену нельзя очистить: её итоги уже применены к проекту.');
+      expect(() =>
+        resetInput.buildSettings(
+          completingSceneSessionRow(completionGatheringFixture()).settings_json,
+        ),
+      ).toThrow('Идёт сбор итогов — завершите или отмените его на экране завершения.');
+      // Настройки, переставшие быть сценой истории (конкурентная подмена), тоже отвергаются.
+      expect(() => resetInput.buildSettings({})).toThrow('Сессия не является сценой истории.');
+    });
+
+    it('executes the reset inside the shared turn registry under the story turn key', async () => {
+      // Фейк-реестр со шпионом: run обязан быть вызван с ключом хода сцены, а сам откат —
+      // выполниться внутри переданной run'у функции (активный ход обрывается и джойнится там же).
+      const run = vi.fn((key: string, fn: (signal: AbortSignal) => Promise<unknown>) =>
+        fn(new AbortController().signal),
+      );
+      const turnRegistry = { run, cancel: vi.fn(() => false) } as unknown as StoryTurnRegistry;
+      const { repositories, storySceneReset } = createRepositoriesMock({
+        session: readySceneSessionRow(),
+      });
+      const service = createStoryScenesService(repositories, { turnRegistry });
+
+      await service.resetGenerated(resetRequest);
+
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledWith(
+        storyTurnKey('story-project-1', 'scene-1'),
+        expect.any(Function),
+      );
+      // Репозиторный откат дёрнут ровно внутри run — функция реестра исполнена.
+      expect(storySceneReset.resetGeneratedData).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes semantic vectors for each removed session memory item after the transaction', async () => {
+      const deleteItem = vi.fn().mockResolvedValue(undefined);
+      const memorySemanticIndexer: MemorySemanticIndexer = {
+        upsertItem: vi.fn().mockResolvedValue(undefined),
+        deleteItem,
+      };
+      const { repositories, storySceneReset } = createRepositoriesMock({
+        session: readySceneSessionRow(),
+      });
+
+      storySceneReset.resetGeneratedData.mockResolvedValueOnce({
+        session: sessionRow({
+          settings_json: {
+            story: { sessionKind: 'scene', phase: 'draft', preparationRequired: true },
+          },
+        }),
+        deletedMemoryItemIds: ['memory-a', 'memory-b'],
+        revert: emptyRevert,
+      });
+
+      const service = createStoryScenesService(repositories, { memorySemanticIndexer });
+
+      await service.resetGenerated(resetRequest);
+
+      expect(deleteItem.mock.calls).toEqual([['memory-a'], ['memory-b']]);
+    });
+
+    it('does not fail the reset when memory vector cleanup throws', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      try {
+        const deleteItem = vi
+          .fn()
+          .mockRejectedValueOnce(new Error('Qdrant недоступен.'))
+          .mockResolvedValue(undefined);
+        const memorySemanticIndexer: MemorySemanticIndexer = {
+          upsertItem: vi.fn().mockResolvedValue(undefined),
+          deleteItem,
+        };
+        const { repositories, storySceneReset } = createRepositoriesMock({
+          session: readySceneSessionRow(),
+        });
+
+        storySceneReset.resetGeneratedData.mockResolvedValueOnce({
+          session: sessionRow({
+            settings_json: {
+              story: { sessionKind: 'scene', phase: 'draft', preparationRequired: true },
+            },
+          }),
+          deletedMemoryItemIds: ['memory-a', 'memory-b'],
+          revert: emptyRevert,
+        });
+
+        const service = createStoryScenesService(repositories, { memorySemanticIndexer });
+
+        // Чистка векторов — best-effort: сбой индексера не откатывает уже применённый reset.
+        const result = await service.resetGenerated(resetRequest);
+
+        expect(result.settings).toMatchObject({ story: { phase: 'draft' } });
+        // Ошибка по первому id не прерывает цикл — второй тоже был попыткой удаления.
+        expect(deleteItem).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 });

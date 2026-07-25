@@ -69,6 +69,7 @@ import { createStorySceneRelationExtractor } from '@main/story/story-scene-relat
 import { createStorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
 import { createStorySceneBeliefExtractor } from '@main/story/story-scene-belief-extractor';
 import { createStoryScenePhantomExtractor } from '@main/story/story-scene-phantom-extractor';
+import { createStoryTurnRegistry } from '@main/story/story-turn-cancellation';
 import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
 import { createCopilotService } from './copilot-service';
@@ -446,10 +447,16 @@ export function createBackendServices(
   const storyAttributeLibraryService = createStoryAttributeLibraryService(repositories, {
     assistant: storyAttributeLibraryAssistant,
   });
+  // Общий реестр ходов: storyRuntime регистрирует в нём активные ходы, а storyScenes.resetGenerated
+  // через НЕГО ЖЕ обрывает и джойнит активный ход перед откатом сцены. Два раздельных инстанса
+  // означали бы, что reset не видит живой ход — гонка «каскад отката vs хвост хода».
+  const sharedStoryTurnRegistry = createStoryTurnRegistry();
   // Вынесен в переменную (Ф5-B): copilot-сервис применяет scene.propose ТЕМ ЖЕ storyScenes.create,
   // которым создаётся обычный черновик сцены — сервис создаётся здесь один раз, до copilot.
   const storyScenesService = createStoryScenesService(repositories, {
     ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
+    ...(memorySemanticIndexer === undefined ? {} : { memorySemanticIndexer }),
+    turnRegistry: sharedStoryTurnRegistry,
     storySceneCheckpointSummarizer,
     storySceneCompletionSummaryRegenerator,
     storySceneCompletionMemoryReflectionRegenerator,
@@ -525,6 +532,7 @@ export function createBackendServices(
       storyReranker: createHttpStoryReranker(),
       storySceneCheckpoints,
       tokenizerRuntime,
+      turnRegistry: sharedStoryTurnRegistry,
       traceMode: resolveChatMessageTraceMode(),
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),

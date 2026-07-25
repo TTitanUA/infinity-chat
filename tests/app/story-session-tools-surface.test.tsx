@@ -17,6 +17,7 @@ function activeProps(
     contextActionLabel: 'Контекст сцены: 12%',
     isDirectionActionDisabled: false,
     isModelActionDisabled: false,
+    isResetSceneActionDisabled: false,
     isRoleActionDisabled: false,
     modelActionLabel: 'Модель A',
     onCompleteScene: vi.fn(),
@@ -25,6 +26,7 @@ function activeProps(
     onModelOpen: vi.fn(),
     onOpenCodex: vi.fn(),
     onOpenCompletionReview: vi.fn(),
+    onResetSceneOpen: vi.fn(),
     onRoleOpen: vi.fn(),
     onSceneCheckpointsOpen: vi.fn(),
     onSubjectiveProposalInboxOpen: vi.fn(),
@@ -140,6 +142,42 @@ describe('StorySessionToolsSurface', () => {
 
     expect(onOpenCompletionReview).toHaveBeenCalledTimes(1);
     expect(onCompleteScene).not.toHaveBeenCalled();
+  });
+
+  // Откат сцены к подготовке (00plans/story-scene-reset-redesign-plan.md): кнопка в тулбаре
+  // открывает confirm-модалку контейнера; дизейбл-гейт (read-only/сбор итогов/ход в полёте/
+  // откат в полёте) вычисляется контейнером и приходит одним флагом.
+  it('opens the reset-scene dialog from the toolbar action', () => {
+    const onResetSceneOpen = vi.fn();
+
+    render(<StorySessionToolsSurface {...activeProps({ onResetSceneOpen })} />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Инструменты сцены' });
+    const resetButton = within(toolbar).getByRole('button', {
+      name: 'Откатить сцену к подготовке',
+    });
+    expect(resetButton).toBeEnabled();
+
+    fireEvent.click(resetButton);
+
+    expect(onResetSceneOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the reset-scene action when the container gate is closed', () => {
+    const onResetSceneOpen = vi.fn();
+
+    render(
+      <StorySessionToolsSurface
+        {...activeProps({ isResetSceneActionDisabled: true, onResetSceneOpen })}
+      />,
+    );
+
+    const resetButton = screen.getByRole('button', { name: 'Откатить сцену к подготовке' });
+    expect(resetButton).toBeDisabled();
+
+    fireEvent.click(resetButton);
+
+    expect(onResetSceneOpen).not.toHaveBeenCalled();
   });
 
   it('renders pending review state and honors disabled controls', () => {

@@ -15,6 +15,7 @@ export type StorySessionHeaderProps = {
   readonly isDirectionActionDisabled: boolean;
   readonly isModelActionDisabled: boolean;
   readonly isNpcSamplingActionDisabled: boolean;
+  readonly isResetSceneActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly isSceneControlActionDisabled: boolean;
   readonly lengthSignals: SceneLengthSignals;
@@ -27,6 +28,7 @@ export type StorySessionHeaderProps = {
   readonly onNpcSamplingOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
+  readonly onResetSceneOpen: () => void;
   readonly onRoleOpen: () => void;
   readonly onSceneCheckpointsOpen: () => void;
   readonly onSceneControlOpen: () => void;
@@ -50,6 +52,7 @@ export function StorySessionHeader({
   isDirectionActionDisabled,
   isModelActionDisabled,
   isNpcSamplingActionDisabled,
+  isResetSceneActionDisabled,
   isRoleActionDisabled,
   isSceneControlActionDisabled,
   lengthSignals,
@@ -62,6 +65,7 @@ export function StorySessionHeader({
   onNpcSamplingOpen,
   onOpenCodex,
   onOpenCompletionReview,
+  onResetSceneOpen,
   onRoleOpen,
   onSceneCheckpointsOpen,
   onSceneControlOpen,
@@ -112,6 +116,7 @@ export function StorySessionHeader({
         isDirectionActionDisabled={isDirectionActionDisabled}
         isModelActionDisabled={isModelActionDisabled}
         isNpcSamplingActionDisabled={isNpcSamplingActionDisabled}
+        isResetSceneActionDisabled={isResetSceneActionDisabled}
         isRoleActionDisabled={isRoleActionDisabled}
         isSceneControlActionDisabled={isSceneControlActionDisabled}
         modelActionLabel={modelActionLabel}
@@ -122,6 +127,7 @@ export function StorySessionHeader({
         onNpcSamplingOpen={onNpcSamplingOpen}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
+        onResetSceneOpen={onResetSceneOpen}
         onRoleOpen={onRoleOpen}
         onSceneCheckpointsOpen={onSceneCheckpointsOpen}
         onSceneControlOpen={onSceneControlOpen}

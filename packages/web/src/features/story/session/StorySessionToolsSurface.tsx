@@ -5,6 +5,7 @@ import {
   Cpu,
   FileText,
   Gauge,
+  RotateCcw,
   ScrollText,
   SlidersHorizontal,
   UserCog,
@@ -23,6 +24,7 @@ export type StorySessionToolsSurfaceProps = {
   readonly isDirectionActionDisabled: boolean;
   readonly isModelActionDisabled: boolean;
   readonly isNpcSamplingActionDisabled: boolean;
+  readonly isResetSceneActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly isSceneControlActionDisabled: boolean;
   readonly modelActionLabel: string;
@@ -34,6 +36,7 @@ export type StorySessionToolsSurfaceProps = {
   readonly onOpenCodex: () => void;
   readonly onSceneControlOpen: () => void;
   readonly onOpenCompletionReview: () => void;
+  readonly onResetSceneOpen: () => void;
   readonly onRoleOpen: () => void;
   readonly onSceneCheckpointsOpen: () => void;
   readonly onSubjectiveProposalInboxOpen: () => void;
@@ -55,6 +58,7 @@ export function StorySessionToolsSurface({
   isDirectionActionDisabled,
   isModelActionDisabled,
   isNpcSamplingActionDisabled,
+  isResetSceneActionDisabled,
   isRoleActionDisabled,
   isSceneControlActionDisabled,
   modelActionLabel,
@@ -66,6 +70,7 @@ export function StorySessionToolsSurface({
   onOpenCodex,
   onSceneControlOpen,
   onOpenCompletionReview,
+  onResetSceneOpen,
   onRoleOpen,
   onSceneCheckpointsOpen,
   onSubjectiveProposalInboxOpen,
@@ -181,6 +186,14 @@ export function StorySessionToolsSurface({
         <Badge className={styles.subjectiveInboxCount} tone="info">
           {pendingSubjectiveProposalCount}
         </Badge>
+      </IconButton>
+      <IconButton
+        className={styles.headerToolButton}
+        disabled={isResetSceneActionDisabled}
+        label="Откатить сцену к подготовке"
+        onClick={onResetSceneOpen}
+      >
+        <RotateCcw aria-hidden="true" size={16} />
       </IconButton>
       {completionAction}
     </Toolbar>

@@ -1,16 +1,24 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
+import { createInfinityQueryClient } from '@app/query';
+import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcResponse } from '@shared/ipc';
 import type { StorySceneAgentClarityRow } from '@features/story/story-scene-agent-clarity-model';
 import {
   ActorControllerControls,
+  ResetSceneGeneratedDialog,
   SceneReferenceChecklist,
   SceneSummary,
   SceneValidationError,
   StorySceneScreenHeader,
 } from '@features/story/story-scene-screen-ui';
 import type { StorySceneForm } from '@features/story/story-scene-screen-content';
+import {
+  mockBridge,
+  renderStoryScene,
+  session as sceneSession,
+} from './story-scene-preparation-test-utils';
 
 type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 
@@ -27,6 +35,7 @@ describe('story scene screen UI', () => {
 
     const { rerender } = render(
       <StorySceneScreenHeader
+        canResetGenerated
         deleteStatus="idle"
         isEditable
         isReadyToStart
@@ -67,6 +76,7 @@ describe('story scene screen UI', () => {
 
     rerender(
       <StorySceneScreenHeader
+        canResetGenerated
         deleteStatus="deleting"
         isEditable={false}
         isReadyToStart={false}
@@ -108,6 +118,7 @@ describe('story scene screen UI', () => {
 
     rerender(
       <StorySceneScreenHeader
+        canResetGenerated
         deleteStatus="idle"
         isEditable
         isReadyToStart
@@ -134,6 +145,7 @@ describe('story scene screen UI', () => {
   it('disables the start button when the readiness checklist is not satisfied yet', () => {
     render(
       <StorySceneScreenHeader
+        canResetGenerated
         deleteStatus="idle"
         isEditable
         isReadyToStart={false}
@@ -156,6 +168,110 @@ describe('story scene screen UI', () => {
     // Гейт кнопки запуска синхронизирован с чек-листом готовности: сохранение при этом доступно.
     expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
+  });
+
+  // Фазовый гейт отката (00plans/story-scene-reset-redesign-plan.md): контейнер запрещает
+  // «Очистить сцену» для completed/completing — хедер обязан уважать флаг даже в остальном
+  // «живом» состоянии (кнопка удаления рядом остаётся доступной).
+  it('disables only the reset action when the phase gate is closed', () => {
+    const onResetGenerated = vi.fn();
+
+    render(
+      <StorySceneScreenHeader
+        canResetGenerated={false}
+        deleteStatus="idle"
+        isEditable
+        isReadyToStart
+        loadStatus="loaded"
+        onBack={vi.fn()}
+        onDelete={vi.fn()}
+        onOpenCopilot={vi.fn()}
+        onResetGenerated={onResetGenerated}
+        onSave={vi.fn()}
+        onStart={vi.fn()}
+        projectTitle="Пансионат у моря"
+        resetStatus="idle"
+        saveErrorMessage=""
+        saveStatus="idle"
+        sessionLoaded
+        title="Кухня утром"
+      />,
+    );
+
+    const resetButton = screen.getByRole('button', { name: 'Очистить сцену' });
+    expect(resetButton).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Удалить сцену' })).toBeEnabled();
+
+    fireEvent.click(resetButton);
+    expect(onResetGenerated).not.toHaveBeenCalled();
+  });
+
+  // Актуализированный текст диалога очистки: «вернётся в подготовку», откат применённой психики,
+  // повторное подтверждение подготовки.
+  it('renders the updated reset dialog copy and emits confirm/cancel callbacks', () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+
+    render(
+      <ResetSceneGeneratedDialog
+        errorMessage=""
+        isResetting={false}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+        sceneTitle="Кухня утром"
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Очистить сцену?' });
+    expect(dialog).toHaveTextContent(
+      'Сцена „Кухня утром“ вернётся в подготовку: все ходы, память сцены, сводки и состояние будут удалены, применённая по ходам психика откатится.',
+    );
+    expect(dialog).toHaveTextContent('Подготовку нужно будет заново подтвердить.');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Очистить' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks the reset dialog while resetting and surfaces the error as an alert', () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+
+    const { rerender } = render(
+      <ResetSceneGeneratedDialog
+        errorMessage=""
+        isResetting
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+        sceneTitle="Кухня утром"
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Очистить сцену?' });
+    const confirmButton = within(dialog).getByRole('button', { name: 'Очищаю...' });
+    const cancelButton = within(dialog).getByRole('button', { name: 'Отмена' });
+    expect(confirmButton).toBeDisabled();
+    expect(cancelButton).toBeDisabled();
+
+    fireEvent.click(confirmButton);
+    fireEvent.click(cancelButton);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+
+    rerender(
+      <ResetSceneGeneratedDialog
+        errorMessage="Не удалось очистить сцену."
+        isResetting={false}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+        sceneTitle="Кухня утром"
+      />,
+    );
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Не удалось очистить сцену.');
   });
 
   it('renders scene reference checklist and emits refSlug selection changes', () => {
@@ -259,6 +375,103 @@ describe('story scene screen UI', () => {
     expect(screen.getByText('Кухня')).toBeInTheDocument();
     expect(screen.getByText('4 ходов, камерная сцена')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Укажите хотя бы одного участника.');
+  });
+});
+
+// Контейнерный маппинг фазы сцены на гейт отката (StorySceneScreen.canResetGenerated):
+// completed/completing → кнопка запрещена (итоги применены / идёт сбор), draft/ready/playing —
+// доступна. Плюс полный confirm-флоу старого экрана: RPC + кэш гейта + чистка кэшей хода.
+describe('StorySceneScreen reset generated gate and flow', () => {
+  function scenePhaseSession(phase: string) {
+    return sceneSession({
+      settings: {
+        story: {
+          sessionKind: 'scene',
+          phase,
+          preparationRequired: phase === 'draft',
+        },
+      },
+    });
+  }
+
+  it('disables the reset action on completed and completing scenes', async () => {
+    for (const phase of ['completed', 'completing']) {
+      mockBridge({ loadedSession: scenePhaseSession(phase) });
+      const view = renderStoryScene();
+
+      // Дожидаемся конца загрузки (не-editable фазы показывают launched-состояние), иначе кнопка
+      // «disabled из-за loading» дала бы ложноположительный результат.
+      await screen.findByText('Сцена уже запущена');
+      expect(screen.getByRole('button', { name: 'Очистить сцену' })).toBeDisabled();
+
+      view.unmount();
+    }
+  });
+
+  it('keeps the reset action available on draft, ready and playing scenes', async () => {
+    const cases = [
+      { phase: 'draft', marker: 'Стартовая ситуация' },
+      { phase: 'ready', marker: 'Сцена готова к игре' },
+      { phase: 'playing', marker: 'Сцена уже запущена' },
+    ];
+
+    for (const { phase, marker } of cases) {
+      mockBridge({ loadedSession: scenePhaseSession(phase) });
+      const view = renderStoryScene();
+
+      if (phase === 'draft') {
+        await screen.findByLabelText(marker);
+      } else {
+        await screen.findByText(marker);
+      }
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Очистить сцену' })).toBeEnabled();
+      });
+
+      view.unmount();
+    }
+  });
+
+  it('resets a playing scene, seeds the gate cache and drops turn caches on confirm', async () => {
+    mockBridge({ loadedSession: scenePhaseSession('playing') });
+    const queryClient = createInfinityQueryClient();
+    const removeSpy = vi.spyOn(queryClient, 'removeQueries');
+
+    renderStoryScene({}, { queryClient });
+
+    await screen.findByText('Сцена уже запущена');
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить сцену' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Очистить сцену?' });
+    expect(dialog).toHaveTextContent('вернётся в подготовку');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Очистить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.resetGenerated).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Очистить сцену?' })).not.toBeInTheDocument();
+    });
+
+    // Кэш гейта получил draft-сессию (StoryProjectSessionGate по фазе вернёт экран подготовки),
+    // кэши хода очищенной сцены выброшены — как на экране живой сцены.
+    expect(queryClient.getQueryData(storyScenePreparationSessionQueryKey('session-1'))).toEqual(
+      scenePhaseSession('draft'),
+    );
+    const removedKeys = removeSpy.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(removedKeys).toEqual(
+      expect.arrayContaining([
+        ['story-session-message-pages', 'session-1'],
+        ['story-context-state', 'project-1', 'session-1'],
+        ['storySceneCheckpoints', 'project-1', 'session-1'],
+        ['storyRuntime', 'pendingSubjectiveProposals', 'project-1', 'session-1'],
+        ['story-scene-control-live', 'session-1'],
+        ['story-scene-control-memory', 'project-1', 'session-1'],
+      ]),
+    );
   });
 });
 

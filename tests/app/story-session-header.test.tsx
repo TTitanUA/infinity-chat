@@ -36,6 +36,7 @@ describe('StorySessionHeader', () => {
         contextActionLabel="Контекст сцены: 12%"
         isDirectionActionDisabled={false}
         isModelActionDisabled={false}
+        isResetSceneActionDisabled={false}
         isRoleActionDisabled={false}
         lengthSignals={lengthSignals()}
         modelActionLabel="Модель A"
@@ -45,6 +46,7 @@ describe('StorySessionHeader', () => {
         onModelOpen={vi.fn()}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
+        onResetSceneOpen={vi.fn()}
         onRoleOpen={onRoleOpen}
         onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
         pendingCompletionReviewAvailable={false}
@@ -98,6 +100,7 @@ describe('StorySessionHeader', () => {
         contextActionLabel="Контекст сцены: загрузка"
         isDirectionActionDisabled
         isModelActionDisabled
+        isResetSceneActionDisabled
         isRoleActionDisabled
         lengthSignals={lengthSignals({ status: 'wrap' })}
         modelActionLabel="Модель A"
@@ -107,6 +110,7 @@ describe('StorySessionHeader', () => {
         onModelOpen={vi.fn()}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
+        onResetSceneOpen={vi.fn()}
         onRoleOpen={onRoleOpen}
         onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
         pendingCompletionReviewAvailable
@@ -148,6 +152,7 @@ describe('StorySessionHeader', () => {
         contextActionLabel="Контекст сцены: 12%"
         isDirectionActionDisabled={false}
         isModelActionDisabled={false}
+        isResetSceneActionDisabled={false}
         isRoleActionDisabled={false}
         lengthSignals={lengthSignals()}
         modelActionLabel="Модель A"
@@ -157,6 +162,7 @@ describe('StorySessionHeader', () => {
         onModelOpen={vi.fn()}
         onOpenCodex={vi.fn()}
         onOpenCompletionReview={vi.fn()}
+        onResetSceneOpen={vi.fn()}
         onRoleOpen={vi.fn()}
         onSubjectiveProposalInboxOpen={vi.fn()}
         pendingCompletionReviewAvailable={false}

@@ -207,14 +207,30 @@ export function createRepositoriesMock(
       async (resetInput: {
         readonly projectId: string;
         readonly sessionId: string;
-        readonly settings: unknown;
-      }) =>
-        sessionRow({
+        readonly buildSettings: (currentSettingsJson: unknown) => unknown;
+      }) => ({
+        // Зеркалит продовую транзакцию: buildSettings зовётся с сырым settings_json сессии
+        // (forUpdate-чтение под локом), результат пишется в строку.
+        session: sessionRow({
           id: resetInput.sessionId,
           project_id: resetInput.projectId,
-          settings_json: resetInput.settings,
+          settings_json: resetInput.buildSettings(
+            session?.settings_json ?? {},
+          ) as SessionRow['settings_json'],
           last_message_at: null,
         }),
+        // string[]-аннотация, чтобы тесты могли подменять результат mockResolvedValueOnce'ом с
+        // реальными id (иначе вывод типов даёт never[]).
+        deletedMemoryItemIds: [] as string[],
+        revert: {
+          removedRevisions: 0,
+          archivedEntities: 0,
+          archivedRelations: 0,
+          deletedSubjectiveStates: 0,
+          restoredTargets: 0,
+          skippedDiverged: 0,
+        },
+      }),
     ),
   };
   const storyEntityRevisions = {

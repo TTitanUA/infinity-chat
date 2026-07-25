@@ -92,6 +92,10 @@ export function StorySessionScreen({
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [editingUserMessage, setEditingUserMessage] = useState<ChatMessage | null>(null);
   const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
+  // Откат сцены к подготовке: confirm-модалка + ошибка RPC внутри неё
+  // (00plans/story-scene-reset-redesign-plan.md).
+  const [isResetSceneDialogOpen, setIsResetSceneDialogOpen] = useState(false);
+  const [resetSceneError, setResetSceneError] = useState<UserFacingError | null>(null);
   const [isSubjectiveProposalInboxOpen, setIsSubjectiveProposalInboxOpen] = useState(false);
   const [subjectiveProposalSourceFilter, setSubjectiveProposalSourceFilter] =
     useState<SubjectiveProposalSourceFilter>('all');
@@ -488,6 +492,35 @@ export function StorySessionScreen({
       invalidateContextState();
     },
   });
+  // Откат живой сцены к подготовке (00plans/story-scene-reset-redesign-plan.md): сервер чистит
+  // ходы/память/сводки/состояние и возвращает сессию в фазе draft.
+  const resetSceneMutation = useMutation({
+    mutationFn: () => window.infinity.storyScenes.resetGenerated({ projectId, sessionId }),
+    onMutate: () => {
+      setResetSceneError(null);
+    },
+    onError: (error) => {
+      setResetSceneError(
+        toStorySessionUserFacingError(error, 'Не удалось откатить сцену к подготовке.'),
+      );
+    },
+    onSuccess: (resetSession) => {
+      setResetSceneError(null);
+      // Пишем draft-сессию в кэш гейта (StoryProjectSessionGate по фазе сам отрисует экран
+      // подготовки на этом же роуте — явная навигация не нужна) и выбрасываем кэши хода этой
+      // сцены, чтобы после нового запуска не всплыли транскрипт/сводки/пульт из старой жизни.
+      updateSessionCache(resetSession);
+      queryClient.removeQueries({ queryKey });
+      queryClient.removeQueries({ queryKey: contextQueryKey });
+      queryClient.removeQueries({ queryKey: sceneCheckpointsQueryKey });
+      queryClient.removeQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
+      queryClient.removeQueries({ queryKey: ['story-scene-control-live', sessionId] });
+      queryClient.removeQueries({
+        queryKey: ['story-scene-control-memory', projectId, sessionId],
+      });
+      setIsResetSceneDialogOpen(false);
+    },
+  });
   const updateProjectModelMutation = useMutation({
     mutationFn: (chatModelId: string) => {
       const configuration = projectConfigurationQuery.data;
@@ -763,6 +796,31 @@ export function StorySessionScreen({
     setIsSceneCheckpointsDialogOpen(false);
   }
 
+  function handleResetSceneOpen(): void {
+    resetSceneMutation.reset();
+    setResetSceneError(null);
+    setIsResetSceneDialogOpen(true);
+  }
+
+  function handleResetSceneCancel(): void {
+    if (resetSceneMutation.isPending) {
+      return;
+    }
+
+    resetSceneMutation.reset();
+    setResetSceneError(null);
+    setIsResetSceneDialogOpen(false);
+  }
+
+  function handleResetSceneConfirm(): void {
+    // Тот же гейт, что и на кнопке тулбара: read-only/сбор итогов/ход в полёте — откат запрещён.
+    if (isReadOnly || sessionState.isCompleting || isTurnBusy || resetSceneMutation.isPending) {
+      return;
+    }
+
+    resetSceneMutation.mutate();
+  }
+
   function handleRoleDialogOpen(): void {
     setRoleDraft(playerRole);
     setIsRoleDialogOpen(true);
@@ -976,6 +1034,13 @@ export function StorySessionScreen({
           onClose: handleRegenerateDialogClose,
           onSubmit: handleRegenerateSubmit,
         },
+        resetScene: {
+          error: resetSceneError?.message ?? null,
+          isOpen: isResetSceneDialogOpen,
+          isResetting: resetSceneMutation.isPending,
+          onCancel: handleResetSceneCancel,
+          onConfirm: handleResetSceneConfirm,
+        },
         editTurn: {
           error: editTurnMutation.isError
             ? toStorySessionUserFacingError(
@@ -1091,10 +1156,15 @@ export function StorySessionScreen({
         sceneDirectionLabel: getSceneDirectionSummaryLabel(sceneDirection),
         isModelActionDisabled,
         isNpcSamplingActionDisabled: false,
+        // Откат к подготовке: недоступен на завершённой сцене, во время сбора итогов, пока ход в
+        // полёте и пока сам откат выполняется.
+        isResetSceneActionDisabled:
+          isReadOnly || sessionState.isCompleting || isTurnBusy || resetSceneMutation.isPending,
         isSceneControlActionDisabled: false,
         modelActionLabel: currentProjectModelLabel,
         onModelOpen: () => setIsModelDialogOpen(true),
         onNpcSamplingOpen: () => setIsNpcSamplingDialogOpen(true),
+        onResetSceneOpen: handleResetSceneOpen,
         onSceneControlOpen: () => setIsSceneControlDialogOpen(true),
         pendingCompletionReviewAvailable: pendingCompletionReview !== null,
         sceneCheckpointActionLabel,

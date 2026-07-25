@@ -553,143 +553,160 @@ export function createStorySubjectiveRepository(
         return 0;
       }
 
-      return db.transaction().execute(async (trx) => {
-        const discardedSet = new Set(input.assistantMessageIds);
-        // DESC по времени: при нескольких применениях к одной identity внутри ветки последним
-        // проигрывается САМЫЙ РАННИЙ pre-image — он и несёт значение «до ветки».
-        const preimages = await trx
-          .selectFrom('story_subjective_preimages')
-          .selectAll()
-          .where('session_id', '=', input.sessionId)
-          .where('assistant_message_id', 'in', [...input.assistantMessageIds])
-          .orderBy('created_at', 'desc')
-          .orderBy('id', 'desc')
-          .execute();
-        let rolledBack = 0;
-
-        for (const preimage of preimages) {
-          const identity = normalizeStorySubjectiveIdentity({
-            holderEntityId: preimage.holder_entity_id,
-            kind: preimage.kind,
-            stateKey: preimage.state_key,
-            targetEntityId: preimage.target_entity_id,
-          });
-          const scope = resolveStorySubjectiveScope(identity.kind);
-          const targetIdentity = identity.targetEntityId ?? '__none__';
-
-          // Гвард «последний писатель»: восстанавливаем ТОЛЬКО когда текущее значение identity
-          // порождено выкидываемой веткой (source_message_id ∈ discarded). Project-scope
-          // durable-психика разделяется сессиями — если поверх успела записать другая сцена или
-          // более поздний ход, её значение не трогаем (журнальная запись просто вычитывается):
-          // иначе откат сцены A молча уничтожал бы психику, применённую в сцене B, а stale-журнал
-          // B позже воскрешал бы значение уже выкинутой ветки.
-          const currentQuery = trx
-            .selectFrom('story_subjective_states')
-            .select(['source_message_id'])
-            .where('project_id', '=', preimage.project_id)
-            .where('holder_entity_id', '=', preimage.holder_entity_id)
-            .where('kind', '=', identity.kind)
-            .where('state_key', '=', identity.stateKey)
-            .where('target_entity_identity', '=', targetIdentity)
-            .where('scope', scope === 'project' ? '=' : '<>', 'project');
-          const current = await (scope === 'project'
-            ? currentQuery
-            : currentQuery.where('session_id', '=', preimage.session_id)
-          ).executeTakeFirst();
-
-          if (
-            current === undefined ||
-            current.source_message_id === null ||
-            !discardedSet.has(current.source_message_id)
-          ) {
-            continue;
-          }
-
-          // Delete-then-restore вместо upsert: прежняя строка возвращается вербатим (включая id и
-          // таймстампы), без ON CONFLICT-акробатики по двум partial-индексам.
-          const deleteQuery = trx
-            .deleteFrom('story_subjective_states')
-            .where('project_id', '=', preimage.project_id)
-            .where('holder_entity_id', '=', preimage.holder_entity_id)
-            .where('kind', '=', identity.kind)
-            .where('state_key', '=', identity.stateKey)
-            .where('target_entity_identity', '=', targetIdentity)
-            .where('scope', scope === 'project' ? '=' : '<>', 'project');
-
-          await (scope === 'project'
-            ? deleteQuery
-            : deleteQuery.where('session_id', '=', preimage.session_id)
-          ).execute();
-          rolledBack += 1;
-
-          const previous = decodeJson<Record<string, JsonValue>>(preimage.previous_state_json);
-
-          if (previous !== null && typeof previous === 'object' && !Array.isArray(previous)) {
-            // JSON-копия provenance не получает SET NULL/CASCADE каскадами, в отличие от живой
-            // строки: сессия/сообщение из снимка могли быть удалены между apply и откатом.
-            // Ревалидируем и зеркалим SET NULL-семантику вручную — иначе restore падает FK или
-            // scope-триггером, и перегенерация ломается навсегда.
-            const snapshotSessionId = String(previous.session_id ?? preimage.session_id);
-            const sessionAlive = await trx
-              .selectFrom('sessions')
-              .select('id')
-              .where('id', '=', snapshotSessionId)
-              .where('project_id', '=', preimage.project_id)
-              .executeTakeFirst();
-            const restoredSessionId =
-              sessionAlive === undefined ? preimage.session_id : snapshotSessionId;
-            let sourceMessageId =
-              typeof previous.source_message_id === 'string' ? previous.source_message_id : null;
-
-            if (sourceMessageId !== null) {
-              const messageAlive = await trx
-                .selectFrom('messages')
-                .select('id')
-                .where('id', '=', sourceMessageId)
-                .where('project_id', '=', preimage.project_id)
-                .where('session_id', '=', restoredSessionId)
-                .executeTakeFirst();
-
-              if (messageAlive === undefined) {
-                sourceMessageId = null;
-              }
-            }
-
-            await trx
-              .insertInto('story_subjective_states')
-              .values({
-                id: String(previous.id ?? createId()),
-                project_id: preimage.project_id,
-                session_id: restoredSessionId,
-                scope: previous.scope as never,
-                holder_entity_id: preimage.holder_entity_id,
-                target_entity_id: preimage.target_entity_id,
-                kind: preimage.kind,
-                state_key: preimage.state_key,
-                value_json: jsonb(previous.value_json ?? null),
-                confidence: Number(previous.confidence ?? 0),
-                evidence_json: jsonb(previous.evidence_json ?? []),
-                source_message_id: sourceMessageId,
-                source: previous.source as never,
-                created_at: String(previous.created_at ?? nowIso()),
-                updated_at: String(previous.updated_at ?? nowIso()),
-              })
-              .execute();
-          }
-        }
-
-        if (preimages.length > 0) {
-          await trx
-            .deleteFrom('story_subjective_preimages')
-            .where('session_id', '=', input.sessionId)
-            .where('assistant_message_id', 'in', [...input.assistantMessageIds])
-            .execute();
-        }
-
-        return rolledBack;
-      });
+      return db
+        .transaction()
+        .execute((trx) => rollbackStorySubjectiveStatesForMessagesInExecutor(trx, input));
     },
   };
+}
+
+// Executor-вариант отката применённой психики: используется и репозиторным методом выше (в его
+// собственной транзакции), и единой транзакцией resetGeneratedData (откат всей сцены). Проигрывает
+// pre-image журнал применённых предложений выкидываемых ассистентских сообщений назад
+// (восстановить прежнее значение состояния или удалить строку, если её не было) и удаляет записи
+// журнала. Вызывать ДО удаления сообщений (FK журнала — CASCADE). Возвращает число откаченных
+// состояний.
+export async function rollbackStorySubjectiveStatesForMessagesInExecutor(
+  trx: StorySubjectiveExecutor,
+  input: RollbackStorySubjectiveStatesForMessagesInput,
+): Promise<number> {
+  if (input.assistantMessageIds.length === 0) {
+    return 0;
+  }
+
+  const discardedSet = new Set(input.assistantMessageIds);
+  // DESC по времени: при нескольких применениях к одной identity внутри ветки последним
+  // проигрывается САМЫЙ РАННИЙ pre-image — он и несёт значение «до ветки».
+  const preimages = await trx
+    .selectFrom('story_subjective_preimages')
+    .selectAll()
+    .where('session_id', '=', input.sessionId)
+    .where('assistant_message_id', 'in', [...input.assistantMessageIds])
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .execute();
+  let rolledBack = 0;
+
+  for (const preimage of preimages) {
+    const identity = normalizeStorySubjectiveIdentity({
+      holderEntityId: preimage.holder_entity_id,
+      kind: preimage.kind,
+      stateKey: preimage.state_key,
+      targetEntityId: preimage.target_entity_id,
+    });
+    const scope = resolveStorySubjectiveScope(identity.kind);
+    const targetIdentity = identity.targetEntityId ?? '__none__';
+
+    // Гвард «последний писатель»: восстанавливаем ТОЛЬКО когда текущее значение identity
+    // порождено выкидываемой веткой (source_message_id ∈ discarded). Project-scope
+    // durable-психика разделяется сессиями — если поверх успела записать другая сцена или
+    // более поздний ход, её значение не трогаем (журнальная запись просто вычитывается):
+    // иначе откат сцены A молча уничтожал бы психику, применённую в сцене B, а stale-журнал
+    // B позже воскрешал бы значение уже выкинутой ветки.
+    const currentQuery = trx
+      .selectFrom('story_subjective_states')
+      .select(['source_message_id'])
+      .where('project_id', '=', preimage.project_id)
+      .where('holder_entity_id', '=', preimage.holder_entity_id)
+      .where('kind', '=', identity.kind)
+      .where('state_key', '=', identity.stateKey)
+      .where('target_entity_identity', '=', targetIdentity)
+      .where('scope', scope === 'project' ? '=' : '<>', 'project');
+    const current = await (scope === 'project'
+      ? currentQuery
+      : currentQuery.where('session_id', '=', preimage.session_id)
+    ).executeTakeFirst();
+
+    if (
+      current === undefined ||
+      current.source_message_id === null ||
+      !discardedSet.has(current.source_message_id)
+    ) {
+      continue;
+    }
+
+    // Delete-then-restore вместо upsert: прежняя строка возвращается вербатим (включая id и
+    // таймстампы), без ON CONFLICT-акробатики по двум partial-индексам.
+    const deleteQuery = trx
+      .deleteFrom('story_subjective_states')
+      .where('project_id', '=', preimage.project_id)
+      .where('holder_entity_id', '=', preimage.holder_entity_id)
+      .where('kind', '=', identity.kind)
+      .where('state_key', '=', identity.stateKey)
+      .where('target_entity_identity', '=', targetIdentity)
+      .where('scope', scope === 'project' ? '=' : '<>', 'project');
+
+    await (scope === 'project'
+      ? deleteQuery
+      : deleteQuery.where('session_id', '=', preimage.session_id)
+    ).execute();
+    rolledBack += 1;
+
+    const previous = decodeJson<Record<string, JsonValue>>(preimage.previous_state_json);
+
+    if (previous !== null && typeof previous === 'object' && !Array.isArray(previous)) {
+      // JSON-копия provenance не получает SET NULL/CASCADE каскадами, в отличие от живой
+      // строки: сессия/сообщение из снимка могли быть удалены между apply и откатом.
+      // Ревалидируем и зеркалим SET NULL-семантику вручную — иначе restore падает FK или
+      // scope-триггером, и перегенерация ломается навсегда.
+      const snapshotSessionId = String(previous.session_id ?? preimage.session_id);
+      const sessionAlive = await trx
+        .selectFrom('sessions')
+        .select('id')
+        .where('id', '=', snapshotSessionId)
+        .where('project_id', '=', preimage.project_id)
+        .executeTakeFirst();
+      const restoredSessionId =
+        sessionAlive === undefined ? preimage.session_id : snapshotSessionId;
+      let sourceMessageId =
+        typeof previous.source_message_id === 'string' ? previous.source_message_id : null;
+
+      if (sourceMessageId !== null) {
+        const messageAlive = await trx
+          .selectFrom('messages')
+          .select('id')
+          .where('id', '=', sourceMessageId)
+          .where('project_id', '=', preimage.project_id)
+          .where('session_id', '=', restoredSessionId)
+          .executeTakeFirst();
+
+        if (messageAlive === undefined) {
+          sourceMessageId = null;
+        }
+      }
+
+      await trx
+        .insertInto('story_subjective_states')
+        .values({
+          id: String(previous.id ?? createId()),
+          project_id: preimage.project_id,
+          session_id: restoredSessionId,
+          scope: previous.scope as never,
+          holder_entity_id: preimage.holder_entity_id,
+          target_entity_id: preimage.target_entity_id,
+          kind: preimage.kind,
+          state_key: preimage.state_key,
+          value_json: jsonb(previous.value_json ?? null),
+          confidence: Number(previous.confidence ?? 0),
+          evidence_json: jsonb(previous.evidence_json ?? []),
+          source_message_id: sourceMessageId,
+          source: previous.source as never,
+          created_at: String(previous.created_at ?? nowIso()),
+          updated_at: String(previous.updated_at ?? nowIso()),
+        })
+        .execute();
+    }
+  }
+
+  if (preimages.length > 0) {
+    await trx
+      .deleteFrom('story_subjective_preimages')
+      .where('session_id', '=', input.sessionId)
+      .where('assistant_message_id', 'in', [...input.assistantMessageIds])
+      .execute();
+  }
+
+  return rolledBack;
 }
 
 // Прежняя строка состояния по identity (зеркалит семантику двух partial-unique индексов) → строка

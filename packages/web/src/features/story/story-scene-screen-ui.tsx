@@ -38,6 +38,9 @@ import type {
 } from './story-scene-agent-clarity-model';
 
 type StorySceneScreenHeaderProps = {
+  // Откат к подготовке запрещён для завершённой сцены и во время сбора итогов (фазовые гейты
+  // сервера, 00plans/story-scene-reset-redesign-plan.md) — контейнер передаёт вычисленный флаг.
+  readonly canResetGenerated: boolean;
   readonly deleteStatus: 'deleting' | 'error' | 'idle';
   readonly isEditable: boolean;
   // Чек-лист готовности (Ф2, тот же evaluateStoryScenePreparationReadiness, что и сайдбар) — кнопка
@@ -63,6 +66,7 @@ type StorySceneScreenHeaderProps = {
 };
 
 export function StorySceneScreenHeader({
+  canResetGenerated,
   deleteStatus,
   isEditable,
   isReadyToStart,
@@ -108,6 +112,7 @@ export function StorySceneScreenHeader({
           disabled={
             loadStatus !== 'loaded' ||
             !sessionLoaded ||
+            !canResetGenerated ||
             deleteStatus === 'deleting' ||
             resetStatus === 'resetting'
           }
@@ -186,9 +191,9 @@ export function ResetSceneGeneratedDialog({
         />
         <ModalBody>
           <p>
-            Сцена <strong>{sceneTitle}</strong> останется в проекте, но сообщения, временная
-            память, сводки и состояние этой сцены будут удалены. Подготовку можно будет
-            редактировать заново.
+            Сцена <strong>„{sceneTitle}“</strong> вернётся в подготовку: все ходы, память сцены,
+            сводки и состояние будут удалены, применённая по ходам психика откатится. Подготовку
+            нужно будет заново подтвердить.
           </p>
           {errorMessage.length > 0 ? (
             <p role="alert" className={styles.saveError}>

@@ -7,6 +7,7 @@ import { StoryDebugDialog } from './StoryDebugDialog';
 import { StoryEditTurnDialog } from './StoryEditTurnDialog';
 import { StorySceneControlDialog } from './StorySceneControlDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
+import { StorySessionResetSceneDialog } from './StorySessionResetSceneDialog';
 import { StorySceneDirectionDialog } from './StorySceneDirectionDialog';
 import { StorySceneModelDialog } from './StorySceneModelDialog';
 import { StoryScenePlayerRoleDialog } from './StoryScenePlayerRoleDialog';
@@ -57,6 +58,9 @@ export type StorySessionDialogsProps = {
   readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
     readonly isOpen: boolean;
   };
+  readonly resetScene: ComponentProps<typeof StorySessionResetSceneDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly editTurn: ComponentProps<typeof StoryEditTurnDialog> & {
     readonly isOpen: boolean;
   };
@@ -79,6 +83,7 @@ export function StorySessionDialogs({
   model,
   npcSampling,
   regenerate,
+  resetScene,
   role,
   sceneCheckpoints,
   sceneControl,
@@ -118,6 +123,7 @@ export function StorySessionDialogs({
         />
       ) : null}
       {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}
+      {resetScene.isOpen ? <StorySessionResetSceneDialog {...resetScene} /> : null}
       {editTurn.isOpen ? <StoryEditTurnDialog {...editTurn} /> : null}
       {trace.dialog}
     </>

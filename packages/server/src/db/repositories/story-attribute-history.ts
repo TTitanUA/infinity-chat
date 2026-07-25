@@ -39,6 +39,11 @@ export type DeleteStoryAttributeHistoryForSceneInput = {
   readonly sourceSceneKey: string;
 };
 
+export type DeleteStoryAttributeHistoryForSessionInput = {
+  readonly projectId: string;
+  readonly sourceSessionId: string;
+};
+
 export type StoryAttributeHistoryRepository = {
   listAttributeHistory(input: ListStoryAttributeHistoryInput): Promise<StoryAttributeHistoryRow[]>;
 };
@@ -92,6 +97,21 @@ export async function deleteStoryAttributeHistoryForSceneInExecutor(
     .deleteFrom('story_attribute_history')
     .where('project_id', '=', input.projectId)
     .where('source_scene_key', '=', input.sourceSceneKey)
+    .executeTakeFirst();
+
+  return Number(deleted.numDeletedRows ?? 0n);
+}
+
+// То же снятие истории, но по source_session_id — ключ отката resetGeneratedData: переименование
+// сцены или одноимённые сцены не задевают чужие строки (scene key = title и неуникален).
+export async function deleteStoryAttributeHistoryForSessionInExecutor(
+  executor: StoryAttributeHistoryExecutor,
+  input: DeleteStoryAttributeHistoryForSessionInput,
+): Promise<number> {
+  const deleted = await executor
+    .deleteFrom('story_attribute_history')
+    .where('project_id', '=', input.projectId)
+    .where('source_session_id', '=', input.sourceSessionId)
     .executeTakeFirst();
 
   return Number(deleted.numDeletedRows ?? 0n);

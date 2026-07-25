@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { expect, vi } from 'vitest';
+import { createInfinityQueryClient } from '@app/query';
 import { StorySceneScreen } from '@features/story/StorySceneScreen';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -94,14 +96,20 @@ export function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCod
 
 export function renderStoryScene(
   props: Partial<ComponentProps<typeof StorySceneScreen>> = {},
+  // Тесты отката сцены передают СВОЙ query-клиент, чтобы проверить кэш гейта и чистку кэшей хода.
+  { queryClient = createInfinityQueryClient() }: { readonly queryClient?: QueryClient } = {},
 ): ReturnType<typeof render> {
+  // Экран подготовки теперь чистит react-query кэши после отката сцены (useQueryClient) — рендерим
+  // его под провайдером, как в приложении.
   return render(
-    <StorySceneScreen
-      onBackToProject={vi.fn()}
-      projectId="project-1"
-      sceneId="session-1"
-      {...props}
-    />,
+    <QueryClientProvider client={queryClient}>
+      <StorySceneScreen
+        onBackToProject={vi.fn()}
+        projectId="project-1"
+        sceneId="session-1"
+        {...props}
+      />
+    </QueryClientProvider>,
   );
 }
 
