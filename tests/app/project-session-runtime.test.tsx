@@ -379,6 +379,58 @@ describe('ProjectSessionScreen runtime proof', () => {
     expect(window.infinity.storyRuntime.onStreamEvent).toHaveBeenCalledTimes(1);
   });
 
+  it('routes completing story sessions (posectional completion gathering) to the story play surface, not the preparation screen', async () => {
+    // Регрессия, найденная живым прогоном: StoryProjectSessionGate раньше проверял только
+    // isPlayable/isReadOnly, поэтому фаза 'completing' (00plans/story-completion-gathering-plan.md)
+    // молча откатывала экран на StorySceneScreen (превью подготовки) вместо транскрипта сессии с
+    // замороженным композером.
+    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+      project({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+      }),
+    );
+    vi.mocked(window.infinity.sessions.get).mockResolvedValueOnce(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completing',
+            preparationRequired: false,
+            sceneSetup: {
+              confirmed: true,
+              confirmedAt: '2026-05-25T10:00:00.000Z',
+              location: 'Кухня',
+              participants: ['hero'],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: {
+                unit: 'turns',
+                value: 2,
+                note: '',
+              },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    renderSession();
+
+    expect(await screen.findByRole('heading', { name: 'Сцена 1' })).toBeInTheDocument();
+    expect(await screen.findByText('Сохраненный вопрос')).toBeInTheDocument();
+    // Композер задизейблен и показывает баннер сбора вместо обычного плейсхолдера/кнопки отправки.
+    expect(screen.getByText('Идёт сбор итогов сцены')).toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+    expect(screen.queryByLabelText('Место сцены')).not.toBeInTheDocument();
+  });
+
   it('confirms a draft story scene and asks the parent route to open it', async () => {
     const onOpenScene = vi.fn();
 

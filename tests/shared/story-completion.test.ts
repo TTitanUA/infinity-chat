@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   storyCompletionCollectionMaxItems,
+  storyCompletionGatheringSectionDependencies,
+  storyCompletionGatheringSectionIds,
+  storyCompletionGatheringSchema,
   storyCompletionPhantomChangeResultSchema,
   storyCompletionReviewApplyInputSchema,
   storyCompletionReviewPacketSchema,
@@ -195,5 +198,177 @@ describe('story completion phantom change result — proposition phantoms', () =
         summary: 'Без держателя это не фантом.',
       }).success,
     ).toBe(false);
+  });
+});
+
+// Посекционный сбор завершения (экран сбора, 00plans/story-completion-gathering-plan.md):
+// storyCompletionGatheringSchema — строгая схема персиста settings.story.completionGathering.
+describe('story completion gathering schema', () => {
+  const gatheringTimestamp = '2026-07-25T00:00:00.000Z';
+
+  function pendingSection() {
+    return { status: 'pending' as const, updatedAt: gatheringTimestamp };
+  }
+
+  function buildGathering(overrides: Record<string, unknown> = {}) {
+    return {
+      version: 1 as const,
+      id: 'gathering-1',
+      startedAt: gatheringTimestamp,
+      updatedAt: gatheringTimestamp,
+      sourceLastMessageId: 'assistant-1',
+      resumePhase: 'playing' as const,
+      turnCount: 5,
+      sections: {
+        'tail-checkpoint': pendingSection(),
+        'scene-summary': pendingSection(),
+        'canon-events': pendingSection(),
+        'canon-facts': pendingSection(),
+        storylines: pendingSection(),
+        relations: pendingSection(),
+        attributes: pendingSection(),
+        beliefs: pendingSection(),
+        phantoms: pendingSection(),
+      },
+      partials: {},
+      ...overrides,
+    };
+  }
+
+  it('parses a freshly started gathering with all 9 sections pending and empty partials', () => {
+    const parsed = storyCompletionGatheringSchema.parse(buildGathering());
+
+    expect(Object.keys(parsed.sections).sort()).toEqual([...storyCompletionGatheringSectionIds].sort());
+    expect(Object.values(parsed.sections).every((section) => section.status === 'pending')).toBe(true);
+    expect(parsed.partials).toEqual({});
+  });
+
+  it('requires all 9 sections to be present (strict) — omitting one fails', () => {
+    const gathering = buildGathering();
+    const { phantoms: _phantoms, ...sectionsWithoutPhantoms } = gathering.sections;
+
+    expect(
+      storyCompletionGatheringSchema.safeParse({
+        ...gathering,
+        sections: sectionsWithoutPhantoms,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects an unknown section id (strict sections object)', () => {
+    const gathering = buildGathering();
+
+    expect(
+      storyCompletionGatheringSchema.safeParse({
+        ...gathering,
+        sections: { ...gathering.sections, 'unknown-section': pendingSection() },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects an unknown top-level field (strict)', () => {
+    expect(
+      storyCompletionGatheringSchema.safeParse({
+        ...buildGathering(),
+        unexpectedField: 'nope',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts every documented section status: pending/done/failed/skipped', () => {
+    for (const status of ['pending', 'done', 'failed', 'skipped'] as const) {
+      const gathering = buildGathering();
+
+      expect(
+        storyCompletionGatheringSchema.safeParse({
+          ...gathering,
+          sections: { ...gathering.sections, 'scene-summary': { status, updatedAt: gatheringTimestamp } },
+        }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("rejects a 'running' status — in-flight progress is client-only, never persisted", () => {
+    const gathering = buildGathering();
+
+    expect(
+      storyCompletionGatheringSchema.safeParse({
+        ...gathering,
+        sections: {
+          ...gathering.sections,
+          'scene-summary': { status: 'running', updatedAt: gatheringTimestamp },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts both resumePhase values (ready/playing) and rejects anything else', () => {
+    expect(
+      storyCompletionGatheringSchema.safeParse(buildGathering({ resumePhase: 'ready' })).success,
+    ).toBe(true);
+    expect(
+      storyCompletionGatheringSchema.safeParse(buildGathering({ resumePhase: 'playing' })).success,
+    ).toBe(true);
+    expect(
+      storyCompletionGatheringSchema.safeParse(buildGathering({ resumePhase: 'draft' })).success,
+    ).toBe(false);
+  });
+
+  it('sourceLastMessageId is nullable (a gathering started from the ready phase has no prior turn)', () => {
+    const result = storyCompletionGatheringSchema.safeParse(
+      buildGathering({ sourceLastMessageId: null }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.sourceLastMessageId).toBeNull();
+  });
+
+  it('partials collections are each independently optional', () => {
+    const parsed = storyCompletionGatheringSchema.parse(
+      buildGathering({
+        partials: {
+          sceneSummary: 'Итог сцены.',
+          canonEvents: [],
+        },
+      }),
+    );
+
+    expect(parsed.partials.sceneSummary).toBe('Итог сцены.');
+    expect(parsed.partials.canonEvents).toEqual([]);
+    expect(parsed.partials.canonFacts).toBeUndefined();
+    expect(parsed.partials.attributeForwards).toBeUndefined();
+  });
+
+  it('rejects an unknown partials field (strict)', () => {
+    expect(
+      storyCompletionGatheringSchema.safeParse({
+        ...buildGathering(),
+        partials: { unexpectedPartial: 'nope' },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('story completion gathering section dependencies', () => {
+  it('tail-checkpoint has no dependencies — it is the first section', () => {
+    expect(storyCompletionGatheringSectionDependencies['tail-checkpoint']).toEqual([]);
+  });
+
+  it('chains canon-facts -> canon-events -> scene-summary -> tail-checkpoint', () => {
+    expect(storyCompletionGatheringSectionDependencies['canon-facts']).toEqual(['canon-events']);
+    expect(storyCompletionGatheringSectionDependencies['canon-events']).toEqual(['scene-summary']);
+    expect(storyCompletionGatheringSectionDependencies['scene-summary']).toEqual(['tail-checkpoint']);
+  });
+
+  it('the remaining five codex sections depend only on scene-summary', () => {
+    for (const section of ['storylines', 'relations', 'attributes', 'beliefs', 'phantoms'] as const) {
+      expect(storyCompletionGatheringSectionDependencies[section]).toEqual(['scene-summary']);
+    }
+  });
+
+  it('has exactly one dependency entry per documented section id (and no extras)', () => {
+    expect(Object.keys(storyCompletionGatheringSectionDependencies).sort()).toEqual(
+      [...storyCompletionGatheringSectionIds].sort(),
+    );
   });
 });

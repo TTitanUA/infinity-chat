@@ -24,7 +24,7 @@ function storyProject(overrides: Partial<NonNullable<ProjectGetResult>> = {}): P
 
 function sceneSession(
   id: string,
-  phase: 'draft' | 'ready' | 'playing' | 'completed',
+  phase: 'draft' | 'ready' | 'playing' | 'completed' | 'completing',
   overrides: Partial<SessionsListResult[number]> = {},
 ): SessionsListResult[number] {
   return {
@@ -120,6 +120,17 @@ describe('StoryScenesScreen', () => {
     expect(within(completedSection).getByText('итоги ждут ревью')).toBeInTheDocument();
     fireEvent.click(within(completedSection).getByRole('button', { name: /Итоги/ }));
     expect(handlers.onOpenCompletionReview).toHaveBeenCalledWith('completed-1');
+  });
+
+  it('offers the "Итоги" action for a scene mid-completion-gathering, grouped under "Идут"', async () => {
+    stubInfinity([sceneSession('completing-1', 'completing')]);
+
+    const handlers = renderScreen();
+
+    const playingSection = await screen.findByRole('region', { name: 'Идут' });
+
+    fireEvent.click(within(playingSection).getByRole('button', { name: /Итоги/ }));
+    expect(handlers.onOpenCompletionReview).toHaveBeenCalledWith('completing-1');
   });
 
   it('names row actions with the scene title for screen readers', async () => {

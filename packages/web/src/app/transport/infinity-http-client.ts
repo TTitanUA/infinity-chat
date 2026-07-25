@@ -125,6 +125,13 @@ export function createInfinityHttpClient(config: HttpInvokeConfig): ElectronBrid
       updateSceneActorTuning: (input) =>
         invokeDomain('storyScenes:updateSceneActorTuning', input),
       confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
+      startCompletionGathering: (input) =>
+        invokeDomain('storyScenes:startCompletionGathering', input),
+      runCompletionSection: (input) => invokeDomain('storyScenes:runCompletionSection', input),
+      cancelCompletionGathering: (input) =>
+        invokeDomain('storyScenes:cancelCompletionGathering', input),
+      finalizeCompletionGathering: (input) =>
+        invokeDomain('storyScenes:finalizeCompletionGathering', input),
     },
     storySceneCheckpoints: {
       list: (input) => invokeDomain('storySceneCheckpoints:list', input),

@@ -446,19 +446,6 @@ export function StorySessionScreen({
       );
     },
   });
-  const completeMutation = useMutation({
-    mutationFn: () => window.infinity.storyScenes.complete({ projectId, sessionId }),
-    onError: (error) => {
-      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось завершить сцену.'));
-    },
-    onSuccess: (result) => {
-      setRuntimeError(null);
-      updateSessionCache(result.session);
-      invalidateContextState();
-      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
-      void onOpenCompletionReviewPage?.();
-    },
-  });
   const updatePlayerRoleMutation = useMutation({
     mutationFn: (nextRole: ScenePlayerRoleDraft) =>
       window.infinity.storyScenes.updatePlayerRole({
@@ -827,10 +814,24 @@ export function StorySessionScreen({
   }
 
   function handleOpenCompletionReview(): void {
-    if (storedCompletionReview === null) {
+    // Посекционный сбор завершения: во время сбора (completing) и до его старта (playing) ревью ещё
+    // не существует, но экран завершения должен оставаться достижимым — сам разрулит, что показать
+    // (интро сбора / прогресс секций / степ-редактор). Совместимость: любое сохранённое ревью
+    // (pending или applied) по-прежнему открывается независимо от фазы.
+    if (
+      storedCompletionReview === null &&
+      sessionState.phase !== 'completing' &&
+      sessionState.phase !== 'playing'
+    ) {
       return;
     }
 
+    void onOpenCompletionReviewPage?.();
+  }
+
+  // «Завершить сцену»: больше не запускает RPC — сразу переходит на экран завершения, который сам
+  // запускает и ведёт посекционный сбор (00plans/story-completion-gathering-plan.md).
+  function handleCompleteScene(): void {
     void onOpenCompletionReviewPage?.();
   }
 
@@ -859,6 +860,7 @@ export function StorySessionScreen({
         errorMessage: runtimeError?.message ?? null,
         isAdvancing: advanceSceneMutation.isPending,
         isCancelling: cancelTurnMutation.isPending,
+        isCompleting: sessionState.isCompleting,
         isFinalizing: isFinalizingTurn,
         isReadOnly,
         isSending:
@@ -869,6 +871,7 @@ export function StorySessionScreen({
         onAdvanceScene: handleAdvanceScene,
         onCancel: handleCancelTurn,
         onDraftChange: setDraft,
+        onOpenCompletionReview: handleOpenCompletionReview,
         onSubmit: handleSubmit,
         playerRole,
       }}
@@ -1062,7 +1065,6 @@ export function StorySessionScreen({
           !isReadOnly && sessionState.isPlayable
             ? sendMutation.isPending ||
               choicesMutation.isPending ||
-              completeMutation.isPending ||
               regenerateNarratorMutation.isPending ||
               editTurnMutation.isPending
             : false,
@@ -1076,7 +1078,7 @@ export function StorySessionScreen({
             : () => {
                 void onBackToProject();
               },
-        onCompleteScene: () => completeMutation.mutate(),
+        onCompleteScene: handleCompleteScene,
         onContextOpen: () => setIsContextDialogOpen(true),
         onOpenCodex: () => openOverlay('storyCodex'),
         onOpenCompletionReview: handleOpenCompletionReview,

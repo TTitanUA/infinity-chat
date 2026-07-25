@@ -1,12 +1,36 @@
 import { describe, expect, it } from 'vitest';
+import { storyCompletionGatheringSectionIds } from '@shared/story-completion';
 import {
   confirmedStoryScenePreparationSchema,
   createDefaultStorySceneSettings,
   defaultStoryScenePlayerRole,
+  storyScenePhaseSchema,
   storySceneDraftPreparationInputSchema,
   storyScenePreparationSchema,
   storySceneSessionSettingsSchema,
 } from '@shared/story-scene-settings';
+
+const timestamp = '2026-07-25T00:00:00.000Z';
+
+function pendingCompletionGathering(overrides: Record<string, unknown> = {}) {
+  return {
+    version: 1 as const,
+    id: 'gathering-1',
+    startedAt: timestamp,
+    updatedAt: timestamp,
+    sourceLastMessageId: 'assistant-1',
+    resumePhase: 'ready' as const,
+    turnCount: 0,
+    sections: Object.fromEntries(
+      storyCompletionGatheringSectionIds.map((id) => [
+        id,
+        { status: 'pending' as const, updatedAt: timestamp },
+      ]),
+    ),
+    partials: {},
+    ...overrides,
+  };
+}
 
 describe('story scene settings contracts', () => {
   it('normalizes draft preparation input while deduplicating scene references and actor rows', () => {
@@ -235,6 +259,62 @@ describe('story scene settings contracts', () => {
       playerRoleInstructions: defaultStoryScenePlayerRole.playerRoleInstructions,
       playerRoleLabel: defaultStoryScenePlayerRole.playerRoleLabel,
       playerRoleMode: defaultStoryScenePlayerRole.playerRoleMode,
+    });
+  });
+
+  // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): новая фаза сцены
+  // 'completing' — ходы и правки заблокированы, выход через отмену/финализацию сбора.
+  describe("scene phase 'completing' (completion gathering)", () => {
+    it("parses 'completing' as a valid scene phase", () => {
+      expect(storyScenePhaseSchema.parse('completing')).toBe('completing');
+    });
+
+    it('still rejects phase values outside the documented enum', () => {
+      expect(storyScenePhaseSchema.safeParse('gathering').success).toBe(false);
+    });
+
+    it('accepts session settings carrying a full completionGathering under phase completing (strict parse)', () => {
+      const gathering = pendingCompletionGathering();
+
+      const settings = storySceneSessionSettingsSchema.parse({
+        sessionKind: 'scene',
+        phase: 'completing',
+        preparationRequired: false,
+        completionGathering: gathering,
+      });
+
+      expect(settings.phase).toBe('completing');
+      expect(settings.completionGathering).toEqual(gathering);
+    });
+
+    it('completionGathering stays optional — a completing session settings without it still strict-parses', () => {
+      // (Не должно случаться на практике — старт всегда пишет gathering вместе с фазой — но схема
+      // сама по себе не должна требовать поле, раз оно .optional() в контракте.)
+      const settings = storySceneSessionSettingsSchema.parse({
+        sessionKind: 'scene',
+        phase: 'completing',
+        preparationRequired: false,
+      });
+
+      expect(settings.phase).toBe('completing');
+      expect(settings.completionGathering).toBeUndefined();
+    });
+
+    it('rejects a completionGathering missing a required section (strict nested schema)', () => {
+      const gathering = pendingCompletionGathering();
+      const { phantoms: _phantoms, ...sectionsWithoutPhantoms } = gathering.sections as Record<
+        string,
+        unknown
+      >;
+
+      const result = storySceneSessionSettingsSchema.safeParse({
+        sessionKind: 'scene',
+        phase: 'completing',
+        preparationRequired: false,
+        completionGathering: { ...gathering, sections: sectionsWithoutPhantoms },
+      });
+
+      expect(result.success).toBe(false);
     });
   });
 });

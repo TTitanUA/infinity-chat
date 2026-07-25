@@ -137,4 +137,43 @@ describe('StorySessionHeader', () => {
     expect(onRoleOpen).not.toHaveBeenCalled();
     expect(onOpenCompletionReview).not.toHaveBeenCalled();
   });
+
+  it('shows the completing-phase subtitle and hides the completion action (00plans/story-completion-gathering-plan.md)', () => {
+    render(
+      <StorySessionHeader
+        canCompleteScene={false}
+        completionActionDisabled={false}
+        completionReviewAvailable={false}
+        contextActionDisabled={false}
+        contextActionLabel="Контекст сцены: 12%"
+        isDirectionActionDisabled={false}
+        isModelActionDisabled={false}
+        isRoleActionDisabled={false}
+        lengthSignals={lengthSignals()}
+        modelActionLabel="Модель A"
+        onCompleteScene={vi.fn()}
+        onContextOpen={vi.fn()}
+        onDirectionOpen={vi.fn()}
+        onModelOpen={vi.fn()}
+        onOpenCodex={vi.fn()}
+        onOpenCompletionReview={vi.fn()}
+        onRoleOpen={vi.fn()}
+        onSubjectiveProposalInboxOpen={vi.fn()}
+        pendingCompletionReviewAvailable={false}
+        pendingSubjectiveProposalActionLabel="Ревью психики: 0"
+        pendingSubjectiveProposalCount={0}
+        playerRoleLabel="Анна"
+        sceneDirectionLabel="не задан"
+        sessionPhase="completing"
+        title="Утро на кухне"
+      />,
+    );
+
+    expect(screen.getByText('Идёт сбор итогов')).toBeInTheDocument();
+    // Пока сбор идёт, нет ни «Завершить сцену», ни «Открыть завершение»/«Итог сцены» — единственный
+    // путь на экран завершения во время сбора — баннер в композере (StorySessionComposer).
+    expect(screen.queryByRole('button', { name: 'Завершить сцену' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть завершение' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Итог сцены' })).not.toBeInTheDocument();
+  });
 });

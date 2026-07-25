@@ -28,6 +28,8 @@ import {
   storyCompletionReviewRegenerateStorylineInputSchema,
   storyCompletionReviewPacketSchema,
   storyCompletionReviewRegenerateSceneSummaryInputSchema,
+  storyCompletionGatheringSchema,
+  storyCompletionGatheringSectionIdSchema,
 } from '../story-completion';
 import {
   storySubjectiveKindSchema,
@@ -962,6 +964,22 @@ export const completeStorySceneResultSchema = z
   .object({
     session: sessionDtoSchema,
     review: storyCompletionReviewPacketSchema,
+  })
+  .strict();
+
+// Посекционный сбор завершения (00plans/story-completion-gathering-plan.md).
+export const storyCompletionGatheringResultSchema = z
+  .object({
+    session: sessionDtoSchema,
+    gathering: storyCompletionGatheringSchema,
+  })
+  .strict();
+
+export const runStoryCompletionSectionInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    section: storyCompletionGatheringSectionIdSchema,
   })
   .strict();
 
@@ -2802,6 +2820,23 @@ export const ipcContracts = {
     output: sessionDtoSchema,
   },
   'storyScenes:complete': {
+    input: storySceneCompletionScopeInputSchema,
+    output: completeStorySceneResultSchema,
+  },
+  // Посекционный сбор завершения: клиент с экрана завершения гоняет секции по одной.
+  'storyScenes:startCompletionGathering': {
+    input: storySceneCompletionScopeInputSchema,
+    output: storyCompletionGatheringResultSchema,
+  },
+  'storyScenes:runCompletionSection': {
+    input: runStoryCompletionSectionInputSchema,
+    output: storyCompletionGatheringResultSchema,
+  },
+  'storyScenes:cancelCompletionGathering': {
+    input: storySceneCompletionScopeInputSchema,
+    output: sessionDtoSchema,
+  },
+  'storyScenes:finalizeCompletionGathering': {
     input: storySceneCompletionScopeInputSchema,
     output: completeStorySceneResultSchema,
   },

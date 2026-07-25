@@ -190,6 +190,20 @@ export type StoryScenesBridge = {
   readonly confirmPreparation: (
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
+  // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): экран завершения
+  // гоняет секции по одной с клиента вместо одного монолитного `complete()`.
+  readonly startCompletionGathering: (
+    input: IpcRequest<'storyScenes:startCompletionGathering'>,
+  ) => Promise<IpcResponse<'storyScenes:startCompletionGathering'>>;
+  readonly runCompletionSection: (
+    input: IpcRequest<'storyScenes:runCompletionSection'>,
+  ) => Promise<IpcResponse<'storyScenes:runCompletionSection'>>;
+  readonly cancelCompletionGathering: (
+    input: IpcRequest<'storyScenes:cancelCompletionGathering'>,
+  ) => Promise<IpcResponse<'storyScenes:cancelCompletionGathering'>>;
+  readonly finalizeCompletionGathering: (
+    input: IpcRequest<'storyScenes:finalizeCompletionGathering'>,
+  ) => Promise<IpcResponse<'storyScenes:finalizeCompletionGathering'>>;
 };
 
 export type StorySceneCheckpointsBridge = {

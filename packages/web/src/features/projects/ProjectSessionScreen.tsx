@@ -138,7 +138,11 @@ function StoryProjectSessionGate({
 
   const sessionState = getStorySessionState(sessionQuery.data);
 
-  if (!sessionState.isPlayable && !sessionState.isReadOnly) {
+  // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): фаза 'completing' —
+  // не isPlayable (ходы заблокированы) и не isReadOnly (это не «сцена завершена», а «идёт сбор») —
+  // но экран должен остаться StorySessionScreen (транскрипт + замороженный композер с баннером на
+  // экран завершения), а не откатываться на StorySceneScreen (превью подготовки).
+  if (!sessionState.isPlayable && !sessionState.isReadOnly && !sessionState.isCompleting) {
     return (
       <StorySceneScreen
         onBackToProject={onBackToProject ?? noop}

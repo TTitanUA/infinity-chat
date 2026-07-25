@@ -239,6 +239,10 @@ function requirePreparedScene(settings: StorySceneSessionSettings): StoryScenePr
     throw new RangeError('Сессия не является сценой истории.');
   }
 
+  if (settings.phase === 'completing') {
+    throw new RangeError('Идёт сбор итогов сцены — завершите или отмените его на экране завершения.');
+  }
+
   if (settings.phase !== 'ready' && settings.phase !== 'playing') {
     throw new RangeError('Сцена истории еще не готова к игре.');
   }

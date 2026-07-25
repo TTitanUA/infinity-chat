@@ -627,7 +627,10 @@ describe('StorySessionScreen', () => {
     expect(window.infinity.storyScenes.complete).not.toHaveBeenCalled();
   });
 
-  it('opens a separate completion review page after completing a playable scene', async () => {
+  it('navigates straight to the completion review page without any RPC when completing a playable scene', async () => {
+    // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): «Завершить сцену»
+    // больше не запускает монолитный storyScenes.complete — только навигация. Сбор запускается и
+    // ведётся с самого экрана завершения.
     const onOpenCompletionReviewPage = vi.fn();
 
     renderStory(session(), { onOpenCompletionReviewPage });
@@ -635,16 +638,37 @@ describe('StorySessionScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Завершить сцену' }));
 
     await waitFor(() => {
-      expect(window.infinity.storyScenes.complete).toHaveBeenCalledWith({
-        projectId: 'project-1',
-        sessionId: 'scene-1',
-      });
-    });
-    await waitFor(() => {
       expect(onOpenCompletionReviewPage).toHaveBeenCalledTimes(1);
     });
-    expect(screen.queryByRole('dialog', { name: 'Завершение сцены' })).not.toBeInTheDocument();
+    expect(window.infinity.storyScenes.complete).not.toHaveBeenCalled();
     expect(window.infinity.storyScenes.applyCompletionReview).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Завершение сцены' })).not.toBeInTheDocument();
+  });
+
+  it('freezes the composer with a gathering banner while the scene is completing, and its button opens the completion screen', async () => {
+    const onOpenCompletionReviewPage = vi.fn();
+
+    renderStory(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completing',
+            preparationRequired: false,
+          },
+        },
+      }),
+      { onOpenCompletionReviewPage },
+    );
+
+    expect(await screen.findByText('Идёт сбор итогов')).toBeInTheDocument();
+    expect(screen.getByText('Идёт сбор итогов сцены')).toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Завершить сцену' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть экран завершения' }));
+    expect(onOpenCompletionReviewPage).toHaveBeenCalledTimes(1);
+    expect(window.infinity.storyScenes.complete).not.toHaveBeenCalled();
   });
 
   it('opens the story codex drawer from the header', async () => {

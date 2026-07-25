@@ -3,6 +3,7 @@ import {
   hasPendingCompletionReview,
 } from './story-project-dashboard-model';
 import type { StoryHubSession } from './story-project-hub-map-model';
+import { getStoryScenePhase } from './story-scene-screen-model';
 
 // Префилл соавтора для пустого списка сцен и пустых карточек «Подготовка»/«Игра» на пульте:
 // ручного создания сцены в UI нет — сцены рождает соавтор (scene.propose), поэтому просим его
@@ -19,6 +20,10 @@ export type StoryScenesListRow = {
   // Завершённая сцена с ревью последствий в статусе pending — строка подсвечивает, что итоги
   // ждут решения автора (тот же смысл, что бейдж «ревью ждёт» на плитке пульта).
   readonly pendingReview: boolean;
+  // Идёт посекционный сбор итогов (00plans/story-completion-gathering-plan.md): фаза 'completing'
+  // бакетируется в ту же секцию, что playing (groupStorySceneSessionsByPhase), но кнопка «Итоги»
+  // должна вести на экран завершения и для неё, не только для секции 'completed'.
+  readonly isCompleting: boolean;
 };
 
 export type StoryScenesListSection = {
@@ -80,6 +85,7 @@ export function buildStoryScenesListSections(
         title: session.title,
         updatedLabel: formatUpdatedLabel(session),
         pendingReview: id === 'completed' && hasPendingCompletionReview(session),
+        isCompleting: id === 'playing' && getStoryScenePhase(session) === 'completing',
       })),
   })).filter((section) => section.rows.length > 0);
 }

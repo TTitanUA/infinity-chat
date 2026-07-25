@@ -10,7 +10,7 @@ import {
   storySubjectiveProposalStatusSchema,
   storySubjectiveSourceSchema,
 } from '@shared/story-subjective';
-import type { StoryCompletionReviewPacket } from '@shared/story-completion';
+import type { StoryCompletionGathering, StoryCompletionReviewPacket } from '@shared/story-completion';
 import { storyCharacterAgentIntentSchema } from '@shared/story-character-intent';
 
 export type StoryMessage = IpcResponse<'messages:listRecent'>[number];
@@ -23,6 +23,10 @@ export type StorySessionState = {
   readonly sceneSetup: StorySceneSessionSettings['sceneSetup'] | null;
   readonly isPlayable: boolean;
   readonly isReadOnly: boolean;
+  // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): фаза 'completing' —
+  // ходы и правки сцены заблокированы, но сцена не read-only в смысле «завершена» (выход — отмена
+  // сбора назад в playing/ready, или финализация в completed).
+  readonly isCompleting: boolean;
 };
 
 export type StoryMechanicsDebug = Record<string, unknown>;
@@ -167,6 +171,7 @@ export function getStorySessionState(session: StorySession): StorySessionState {
     isPlayable:
       !isReadOnly && preparationRequired === false && (phase === 'ready' || phase === 'playing'),
     isReadOnly,
+    isCompleting: phase === 'completing',
   };
 }
 
@@ -174,6 +179,14 @@ export function getStoryCompletionReviewFromSession(
   session: StorySession,
 ): StoryCompletionReviewPacket | null {
   return parseStorySessionSettings(session.settings)?.completionReview ?? null;
+}
+
+// Посекционный сбор завершения: gathering едет в settings.story (sessions.get), существует только
+// в фазе 'completing'. Экран завершения читает его отсюда, а не через отдельный RPC.
+export function getStoryCompletionGatheringFromSession(
+  session: StorySession,
+): StoryCompletionGathering | null {
+  return parseStorySessionSettings(session.settings)?.completionGathering ?? null;
 }
 
 export function getStoryChoicesFromMessage(message: StoryMessage): StoryChoice[] {

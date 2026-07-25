@@ -41,6 +41,8 @@ import {
 } from './story-scene-checkpoint-model';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { toStorySessionUserFacingError } from './session/story-session-screen-errors';
+import { StorySceneCompletionGatheringPanel } from './StorySceneCompletionGatheringPanel';
+import { getStorySessionState } from './story-session-model';
 import styles from './StorySceneCompletionReviewScreen.module.css';
 
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
@@ -509,6 +511,32 @@ export function StorySceneCompletionReviewScreen({
               <StorySceneCompletionReviewReadOnlyView review={appliedReview} />
             </section>
           </main>
+        );
+      }
+
+      // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): фаза
+      // ready|playing (сбор ещё не запускался) или completing (сбор идёт/на паузе) без готового
+      // ревью — рендерим панель сбора вместо голого «нет ожидающего завершения». Иначе (сцена ещё
+      // черновик, либо завершена без ревью — не должно случаться, но не должно и падать) — прежний
+      // нейтральный пустой экран.
+      const currentSession = sessionQuery.data;
+      const sessionState = currentSession ? getStorySessionState(currentSession) : null;
+      const showGatheringPanel =
+        currentSession !== undefined &&
+        currentSession !== null &&
+        sessionState !== null &&
+        (sessionState.phase === 'ready' ||
+          sessionState.phase === 'playing' ||
+          sessionState.isCompleting);
+
+      if (showGatheringPanel && currentSession) {
+        return (
+          <StorySceneCompletionGatheringPanel
+            onBackToSession={handleBack}
+            projectId={projectId}
+            session={currentSession}
+            sessionId={sessionId}
+          />
         );
       }
 

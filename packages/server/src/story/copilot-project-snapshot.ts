@@ -130,7 +130,8 @@ const COPILOT_SCENE_PHASE_ORDER: Readonly<Record<StorySceneSessionSettings['phas
   draft: 0,
   ready: 1,
   playing: 2,
-  completed: 3,
+  completing: 3,
+  completed: 4,
 };
 
 function buildCopilotSceneDirectory(

@@ -5,6 +5,8 @@ import { createStoryScenesService } from '@main/services/story-scenes-service';
 import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 import {
   completedSceneSessionRow,
+  completingSceneSessionRow,
+  completionGatheringFixture,
   completionReviewPacket,
   createRepositoriesMock,
   preparedSceneSetup,
@@ -1250,5 +1252,104 @@ describe('story scenes service', () => {
 
     const scene = lastGmEditScene(storyState.applyGmStateEdit);
     expect(scene.concealedPresent).toEqual(['character-anna']);
+  });
+
+  // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): пока сбор идёт
+  // (phase 'completing'), правки сцены заморожены — выход только через отмену/финализацию сбора на
+  // экране завершения. assertStorySceneNotCompleting гейтит эти пять хендлеров ДО их обычных
+  // проверок (например completed-фазовых сообщений), так что при completing бросается именно
+  // общее сообщение про заморозку, а не completed-специфичное.
+  describe("scene phase 'completing' freezes scene edits", () => {
+    const FROZEN_MESSAGE = 'Идёт сбор итогов сцены — правки заморожены до финализации или отмены сбора.';
+
+    it('changeSceneLocation rejects while completion gathering is running', async () => {
+      const { repositories, sessions, storyState } = createRepositoriesMock({
+        session: completingSceneSessionRow(completionGatheringFixture()),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(
+        service.changeSceneLocation({
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          location: 'Лесная поляна',
+        }),
+      ).rejects.toThrow(FROZEN_MESSAGE);
+      expect(sessions.updateSession).not.toHaveBeenCalled();
+      expect(storyState.applyGmStateEdit).not.toHaveBeenCalled();
+    });
+
+    it('addSceneCharacter rejects while completion gathering is running', async () => {
+      const { repositories, sessions, storyState } = createRepositoriesMock({
+        session: completingSceneSessionRow(completionGatheringFixture()),
+        storyEntities: [storyEntityRow({ id: 'character-bob', label: 'Боб', kind_id: 'character' })],
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(
+        service.addSceneCharacter({
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          entityId: 'character-bob',
+        }),
+      ).rejects.toThrow(FROZEN_MESSAGE);
+      expect(sessions.updateSession).not.toHaveBeenCalled();
+      expect(storyState.applyGmStateEdit).not.toHaveBeenCalled();
+    });
+
+    it('updatePlayerRole rejects while completion gathering is running', async () => {
+      const { repositories, sessions } = createRepositoriesMock({
+        session: completingSceneSessionRow(completionGatheringFixture()),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(
+        service.updatePlayerRole({
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          playerRoleMode: 'character',
+          playerRoleEntityId: 'hero',
+          playerRoleLabel: 'Герой',
+          playerRoleInstructions: '',
+        }),
+      ).rejects.toThrow(FROZEN_MESSAGE);
+      expect(sessions.updateSession).not.toHaveBeenCalled();
+    });
+
+    it('updateSceneDirection rejects while completion gathering is running', async () => {
+      const { repositories, sessions } = createRepositoriesMock({
+        session: completingSceneSessionRow(completionGatheringFixture()),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(
+        service.updateSceneDirection({
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          tempo: 'fast',
+          toneTags: [],
+          notes: '',
+        }),
+      ).rejects.toThrow(FROZEN_MESSAGE);
+      expect(sessions.updateSession).not.toHaveBeenCalled();
+    });
+
+    it('updateSceneActorTuning rejects while completion gathering is running', async () => {
+      const { repositories, sessions } = createRepositoriesMock({
+        session: completingSceneSessionRow(completionGatheringFixture()),
+      });
+      const service = createStoryScenesService(repositories);
+
+      await expect(
+        service.updateSceneActorTuning({
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          entityId: 'hero',
+          initiative: 'high',
+          voice: 'verbose',
+        }),
+      ).rejects.toThrow(FROZEN_MESSAGE);
+      expect(sessions.updateSession).not.toHaveBeenCalled();
+    });
   });
 });

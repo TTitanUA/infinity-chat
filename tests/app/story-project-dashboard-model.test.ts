@@ -101,6 +101,16 @@ describe('groupStorySceneSessionsByPhase', () => {
     expect(groups.playing.map((session) => session.id)).toEqual(['playing-1']);
     expect(groups.completed.map((session) => session.id)).toEqual(['scene-applied']);
   });
+
+  it('buckets the completing phase (posectional completion gathering) alongside playing', () => {
+    const groups = groupStorySceneSessionsByPhase([
+      scene({ id: 'playing-1', settings: { story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false } } }),
+      scene({ id: 'completing-1', settings: { story: { sessionKind: 'scene', phase: 'completing', preparationRequired: false } } }),
+    ]);
+
+    expect(groups.playing.map((session) => session.id)).toEqual(['playing-1', 'completing-1']);
+    expect(groups.completed).toEqual([]);
+  });
 });
 
 describe('countPendingCompletionReviews', () => {

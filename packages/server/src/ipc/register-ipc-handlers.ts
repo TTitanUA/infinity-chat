@@ -270,6 +270,30 @@ export function createHandlers(
           ipcContracts['storyScenes:complete'].input.parse(payload),
         ),
       ),
+    'storyScenes:startCompletionGathering': async (payload) =>
+      ok(
+        await services.storyScenes.startCompletionGathering(
+          ipcContracts['storyScenes:startCompletionGathering'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:runCompletionSection': async (payload) =>
+      ok(
+        await services.storyScenes.runCompletionSection(
+          ipcContracts['storyScenes:runCompletionSection'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:cancelCompletionGathering': async (payload) =>
+      ok(
+        await services.storyScenes.cancelCompletionGathering(
+          ipcContracts['storyScenes:cancelCompletionGathering'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:finalizeCompletionGathering': async (payload) =>
+      ok(
+        await services.storyScenes.finalizeCompletionGathering(
+          ipcContracts['storyScenes:finalizeCompletionGathering'].input.parse(payload),
+        ),
+      ),
     'storyScenes:getCompletionReview': async (payload) =>
       ok(
         await services.storyScenes.getCompletionReview(

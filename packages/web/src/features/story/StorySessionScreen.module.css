@@ -359,6 +359,23 @@
   font-size: 0.82rem;
 }
 
+.composerCompleting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  color: var(--color-text-muted, rgb(238 243 248 / 68%));
+  font-size: 0.82rem;
+}
+
+.composerCompletingLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .composerFinalizingSpinner {
   animation: story-session-spin 900ms linear infinite;
 }

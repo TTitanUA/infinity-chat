@@ -9,7 +9,13 @@ import type {
   StoryEntityRow,
   SummaryRow,
 } from '@main/db/schema';
-import type { StoryCompletionReviewPacket } from '@shared/story-completion';
+import {
+  storyCompletionGatheringSchema,
+  storyCompletionGatheringSectionIds,
+  type StoryCompletionGathering,
+  type StoryCompletionGatheringSectionId,
+  type StoryCompletionReviewPacket,
+} from '@shared/story-completion';
 
 export const timestamp = '2026-05-24T10:00:00.000Z';
 
@@ -548,6 +554,68 @@ export function completionReviewPacket(
     ...packet,
     ...overrides,
   };
+}
+
+// Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): фикстура для
+// settings.story.completionGathering. Строится через реальную zod-схему (как продовое
+// createInitialCompletionGathering), чтобы любая правка/расширение схемы не могла молча разойтись
+// с формой, которую собирают тесты — safeParse внутри requireStorySceneSession упал бы иначе.
+export function completionGatheringFixture(
+  overrides: {
+    readonly id?: string;
+    readonly resumePhase?: 'ready' | 'playing';
+    readonly sourceLastMessageId?: string | null;
+    readonly turnCount?: number;
+    readonly sections?: Partial<
+      Record<StoryCompletionGatheringSectionId, { status: string; error?: string; updatedAt?: string }>
+    >;
+    readonly partials?: Record<string, unknown>;
+  } = {},
+): StoryCompletionGathering {
+  const baseSections = Object.fromEntries(
+    storyCompletionGatheringSectionIds.map((id) => [id, { status: 'pending', updatedAt: timestamp }]),
+  );
+
+  return storyCompletionGatheringSchema.parse({
+    version: 1,
+    id: overrides.id ?? 'gathering-1',
+    startedAt: timestamp,
+    updatedAt: timestamp,
+    sourceLastMessageId:
+      overrides.sourceLastMessageId === undefined ? 'assistant-1' : overrides.sourceLastMessageId,
+    resumePhase: overrides.resumePhase ?? 'playing',
+    turnCount: overrides.turnCount ?? 2,
+    sections: {
+      ...baseSections,
+      ...Object.fromEntries(
+        Object.entries(overrides.sections ?? {}).map(([id, section]) => [
+          id,
+          { updatedAt: timestamp, ...section },
+        ]),
+      ),
+    },
+    partials: overrides.partials ?? {},
+  });
+}
+
+// Сцена в фазе 'completing' (экран сбора активен) — правки и ходы заморожены.
+export function completingSceneSessionRow(
+  gathering: StoryCompletionGathering,
+  sessionOverrides: Partial<SessionRow> = {},
+): SessionRow {
+  return sessionRow({
+    settings_json: {
+      story: {
+        sessionKind: 'scene',
+        phase: 'completing',
+        preparationRequired: false,
+        readyAt: timestamp,
+        sceneSetup: preparedSceneSetup(),
+        completionGathering: gathering,
+      },
+    },
+    ...sessionOverrides,
+  });
 }
 
 export function sceneWithPreparedSetup(

@@ -85,10 +85,16 @@ import type { StoryScenePhantomExtractor } from '@main/story/story-scene-phantom
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
+  storyCompletionGatheringSchema,
+  storyCompletionGatheringSectionDependencies,
+  storyCompletionGatheringSectionIds,
   storyCompletionReviewPacketSchema,
   type StoryCompletionCanonEvent,
   type StoryCompletionCanonFact,
   type StoryCompletionCodexExtractionIssue,
+  type StoryCompletionGathering,
+  type StoryCompletionGatheringSectionId,
+  type StoryCompletionGatheringSectionState,
   type StoryCompletionMemoryPromotion,
   type StoryCompletionMemoryReflection,
   type StoryCompletionReviewApplyInput,
@@ -165,6 +171,18 @@ export type StoryScenesService = {
     input: IpcRequest<'storyScenes:resetGenerated'>,
   ): Promise<IpcResponse<'storyScenes:resetGenerated'>>;
   complete(input: IpcRequest<'storyScenes:complete'>): Promise<IpcResponse<'storyScenes:complete'>>;
+  startCompletionGathering(
+    input: IpcRequest<'storyScenes:startCompletionGathering'>,
+  ): Promise<IpcResponse<'storyScenes:startCompletionGathering'>>;
+  runCompletionSection(
+    input: IpcRequest<'storyScenes:runCompletionSection'>,
+  ): Promise<IpcResponse<'storyScenes:runCompletionSection'>>;
+  cancelCompletionGathering(
+    input: IpcRequest<'storyScenes:cancelCompletionGathering'>,
+  ): Promise<IpcResponse<'storyScenes:cancelCompletionGathering'>>;
+  finalizeCompletionGathering(
+    input: IpcRequest<'storyScenes:finalizeCompletionGathering'>,
+  ): Promise<IpcResponse<'storyScenes:finalizeCompletionGathering'>>;
   getCompletionReview(
     input: IpcRequest<'storyScenes:getCompletionReview'>,
   ): Promise<IpcResponse<'storyScenes:getCompletionReview'>>;
@@ -375,6 +393,8 @@ export function createStoryScenesService(
       await requireStoryProjectScope(repositories, parsed.projectId, session);
       const storySettings = requireStorySceneSession(session);
 
+      assertStorySceneNotCompleting(storySettings);
+
       if (storySettings.phase === 'completed') {
         throw new RangeError('Локацию нельзя менять в завершённой сцене.');
       }
@@ -411,6 +431,8 @@ export function createStoryScenesService(
       const session = await loadSession(repositories, parsed.sessionId);
       await requireStoryProjectScope(repositories, parsed.projectId, session);
       const storySettings = requireStorySceneSession(session);
+
+      assertStorySceneNotCompleting(storySettings);
 
       if (storySettings.phase === 'completed') {
         throw new RangeError('Персонажа нельзя добавить в завершённую сцену.');
@@ -521,6 +543,8 @@ export function createStoryScenesService(
       await requireStoryProjectScope(repositories, parsed.projectId, session);
       const storySettings = requireStorySceneSession(session);
 
+      assertStorySceneNotCompleting(storySettings);
+
       if (storySettings.phase === 'completed') {
         throw new RangeError('Роль игрока нельзя менять в завершенной сцене.');
       }
@@ -602,6 +626,8 @@ export function createStoryScenesService(
       await requireStoryProjectScope(repositories, parsed.projectId, session);
       const storySettings = requireStorySceneSession(session);
 
+      assertStorySceneNotCompleting(storySettings);
+
       if (storySettings.phase === 'completed') {
         throw new RangeError('Тон и темп нельзя менять в завершенной сцене.');
       }
@@ -633,6 +659,8 @@ export function createStoryScenesService(
       const session = await loadSession(repositories, parsed.sessionId);
       await requireStoryProjectScope(repositories, parsed.projectId, session);
       const storySettings = requireStorySceneSession(session);
+
+      assertStorySceneNotCompleting(storySettings);
 
       if (storySettings.phase === 'completed') {
         throw new RangeError('Инициативу и голос нельзя менять в завершенной сцене.');
@@ -758,6 +786,12 @@ export function createStoryScenesService(
           throw new RangeError('Сцена уже завершена.');
         }
 
+        if (storySettings.phase === 'completing') {
+          throw new RangeError(
+            'Идёт посекционный сбор итогов — завершите или отмените его на экране завершения.',
+          );
+        }
+
         if (storySettings.phase !== 'ready' && storySettings.phase !== 'playing') {
           throw new RangeError('Сцену можно завершить только после подготовки.');
         }
@@ -788,126 +822,56 @@ export function createStoryScenesService(
           recentMessages,
         });
 
-        const checkpointRows = await ensureCompletionTailCheckpoint({
-          repositories,
-          summarizer: dependencies.storySceneCheckpointSummarizer,
-          projectId: parsed.projectId,
-          sessionId: session.id,
-          messages: recentMessages,
-          checkpoints: await repositories.summaries.listStorySceneCheckpoints({
-            projectId: parsed.projectId,
-            sessionId: session.id,
-          }),
-        });
-        const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
-
+        // Единый пайплайн с посекционным сбором (00plans/story-completion-gathering-plan.md):
+        // те же секции-раннеры, что дергает экран завершения, но одним проходом в памяти и с одним
+        // финальным персистом — прежнее поведение монолитного complete() для CLI/headless.
+        // Параллелизм прежний: три последовательных шага, затем шесть кодекс-секций разом.
         const completedAt = new Date().toISOString();
-        const builtReview = await buildStorySceneCompletionReview(repositories, {
-          projectId: parsed.projectId,
-          sessionId: session.id,
-          sessionTitle: session.title,
-          storySettings,
-          completedAt,
-          checkpointSummaries,
+        let gathering = createInitialCompletionGathering({
+          resumePhase: storySettings.phase === 'ready' ? 'ready' : 'playing',
+          sourceLastMessageId: latestTurnMessage?.id ?? null,
+          turnCount: turnCount ?? 0,
+          now: completedAt,
         });
-        // Fix 6: детерминированный итог = стич first+last чекпоинта (куцый, теряет середину). Заменяем
-        // на LLM-синтез ВСЕХ чекпоинтов (graceful: упал/не сконфигурирован → fallback на стич, завершение
-        // не роняем). Улучшенный итог идёт И в ревью, И в контекст экстракторов (канон/связи), И в рекап
-        // соавтора (Fix 7 читает completionReview.sceneSummary.text).
-        const sceneSummaryText = await resolveCompletionSceneSummary(dependencies, {
+        const sectionContext = {
+          repositories,
+          dependencies,
           projectId: parsed.projectId,
-          sessionId: session.id,
-          sessionTitle: session.title,
+          session,
           storySettings,
-          checkpointSummaries,
-          fallback: builtReview.sceneSummary.text,
-        });
-        // Fix 9 (00plans/story-fixes-plan.md): авто-извлечение НОВЫХ событий канона (таймлайна)
-        // сцены — до этого канон-события ревью были ВСЕГДА пустыми (buildStorySceneCompletionReview
-        // только маппит уже существующие story_events сессии, а во время игры их никто не писал).
-        // Извлечённые события ДОБАВЛЯЮТСЯ к builtReview.canonEvents, а не заменяют их.
-        // Ф1 (00plans/story-stress-gripes-plan.md, G-E): прокидываем длину сцены (turnCount) —
-        // экстрактор сам считает адаптивный кап и сообщает droppedCount, если вехи сверх капа срезаны.
-        const canonEventsExtraction = await resolveCompletionCanonEvents(dependencies, {
-          projectId: parsed.projectId,
-          sessionId: session.id,
-          sessionTitle: session.title,
-          storySettings,
-          checkpointSummaries,
-          sceneSummary: sceneSummaryText,
-          turnCount,
-        });
-        const extractedCanonEvents = canonEventsExtraction.canonEvents;
-        // Fix 9 качество: факты-канона деривируются ИЗ извлечённых событий (не отдельным «холодным»
-        // проходом) — прокидываем summary новых событий факт-экстрактору; остальные экстракторы
-        // это поле игнорируют (общий request-тип на всю codex-экстракцию).
-        const codexCandidates = await extractCompletionCodexCandidates(dependencies, {
-          projectId: parsed.projectId,
-          sessionId: session.id,
-          sessionTitle: session.title,
-          storySettings,
-          checkpointSummaries,
-          sceneSummary: sceneSummaryText,
-          canonEvents: extractedCanonEvents.map((event) => ({ summary: event.summary })),
-        });
-        // Уже существующие события сессии (builtReview.canonEvents) + вновь извлечённые — полный набор
-        // событий сцены для пост-дедупа фактов (Fix 9 качество: факт не должен дублировать формулировку
-        // события ни одного из двух источников).
-        const mergedCanonEvents = [...builtReview.canonEvents, ...extractedCanonEvents];
-        const dedupedCanonFacts = dedupeCanonFactsAgainstEvents(
-          codexCandidates.canonFacts,
-          mergedCanonEvents,
+        };
+
+        for (const section of ['tail-checkpoint', 'scene-summary', 'canon-events'] as const) {
+          const outcome = await executeCompletionGatheringSection({
+            ...sectionContext,
+            gathering,
+            section,
+          });
+          gathering = withGatheringSectionOutcome(gathering, section, outcome, completedAt);
+        }
+
+        const codexOutcomes = await Promise.all(
+          STORY_COMPLETION_CODEX_SECTION_IDS.map(async (section) => ({
+            section,
+            outcome: await executeCompletionGatheringSection({
+              ...sectionContext,
+              gathering,
+              section,
+            }),
+          })),
         );
-        // Ф4 (00plans/story-stress-gripes-plan.md, G-B): «сырых айтемов было N>0, выжило 0» — единый
-        // сигнал независимо от того, ГДЕ именно урожай фактов сцены был потерян: молчаливая схема
-        // отвергла все айтемы на парсе (canonFactsRawCount>0, codexCandidates.canonFacts уже пуст) ИЛИ
-        // пост-дедуп факт-vs-событие/факт-vs-факт (dedupeCanonFactsAgainstEvents выше) признал все
-        // почти-дословной копипастой/дублем (canonFactsRawCount>0, codexCandidates.canonFacts непуст,
-        // но dedupedCanonFacts опустел). Ревьюеру оба случая читаются одинаково — «сцена явно что-то
-        // раскрыла (модель вернула кандидатов), а канон снова пуст» — поэтому проверяем ПОСЛЕ дедупа
-        // по факту выживаемости, не различая причину.
-        const canonFactsAllRejected =
-          codexCandidates.canonFactsRawCount > 0 && dedupedCanonFacts.length === 0;
-        // Ф1: droppedCount>0 — экстрактор честно срезал вехи сверх адаптивного капа, ревьюер должен
-        // это видеть (иначе снова молчаливая потеря, как с захардкоженным STORY_CANON_EVENT_MAX).
-        const codexExtractionIssues = [
-          ...codexCandidates.codexExtractionIssues,
-          ...(canonEventsExtraction.droppedCount > 0
-            ? [
-                {
-                  section: 'canonEvents' as const,
-                  status: 'truncated' as const,
-                  droppedCount: canonEventsExtraction.droppedCount,
-                },
-              ]
-            : []),
-          ...(canonFactsAllRejected
-            ? [{ section: 'canonFacts' as const, status: 'all-rejected' as const }]
-            : []),
-        ];
-        const review = storyCompletionReviewPacketSchema.parse({
-          ...builtReview,
-          sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
-          canonEvents: mergedCanonEvents,
-          canonFacts: dedupedCanonFacts,
-          storylineUpdates: codexCandidates.storylineUpdates,
-          relationChanges: codexCandidates.relationChanges,
-          attributeChanges: codexCandidates.attributeChanges,
-          beliefChanges: codexCandidates.beliefChanges,
-          phantomChanges: codexCandidates.phantomChanges,
-          codexExtractionIssues,
-          // Fix 10-real Шаг 3 (C.2): контент, который attribute-экстрактор форвардил вместо дропа
-          // (relationship-ключи + не-allowlisted ключи), доливаем как create-рефлексии памяти.
-          // ОБЯЗАТЕЛЬНО в memoryReflections, а не memoryPromotions — применение памяти на завершении
-          // сцены переключается на путь рефлексий, как только они не пусты, и промоушены тогда
-          // игнорируются (см. hasMemoryReflectionApplyPath).
-          memoryReflections: [
-            ...builtReview.memoryReflections,
-            ...buildForwardedMemoryReflections(codexCandidates.attributeForwards, [
-              ...builtReview.memoryPromotions.map((promotion) => promotion.content),
-              ...builtReview.memoryReflections.map((reflection) => reflection.result.content),
-            ]),
-          ],
+
+        for (const { section, outcome } of codexOutcomes) {
+          gathering = withGatheringSectionOutcome(gathering, section, outcome, completedAt);
+        }
+
+        const review = await assembleCompletionReviewFromGathering({
+          repositories,
+          projectId: parsed.projectId,
+          session,
+          storySettings,
+          gathering,
+          completedAt,
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -924,6 +888,209 @@ export function createStoryScenesService(
           session: mapSession(updatedSession),
           review,
         };
+      });
+    },
+
+    async startCompletionGathering(input) {
+      const parsed = ipcContracts['storyScenes:startCompletionGathering'].input.parse(input);
+
+      return repositories.messages.withSessionMessageOrderLock(parsed.sessionId, async () => {
+        const session = await loadSession(repositories, parsed.sessionId);
+        await requireStoryProjectScope(repositories, parsed.projectId, session);
+        const storySettings = requireStorySceneSession(session);
+
+        // Идемпотентность: повторный старт возвращает уже идущий сбор (экран перезагрузился).
+        if (storySettings.phase === 'completing' && storySettings.completionGathering !== undefined) {
+          return {
+            session: mapSession(session),
+            gathering: storySettings.completionGathering,
+          };
+        }
+
+        if (storySettings.phase === 'completed') {
+          throw new RangeError('Сцена уже завершена.');
+        }
+
+        if (storySettings.phase !== 'ready' && storySettings.phase !== 'playing') {
+          throw new RangeError('Сцену можно завершить только после подготовки.');
+        }
+
+        if (storySettings.preparationRequired || storySettings.sceneSetup?.confirmed !== true) {
+          throw new RangeError('Сцену можно завершить только после подтверждения подготовки.');
+        }
+
+        if (await repositories.messages.hasActiveMessagesForSession(session.id)) {
+          throw new RangeError('Нельзя начать сбор итогов, пока ход еще генерируется.');
+        }
+
+        const recentMessages = await repositories.messages.listRecentMessages(session.id, 100);
+        const latestTurnMessage = [...recentMessages]
+          .reverse()
+          .find((message) => message.status === 'complete' && isStoryTurnRole(message.role));
+
+        if (latestTurnMessage?.role === 'user') {
+          throw new RangeError('Дождитесь ответа нарратора перед завершением сцены.');
+        }
+
+        const turnCount = await resolveCompletionTurnCount(repositories, {
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          recentMessages,
+        });
+        const gathering = createInitialCompletionGathering({
+          resumePhase: storySettings.phase,
+          sourceLastMessageId: latestTurnMessage?.id ?? null,
+          turnCount: turnCount ?? 0,
+          now: new Date().toISOString(),
+        });
+        const nextStorySettings = storySceneSessionSettingsSchema.parse({
+          ...storySettings,
+          phase: 'completing',
+          completionGathering: gathering,
+        });
+        const updatedSession = await repositories.sessions.updateSession({
+          id: session.id,
+          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        });
+
+        return { session: mapSession(updatedSession), gathering };
+      });
+    },
+
+    async runCompletionSection(input) {
+      const parsed = ipcContracts['storyScenes:runCompletionSection'].input.parse(input);
+      // Снимок состояния и валидация зависимостей — БЕЗ лока: LLM-вызов секции длинный, держать
+      // под ним advisory-лок сессии нельзя (в фазе 'completing' ходов всё равно нет).
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
+      const storySettings = requireStorySceneSession(session);
+
+      if (storySettings.phase !== 'completing' || storySettings.completionGathering === undefined) {
+        throw new RangeError('Сбор итогов не запущен.');
+      }
+
+      const gathering = storySettings.completionGathering;
+
+      for (const dependency of storyCompletionGatheringSectionDependencies[parsed.section]) {
+        const status = gathering.sections[dependency].status;
+        // scene-summary с fallback-партиалом (LLM упал, стич сохранён) не блокирует зависимых.
+        const satisfied =
+          status === 'done' ||
+          status === 'skipped' ||
+          (dependency === 'scene-summary' && gathering.partials.sceneSummary !== undefined);
+
+        if (!satisfied) {
+          throw new RangeError(`Сначала выполните секцию «${dependency}».`);
+        }
+      }
+
+      const outcome = await executeCompletionGatheringSection({
+        repositories,
+        dependencies,
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        gathering,
+        section: parsed.section,
+      });
+
+      // Персист итога — read-merge-write под локом: клиент гоняет кодекс-секции параллельно, и
+      // каждый merge должен видеть свежие статусы соседей (иначе lost update в settings_json).
+      return repositories.messages.withSessionMessageOrderLock(parsed.sessionId, async () => {
+        const freshSession = await loadSession(repositories, parsed.sessionId);
+        const freshSettings = requireStorySceneSession(freshSession);
+
+        if (
+          freshSettings.phase !== 'completing' ||
+          freshSettings.completionGathering?.id !== gathering.id
+        ) {
+          throw new RangeError('Сбор итогов был отменён или перезапущен.');
+        }
+
+        const nextGathering = withGatheringSectionOutcome(
+          freshSettings.completionGathering,
+          parsed.section,
+          outcome,
+          new Date().toISOString(),
+        );
+        const nextStorySettings = storySceneSessionSettingsSchema.parse({
+          ...freshSettings,
+          completionGathering: nextGathering,
+        });
+        const updatedSession = await repositories.sessions.updateSession({
+          id: freshSession.id,
+          settings: mergeSessionStorySettings(freshSession.settings_json, nextStorySettings),
+        });
+
+        return { session: mapSession(updatedSession), gathering: nextGathering };
+      });
+    },
+
+    async cancelCompletionGathering(input) {
+      const parsed = ipcContracts['storyScenes:cancelCompletionGathering'].input.parse(input);
+
+      return repositories.messages.withSessionMessageOrderLock(parsed.sessionId, async () => {
+        const session = await loadSession(repositories, parsed.sessionId);
+        await requireStoryProjectScope(repositories, parsed.projectId, session);
+        const storySettings = requireStorySceneSession(session);
+
+        if (storySettings.phase !== 'completing' || storySettings.completionGathering === undefined) {
+          throw new RangeError('Сбор итогов не запущен.');
+        }
+
+        // Решение пользователя: отмена сбрасывает партиалы начисто (следующий старт — с нуля).
+        const { completionGathering, ...restSettings } = storySettings;
+        const nextStorySettings = storySceneSessionSettingsSchema.parse({
+          ...restSettings,
+          phase: completionGathering.resumePhase,
+        });
+        const updatedSession = await repositories.sessions.updateSession({
+          id: session.id,
+          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        });
+
+        return mapSession(updatedSession);
+      });
+    },
+
+    async finalizeCompletionGathering(input) {
+      const parsed = ipcContracts['storyScenes:finalizeCompletionGathering'].input.parse(input);
+
+      return repositories.messages.withSessionMessageOrderLock(parsed.sessionId, async () => {
+        const session = await loadSession(repositories, parsed.sessionId);
+        await requireStoryProjectScope(repositories, parsed.projectId, session);
+        const storySettings = requireStorySceneSession(session);
+
+        if (storySettings.phase !== 'completing' || storySettings.completionGathering === undefined) {
+          throw new RangeError('Сбор итогов не запущен.');
+        }
+
+        // Жёстких требований к секциям нет: несделанные/упавшие уходят пустыми с пометками в
+        // codexExtractionIssues, итог — на fallback-стиче (graceful-семантика прежнего complete()).
+        // UI по умолчанию финализирует только когда всё done; «завершить с пропусками» — явная кнопка.
+        const completedAt = new Date().toISOString();
+        const review = await assembleCompletionReviewFromGathering({
+          repositories,
+          projectId: parsed.projectId,
+          session,
+          storySettings,
+          gathering: storySettings.completionGathering,
+          completedAt,
+        });
+        const { completionGathering, ...restSettings } = storySettings;
+        void completionGathering;
+        const nextStorySettings = storySceneSessionSettingsSchema.parse({
+          ...restSettings,
+          phase: 'completed',
+          completedAt,
+          completionReview: review,
+        });
+        const updatedSession = await repositories.sessions.updateSession({
+          id: session.id,
+          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        });
+
+        return { session: mapSession(updatedSession), review };
       });
     },
 
@@ -1760,92 +1927,417 @@ type PendingCompletionReviewContext = {
   readonly review: StoryCompletionReviewPacket;
 };
 
-// Fix 6 (00plans/story-fixes-plan.md): авто-синтез итога сцены на завершении. Регенератор берёт ВСЕ
-// чекпоинты и отдаёт связный итог (3-6 предложений). Graceful: не сконфигурирован / бросил (кривой
-// JSON локалки) / вернул пусто → детерминированный fallback (стич), НИКОГДА не роняет завершение сцены.
-async function resolveCompletionSceneSummary(
-  dependencies: StoryScenesServiceDependencies,
-  input: {
-    readonly projectId: string;
-    readonly sessionId: string;
-    readonly sessionTitle: string;
-    readonly storySettings: StorySceneSessionSettings;
-    readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
-    readonly fallback: string;
-  },
-): Promise<string> {
-  const regenerator = dependencies.storySceneCompletionSummaryRegenerator;
+// --- Посекционный сбор завершения (00plans/story-completion-gathering-plan.md) -----------------
+// Кнопка «Завершить сцену» больше не гоняет монолит: клиент с экрана завершения вызывает секции
+// по одной (runCompletionSection), партиалы персистятся после каждой. Старый storyScenes:complete
+// (CLI/headless) гоняет ТЕ ЖЕ секции в памяти одним проходом — поведение прежнее, код один.
 
-  if (regenerator === undefined) {
-    return input.fallback;
-  }
+const STORY_COMPLETION_CODEX_SECTION_IDS = [
+  'canon-facts',
+  'storylines',
+  'relations',
+  'attributes',
+  'beliefs',
+  'phantoms',
+] as const satisfies readonly StoryCompletionGatheringSectionId[];
+
+// Секция сбора → секция codexExtractionIssues пакета ревью (маппинг имён исторический).
+const STORY_COMPLETION_ISSUE_SECTION_BY_GATHERING: Readonly<
+  Record<
+    (typeof STORY_COMPLETION_CODEX_SECTION_IDS)[number],
+    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents' | 'memoryReflections'>
+  >
+> = {
+  'canon-facts': 'canonFacts',
+  storylines: 'storylineUpdates',
+  relations: 'relationChanges',
+  attributes: 'attributeChanges',
+  beliefs: 'beliefChanges',
+  phantoms: 'phantomChanges',
+};
+
+type CompletionGatheringSectionOutcome = {
+  readonly status: 'done' | 'failed' | 'skipped';
+  readonly error?: string;
+  readonly partials: Partial<StoryCompletionGathering['partials']>;
+};
+
+function createInitialCompletionGathering(input: {
+  readonly resumePhase: 'ready' | 'playing';
+  readonly sourceLastMessageId: string | null;
+  readonly turnCount: number;
+  readonly now: string;
+}): StoryCompletionGathering {
+  const pendingSection: StoryCompletionGatheringSectionState = {
+    status: 'pending',
+    updatedAt: input.now,
+  };
+
+  return storyCompletionGatheringSchema.parse({
+    version: 1,
+    id: createId(),
+    startedAt: input.now,
+    updatedAt: input.now,
+    sourceLastMessageId: input.sourceLastMessageId,
+    resumePhase: input.resumePhase,
+    turnCount: input.turnCount,
+    sections: Object.fromEntries(
+      storyCompletionGatheringSectionIds.map((sectionId) => [sectionId, pendingSection]),
+    ),
+    partials: {},
+  });
+}
+
+function withGatheringSectionOutcome(
+  gathering: StoryCompletionGathering,
+  section: StoryCompletionGatheringSectionId,
+  outcome: CompletionGatheringSectionOutcome,
+  now: string,
+): StoryCompletionGathering {
+  return storyCompletionGatheringSchema.parse({
+    ...gathering,
+    updatedAt: now,
+    sections: {
+      ...gathering.sections,
+      [section]: {
+        status: outcome.status,
+        ...(outcome.error === undefined ? {} : { error: outcome.error }),
+        updatedAt: now,
+      },
+    },
+    partials: { ...gathering.partials, ...outcome.partials },
+  });
+}
+
+function formatCompletionSectionError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return message.trim().slice(0, 2000) || 'Неизвестная ошибка секции.';
+}
+
+async function listCompletionCheckpointSummaries(
+  repositories: Repositories,
+  projectId: string,
+  sessionId: string,
+): Promise<readonly StorySceneCompletionCheckpointSummary[]> {
+  return mapStorySceneCheckpointSummariesForCompletion(
+    await repositories.summaries.listStorySceneCheckpoints({ projectId, sessionId }),
+  );
+}
+
+/**
+ * Прогон ОДНОЙ секции сбора. LLM-вызов идёт вне какого-либо лока (вызывающий решает, как
+ * персистить итог). Семантика статусов: 'skipped' — экстрактор не сконфигурирован (терминально),
+ * 'failed' — упал (ретрай осмыслен), 'done' — партиал готов. Зависимости секций валидирует
+ * вызывающий (runCompletionSection) по storyCompletionGatheringSectionDependencies.
+ */
+async function executeCompletionGatheringSection(input: {
+  readonly repositories: Repositories;
+  readonly dependencies: StoryScenesServiceDependencies;
+  readonly projectId: string;
+  readonly session: SessionRow;
+  readonly storySettings: StorySceneSessionSettings;
+  readonly gathering: StoryCompletionGathering;
+  readonly section: StoryCompletionGatheringSectionId;
+}): Promise<CompletionGatheringSectionOutcome> {
+  const { repositories, dependencies, projectId, session, storySettings, gathering } = input;
+  const sessionId = session.id;
 
   try {
-    const generated = await regenerator.regenerate({
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      sessionTitle: input.sessionTitle,
-      storySettings: input.storySettings,
-      checkpointSummaries: input.checkpointSummaries,
-    });
-    const content = generated.content.trim();
+    if (input.section === 'tail-checkpoint') {
+      if (dependencies.storySceneCheckpointSummarizer === undefined) {
+        return { status: 'skipped', partials: {} };
+      }
 
-    return content.length > 0 ? content : input.fallback;
-  } catch (error) {
-    console.warn(
-      'Fix 6: авто-регенерация итога сцены упала — использую детерминированный fallback.',
-      error,
+      const recentMessages = await repositories.messages.listRecentMessages(sessionId, 100);
+      await ensureCompletionTailCheckpoint({
+        repositories,
+        summarizer: dependencies.storySceneCheckpointSummarizer,
+        projectId,
+        sessionId,
+        messages: recentMessages,
+        checkpoints: await repositories.summaries.listStorySceneCheckpoints({
+          projectId,
+          sessionId,
+        }),
+      });
+
+      return { status: 'done', partials: {} };
+    }
+
+    const checkpointSummaries = await listCompletionCheckpointSummaries(
+      repositories,
+      projectId,
+      sessionId,
     );
 
-    return input.fallback;
+    if (input.section === 'scene-summary') {
+      // Fallback-стич нужен и при 'skipped' (регенератор не сконфигурирован), и при пустом ответе:
+      // зависимые секции читают partials.sceneSummary, он должен быть всегда после этой секции.
+      const builtReview = await buildStorySceneCompletionReview(repositories, {
+        projectId,
+        sessionId,
+        sessionTitle: session.title,
+        storySettings,
+        completedAt: new Date().toISOString(),
+        checkpointSummaries,
+      });
+      const fallback = builtReview.sceneSummary.text;
+      const regenerator = dependencies.storySceneCompletionSummaryRegenerator;
+
+      if (regenerator === undefined) {
+        return { status: 'skipped', partials: { sceneSummary: fallback } };
+      }
+
+      try {
+        const generated = await regenerator.regenerate({
+          projectId,
+          sessionId,
+          sessionTitle: session.title,
+          storySettings,
+          checkpointSummaries,
+        });
+        const content = generated.content.trim();
+
+        return {
+          status: 'done',
+          partials: { sceneSummary: content.length > 0 ? content : fallback },
+        };
+      } catch (error) {
+        // Fix 6-семантика прежнего complete(): LLM-итог упал → зависимые секции и финализация
+        // живут на детерминированном fallback-стиче. Секция при этом честно 'failed' — ретрай
+        // перепишет партиал улучшенным итогом.
+        console.warn(
+          'Fix 6: авто-регенерация итога сцены упала — использую детерминированный fallback.',
+          error,
+        );
+
+        return {
+          status: 'failed',
+          error: formatCompletionSectionError(error),
+          partials: { sceneSummary: fallback },
+        };
+      }
+    }
+
+    const sceneSummary = gathering.partials.sceneSummary ?? '';
+
+    if (input.section === 'canon-events') {
+      const extractor = dependencies.storySceneCanonEventExtractor;
+
+      if (extractor === undefined) {
+        return { status: 'skipped', partials: { canonEvents: [], canonEventsDroppedCount: 0 } };
+      }
+
+      const extracted = await extractor.extract({
+        projectId,
+        sessionId,
+        sessionTitle: session.title,
+        storySettings,
+        checkpointSummaries,
+        sceneSummary,
+        turnCount: gathering.turnCount > 0 ? gathering.turnCount : undefined,
+      });
+
+      return {
+        status: 'done',
+        partials: {
+          canonEvents: [...extracted.canonEvents],
+          canonEventsDroppedCount: extracted.droppedCount,
+        },
+      };
+    }
+
+    // Шесть кодекс-секций: единый вход (как у прежнего extractCompletionCodexCandidates), но по
+    // одному экстрактору за вызов — ради независимого прогресса/ретрая.
+    const request: StorySceneCodexExtractorInput = {
+      projectId,
+      sessionId,
+      sessionTitle: session.title,
+      storySettings,
+      checkpointSummaries,
+      sceneSummary,
+      ...(input.section === 'canon-facts'
+        ? {
+            canonEvents: (gathering.partials.canonEvents ?? []).map((event) => ({
+              summary: event.summary,
+            })),
+          }
+        : {}),
+    };
+
+    switch (input.section) {
+      case 'canon-facts': {
+        const extractor = dependencies.storySceneCanonExtractor;
+
+        if (extractor === undefined) {
+          return { status: 'skipped', partials: {} };
+        }
+
+        const extracted = await extractor.extract(request);
+
+        return {
+          status: 'done',
+          partials: {
+            canonFacts: [...extracted.canonFacts],
+            canonFactsRawCount: extracted.rawCount,
+          },
+        };
+      }
+      case 'storylines': {
+        const extractor = dependencies.storySceneStorylineExtractor;
+
+        if (extractor === undefined) {
+          return { status: 'skipped', partials: {} };
+        }
+
+        const extracted = await extractor.extract(request);
+
+        return { status: 'done', partials: { storylineUpdates: [...extracted.storylineUpdates] } };
+      }
+      case 'relations': {
+        const extractor = dependencies.storySceneRelationExtractor;
+
+        if (extractor === undefined) {
+          return { status: 'skipped', partials: {} };
+        }
+
+        const extracted = await extractor.extract(request);
+
+        return { status: 'done', partials: { relationChanges: [...extracted.relationChanges] } };
+      }
+      case 'attributes': {
+        const extractor = dependencies.storySceneAttributeExtractor;
+
+        if (extractor === undefined) {
+          return { status: 'skipped', partials: {} };
+        }
+
+        const extracted = await extractor.extract(request);
+
+        return {
+          status: 'done',
+          partials: {
+            attributeChanges: [...extracted.attributeChanges],
+            // Защитный `?? []` — прежний safeExtractCompletionCodexFull так же прощал экстрактор,
+            // не вернувший forwards (реальный тип его гарантирует, но моки/сторонние — нет).
+            attributeForwards: (extracted.forwards ?? []).map((forward) => ({ ...forward })),
+          },
+        };
+      }
+      case 'beliefs': {
+        const extractor = dependencies.storySceneBeliefExtractor;
+
+        if (extractor === undefined) {
+          return { status: 'skipped', partials: {} };
+        }
+
+        const extracted = await extractor.extract(request);
+
+        return { status: 'done', partials: { beliefChanges: [...extracted.beliefChanges] } };
+      }
+      case 'phantoms': {
+        const extractor = dependencies.storyScenePhantomExtractor;
+
+        if (extractor === undefined) {
+          return { status: 'skipped', partials: {} };
+        }
+
+        const extracted = await extractor.extract(request);
+
+        return { status: 'done', partials: { phantomChanges: [...extracted.phantomChanges] } };
+      }
+      default:
+        throw new RangeError(`Неизвестная секция сбора: ${String(input.section)}.`);
+    }
+  } catch (error) {
+    // Диагностика фейла секции — в лог сервера (пакет ревью несёт только {section, status}, без
+    // текста ошибки; в интерактивном сборе текст доедет до UI через section.error).
+    console.warn(`Story completion section «${input.section}» failed.`, error);
+
+    return { status: 'failed', error: formatCompletionSectionError(error), partials: {} };
   }
 }
 
-// Fix 9 (00plans/story-fixes-plan.md): авто-извлечение НОВЫХ событий канона (таймлайна) сцены на
-// завершении. Зеркалит resolveCompletionSceneSummary: graceful degradation — extractor не
-// сконфигурирован или бросил (кривой JSON локалки) → пустой список, завершение сцены НИКОГДА не
-// роняем. Извлечённые события ДОБАВЛЯЮТСЯ к уже смэппленным существующим story_events сессии
-// (buildStorySceneCompletionReview), а не заменяют их.
-async function resolveCompletionCanonEvents(
-  dependencies: StoryScenesServiceDependencies,
-  input: {
-    readonly projectId: string;
-    readonly sessionId: string;
-    readonly sessionTitle: string;
-    readonly storySettings: StorySceneSessionSettings;
-    readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
-    readonly sceneSummary: string;
-    // Ф1 (00plans/story-stress-gripes-plan.md, G-E): длина сцены — экстрактор считает по ней
-    // адаптивный кап (resolveStoryCanonEventMax) вместо захардкоженного STORY_CANON_EVENT_MAX.
-    readonly turnCount: number | undefined;
-  },
-): Promise<{
-  readonly canonEvents: readonly StoryCompletionCanonEvent[];
-  readonly droppedCount: number;
-}> {
-  const extractor = dependencies.storySceneCanonEventExtractor;
+/**
+ * Финальная сборка пакета ревью из партиалов сбора — общий хвост для finalizeCompletionGathering
+ * и storyScenes:complete. Повторяет прежнюю сборку монолитного complete(): fallback-итог при
+ * отсутствии LLM-итога, merge существующих событий с извлечёнными, дедуп фактов, issues из
+ * статусов секций (failed/skipped шести кодекс-секций → как прежний safeExtract*), truncated по
+ * droppedCount, all-rejected по rawCount, forwarded-рефлексии памяти.
+ */
+async function assembleCompletionReviewFromGathering(input: {
+  readonly repositories: Repositories;
+  readonly projectId: string;
+  readonly session: SessionRow;
+  readonly storySettings: StorySceneSessionSettings;
+  readonly gathering: StoryCompletionGathering;
+  readonly completedAt: string;
+}): Promise<StoryCompletionReviewPacket> {
+  const { repositories, projectId, session, storySettings, gathering } = input;
+  const checkpointSummaries = await listCompletionCheckpointSummaries(
+    repositories,
+    projectId,
+    session.id,
+  );
+  const builtReview = await buildStorySceneCompletionReview(repositories, {
+    projectId,
+    sessionId: session.id,
+    sessionTitle: session.title,
+    storySettings,
+    completedAt: input.completedAt,
+    checkpointSummaries,
+  });
+  const sceneSummaryText = gathering.partials.sceneSummary ?? builtReview.sceneSummary.text;
+  const extractedCanonEvents = gathering.partials.canonEvents ?? [];
+  const mergedCanonEvents = [...builtReview.canonEvents, ...extractedCanonEvents];
+  const dedupedCanonFacts = dedupeCanonFactsAgainstEvents(
+    gathering.partials.canonFacts ?? [],
+    mergedCanonEvents,
+  );
+  const canonFactsAllRejected =
+    (gathering.partials.canonFactsRawCount ?? 0) > 0 && dedupedCanonFacts.length === 0;
+  const droppedCount = gathering.partials.canonEventsDroppedCount ?? 0;
+  const codexExtractionIssues: StoryCompletionCodexExtractionIssue[] = [
+    ...STORY_COMPLETION_CODEX_SECTION_IDS.flatMap((sectionId) => {
+      const status = gathering.sections[sectionId].status;
 
-  if (extractor === undefined) {
-    return { canonEvents: [], droppedCount: 0 };
-  }
+      return status === 'failed' || status === 'skipped'
+        ? [
+            {
+              section: STORY_COMPLETION_ISSUE_SECTION_BY_GATHERING[sectionId],
+              status,
+            } as const,
+          ]
+        : [];
+    }),
+    ...(droppedCount > 0
+      ? [{ section: 'canonEvents' as const, status: 'truncated' as const, droppedCount }]
+      : []),
+    ...(canonFactsAllRejected
+      ? [{ section: 'canonFacts' as const, status: 'all-rejected' as const }]
+      : []),
+  ];
 
-  try {
-    const extracted = await extractor.extract({
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      sessionTitle: input.sessionTitle,
-      storySettings: input.storySettings,
-      checkpointSummaries: input.checkpointSummaries,
-      sceneSummary: input.sceneSummary,
-      turnCount: input.turnCount,
-    });
-
-    return { canonEvents: extracted.canonEvents, droppedCount: extracted.droppedCount };
-  } catch (error) {
-    console.warn('Fix 9: авто-извлечение событий канона упало — пропускаю.', error);
-
-    return { canonEvents: [], droppedCount: 0 };
-  }
+  return storyCompletionReviewPacketSchema.parse({
+    ...builtReview,
+    sceneSummary: { ...builtReview.sceneSummary, text: sceneSummaryText },
+    canonEvents: mergedCanonEvents,
+    canonFacts: dedupedCanonFacts,
+    storylineUpdates: gathering.partials.storylineUpdates ?? [],
+    relationChanges: gathering.partials.relationChanges ?? [],
+    attributeChanges: gathering.partials.attributeChanges ?? [],
+    beliefChanges: gathering.partials.beliefChanges ?? [],
+    phantomChanges: gathering.partials.phantomChanges ?? [],
+    codexExtractionIssues,
+    memoryReflections: [
+      ...builtReview.memoryReflections,
+      ...buildForwardedMemoryReflections(gathering.partials.attributeForwards ?? [], [
+        ...builtReview.memoryPromotions.map((promotion) => promotion.content),
+        ...builtReview.memoryReflections.map((reflection) => reflection.result.content),
+      ]),
+    ],
+  });
 }
 
 // Ф1 (00plans/story-stress-gripes-plan.md, G-E): длина сцены (сыгранных ходов) для адаптивного капа
@@ -1879,153 +2371,6 @@ async function resolveCompletionTurnCount(
   ).length;
 
   return playedTurns > 0 ? playedTurns : undefined;
-}
-
-async function extractCompletionCodexCandidates(
-  dependencies: StoryScenesServiceDependencies,
-  request: StorySceneCodexExtractorInput,
-): Promise<{
-  readonly canonFacts: readonly StoryCompletionCanonFact[];
-  // Ф4 (00plans/story-stress-gripes-plan.md, G-B): сколько сырых канон-фактов вернула модель ДО
-  // схема-валидации (StorySceneCanonExtractorResult.rawCount) — 0, если extractor не сконфигурирован
-  // или упал. complete() сравнивает это с итогом ПОСЛЕ дедупа факт-vs-событие/факт-vs-факт, чтобы
-  // отличить «сцена честно не дала фактов» от «всё потеряно на парсе/дедупе».
-  readonly canonFactsRawCount: number;
-  readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
-  readonly relationChanges: readonly StoryCompletionRelationChange[];
-  readonly attributeChanges: readonly StoryCompletionAttributeChange[];
-  readonly attributeForwards: readonly StoryAttributeForward[];
-  readonly beliefChanges: readonly StoryCompletionBeliefChange[];
-  readonly phantomChanges: readonly StoryCompletionPhantomChange[];
-  readonly codexExtractionIssues: readonly StoryCompletionCodexExtractionIssue[];
-}> {
-  const [
-    canonFactsExtraction,
-    storylineUpdates,
-    relationChanges,
-    attributeExtraction,
-    beliefChanges,
-    phantomChanges,
-  ] = await Promise.all([
-    safeExtractCompletionCodexFull(() => dependencies.storySceneCanonExtractor?.extract(request)),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneStorylineExtractor?.extract(request),
-      (result) => result.storylineUpdates,
-      'storylines',
-    ),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneRelationExtractor?.extract(request),
-      (result) => result.relationChanges,
-      'relations',
-    ),
-    safeExtractCompletionCodexFull(() => dependencies.storySceneAttributeExtractor?.extract(request)),
-    safeExtractCompletionCodex(
-      () => dependencies.storySceneBeliefExtractor?.extract(request),
-      (result) => result.beliefChanges,
-      'beliefs',
-    ),
-    safeExtractCompletionCodex(
-      () => dependencies.storyScenePhantomExtractor?.extract(request),
-      (result) => result.phantomChanges,
-      'phantoms',
-    ),
-  ]);
-  const canonFacts = {
-    items: canonFactsExtraction.value?.canonFacts ?? [],
-    status: canonFactsExtraction.status,
-  };
-  const canonFactsRawCount = canonFactsExtraction.value?.rawCount ?? 0;
-  const attributeChanges = {
-    items: attributeExtraction.value?.attributeChanges ?? [],
-    status: attributeExtraction.status,
-  };
-  const attributeForwards = attributeExtraction.value?.forwards ?? [];
-
-  // Наблюдаемость (Ф-observability): `safeExtractCompletionCodex` глотает «не сконфигурировано» и
-  // «упало» в одинаковый пустой массив ради graceful degradation — но ревьюер должен видеть разницу
-  // с «извлечение честно вернуло пусто». Собираем это отдельно и кладём в пакет ревью.
-  // Ф1 (00plans/story-stress-gripes-plan.md, G-E): 'canonEvents' сюда НЕ входит — этот раздел не
-  // "сконфигурирован/упал" по этой общей skipped/failed схеме, а честно срезается по адаптивному
-  // капу (droppedCount, статус 'truncated') отдельно в complete() (resolveCompletionCanonEvents).
-  // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): 'memoryReflections' тоже НЕ входит — этот раздел
-  // не извлекается здесь вовсе (память идёт отдельным путём через buildStorySceneMemoryReflections),
-  // issue для него собирается на apply-шаге (createCompletionReviewStepPlan, empty-supersede).
-  const extractionsBySection: Record<
-    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents' | 'memoryReflections'>,
-    { readonly status: CompletionCodexExtractionStatus }
-  > = {
-    canonFacts,
-    storylineUpdates,
-    relationChanges,
-    attributeChanges,
-    beliefChanges,
-    phantomChanges,
-  };
-  const codexExtractionIssues: StoryCompletionCodexExtractionIssue[] = [];
-
-  for (const section of Object.keys(extractionsBySection) as Array<
-    Exclude<StoryCompletionCodexExtractionIssue['section'], 'canonEvents' | 'memoryReflections'>
-  >) {
-    const status = extractionsBySection[section].status;
-
-    if (status !== 'ok') {
-      codexExtractionIssues.push({ section, status });
-    }
-  }
-
-  return {
-    canonFacts: canonFacts.items,
-    canonFactsRawCount,
-    storylineUpdates: storylineUpdates.items,
-    relationChanges: relationChanges.items,
-    attributeChanges: attributeChanges.items,
-    attributeForwards,
-    beliefChanges: beliefChanges.items,
-    phantomChanges: phantomChanges.items,
-    codexExtractionIssues,
-  };
-}
-
-type CompletionCodexExtractionStatus = 'ok' | 'skipped' | 'failed';
-
-async function safeExtractCompletionCodex<TResult, TItem>(
-  run: () => Promise<TResult> | undefined,
-  select: (result: TResult) => readonly TItem[],
-  label: string,
-): Promise<{ readonly items: readonly TItem[]; readonly status: CompletionCodexExtractionStatus }> {
-  const pending = run();
-
-  if (pending === undefined) {
-    return { items: [], status: 'skipped' };
-  }
-
-  try {
-    return { items: select(await pending), status: 'ok' };
-  } catch (error) {
-    console.warn(`Story completion ${label} extraction failed.`, error);
-    return { items: [], status: 'failed' };
-  }
-}
-
-// Fix 10-real Шаг 3 (C.2): attribute-экстрактор теперь возвращает не только `attributeChanges`, но и
-// `forwards` (контент, форвардящийся в память вместо дропа) — общая `safeExtractCompletionCodex`
-// проецирует только один срез через `select` и потеряла бы forwards. Эта обёртка отдаёт результат
-// экстрактора целиком, сохраняя тот же graceful-degradation контракт (skipped/failed/ok).
-async function safeExtractCompletionCodexFull<T>(
-  run: () => Promise<T> | undefined,
-): Promise<{ readonly value: T | null; readonly status: CompletionCodexExtractionStatus }> {
-  const pending = run();
-
-  if (pending === undefined) {
-    return { value: null, status: 'skipped' };
-  }
-
-  try {
-    return { value: await pending, status: 'ok' };
-  } catch (error) {
-    console.warn('Story completion attributes extraction failed.', error);
-    return { value: null, status: 'failed' };
-  }
 }
 
 type CompletionReviewStepPlan = {
@@ -2855,6 +3200,16 @@ function requireStorySceneSession(session: SessionRow): StorySceneSessionSetting
   }
 
   return parsed.data;
+}
+
+// Посекционный сбор завершения: правки сцены заморожены, пока сбор не финализирован/отменён —
+// иначе собранные партиалы молча разъедутся с состоянием сцены.
+function assertStorySceneNotCompleting(storySettings: StorySceneSessionSettings): void {
+  if (storySettings.phase === 'completing') {
+    throw new RangeError(
+      'Идёт сбор итогов сцены — правки заморожены до финализации или отмены сбора.',
+    );
+  }
 }
 
 function readCompletionReview(

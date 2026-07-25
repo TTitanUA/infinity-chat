@@ -3,8 +3,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { createInfinityQueryClient } from '@app/query';
 import { StorySceneCompletionReviewScreen } from '@features/story';
+import type { IpcRequest } from '@shared/ipc';
 import {
   type CompletionReview,
+  completionGathering,
   completionReview,
   sceneCheckpoint,
   setupStorySessionScreenTestBridge,
@@ -1196,12 +1198,221 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(within(phantomItem as HTMLElement).getByText('неверно')).toBeInTheDocument();
   });
 
-  it('shows an empty state when there is no pending completion review', async () => {
+  it('shows the neutral empty state for a scene phase where gathering makes no sense (no review, no active scene)', async () => {
     vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValueOnce(null);
+    vi.mocked(window.infinity.sessions.get).mockResolvedValueOnce(
+      session({
+        settings: { story: { sessionKind: 'scene', phase: 'draft', preparationRequired: true } },
+      }),
+    );
 
     renderCompletionReviewScreen();
 
     expect(await screen.findByText('Нет ожидающего завершения сцены.')).toBeInTheDocument();
+  });
+
+  describe('completion gathering (00plans/story-completion-gathering-plan.md)', () => {
+    beforeEach(() => {
+      vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(null);
+    });
+
+    it('renders the intro panel for a playable scene with no review yet, and "Собрать итоги сцены" starts it', async () => {
+      renderCompletionReviewScreen();
+
+      expect(await screen.findByRole('heading', { name: 'Сбор итогов сцены' })).toBeInTheDocument();
+      expect(
+        screen.getByText(/Сбор прогонит 9 секций извлечения/u),
+      ).toBeInTheDocument();
+
+      // Замораживаем первую секцию, чтобы понаблюдать промежуточное состояние списка (стейтфульные
+      // дефолты бриджа иначе долетают до авто-финала быстрее, чем успевает сработать проверка).
+      vi.mocked(window.infinity.storyScenes.runCompletionSection).mockImplementation(
+        () => new Promise(() => {}),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Собрать итоги сцены' }));
+
+      await waitFor(() => {
+        expect(window.infinity.storyScenes.startCompletionGathering).toHaveBeenCalledWith({
+          projectId: 'project-1',
+          sessionId: 'scene-1',
+        });
+      });
+      expect(await screen.findByText('Чекпоинт хвоста')).toBeInTheDocument();
+      expect(screen.getByText('выполняется…')).toBeInTheDocument();
+    });
+
+    it('drives every wave automatically and auto-finalizes into the step editor once all 9 sections settle', async () => {
+      // По умолчанию setupStorySessionScreenTestBridge даёт СТАТЕФУЛЬНЫЕ start/runCompletionSection
+      // (мёржат прогресс, как read-merge-write на сервере) — реального оркестратора можно гонять
+      // до конца без ручных моков.
+      renderCompletionReviewScreen();
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Собрать итоги сцены' }));
+
+      expect(
+        await screen.findByRole('heading', { name: 'Итог сцены' }, { timeout: 5000 }),
+      ).toBeInTheDocument();
+      expect(window.infinity.storyScenes.runCompletionSection).toHaveBeenCalledTimes(9);
+      expect(window.infinity.storyScenes.finalizeCompletionGathering).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+      });
+    });
+
+    it('shows a failed section with its error and a retry action that re-runs just that section', async () => {
+      const nearlyDone = completionGathering({
+        sections: {
+          'tail-checkpoint': { status: 'done', updatedAt: timestamp },
+          'scene-summary': { status: 'done', updatedAt: timestamp },
+          'canon-events': { status: 'done', updatedAt: timestamp },
+          'canon-facts': { status: 'failed', error: 'Модель недоступна.', updatedAt: timestamp },
+          storylines: { status: 'done', updatedAt: timestamp },
+          relations: { status: 'done', updatedAt: timestamp },
+          attributes: { status: 'done', updatedAt: timestamp },
+          beliefs: { status: 'done', updatedAt: timestamp },
+          phantoms: { status: 'done', updatedAt: timestamp },
+        },
+        partials: { sceneSummary: 'Итог сцены.' },
+      });
+
+      vi.mocked(window.infinity.sessions.get).mockResolvedValue(
+        session({
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completing',
+              preparationRequired: false,
+              completionGathering: nearlyDone,
+            },
+          },
+        }),
+      );
+      vi.mocked(window.infinity.storyScenes.runCompletionSection).mockImplementation(
+        async (input: IpcRequest<'storyScenes:runCompletionSection'>) => {
+          const updated = {
+            ...nearlyDone,
+            sections: {
+              ...nearlyDone.sections,
+              [input.section]: { status: 'done' as const, updatedAt: timestamp },
+            },
+          };
+
+          return {
+            gathering: updated,
+            session: session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'completing',
+                  preparationRequired: false,
+                  completionGathering: updated,
+                },
+              },
+            }),
+          };
+        },
+      );
+
+      renderCompletionReviewScreen();
+
+      expect(await screen.findByText(/ошибка.*Модель недоступна\./u)).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Завершить с пропусками' }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Повторить секцию «Факты канона»' }));
+
+      await waitFor(() => {
+        expect(window.infinity.storyScenes.runCompletionSection).toHaveBeenCalledWith({
+          projectId: 'project-1',
+          sessionId: 'scene-1',
+          section: 'canon-facts',
+        });
+      });
+      // Всё разрешилось после ретрая — сбор авто-финализируется и открывает степ-редактор.
+      expect(
+        await screen.findByRole('heading', { name: 'Итог сцены' }, { timeout: 5000 }),
+      ).toBeInTheDocument();
+    });
+
+    it('finalizes with gaps when nothing is pending but some sections failed', async () => {
+      const doneWithOneFailure = completionGathering({
+        sections: {
+          'tail-checkpoint': { status: 'done', updatedAt: timestamp },
+          'scene-summary': { status: 'done', updatedAt: timestamp },
+          'canon-events': { status: 'done', updatedAt: timestamp },
+          'canon-facts': { status: 'done', updatedAt: timestamp },
+          storylines: { status: 'done', updatedAt: timestamp },
+          relations: { status: 'failed', error: 'Ошибка сети.', updatedAt: timestamp },
+          attributes: { status: 'done', updatedAt: timestamp },
+          beliefs: { status: 'done', updatedAt: timestamp },
+          phantoms: { status: 'skipped', updatedAt: timestamp },
+        },
+        partials: { sceneSummary: 'Итог сцены.' },
+      });
+
+      vi.mocked(window.infinity.sessions.get).mockResolvedValue(
+        session({
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completing',
+              preparationRequired: false,
+              completionGathering: doneWithOneFailure,
+            },
+          },
+        }),
+      );
+
+      renderCompletionReviewScreen();
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Завершить с пропусками' }),
+      );
+
+      await waitFor(() => {
+        expect(window.infinity.storyScenes.finalizeCompletionGathering).toHaveBeenCalledWith({
+          projectId: 'project-1',
+          sessionId: 'scene-1',
+        });
+      });
+      expect(await screen.findByRole('heading', { name: 'Итог сцены' })).toBeInTheDocument();
+    });
+
+    it('cancels the gathering and navigates back to the scene without finalizing', async () => {
+      vi.mocked(window.infinity.sessions.get).mockResolvedValue(
+        session({
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completing',
+              preparationRequired: false,
+              completionGathering: completionGathering({
+                sections: {
+                  ...completionGathering().sections,
+                  'tail-checkpoint': { status: 'done', updatedAt: timestamp },
+                },
+              }),
+            },
+          },
+        }),
+      );
+      const onBackToSession = vi.fn();
+
+      renderCompletionReviewScreen({ onBackToSession });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Отменить сбор' }));
+
+      await waitFor(() => {
+        expect(window.infinity.storyScenes.cancelCompletionGathering).toHaveBeenCalledWith({
+          projectId: 'project-1',
+          sessionId: 'scene-1',
+        });
+      });
+      expect(onBackToSession).toHaveBeenCalledTimes(1);
+      expect(window.infinity.storyScenes.finalizeCompletionGathering).not.toHaveBeenCalled();
+    });
   });
 });
 

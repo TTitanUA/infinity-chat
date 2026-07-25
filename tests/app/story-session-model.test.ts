@@ -8,6 +8,7 @@ import {
   getStoryChoiceGenerationDebug,
   getStoryAmbientNudge,
   getStoryChoicesFromMessage,
+  getStoryCompletionGatheringFromSession,
   getStoryMechanicsDebug,
   getStoryNarrativeQualityDebug,
   getStorySessionState,
@@ -82,6 +83,7 @@ describe('story session model', () => {
       preparationRequired: false,
       isPlayable: true,
       isReadOnly: false,
+      isCompleting: false,
     });
     expect(
       getStorySessionState(
@@ -99,6 +101,28 @@ describe('story session model', () => {
       phase: 'draft',
       preparationRequired: true,
       isPlayable: false,
+      isCompleting: false,
+    });
+  });
+
+  it('marks the completing phase (posectional completion gathering) as not playable but not read-only', () => {
+    expect(
+      getStorySessionState(
+        session({
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completing',
+              preparationRequired: false,
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      phase: 'completing',
+      isPlayable: false,
+      isReadOnly: false,
+      isCompleting: true,
     });
   });
 
@@ -145,6 +169,47 @@ describe('story session model', () => {
       id: 'review-1',
       status: 'pending',
     });
+  });
+
+  it('reads the in-progress completion gathering from a completing scene, and null otherwise', () => {
+    const allPending = { status: 'pending' as const, updatedAt: timestamp };
+
+    expect(
+      getStoryCompletionGatheringFromSession(
+        session({
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completing',
+              preparationRequired: false,
+              completionGathering: {
+                version: 1,
+                id: 'gathering-1',
+                startedAt: timestamp,
+                updatedAt: timestamp,
+                sourceLastMessageId: 'assistant-1',
+                resumePhase: 'playing',
+                turnCount: 3,
+                sections: {
+                  'tail-checkpoint': allPending,
+                  'scene-summary': allPending,
+                  'canon-events': allPending,
+                  'canon-facts': allPending,
+                  storylines: allPending,
+                  relations: allPending,
+                  attributes: allPending,
+                  beliefs: allPending,
+                  phantoms: allPending,
+                },
+                partials: {},
+              },
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({ id: 'gathering-1', turnCount: 3 });
+
+    expect(getStoryCompletionGatheringFromSession(session())).toBeNull();
   });
 
   it('B4/А1: detects the ambient (autonomous) user turn for the «время идёт» divider', () => {

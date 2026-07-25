@@ -223,6 +223,35 @@ describe('StorySessionComposer', () => {
     expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
   });
 
+  it('disables the composer and shows the gathering banner with a link to the completion screen while isCompleting', () => {
+    const onOpenCompletionReview = vi.fn();
+
+    render(
+      <StorySessionComposer
+        draft=""
+        errorMessage={null}
+        isCompleting
+        isReadOnly={false}
+        isSending={false}
+        onDraftChange={() => undefined}
+        onOpenCompletionReview={onOpenCompletionReview}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.getByText('Идёт сбор итогов сцены')).toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toHaveAttribute(
+      'placeholder',
+      'Идёт сбор итогов сцены',
+    );
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть экран завершения' }));
+    expect(onOpenCompletionReview).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the @-mention menu and inserts a character name via keyboard and click', () => {
     const onDraftChange = vi.fn();
     const { rerender } = render(

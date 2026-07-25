@@ -94,7 +94,11 @@ export function StorySessionHeader({
             {title}
           </h1>
           <p className={styles.subtitle}>
-            {sessionPhase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
+            {sessionPhase === 'completed'
+              ? 'Сцена завершена'
+              : sessionPhase === 'completing'
+                ? 'Идёт сбор итогов'
+                : 'Сцена активна'}
           </p>
           <StorySessionLengthIndicator signals={lengthSignals} />
         </div>

@@ -82,6 +82,21 @@ describe('buildStoryScenesListSections', () => {
     expect(sections[0]?.rows.map((row) => row.id)).toEqual(['completed-new', 'completed-old']);
   });
 
+  it('flags a completing scene (posectional completion gathering) inside the playing section', () => {
+    const sections = buildStoryScenesListSections([
+      sceneWithPhase('playing-1', 'playing'),
+      scene({
+        id: 'completing-1',
+        settings: { story: { sessionKind: 'scene', phase: 'completing', preparationRequired: false } },
+      }),
+    ]);
+    const playingSection = sections.find((section) => section.id === 'playing');
+    const rowsById = new Map(playingSection?.rows.map((row) => [row.id, row]));
+
+    expect(rowsById.get('playing-1')?.isCompleting).toBe(false);
+    expect(rowsById.get('completing-1')?.isCompleting).toBe(true);
+  });
+
   it('flags completed scenes with a pending completion review', () => {
     const sections = buildStoryScenesListSections([
       scene({

@@ -323,6 +323,12 @@ async function requirePlayableStoryScene(
     throw new RangeError('Сцена уже завершена.');
   }
 
+  // Посекционный сбор завершения: ходы заморожены, пока сбор не финализирован или не отменён —
+  // иначе собранные партиалы молча протухнут.
+  if (parsed.data.phase === 'completing') {
+    throw new RangeError('Идёт сбор итогов сцены — завершите или отмените его на экране завершения.');
+  }
+
   if (
     (parsed.data.phase !== 'ready' && parsed.data.phase !== 'playing') ||
     parsed.data.preparationRequired ||

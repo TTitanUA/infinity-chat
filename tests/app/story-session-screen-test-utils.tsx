@@ -14,6 +14,7 @@ export type Session = NonNullable<IpcResponse<'sessions:get'>>;
 export type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
 export type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
 export type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
+export type CompletionGathering = IpcResponse<'storyScenes:startCompletionGathering'>['gathering'];
 export type SceneCheckpoint = IpcResponse<'storySceneCheckpoints:list'>[number];
 export type SubjectiveProposalReviewResult = IpcResponse<'storyRuntime:applySubjectiveProposal'>;
 export type PendingSubjectiveProposal =
@@ -241,6 +242,35 @@ export function completionReview(overrides: Partial<CompletionReview> = {}): Com
 
   return {
     ...review,
+    ...overrides,
+  };
+}
+
+// Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): все 9 секций pending
+// по умолчанию, партиалов нет — «свежезапущенный» сбор.
+export function completionGathering(overrides: Partial<CompletionGathering> = {}): CompletionGathering {
+  const pendingSection = { status: 'pending' as const, updatedAt: timestamp };
+
+  return {
+    version: 1,
+    id: 'gathering-1',
+    startedAt: timestamp,
+    updatedAt: timestamp,
+    sourceLastMessageId: 'assistant-1',
+    resumePhase: 'playing',
+    turnCount: 4,
+    sections: {
+      'tail-checkpoint': pendingSection,
+      'scene-summary': pendingSection,
+      'canon-events': pendingSection,
+      'canon-facts': pendingSection,
+      storylines: pendingSection,
+      relations: pendingSection,
+      attributes: pendingSection,
+      beliefs: pendingSection,
+      phantoms: pendingSection,
+    },
+    partials: {},
     ...overrides,
   };
 }
@@ -520,6 +550,12 @@ export function setupStorySessionScreenTestBridge(
 ): void {
   useUiStore.getState().resetUiState();
   storySessionScreenStreamListener = null;
+  // Посекционный сбор завершения: держим ПОСЛЕДНИЙ gathering в замыкании (сбрасывается заново при
+  // каждом вызове этой функции, т.е. per-test), чтобы runCompletionSection мёржил статус ОДНОЙ
+  // секции в уже накопленное состояние — как read-merge-write на сервере — а не возвращал каждый раз
+  // свежий completionGathering() с остальными 8 секциями снова pending (это гонит оркестратор в
+  // клиенте по кругу: он видит их «нетронутыми» и перезапускает бесконечно).
+  let currentCompletionGathering: CompletionGathering = completionGathering();
   const messages = options.messages ?? [
     message({ id: 'user-1', role: 'user', content: 'Я захожу на кухню.', orderIndex: 0 }),
     message({ id: 'assistant-1', orderIndex: 1 }),
@@ -835,6 +871,78 @@ export function setupStorySessionScreenTestBridge(
           entities: [],
         })),
         listSceneRevisions: vi.fn(async () => ({ scenes: [] })),
+        // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): дефолтные
+        // заглушки для канала — большинство тестов никогда их не вызывают (ревью уже готово), но
+        // тесты панели сбора переопределяют их своими сценариями через vi.mocked(...).mockImplementation.
+        // Мёржим в currentCompletionGathering (read-merge-write, как на сервере) — НЕ возвращать
+        // каждый раз свежий completionGathering(), иначе клиентский оркестратор увидит остальные
+        // секции «снова pending» и будет гонять их по кругу бесконечно.
+        startCompletionGathering: vi.fn(async () => {
+          currentCompletionGathering = completionGathering();
+
+          return {
+            session: session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'completing',
+                  preparationRequired: false,
+                  completionGathering: currentCompletionGathering,
+                },
+              },
+            }),
+            gathering: currentCompletionGathering,
+          };
+        }),
+        runCompletionSection: vi.fn(
+          async (input: IpcRequest<'storyScenes:runCompletionSection'>) => {
+            currentCompletionGathering = {
+              ...currentCompletionGathering,
+              sections: {
+                ...currentCompletionGathering.sections,
+                [input.section]: { status: 'done', updatedAt: timestamp },
+              },
+              partials:
+                input.section === 'scene-summary'
+                  ? { ...currentCompletionGathering.partials, sceneSummary: 'Итог сцены (сбор).' }
+                  : currentCompletionGathering.partials,
+            };
+
+            return {
+              session: session({
+                settings: {
+                  story: {
+                    sessionKind: 'scene',
+                    phase: 'completing',
+                    preparationRequired: false,
+                    completionGathering: currentCompletionGathering,
+                  },
+                },
+              }),
+              gathering: currentCompletionGathering,
+            };
+          },
+        ),
+        cancelCompletionGathering: vi.fn(async () =>
+          session({
+            settings: {
+              story: { sessionKind: 'scene', phase: 'playing', preparationRequired: false },
+            },
+          }),
+        ),
+        finalizeCompletionGathering: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: completionReview(),
+              },
+            },
+          }),
+          review: completionReview(),
+        })),
         revertScene: vi.fn(async () => ({
           removedRevisions: 0,
           archivedEntities: 0,

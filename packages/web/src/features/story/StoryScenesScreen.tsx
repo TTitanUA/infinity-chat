@@ -249,7 +249,7 @@ export function StoryScenesScreen({
                     <span className={styles.sceneMeta}>{row.updatedLabel}</span>
                   </div>
                   <div className={styles.sceneActions}>
-                    {section.id === 'completed' ? (
+                    {section.id === 'completed' || row.isCompleting ? (
                       <Button
                         aria-label={`Итоги сцены «${row.title}»`}
                         onClick={() => void onOpenCompletionReview(row.id)}

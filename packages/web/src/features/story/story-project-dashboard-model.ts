@@ -56,8 +56,13 @@ export function groupStorySceneSessionsByPhase(
 
     const phase = getStoryScenePhase(session);
 
-    if (phase === 'draft' || phase === 'ready' || phase === 'playing' || phase === 'completed') {
+    // 'completing' (посекционный сбор итогов, 00plans/story-completion-gathering-plan.md) — сцена
+    // ещё не завершена, но и не обычная «идущая»: считаем её в той же группе, что playing, чтобы она
+    // не выпадала молча из счётчиков/списков.
+    if (phase === 'draft' || phase === 'ready' || phase === 'completed') {
       groups[phase].push(session);
+    } else if (phase === 'playing' || phase === 'completing') {
+      groups.playing.push(session);
     }
   }
 

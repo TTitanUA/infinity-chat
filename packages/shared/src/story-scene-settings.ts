@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { storyCompletionReviewPacketSchema } from './story-completion';
+import {
+  storyCompletionGatheringSchema,
+  storyCompletionReviewPacketSchema,
+} from './story-completion';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
@@ -11,7 +14,9 @@ const storyIdListSchema = (maxItems: number) =>
     .transform((values) => uniqueNonEmpty(values))
     .pipe(z.array(storyIdSchema).max(maxItems));
 
-export const storyScenePhaseSchema = z.enum(['draft', 'ready', 'playing', 'completed']);
+// 'completing' — идёт посекционный сбор итогов сцены (экран завершения): ходы и правки сцены
+// заблокированы; выход — отмена сбора (→ playing) или финализация (→ completed).
+export const storyScenePhaseSchema = z.enum(['draft', 'ready', 'playing', 'completing', 'completed']);
 export const storyScenePlayerRoleModeSchema = z.enum(['character', 'director']);
 
 // Оркестрационные шкалы актёра (переехали сюда с удалённой карточки персонажа-агента):
@@ -237,6 +242,9 @@ export const storySceneSessionSettingsSchema = z
     readyAt: trimmedStringSchema.optional(),
     completedAt: trimmedStringSchema.optional(),
     completionReview: storyCompletionReviewPacketSchema.optional(),
+    // Посекционный сбор завершения: существует ТОЛЬКО в фазе 'completing' (старт создаёт,
+    // отмена/финализация удаляют).
+    completionGathering: storyCompletionGatheringSchema.optional(),
   })
   .strict();
 

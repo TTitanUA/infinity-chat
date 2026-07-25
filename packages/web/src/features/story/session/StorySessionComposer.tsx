@@ -7,7 +7,7 @@ import {
   type JSX,
   type KeyboardEvent,
 } from 'react';
-import { ComposerBase, IconButton } from '@shared/ui';
+import { Button, ComposerBase, IconButton } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
 import { getSceneComposerPlaceholder, type ScenePlayerRoleDraft } from './story-scene-player-role';
 import {
@@ -24,6 +24,10 @@ type StorySessionComposerProps = {
   readonly errorMessage: string | null;
   readonly isAdvancing?: boolean;
   readonly isCancelling?: boolean;
+  // Посекционный сбор завершения (00plans/story-completion-gathering-plan.md): фаза 'completing' —
+  // ходы и правки сцены заблокированы сервером. Композер задизейблен так же, как isReadOnly, но с
+  // отдельным баннером и кнопкой на экран завершения (вместо «Сцена завершена»).
+  readonly isCompleting?: boolean;
   readonly isFinalizing?: boolean;
   readonly isReadOnly: boolean;
   readonly isSending: boolean;
@@ -31,6 +35,7 @@ type StorySessionComposerProps = {
   readonly onAdvanceScene?: () => void;
   readonly onCancel?: () => void;
   readonly onDraftChange: (draft: string) => void;
+  readonly onOpenCompletionReview?: () => void;
   readonly onSubmit: () => void;
   readonly playerRole: ScenePlayerRoleDraft;
 };
@@ -42,6 +47,7 @@ export function StorySessionComposer({
   errorMessage,
   isAdvancing = false,
   isCancelling = false,
+  isCompleting = false,
   isFinalizing = false,
   isReadOnly,
   isSending,
@@ -49,15 +55,17 @@ export function StorySessionComposer({
   onAdvanceScene,
   onCancel,
   onDraftChange,
+  onOpenCompletionReview,
   onSubmit,
   playerRole,
 }: StorySessionComposerProps): JSX.Element {
   // Ход в полёте — обычный (isSending) ИЛИ ambient (isAdvancing): блокируем ввод и обе кнопки.
   const isBusy = isSending || isAdvancing;
-  const isSubmitDisabled = isReadOnly || isBusy || draft.trim().length === 0;
+  const isDisabled = isReadOnly || isCompleting;
+  const isSubmitDisabled = isDisabled || isBusy || draft.trim().length === 0;
   // «Переждать» доступно, когда в сцене есть НПС-актёры (canAdvanceScene) и никакой ход не идёт.
   const showAdvance =
-    canAdvanceScene && !isReadOnly && onAdvanceScene !== undefined && !isBusy;
+    canAdvanceScene && !isDisabled && onAdvanceScene !== undefined && !isBusy;
   // Пока проза генерируется — «Отправить» превращается в «Стоп» (полный откат хода на сервере).
   // На фазе фонового извлечения (проза уже готова) «Стоп» убираем — ход дожимается, не прерываем.
   const showStop = isSending && !isFinalizing && onCancel !== undefined;
@@ -175,6 +183,23 @@ export function StorySessionComposer({
   return (
     <div className={styles.composer}>
       {errorMessage ? <p className={styles.runtimeError}>{errorMessage}</p> : null}
+      {isCompleting ? (
+        <div className={styles.composerCompleting} role="status">
+          <span className={styles.composerCompletingLabel}>
+            <LoaderCircle
+              aria-hidden="true"
+              className={styles.composerFinalizingSpinner}
+              size={15}
+            />
+            Идёт сбор итогов сцены
+          </span>
+          {onOpenCompletionReview ? (
+            <Button onClick={onOpenCompletionReview} variant="secondary">
+              Открыть экран завершения
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {isFinalizing ? (
         <p className={styles.composerFinalizing} role="status">
           <LoaderCircle aria-hidden="true" className={styles.composerFinalizingSpinner} size={15} />
@@ -209,12 +234,18 @@ export function StorySessionComposer({
         ) : null}
         <ComposerBase
           aria-label="Действие игрока"
-          disabled={isReadOnly || isBusy}
+          disabled={isDisabled || isBusy}
           onChange={handleChange}
           onClick={(event) => refreshMention(event.currentTarget)}
           onKeyDown={handleKeyDown}
           onKeyUp={(event) => refreshMention(event.currentTarget)}
-          placeholder={isReadOnly ? 'Сцена завершена' : getSceneComposerPlaceholder(playerRole)}
+          placeholder={
+            isReadOnly
+              ? 'Сцена завершена'
+              : isCompleting
+                ? 'Идёт сбор итогов сцены'
+                : getSceneComposerPlaceholder(playerRole)
+          }
           surfaceClassName={styles.composerSurface}
           trailingActions={
             showStop ? (

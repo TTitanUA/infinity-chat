@@ -506,6 +506,69 @@
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 }
 
+.gatheringList {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.gatheringRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-border) 82%, transparent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+}
+
+.gatheringRowMain {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.gatheringRowLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.gatheringRowStatus {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.gatheringSpinner {
+  flex: 0 0 auto;
+  animation: story-completion-gathering-spin 900ms linear infinite;
+}
+
+@keyframes story-completion-gathering-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.gatheringFooter {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--color-border);
+  padding: 12px 0 0;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+}
+
 .footer {
   position: sticky;
   bottom: 0;

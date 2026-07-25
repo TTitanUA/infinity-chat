@@ -919,3 +919,125 @@ export type StoryCompletionPhantomSubjectKind = z.output<
 export type StoryCompletionCodexExtractionIssue = z.output<
   typeof storyCompletionCodexExtractionIssueSchema
 >;
+
+// --- Посекционный сбор завершения (экран сбора, 00plans/story-completion-gathering-plan.md) ---
+// Кнопка «Завершить сцену» больше не запускает монолитный RPC: клиент с экрана завершения гоняет
+// секции сбора по одной (каждая ≈ 1 LLM-вызов), партиалы персистятся в settings.story после каждой
+// секции. Статуса 'running' в персисте нет — in-flight знает только клиент (упавший сервер не
+// оставляет зависших статусов). Протухание партиалов невозможно по построению: в фазе 'completing'
+// ходы заблокированы, а отмена сбора сбрасывает состояние целиком.
+
+export const storyCompletionGatheringSectionIds = [
+  'tail-checkpoint',
+  'scene-summary',
+  'canon-events',
+  'canon-facts',
+  'storylines',
+  'relations',
+  'attributes',
+  'beliefs',
+  'phantoms',
+] as const;
+
+export const storyCompletionGatheringSectionIdSchema = z.enum(storyCompletionGatheringSectionIds);
+
+export const storyCompletionGatheringSectionStateSchema = z
+  .object({
+    // 'skipped' — экстрактор секции не сконфигурирован (терминально, ретрай бессмыслен);
+    // финализация отразит это в codexExtractionIssues как status 'skipped' (как сегодня).
+    status: z.enum(['pending', 'done', 'failed', 'skipped']),
+    // Причина фейла для UI (ретрай-кнопка); null/omit — нет ошибки.
+    error: z.string().trim().max(2000).nullish(),
+    updatedAt: trimmedStringSchema.min(1),
+  })
+  .strict();
+
+// Контент атрибут-форварда (Fix 10-real C.2): то, что attribute-экстрактор classified как
+// «не атрибут» и форвардит в holder-scoped память при финализации. Зеркалит серверный
+// StoryAttributeForward — партиал должен пережить перезагрузку страницы/сервера.
+export const storyCompletionGatheringAttributeForwardSchema = z
+  .object({
+    holderEntityId: storyIdSchema,
+    holderLabel: trimmedStringSchema.min(1).max(200),
+    holderRefSlug: trimmedStringSchema.min(1).max(200).nullable(),
+    attributeKey: trimmedStringSchema.min(1).max(200),
+    value: z.string().trim().max(4000),
+    note: z.string().trim().max(4000),
+  })
+  .strict();
+
+const gatheringCollection = <T extends z.ZodTypeAny>(schema: T) =>
+  z.array(schema).max(storyCompletionCollectionMaxItems).optional();
+
+export const storyCompletionGatheringSchema = z
+  .object({
+    version: z.literal(1),
+    id: storyIdSchema,
+    startedAt: trimmedStringSchema.min(1),
+    updatedAt: trimmedStringSchema.min(1),
+    // Якорь старта (информационный + защитный ассерт финализации): последний message id сцены на
+    // момент старта сбора. Ходы в 'completing' заблокированы, так что расходиться ему не с чем.
+    sourceLastMessageId: storyIdSchema.nullable(),
+    // Куда возвращает «Отменить сбор»: фаза сцены на момент старта (ready — ходов ещё не было).
+    resumePhase: z.enum(['ready', 'playing']),
+    turnCount: z.number().int().min(0),
+    sections: z
+      .object({
+        'tail-checkpoint': storyCompletionGatheringSectionStateSchema,
+        'scene-summary': storyCompletionGatheringSectionStateSchema,
+        'canon-events': storyCompletionGatheringSectionStateSchema,
+        'canon-facts': storyCompletionGatheringSectionStateSchema,
+        storylines: storyCompletionGatheringSectionStateSchema,
+        relations: storyCompletionGatheringSectionStateSchema,
+        attributes: storyCompletionGatheringSectionStateSchema,
+        beliefs: storyCompletionGatheringSectionStateSchema,
+        phantoms: storyCompletionGatheringSectionStateSchema,
+      })
+      .strict(),
+    partials: z
+      .object({
+        // Готовый LLM-итог сцены (секция scene-summary). Отсутствует до её завершения; fallback-стич
+        // финализация построит сама (buildStorySceneCompletionReview).
+        sceneSummary: z.string().trim().min(1).optional(),
+        canonEvents: gatheringCollection(storyCompletionCanonEventSchema),
+        canonEventsDroppedCount: z.number().int().min(0).optional(),
+        canonFacts: gatheringCollection(storyCompletionCanonFactSchema),
+        canonFactsRawCount: z.number().int().min(0).optional(),
+        storylineUpdates: gatheringCollection(storyCompletionStorylineUpdateSchema),
+        relationChanges: gatheringCollection(storyCompletionRelationChangeSchema),
+        attributeChanges: gatheringCollection(storyCompletionAttributeChangeSchema),
+        attributeForwards: gatheringCollection(storyCompletionGatheringAttributeForwardSchema),
+        beliefChanges: gatheringCollection(storyCompletionBeliefChangeSchema),
+        phantomChanges: gatheringCollection(storyCompletionPhantomChangeSchema),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type StoryCompletionGatheringSectionId = z.output<
+  typeof storyCompletionGatheringSectionIdSchema
+>;
+export type StoryCompletionGatheringSectionState = z.output<
+  typeof storyCompletionGatheringSectionStateSchema
+>;
+export type StoryCompletionGathering = z.output<typeof storyCompletionGatheringSchema>;
+export type StoryCompletionGatheringAttributeForward = z.output<
+  typeof storyCompletionGatheringAttributeForwardSchema
+>;
+
+// Зависимости секций (единый источник для сервера-валидатора и клиент-оркестратора):
+// tail-checkpoint → scene-summary → {canon-events → canon-facts; storylines/relations/attributes/
+// beliefs/phantoms}.
+export const storyCompletionGatheringSectionDependencies: Readonly<
+  Record<StoryCompletionGatheringSectionId, readonly StoryCompletionGatheringSectionId[]>
+> = {
+  'tail-checkpoint': [],
+  'scene-summary': ['tail-checkpoint'],
+  'canon-events': ['scene-summary'],
+  'canon-facts': ['canon-events'],
+  storylines: ['scene-summary'],
+  relations: ['scene-summary'],
+  attributes: ['scene-summary'],
+  beliefs: ['scene-summary'],
+  phantoms: ['scene-summary'],
+};

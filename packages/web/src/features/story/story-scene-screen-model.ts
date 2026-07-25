@@ -119,6 +119,8 @@ export function describeScenePhase(phase: string): string {
   switch (phase) {
     case 'completed':
       return 'Завершена';
+    case 'completing':
+      return 'Завершается';
     case 'playing':
       return 'Идет';
     case 'ready':

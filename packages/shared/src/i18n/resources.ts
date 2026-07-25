@@ -696,6 +696,9 @@ export const resources = {
         scene: 'Сцена',
         phase: 'Фаза',
         phaseDraft: 'Черновик',
+        // Посекционный сбор итогов (00plans/story-completion-gathering-plan.md): ходы и правки
+        // сцены заблокированы, пока не финализировано или отменено.
+        phaseCompleting: 'Завершается',
         startAction: 'Начать сцену',
         fields: {
           location: 'Локация',
