@@ -193,6 +193,41 @@ describe('story scene canon event extractor', () => {
     });
   });
 
+  // 0049: у кандидата-события есть охват знания. Дефолт вызова — мирознаемо (обратная совместимость),
+  // боевой путь всегда передаёт свидетелей сцены, выведенных из её состава.
+  describe('reach охвата знания события', () => {
+    it('по умолчанию (вызов без reach) событие мирознаемо — прежнее поведение', () => {
+      const { events } = parseStorySceneCanonEventExtraction(
+        JSON.stringify({ events: [{ summary: 'Маяк потух на рассвете.' }] }),
+        directory,
+      );
+
+      expect(events[0]?.reachJson).toEqual({ all: true, holders: [] });
+    });
+
+    it('переданный reach свидетелей сцены попадает в КАЖДЫЙ кандидат', () => {
+      const { events } = parseStorySceneCanonEventExtraction(
+        JSON.stringify({
+          events: [
+            { summary: 'Лика предложила скрыть правду.' },
+            { summary: 'Лика ушла на маяк.' },
+          ],
+        }),
+        directory,
+        STORY_CANON_EVENT_MAX,
+        { all: false, holders: ['character-lika', 'character-miron'] },
+      );
+
+      expect(events).toHaveLength(2);
+      for (const event of events) {
+        expect(event.reachJson).toEqual({
+          all: false,
+          holders: ['character-lika', 'character-miron'],
+        });
+      }
+    });
+  });
+
   describe('resolveStoryCanonEventMax', () => {
     it('Ф1 (G-E): undefined turnCount → дефолт STORY_CANON_EVENT_MAX (6)', () => {
       expect(resolveStoryCanonEventMax(undefined)).toBe(6);

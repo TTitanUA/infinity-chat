@@ -19,6 +19,7 @@ import {
   dedupeCanonFactsAgainstEvents,
   mapStorySceneCheckpointSummariesForCompletion,
   reachFromStoryCompletionMemorySubject,
+  reachFromStorySceneWitnesses,
 } from '@main/story/story-scene-completion';
 import type { StorySceneCompletionCheckpointSummary } from '@main/story/story-scene-completion';
 import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
@@ -113,6 +114,7 @@ import {
   type StoryCompletionReviewStep,
   type StoryCompletionStorylineUpdate,
 } from '@shared/story-completion';
+import { normalizeStoryReach } from '@shared/story-knowledge-reach';
 import {
   confirmedStoryScenePreparationSchema,
   createDefaultStorySceneSettings,
@@ -1169,6 +1171,7 @@ export function createStoryScenesService(
       const applyPlan = createCompletionReviewStepPlan({
         review: mergedReview,
         sessionTitle: session.title,
+        storySettings,
         step: 'all',
       });
       const codexApply = await applyStoryCompletionCodexEntities({
@@ -1281,6 +1284,7 @@ export function createStoryScenesService(
       const stepPlan = createCompletionReviewStepPlan({
         review: mergedReview,
         sessionTitle: session.title,
+        storySettings,
         step: parsed.step,
       });
       const codexApply = await applyStoryCompletionCodexEntities({
@@ -2504,6 +2508,9 @@ async function loadPendingCompletionReviewContext(
 function createCompletionReviewStepPlan(input: {
   readonly review: StoryCompletionReviewPacket;
   readonly sessionTitle: string;
+  // Состав сцены нужен, чтобы вывести охват знания итога сцены (0049) — у самого пакета ревью
+  // reach есть только у вех, итог его не несёт.
+  readonly storySettings: StorySceneSessionSettings;
   readonly step: StoryCompletionReviewStep | 'all';
 }): CompletionReviewStepPlan {
   const memoryPromotions: StoryCompletionMemoryPromotionInput[] = [];
@@ -2514,7 +2521,13 @@ function createCompletionReviewStepPlan(input: {
     shouldApplyCompletionReviewStep(input.step, 'scene-summary') &&
     input.review.sceneSummary.decision === 'approved' &&
     input.review.sceneSummary.appliedStoryEventId === undefined
-      ? applySceneSummaryStep(input.review, input.review.sessionId, input.sessionTitle, storyEvents)
+      ? applySceneSummaryStep(
+          input.review,
+          input.review.sessionId,
+          input.sessionTitle,
+          input.storySettings,
+          storyEvents,
+        )
       : input.review.sceneSummary;
   // Ф2a (00plans/story-h-gripes-plan.md, H-B, п.4): наблюдаемость для «merge/replace применился без
   // единой отметки на замену» — либо остаток echo-мины (см. mergeMemoryReflectionExistingMemoryUpdate
@@ -2555,6 +2568,7 @@ function createCompletionReviewStepPlan(input: {
             input.review,
             input.review.sessionId,
             input.sessionTitle,
+            input.storySettings,
             item,
             storyEvents,
           )
@@ -2592,6 +2606,7 @@ function applySceneSummaryStep(
   review: StoryCompletionReviewPacket,
   sessionId: string,
   sessionTitle: string,
+  storySettings: StorySceneSessionSettings,
   storyEvents: StoryCompletionEventInput[],
 ): StoryCompletionReviewPacket['sceneSummary'] {
   const eventId = createId();
@@ -2605,6 +2620,10 @@ function applySceneSummaryStep(
       sourceReviewId: review.id,
       sourceSessionId: sessionId,
     },
+    // 0049: итог сцены — такая же строка канон-таймлайна, что и веха, и утекал он тем же путём.
+    // Знают его свидетели сцены; всеведущий писатель видит его всегда (фильтр только для агентов,
+    // отыгрывающих персонажа).
+    reach: reachFromStorySceneWitnesses(storySettings),
   });
 
   return {
@@ -2710,6 +2729,7 @@ function applyCanonEventStep(
   review: StoryCompletionReviewPacket,
   sessionId: string,
   sessionTitle: string,
+  storySettings: StorySceneSessionSettings,
   item: StoryCompletionCanonEvent,
   storyEvents: StoryCompletionEventInput[],
 ): StoryCompletionCanonEvent {
@@ -2730,6 +2750,13 @@ function applyCanonEventStep(
       sourceSessionId: sessionId,
       sourceEventId: item.sourceEventId ?? null,
     },
+    // 0049: охват знания едет из пакета ревью (свидетели сцены либо авторский «весь мир»); `null` —
+    // пакет собран до появления модели знания событий, выводим охват из состава сцены здесь. Без
+    // этого канон-таймлайн снова стал бы мирознаемым для всех НПС проекта.
+    reach:
+      item.reachJson === null
+        ? reachFromStorySceneWitnesses(storySettings)
+        : normalizeStoryReach(item.reachJson),
     entityLinks: item.entityLinks,
   });
 
@@ -3325,6 +3352,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function mapEvent(row: StoryCodexEventWithLinks): IpcResponse<'storyCodex:listEvents'>[number] {
+  const reach = normalizeStoryReach(decodeJson<JsonValue>(row.reach_json));
+
   return {
     id: row.id,
     projectId: row.project_id,
@@ -3336,6 +3365,7 @@ function mapEvent(row: StoryCodexEventWithLinks): IpcResponse<'storyCodex:listEv
     summary: row.summary,
     sourceMessageId: row.source_message_id,
     attributes: decodeJson<JsonValue>(row.attributes_json),
+    reachJson: { all: reach.all, holders: [...reach.holders] },
     entityLinks: row.entity_links.map(mapEventLink),
     createdAt: timestampToIso(row.created_at),
   };

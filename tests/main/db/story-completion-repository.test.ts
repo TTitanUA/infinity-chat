@@ -80,6 +80,8 @@ describe('story completion repository', () => {
             sceneKey: 'Завтрак',
             storyTime: 'утро',
             attributes: { sourceReviewId: pendingReview.id },
+            // 0049: охват знания события приходит write-side → должен персиститься в reach_json.
+            reach: { all: false, holders: ['npc-anna'] },
           },
         ],
       });
@@ -129,6 +131,8 @@ describe('story completion repository', () => {
           summary: 'Анна передала герою записку.',
           // Канон-событие помечается источником-сессией для отката при очистке сцены.
           attributes_json: expect.objectContaining({ sourceSessionId: session.id }),
+          // 0049: узкий охват доехал write-side (не дефолт-мир) → событие сцены не знают все НПС.
+          reach_json: { all: false, holders: ['npc-anna'] },
         }),
       ]);
     } finally {

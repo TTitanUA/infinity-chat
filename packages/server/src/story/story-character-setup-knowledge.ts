@@ -119,6 +119,7 @@ export async function buildStoryCharacterSceneKnowledge(input: {
       project,
       session,
       entities: storyEntities,
+      viewerEntityId: input.entityId,
       query: input.seedQuery,
     }),
     selectStoryProjectMemories({
@@ -137,6 +138,8 @@ export async function recallStoryCharacterMemories(input: {
   readonly dependencies: StoryCharacterSetupKnowledgeDependencies;
   readonly projectId: string;
   readonly sessionId: string;
+  // Персонаж, от чьего лица идёт добор: канон скоупится по его охвату знания (0049).
+  readonly entityId: string;
   readonly query: string;
 }): Promise<StoryCharacterMemoryRecall> {
   const { repositories } = input.dependencies;
@@ -150,6 +153,7 @@ export async function recallStoryCharacterMemories(input: {
       dependencies: input.dependencies,
       project,
       session,
+      viewerEntityId: input.entityId,
       query: input.query,
     }),
     selectStoryProjectMemories({
@@ -204,6 +208,10 @@ async function buildCharacterCanonContext(input: {
   readonly project: ProjectRow;
   readonly session: SessionRow;
   readonly entities?: Parameters<typeof buildStoryCanonContext>[0]['entities'];
+  // Чей это канон (0049): подготовка — ОТЫГРЫШ персонажа, поэтому события сцен, где его не было,
+  // до промпта не доезжают. Раньше сюда уходил весь таймлайн проекта, и «Лика предложила скрыть
+  // правду» знал любой персонаж, кого о ней спросишь.
+  readonly viewerEntityId: string;
   readonly query: string;
 }): Promise<string | null> {
   const canon = await buildStoryCanonContext({
@@ -212,6 +220,7 @@ async function buildCharacterCanonContext(input: {
     session: input.session,
     ...(input.entities === undefined ? {} : { entities: input.entities }),
     semanticQuery: input.query,
+    viewerEntityId: input.viewerEntityId,
     ...(input.dependencies.storyCanonSemanticRetriever === undefined
       ? {}
       : { semanticRetriever: input.dependencies.storyCanonSemanticRetriever }),

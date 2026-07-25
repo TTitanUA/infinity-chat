@@ -319,6 +319,7 @@ export function createStoryRuntimeService(
         dependencies: knowledgeDependencies,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
+        entityId: parsed.entityId,
         query: parsed.query,
       });
     },

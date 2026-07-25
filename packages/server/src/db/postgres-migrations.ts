@@ -47,6 +47,7 @@ import seedCharacterBoundariesFieldSql from '../../../../migrations/postgres/004
 import dropStoryCharacterAgentsSql from '../../../../migrations/postgres/0046_drop_story_character_agents.sql?raw';
 import storyAttributeHistorySql from '../../../../migrations/postgres/0047_story_attribute_history.sql?raw';
 import storySubjectivePreimagesSql from '../../../../migrations/postgres/0048_story_subjective_preimages.sql?raw';
+import storyEventsReachSql from '../../../../migrations/postgres/0049_story_events_reach.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -288,5 +289,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0048_story_subjective_preimages',
     name: 'pre-image journal for durable subjective states: makes applied turn proposals revertible on turn regenerate',
     sql: storySubjectivePreimagesSql,
+  },
+  {
+    id: '0049_story_events_reach',
+    name: 'story events: native reach (who-knows) so scene-scoped canon stops leaking to every character',
+    sql: storyEventsReachSql,
   },
 ];

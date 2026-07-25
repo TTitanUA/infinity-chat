@@ -18,6 +18,7 @@ import type {
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
 import {
+  normalizeStoryReach,
   reachPrivate,
   reachSharedWith,
   reachWorldKnown,
@@ -147,6 +148,12 @@ export async function buildStorySceneCompletionReview(
           entityId: link.entity_id,
           role: link.role,
         })),
+        // 0049: у события сессии уже мог быть суженный reach — уважаем его; мирознаемый (дефолт
+        // колонки, т.е. «никто не решал») сужаем до свидетелей сцены, как и у свежих кандидатов.
+        reachJson: toCanonEventReachJson(
+          normalizeStoryReach(decodeJson<unknown>(event.reach_json)),
+          input.storySettings,
+        ),
         decision: 'approved',
       }),
     ),
@@ -399,6 +406,51 @@ export function reachFromStoryCompletionMemorySubject(
 
   // Вырожденный не-world без держателей → приватно (никому вне, НЕ в мир): не течь важнее видимости.
   return reachPrivate();
+}
+
+/**
+ * Reach кандидата-события для пакета ревью: суженный reach уже существующей строки уважаем как есть,
+ * мирознаемый (дефолт колонки — «охват никто не задавал») сужаем до свидетелей сцены. Возвращает
+ * мутабельную форму под zod-схему пакета (`holders: string[]`).
+ */
+export function toCanonEventReachJson(
+  storedReach: StoryReach,
+  storySettings: StorySceneSessionSettings,
+): { readonly all: boolean; readonly holders: string[] } {
+  const reach = storedReach.all ? reachFromStorySceneWitnesses(storySettings) : storedReach;
+
+  return { all: reach.all, holders: [...reach.holders] };
+}
+
+/**
+ * Reach СОБЫТИЯ канона из состава сцены (0049): о том, что произошло в сцене, знают её свидетели —
+ * участники сетапа плюс сыгранная роль игрока. До этого события были единственным слоем знания без
+ * reach: «Лика предложила скрыть правду» уезжало в мирознаемый таймлайн и доходило до любого агента,
+ * отыгрывающего персонажа, даже если тот в сцене не был.
+ *
+ * Свидетели читаются ровно так же, как у приватных связей (`resolveStorySceneWitnessEntityIds`,
+ * story-scene-relation-extractor.ts) — один и тот же смысл «кто был в этой сцене», чтобы два слоя
+ * не расходились. Ограничение: тот, кто пришёл в сцену уже по ходу игры и не попал в `participants`,
+ * свидетелем не считается — правится тумблером охвата в ревью завершения.
+ *
+ * Вырожденный кейс (сцена без `sceneSetup` / вообще без свидетелей) → МИРОЗНАЕМО, а не пустой набор
+ * держателей: событие, о котором не знает никто, бесполезно (его не увидит ни один персонаж), а
+ * прежнее поведение канона было именно «знают все» — не ломаем его там, где скоупить не по кому.
+ * Это осознанное отличие от памяти выше, где вырожденный случай уходит в приватно.
+ */
+export function reachFromStorySceneWitnesses(storySettings: StorySceneSessionSettings): StoryReach {
+  const setup = storySettings.sceneSetup;
+
+  if (setup === undefined) {
+    return reachWorldKnown();
+  }
+
+  const witnesses = [
+    ...setup.participants,
+    ...(setup.playerRoleEntityId === null ? [] : [setup.playerRoleEntityId]),
+  ].filter((entityId) => entityId.trim().length > 0);
+
+  return witnesses.length === 0 ? reachWorldKnown() : reachSharedWith(witnesses);
 }
 
 // Ф4 (00plans/story-stress-gripes-plan.md, G-B): факт-vs-СОБЫТИЕ сравнивался на том же 0.86-пороге,

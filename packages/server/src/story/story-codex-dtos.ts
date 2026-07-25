@@ -168,6 +168,8 @@ export function createStoryProfileFieldGroupKey(): string {
 export function mapStoryCodexEvent(
   row: StoryCodexEventWithLinks,
 ): IpcResponse<'storyCodex:listEvents'>[number] {
+  const reach = normalizeStoryReach(decodeJson<JsonValue>(row.reach_json));
+
   return {
     id: row.id,
     projectId: row.project_id,
@@ -179,6 +181,7 @@ export function mapStoryCodexEvent(
     summary: row.summary,
     sourceMessageId: row.source_message_id,
     attributes: decodeJson<JsonValue>(row.attributes_json),
+    reachJson: { all: reach.all, holders: [...reach.holders] },
     entityLinks: row.entity_links.map(mapStoryCodexEventLink),
     createdAt: timestampToIso(row.created_at),
   };

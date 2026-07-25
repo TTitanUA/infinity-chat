@@ -5,9 +5,15 @@ import type { StoryEntityRow } from '@main/db/schema';
 import {
   inferStoryCompletionMemorySubject,
   reachFromStoryCompletionMemorySubject,
+  reachFromStorySceneWitnesses,
+  toCanonEventReachJson,
 } from '@main/story/story-scene-completion';
 import { storyMemorySubjectKey } from '@main/story/story-scene-memory-reflection';
 import type { StoryCompletionMemorySubject } from '@shared/story-completion';
+import {
+  storySceneSessionSettingsSchema,
+  type StorySceneSessionSettings,
+} from '@shared/story-settings';
 
 function characterEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
   return {
@@ -209,3 +215,81 @@ describe('reachFromStoryCompletionMemorySubject (Fix 8-reach: subject = держ
     expect(reach).toEqual({ all: false, holders: [] });
   });
 });
+
+// 0049: событие канона перестало быть безусловно мирознаемым — его знают свидетели сцены.
+describe('reachFromStorySceneWitnesses (0049: событие знают свидетели сцены)', () => {
+  it('участники сетапа + сыгранная роль игрока становятся держателями', () => {
+    const reach = reachFromStorySceneWitnesses(
+      sceneSettings({ participants: ['char-lika', 'char-miron'], playerRoleEntityId: 'char-hero' }),
+    );
+
+    expect(reach).toEqual({
+      all: false,
+      holders: ['char-lika', 'char-miron', 'char-hero'],
+    });
+  });
+
+  it('роль игрока без привязки к сущности не добавляет держателя', () => {
+    const reach = reachFromStorySceneWitnesses(
+      sceneSettings({ participants: ['char-lika'], playerRoleEntityId: null }),
+    );
+
+    expect(reach).toEqual({ all: false, holders: ['char-lika'] });
+  });
+
+  it('сцена без sceneSetup → мирознаемо (скоупить не по кому, прежнее поведение канона)', () => {
+    const reach = reachFromStorySceneWitnesses({
+      sessionKind: 'scene',
+      phase: 'completed',
+      preparationRequired: false,
+    });
+
+    expect(reach).toEqual({ all: true, holders: [] });
+  });
+
+  it('сетап без единого свидетеля → мирознаемо, а НЕ «не знает никто»', () => {
+    const reach = reachFromStorySceneWitnesses(
+      sceneSettings({ participants: [], playerRoleEntityId: null }),
+    );
+
+    expect(reach).toEqual({ all: true, holders: [] });
+  });
+});
+
+describe('toCanonEventReachJson (0049: reach кандидата в пакете ревью)', () => {
+  const settings = sceneSettings({
+    participants: ['char-lika'],
+    playerRoleEntityId: 'char-hero',
+  });
+
+  it('мирознаемая строка («охват никто не задавал») сужается до свидетелей сцены', () => {
+    expect(toCanonEventReachJson({ all: true, holders: [] }, settings)).toEqual({
+      all: false,
+      holders: ['char-lika', 'char-hero'],
+    });
+  });
+
+  it('уже суженный reach существующей строки уважается как есть', () => {
+    expect(toCanonEventReachJson({ all: false, holders: ['char-miron'] }, settings)).toEqual({
+      all: false,
+      holders: ['char-miron'],
+    });
+  });
+});
+
+function sceneSettings(setup: {
+  readonly participants: readonly string[];
+  readonly playerRoleEntityId: string | null;
+}): StorySceneSessionSettings {
+  return storySceneSessionSettingsSchema.parse({
+    sessionKind: 'scene',
+    phase: 'completed',
+    preparationRequired: false,
+    sceneSetup: {
+      location: 'Маяк',
+      participants: [...setup.participants],
+      playerRoleMode: setup.playerRoleEntityId === null ? 'observer' : 'character',
+      playerRoleEntityId: setup.playerRoleEntityId,
+    },
+  });
+}

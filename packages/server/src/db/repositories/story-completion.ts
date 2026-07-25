@@ -53,6 +53,8 @@ export type StoryCompletionEventInput = {
   readonly storyTime?: string | null;
   readonly sourceMessageId?: string | null;
   readonly attributes: unknown;
+  // Модель знания события (0049): кто знает, что это произошло. undefined → дефолт БД (мирознаемо).
+  readonly reach?: StoryReach;
   readonly entityLinks?: readonly StoryCodexEventLinkInput[];
 };
 
@@ -438,6 +440,9 @@ async function insertStoryEvent(
       // Канон-событие переходит в project-scope (session_id = null), поэтому источник-сессию пишем в
       // attributes для провенанса: по нему «Очистить сцену» откатывает канон, добавленный этой сценой.
       attributes_json: jsonb(withSourceSessionProvenance(input.attributes, scope.sessionId)),
+      // undefined → колонка берёт дефолт БД (мирознаемо); реальный reach ставит write-side завершения
+      // (свидетели сцены) — иначе событие сцены знали бы все НПС проекта (0049).
+      reach_json: input.reach === undefined ? undefined : jsonb(input.reach),
       created_at: nowIso(),
     })
     .returningAll()

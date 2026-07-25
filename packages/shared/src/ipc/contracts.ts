@@ -1368,6 +1368,9 @@ export const createStoryCodexEventInputSchema = z
     summary: nonEmptyTextSchema.max(5000),
     sourceMessageId: entityIdSchema.nullable().optional(),
     attributes: jsonValueSchema.default({}),
+    // Кто знает о событии (0049). Дефолт мирознаемо: ручное создание автором — осознанный акт,
+    // скоуп по свидетелям ставит только автоматический путь завершения сцены.
+    reachJson: storyReachSchema.default({ all: true, holders: [] }),
     entityLinks: z.array(storyCodexEventEntityLinkInputSchema).max(200).default([]),
   })
   .strict();
@@ -1383,6 +1386,8 @@ export const updateStoryCodexEventInputSchema = z
     summary: nonEmptyTextSchema.max(5000).optional(),
     sourceMessageId: entityIdSchema.nullable().optional(),
     attributes: jsonValueSchema.optional(),
+    // undefined → reach события не трогаем (правка текста не расширяет охват знания, 0049).
+    reachJson: storyReachSchema.optional(),
     entityLinks: z.array(storyCodexEventEntityLinkInputSchema).max(200).optional(),
   })
   .strict()
@@ -1395,6 +1400,7 @@ export const updateStoryCodexEventInputSchema = z
       input.summary !== undefined ||
       input.sourceMessageId !== undefined ||
       input.attributes !== undefined ||
+      input.reachJson !== undefined ||
       input.entityLinks !== undefined
     ) {
       return;

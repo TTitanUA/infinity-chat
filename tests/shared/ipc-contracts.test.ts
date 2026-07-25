@@ -1190,6 +1190,9 @@ describe('shared IPC contracts', () => {
     expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual({
       ...review,
       applied: { ...review.applied, storyEntityIds: [], storyRelationIds: [] },
+      // 0049: у события канона появился охват знания; пакет без поля получает null = «охват не
+      // задан» — такому событию reach выведут из состава сцены на применении, а не «знают все».
+      canonEvents: [{ ...review.canonEvents[0], reachJson: null }],
       canonFacts: [],
       memoryReflections: [],
       storylineUpdates: [],
@@ -2395,6 +2398,8 @@ describe('shared IPC contracts', () => {
       summary: 'Анна поставила чай на стол.',
       sourceMessageId: null,
       attributes: {},
+      // 0049: охват знания события. Мирознаемый дефолт — старые строки таймлайна остаются видны всем.
+      reachJson: { all: true, holders: [] },
       entityLinks: [{ eventId: 'event-1', entityId: 'entity-anna', role: 'participant' }],
       createdAt: timestamp,
     };

@@ -162,6 +162,15 @@ export const storyCompletionMemoryReflectionSchema = z
   })
   .strict();
 
+// Модель знания в плане завершения (Ф2 связи, 0049 события): кто это знает. all=true → мирознаемое;
+// иначе только holders.
+const storyCompletionReachSchema = z
+  .object({
+    all: z.boolean(),
+    holders: z.array(storyIdSchema).default([]),
+  })
+  .strict();
+
 export const storyCompletionCanonEventSchema = z
   .object({
     id: storyIdSchema,
@@ -170,6 +179,11 @@ export const storyCompletionCanonEventSchema = z
     storyTime: trimmedStringSchema.max(500).nullable().optional(),
     sceneKey: trimmedStringSchema.max(500).nullable().optional(),
     entityLinks: z.array(storyCompletionEventLinkSchema).max(200).default([]),
+    // Кто узнает о событии (0049). `null` = «охват ещё не задан»: так выглядят пакеты, собранные ДО
+    // появления модели знания событий — на применении им выводится охват по составу сцены
+    // (applyCanonEventStep), а не молчаливое «знают все». Новые кандидаты несут ЯВНЫЙ reach от
+    // продюсера, а `{all:true}` означает осознанный выбор автора «весь мир» — его никто не сузит.
+    reachJson: storyCompletionReachSchema.nullable().default(null),
     decision: storyCompletionDecisionSchema.default('approved'),
     appliedStoryEventId: storyIdSchema.optional(),
   })
@@ -259,14 +273,6 @@ export const storyCompletionRelationChangeRelationSchema = z.enum([
   'duplicate',
   'conflict',
 ]);
-
-// Модель знания связи в плане завершения (Ф2): кто её знает. all=true → мирознаемое; иначе holders.
-const storyCompletionReachSchema = z
-  .object({
-    all: z.boolean(),
-    holders: z.array(storyIdSchema).default([]),
-  })
-  .strict();
 
 export const storyCompletionExistingRelationSchema = z
   .object({
@@ -574,6 +580,9 @@ export const storyCompletionReviewApplyCanonEventSchema = z
     summary: nonEmptyTextSchema.optional(),
     storyTime: trimmedStringSchema.max(500).nullable().optional(),
     sceneKey: trimmedStringSchema.max(500).nullable().optional(),
+    // Автор в ревью может переключить охват знания события (0049): «только участники сцены» ↔ «весь
+    // мир». undefined → оставить охват пакета как есть; null → вернуть «вывести из состава сцены».
+    reachJson: storyCompletionReachSchema.nullable().optional(),
     entityLinks: z.array(storyCompletionEventLinkSchema).max(200).optional(),
   })
   .strict();

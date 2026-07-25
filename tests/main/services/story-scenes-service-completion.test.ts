@@ -2075,6 +2075,117 @@ describe('story scenes service completion', () => {
     );
   });
 
+  // 0049: канон-таймлайн перестал быть безусловно мирознаемым — и веха, и итог сцены едут в БД с
+  // охватом знания. Без этого «Лика предложила скрыть правду» знали бы все НПС проекта.
+  it('carries the canon-event reach and derives the scene-summary reach from the scene witnesses', async () => {
+    const review = completionReviewPacket({
+      canonEvents: [
+        {
+          id: 'canon-proposal-1',
+          summary: 'Лика предложила скрыть правду о поддельных записях.',
+          storyTime: 'вечер',
+          sceneKey: 'Утро на кухне',
+          entityLinks: [],
+          reachJson: { all: false, holders: ['hero', 'character-lika'] },
+          decision: 'approved',
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            sceneSetup: preparedSceneSetup(),
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await service.applyCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      memoryPromotions: [{ id: 'memory-proposal-1', decision: 'rejected' }],
+      canonEvents: [{ id: 'canon-proposal-1', decision: 'approved' }],
+    });
+
+    const persisted = storyCompletion.applyCompletionReview.mock.calls[0]?.[0] as {
+      readonly storyEvents: readonly {
+        readonly summary: string;
+        readonly reach?: { readonly all: boolean; readonly holders: readonly string[] };
+      }[];
+    };
+    const summaryEvent = persisted.storyEvents.find((event) =>
+      event.summary.startsWith('Анна и герой'),
+    );
+    const canonEvent = persisted.storyEvents.find((event) => event.summary.startsWith('Лика'));
+
+    // Веха: охват едет из пакета ревью как есть (его выставил экстрактор / тумблер автора).
+    expect(canonEvent?.reach).toEqual({ all: false, holders: ['hero', 'character-lika'] });
+    // Итог сцены: reach выводится из состава сцены (participants ['hero'] в preparedSceneSetup).
+    expect(summaryEvent?.reach).toEqual({ all: false, holders: ['hero'] });
+  });
+
+  // 0049: ревью, собранное ДО модели знания событий, несёт reachJson = null («охват не задан»).
+  // Такое событие НЕ должно молча уехать в мирознаемый таймлайн — охват выводится из состава сцены
+  // прямо на применении.
+  it('derives the reach of a legacy canon event (reachJson=null) from the scene witnesses on apply', async () => {
+    const review = completionReviewPacket({
+      canonEvents: [
+        {
+          id: 'canon-proposal-1',
+          summary: 'Лика предложила скрыть правду о поддельных записях.',
+          storyTime: null,
+          sceneKey: null,
+          entityLinks: [],
+          reachJson: null,
+          decision: 'approved',
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            sceneSetup: preparedSceneSetup(),
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await service.applyCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      sceneSummary: { text: review.sceneSummary.text, decision: 'rejected' },
+      memoryPromotions: [{ id: 'memory-proposal-1', decision: 'rejected' }],
+      canonEvents: [{ id: 'canon-proposal-1', decision: 'approved' }],
+    });
+
+    const persisted = storyCompletion.applyCompletionReview.mock.calls[0]?.[0] as {
+      readonly storyEvents: readonly {
+        readonly summary: string;
+        readonly reach?: { readonly all: boolean; readonly holders: readonly string[] };
+      }[];
+    };
+
+    expect(persisted.storyEvents).toEqual([
+      expect.objectContaining({ reach: { all: false, holders: ['hero'] } }),
+    ]);
+  });
+
   it('applies memory reflections instead of raw promotions during full review apply', async () => {
     const subject = {
       kind: 'character' as const,

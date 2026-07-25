@@ -68,6 +68,14 @@ export const storyCodexEventEntityLinkDtoSchema = z
   })
   .strict();
 
+// Модель знания (Ф2 связи, 0049 события): кто это знает. all=true → мирознаемое; иначе только holders.
+export const storyReachSchema = z
+  .object({
+    all: z.boolean(),
+    holders: z.array(storyIdSchema).default([]),
+  })
+  .strict();
+
 export const storyCodexEventDtoSchema = z
   .object({
     id: storyIdSchema,
@@ -81,16 +89,11 @@ export const storyCodexEventDtoSchema = z
     summary: trimmedStringSchema.min(1).max(5000),
     sourceMessageId: storyIdSchema.nullable(),
     attributes: jsonValueSchema,
+    // Модель знания события (0049): кто знает, что это произошло. all=true — мирознаемое; иначе о нём
+    // знают только holders (свидетели сцены). Дефолт мирознаемый — data-safe для старых строк.
+    reachJson: storyReachSchema.default({ all: true, holders: [] }),
     entityLinks: z.array(storyCodexEventEntityLinkDtoSchema).max(200),
     createdAt: isoTimestampSchema,
-  })
-  .strict();
-
-// Модель знания связи (Ф2): кто её знает. all=true → мирознаемое (канон); иначе только holders.
-export const storyReachSchema = z
-  .object({
-    all: z.boolean(),
-    holders: z.array(storyIdSchema).default([]),
   })
   .strict();
 

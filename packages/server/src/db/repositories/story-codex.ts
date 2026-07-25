@@ -78,6 +78,9 @@ export type CreateStoryCodexEventInput = {
   readonly summary: string;
   readonly sourceMessageId?: string | null;
   readonly attributes?: unknown;
+  // Модель знания события (0049): кто знает, что это произошло. undefined → мирознаемо (ручное
+  // создание автором), скоуп по свидетелям ставит write-side завершения сцены.
+  readonly reachJson?: unknown;
   readonly entityLinks?: readonly StoryCodexEventLinkInput[];
 };
 
@@ -91,6 +94,9 @@ export type UpdateStoryCodexEventInput = {
   readonly summary?: string;
   readonly sourceMessageId?: string | null;
   readonly attributes?: unknown;
+  // undefined → колонку НЕ трогаем: чужой (уже суженный) reach не расширяется молча при правке
+  // текста события — тот же контракт, что у updateRelation (Ф1 H-A, В1).
+  readonly reachJson?: unknown;
   readonly entityLinks?: readonly StoryCodexEventLinkInput[];
 };
 
@@ -270,6 +276,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
             summary: input.summary,
             source_message_id: input.sourceMessageId ?? null,
             attributes_json: jsonb(input.attributes ?? {}),
+            reach_json: jsonb(input.reachJson ?? { all: true, holders: [] }),
             created_at: nowIso(),
           })
           .returningAll()
@@ -295,6 +302,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
               ? {}
               : { source_message_id: input.sourceMessageId }),
             ...(input.attributes === undefined ? {} : { attributes_json: jsonb(input.attributes) }),
+            ...(input.reachJson === undefined ? {} : { reach_json: jsonb(input.reachJson) }),
           })
           .where('project_id', '=', input.projectId)
           .where('id', '=', input.id)

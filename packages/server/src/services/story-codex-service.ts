@@ -728,6 +728,7 @@ export function createStoryCodexService(
           ? {}
           : { sourceMessageId: parsed.sourceMessageId }),
         attributes: parsed.attributes,
+        reachJson: parsed.reachJson,
         entityLinks: parsed.entityLinks,
       });
 
@@ -770,6 +771,7 @@ export function createStoryCodexService(
           ? {}
           : { sourceMessageId: parsed.sourceMessageId }),
         ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
+        ...(parsed.reachJson === undefined ? {} : { reachJson: parsed.reachJson }),
         ...(parsed.entityLinks === undefined ? {} : { entityLinks: parsed.entityLinks }),
       });
 

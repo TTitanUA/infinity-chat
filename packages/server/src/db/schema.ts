@@ -451,6 +451,9 @@ export interface StoryEventsTable {
   summary: string;
   source_message_id: string | null;
   attributes_json: JsonColumn;
+  // Модель знания события (0049): {all, holders[]} — кто знает, что это произошло. Дефолт мирознаемо;
+  // новое событие завершения скоупится по свидетелям сцены. Резолв на чтении — buildStoryCanonContext.
+  reach_json: JsonColumn;
   created_at: TimestampColumn;
 }
 

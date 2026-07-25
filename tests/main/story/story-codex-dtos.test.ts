@@ -105,6 +105,8 @@ describe('story codex DTO mappers', () => {
         summary: 'Anna sets tea on the table.',
         source_message_id: 'message-1',
         attributes_json: JSON.stringify({ mood: 'quiet' }),
+        // 0049: у события есть охват знания. Строка без него (старая, до миграции) читается как
+        // мирознаемая — normalizeStoryReach(undefined) консервативно даёт {all:true}.
         entity_links: [{ event_id: 'event-1', entity_id: 'entity-1', role: 'participant' }],
         created_at: createdAt,
       } satisfies StoryCodexEventWithLinks),
@@ -118,8 +120,30 @@ describe('story codex DTO mappers', () => {
       summary: 'Anna sets tea on the table.',
       sourceMessageId: 'message-1',
       attributes: { mood: 'quiet' },
+      reachJson: { all: true, holders: [] },
       entityLinks: [{ eventId: 'event-1', entityId: 'entity-1', role: 'participant' }],
       createdAt: '2026-05-25T10:00:00.000Z',
+    });
+
+    // 0049: суженный охват (событие знают только свидетели сцены) доезжает до DTO как есть.
+    expect(
+      mapStoryCodexEvent({
+        id: 'event-2',
+        project_id: 'project-1',
+        session_id: null,
+        scene_key: 'scene-opening',
+        story_time: null,
+        status: 'canon',
+        summary: 'Lika suggests hiding the truth.',
+        source_message_id: null,
+        attributes_json: {},
+        reach_json: JSON.stringify({ all: false, holders: ['entity-1', 'entity-2'] }),
+        entity_links: [],
+        created_at: createdAt,
+      } satisfies StoryCodexEventWithLinks),
+    ).toMatchObject({
+      id: 'event-2',
+      reachJson: { all: false, holders: ['entity-1', 'entity-2'] },
     });
 
     expect(

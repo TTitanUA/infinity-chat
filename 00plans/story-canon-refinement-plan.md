@@ -109,3 +109,74 @@
   `extractCompletionCodexCandidates`, `complete()` — если добавляется шаг фактов-из-событий).
 - Контекст экстракции: `story-scene-codex-extraction.ts` (`formatStorySceneExtractionContext` — подать
   транскрипт вместо/вместе со сводками; общий с Fix 6).
+
+## D. Охват знания события (reach) — ✅ РЕАЛИЗОВАНО (2026-07-25, миграция 0049)
+
+**Проблема (нашёл автор на экране завершения).** «Лика предлагает скрыть правду о поддельных
+записях» — корректная веха, но знать о ней должны только Лика и те, кто был с ней в сцене.
+`story_events` была ЕДИНСТВЕННОЙ таблицей знания без `reach_json` (у памяти — 0036, у связей — 0032,
+у атрибутов — visibility, у убеждений/фантомов — per-holder). Канон по определению считался
+мирознаемым (`story-canon-context.ts`: «канон = срез правды с reach=все»), поэтому веха уезжала:
+
+- **в промпт писателя каждый ход** (`story-runtime-narrator-response.ts` → сегмент `storyCanon`) — он
+  всеведущ по замыслу, но пишет ВИДИМУЮ прозу, и ничто не мешало ему вложить знание в реплику
+  постороннего НПС; дальше проза попадает в `recentTranscript` всех НПС → знание «отмывается»;
+- **в агент подготовки персонажа** (`story-character-setup-knowledge.ts`) — это буквально отыгрыш
+  НПС, и он получал весь таймлайн проекта: спроси персонажа, которого в сцене не было, — он знает.
+
+Внутрисценный НПС-агент канон НЕ видел и не видит (`story-npc-agent.ts` канон-блока не содержит,
+пул кандидатов собирается без канона) — там утечки не было.
+
+**Решение (вариант «полноценно», выбран автором).**
+
+1. **Данные.** Миграция `0049_story_events_reach.sql`: `story_events.reach_json jsonb NOT NULL
+   DEFAULT '{"all":true,"holders":[]}'`. Бэкфилла нет — старые строки остаются мирознаемыми
+   (= текущее поведение, data-safe).
+2. **Вывод reach на записи.** `reachFromStorySceneWitnesses(storySettings)` в
+   `story-scene-completion.ts`: свидетели = `sceneSetup.participants + playerRoleEntityId` — ровно
+   то же чтение, что у приватных связей (`resolveStorySceneWitnessEntityIds`), чтобы слои не
+   разошлись. Вырожденный кейс (нет сетапа / нет свидетелей) → МИРОЗНАЕМО (осознанное отличие от
+   памяти: событие, которое не знает никто, бесполезно). Скоуп ставится детерминированно — модель о
+   reach НЕ спрашиваем (локалка бы не удержала).
+   Точки записи: канон-событие из экстрактора (`story-scene-canon-event-extractor.ts`), уже
+   существующие события сессии в билдере пакета (`toCanonEventReachJson`: суженный reach уважаем,
+   мирознаемый сужаем), **и итог сцены** (`applySceneSummaryStep`) — он такая же строка таймлайна.
+3. **Чтение.** `buildStoryCanonContext({viewerEntityId?})`:
+   - `viewerEntityId` задан (агент ОТЫГРЫВАЕТ персонажа) → события вне его охвата вырезаются;
+     участник самого события (`entity_links`) виден всегда — страховка от рассинхрона reach и состава;
+   - не задан (писатель / генератор выборов / соавтор / инспектор контекста) → видит ВСЁ, но узкое
+     событие помечено «знают: Лика, Мирон» + инструкция «не вкладывай такое знание в слова, мысли или
+     реакции тех, кого в списке нет». Так всеведение сохраняется, а обход firewall'а через прозу
+     закрыт.
+4. **UI.** Ревью завершения, секция «События канона»: мета «Знают: все / участники сцены (N)» +
+   тумблер «Кто узнает о событии: только участники сцены / весь мир» (авторский escape hatch, если
+   событие публичное). Тумблер едет в apply (`reachJson` в apply-input и merge). В списке событий
+   кодекс-дровера — компактная подпись «знают: N».
+
+**Старые пакеты ревью.** `reachJson` кандидата в пакете — `nullable`, дефолт `null` = «охват не
+задан». Ревью, собранное ДО этой правки (в т.ч. уже открытое у автора), несёт `null` — и на
+применении получает охват по составу сцены (`applyCanonEventStep`), а не молчаливое «знают все».
+Явный `{all:true}` означает осознанный выбор автора «весь мир» и не сужается никогда. В UI `null`
+показывается как «Знают: участники сцены» (без числа — держателей ещё не вывели).
+
+**Ограничение.** Свидетель = состав СЕТАПА сцены. Тот, кто пришёл в сцену уже по ходу игры (OOC/GM
+добавил в `present`, но не в `participants`), свидетелем не считается — правится тумблером.
+Осознанный компромисс ради единого чтения свидетелей со слоем связей.
+
+**Файлы.** `migrations/postgres/0049_story_events_reach.sql`, `db/postgres-migrations.ts`,
+`db/schema.ts`, `db/repositories/story-codex.ts`, `db/repositories/story-completion.ts`,
+`shared/story-codex.ts`, `shared/story-completion.ts`, `shared/ipc/contracts.ts`,
+`story/story-codex-dtos.ts`, `story/story-canon-context.ts`, `story/story-scene-completion.ts`,
+`story/story-scene-canon-event-extractor.ts`, `story/story-scene-completion-review-merge.ts`,
+`story/story-character-setup-knowledge.ts`, `services/story-scenes-service.ts`,
+`services/story-codex-service.ts`, `services/story-runtime-service.ts`,
+`web/features/story/StorySceneCompletionReviewScreen.tsx`, `web/features/story/story-codex-drawer-lists.tsx`.
+
+**Тесты.** `story-canon-context.test.ts` (скрытие от чужого вьюера / видимость холдеру / видимость
+участнику события / аннотация всеведущему), `story-scene-completion-memory-subject.test.ts`
+(`reachFromStorySceneWitnesses` + `toCanonEventReachJson`), `story-scene-canon-event-extractor.test.ts`
+(reach в каждом кандидате), `story-completion-repository.test.ts` (персист `reach_json`, реальный PG),
+`story-scenes-service-completion.test.ts` (веха несёт reach пакета, итог сцены — reach свидетелей),
+`story-scene-completion-review-screen.test.tsx` (мета + тумблер + apply).
+
+⚠️ Нужен ребилд dev-докера (серверные правки + миграция) и живой прогон на локалке.

@@ -97,6 +97,11 @@ export function EventList({
                 event.storyTimeOrdinal != null ? `#${event.storyTimeOrdinal}` : null,
                 event.storyTime,
                 event.sceneKey,
+                // Охват знания (0049): мирознаемое событие метки не несёт — это дефолт; суженное
+                // подписываем, иначе непонятно, почему его «не помнят» персонажи вне сцены.
+                event.reachJson?.all === false
+                  ? `знают: ${event.reachJson.holders?.length ?? 0}`
+                  : null,
               ]
                 .filter(Boolean)
                 .join(' · ') || 'Без времени'}

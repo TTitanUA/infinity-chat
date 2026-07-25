@@ -60,7 +60,11 @@ export function buildCompletionReviewReadOnlyView(
       id: item.id,
       primary: item.summary,
       secondary: joinDetails([item.storyTime ?? null, item.sceneKey ?? null]),
-      meta: [] as readonly string[],
+      // Охват знания (0049): мирознаемое событие метки не несёт — это дефолт для read-only-итога;
+      // суженное подписываем, иначе непонятно, почему его «не помнят» персонажи вне сцены.
+      meta: (item.reachJson?.all === true
+        ? []
+        : ['знают: участники сцены']) as readonly string[],
     }));
 
   if (canonEventEntries.length > 0) {

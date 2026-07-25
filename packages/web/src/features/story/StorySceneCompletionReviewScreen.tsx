@@ -1064,16 +1064,45 @@ function StorySceneCompletionReviewStepEditor({
                 draft.canonEvents.map((item) => {
                   const source = review.canonEvents.find((entry) => entry.id === item.id);
                   const applied = source?.appliedStoryEventId !== undefined;
+                  // Охват знания события (0049). `null` в пакете = «охват не задан» (ревью собрано до
+                  // модели знания событий) — на применении сервер выведет его из состава сцены,
+                  // поэтому в UI это тоже «только участники сцены». Мирознаемым событие делает лишь
+                  // явный `{all:true}`. Возврат тумблера из «весь мир» восстанавливает исходное
+                  // значение пакета, а не выдуманный набор держателей.
+                  const scopedReach = source?.reachJson?.all === true ? null : (source?.reachJson ?? null);
+                  const isWorldKnown = item.reachJson?.all === true;
 
                   return (
                     <ReviewItem
                       checked={item.decision === 'approved'}
                       disabled={isApplying || applied}
+                      footer={
+                        <label className={styles.fieldLabel}>
+                          Кто узнает о событии
+                          <select
+                            className={styles.select}
+                            disabled={isApplying || applied}
+                            onChange={(event) =>
+                              updateCanonEvent(item.id, {
+                                reachJson:
+                                  event.currentTarget.value === 'world'
+                                    ? { all: true, holders: [] }
+                                    : scopedReach,
+                              })
+                            }
+                            value={isWorldKnown ? 'world' : 'scene'}
+                          >
+                            <option value="scene">Только участники сцены</option>
+                            <option value="world">Весь мир</option>
+                          </select>
+                        </label>
+                      }
                       key={item.id}
                       label="Событие канона"
                       meta={[
                         'Владелец: история',
                         `Сцена: ${item.sceneKey ?? 'не указана'}`,
+                        formatCanonEventReachMeta(item.reachJson),
                         source?.entityLinks.length
                           ? `Связи: ${source.entityLinks.length}`
                           : 'Связи: нет',
@@ -1788,9 +1817,32 @@ function StepSection({
   );
 }
 
+/**
+ * Подпись охвата знания события канона (0049). `{all:true}` — мирознаемое; суженный охват показываем
+ * с числом держателей; `null`/отсутствие — «охват не задан», сервер выведет его из состава сцены на
+ * применении, поэтому числа тут ещё нет.
+ */
+function formatCanonEventReachMeta(
+  reachJson:
+    | { readonly all: boolean; readonly holders?: readonly string[] | undefined }
+    | null
+    | undefined,
+): string {
+  if (reachJson?.all === true) {
+    return 'Знают: все';
+  }
+
+  const holderCount = reachJson?.holders?.length;
+
+  return holderCount === undefined
+    ? 'Знают: участники сцены'
+    : `Знают: участники сцены (${holderCount})`;
+}
+
 function ReviewItem({
   checked,
   disabled,
+  footer,
   label,
   meta,
   onCheckedChange,
@@ -1800,6 +1852,8 @@ function ReviewItem({
 }: {
   readonly checked: boolean;
   readonly disabled: boolean;
+  // Доп. контрол под текстом пункта (у события канона — тумблер охвата знания). Не задан — нет блока.
+  readonly footer?: JSX.Element;
   readonly label: string;
   readonly meta: readonly string[];
   readonly onCheckedChange: (decision: CompletionReviewDecision) => void;
@@ -1834,6 +1888,7 @@ function ReviewItem({
         onChange={(event) => onTextChange(event.currentTarget.value)}
         value={value}
       />
+      {footer ?? null}
     </article>
   );
 }
@@ -2038,6 +2093,7 @@ function createCompletionReviewDraft(review: CompletionReview): CompletionReview
       id: item.id,
       decision: item.decision,
       entityLinks: item.entityLinks,
+      reachJson: item.reachJson,
       sceneKey: item.sceneKey,
       storyTime: item.storyTime,
       summary: item.summary,

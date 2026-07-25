@@ -4,6 +4,11 @@ import type { ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex';
 import type { ProviderChatMessage } from '@main/providers/types';
 import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
+import {
+  normalizeStoryReach,
+  reachVisibleTo,
+  type StoryReach,
+} from '@shared/story-knowledge-reach';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 
 export type StoryCanonContext = {
@@ -22,6 +27,15 @@ export async function buildStoryCanonContext(input: {
   readonly entities?: readonly StoryEntityRow[];
   readonly semanticQuery?: string;
   readonly semanticRetriever?: StoryCanonSemanticRetriever;
+  /**
+   * Кому собираем канон (0049, модель знания событий):
+   * - `undefined` — ВСЕВЕДУЩИЙ потребитель (писатель/нарратор, генератор выборов, соавтор): видит
+   *   все события, но событие с узким охватом помечается «знают: …», чтобы он не вложил его в уста
+   *   персонажа, которого там не было;
+   * - id персонажа — потребитель ОТЫГРЫВАЕТ этого персонажа (агент подготовки сцены): события вне
+   *   его охвата в промпт не попадают вовсе.
+   */
+  readonly viewerEntityId?: string;
 }): Promise<StoryCanonContext> {
   const [entities, projectEvents, sessionEvents] = await Promise.all([
     input.entities === undefined
@@ -43,7 +57,9 @@ export async function buildStoryCanonContext(input: {
   ).slice(0, MAX_CANON_ENTITIES);
   const entityMap = new Map(visibleEntities.map((entity) => [entity.id, entity]));
   const visibleEvents = orderBySemanticIds(
-    [...sessionEvents, ...projectEvents].filter(isCanonEvent),
+    [...sessionEvents, ...projectEvents]
+      .filter(isCanonEvent)
+      .filter((event) => isStoryEventVisibleToViewer(event, input.viewerEntityId)),
     semantic?.eventIds,
   ).slice(0, MAX_CANON_EVENTS);
   // Связи в канон НЕ входят (Ф2/П5): канон = плоские мирознаемые факты; связи живут per-holder
@@ -53,6 +69,9 @@ export async function buildStoryCanonContext(input: {
     events: visibleEvents,
     entityMap,
     sessionId: input.session.id,
+    // Пометку «знают: …» показываем только всеведущему: у отыгрывающего персонажа список уже
+    // отфильтрован, и служебная метка была бы шумом (и подсказкой о существовании чужих событий).
+    annotateReach: input.viewerEntityId === undefined,
   });
 
   return {
@@ -129,22 +148,54 @@ function isCanonEvent(event: StoryCodexEventWithLinks): boolean {
   return event.status === 'canon';
 }
 
+// Модель знания событий (0049): о событии знают либо все (`reach.all`), либо перечисленные holders —
+// свидетели сцены, где оно произошло. Участник самого события (entity_links) — свидетель по
+// построению: страховка на случай, если reach записан уже, а состав сцены с тех пор разъехался.
+function isStoryEventVisibleToViewer(
+  event: StoryCodexEventWithLinks,
+  viewerEntityId: string | undefined,
+): boolean {
+  if (viewerEntityId === undefined) {
+    return true;
+  }
+
+  return (
+    reachVisibleTo(readStoryEventReach(event), viewerEntityId) ||
+    event.entity_links.some((link) => link.entity_id === viewerEntityId)
+  );
+}
+
+function readStoryEventReach(event: StoryCodexEventWithLinks): StoryReach {
+  return normalizeStoryReach(decodeJson<unknown>(event.reach_json));
+}
+
 function formatStoryCanonContext(input: {
   readonly entities: readonly StoryEntityRow[];
   readonly events: readonly StoryCodexEventWithLinks[];
   readonly entityMap: ReadonlyMap<string, StoryEntityRow>;
   readonly sessionId: string;
+  readonly annotateReach: boolean;
 }): string | null {
   if (input.entities.length === 0 && input.events.length === 0) {
     return null;
   }
 
+  const hasScopedEvent =
+    input.annotateReach && input.events.some((event) => !readStoryEventReach(event).all);
+
   return [
     'Контекст канона истории:',
     'Используй эти утвержденные записи как устойчивые факты истории, пока пользователь явно их не изменит.',
+    // Всеведущий писатель видит и события с узким охватом — но не имеет права дать их знание тому,
+    // кого в той сцене не было (0049): иначе firewall обходится через прозу.
+    ...(hasScopedEvent
+      ? [
+          'У события с пометкой «знают: …» знание НЕ мирознаемое: об этом знают только перечисленные персонажи. Не вкладывай такое знание в слова, мысли или реакции тех, кого в списке нет.',
+        ]
+      : []),
     '',
     ...formatEntities(input.entities),
-    ...formatEvents(input.events, input.entityMap, input.sessionId),
+    ...formatEvents(input.events, input.entityMap, input.sessionId, input.annotateReach),
   ].join('\n');
 }
 
@@ -169,6 +220,7 @@ function formatEvents(
   events: readonly StoryCodexEventWithLinks[],
   entityMap: ReadonlyMap<string, StoryEntityRow>,
   sessionId: string,
+  annotateReach: boolean,
 ): string[] {
   if (events.length === 0) {
     return [];
@@ -179,11 +231,37 @@ function formatEvents(
     ...events.map((event) => {
       const scope = event.session_id === sessionId ? 'current-scene' : 'project';
       const linkedEntities = formatEventLinks(event, entityMap);
+      const reachNote = annotateReach ? formatEventReachNote(event, entityMap) : '';
 
-      return `- [${scope}] ${normalizeInlineText(event.summary)}${linkedEntities}`;
+      return `- [${scope}] ${normalizeInlineText(event.summary)}${linkedEntities}${reachNote}`;
     }),
     '',
   ];
+}
+
+// «знают: Лика, Мирон» для всеведущего потребителя (0049). Мирознаемое событие метки не несёт —
+// это дефолт. Holder вне справочника видимых сущностей подаётся id, чтобы не потерять его молча.
+function formatEventReachNote(
+  event: StoryCodexEventWithLinks,
+  entityMap: ReadonlyMap<string, StoryEntityRow>,
+): string {
+  const reach = readStoryEventReach(event);
+
+  if (reach.all) {
+    return '';
+  }
+
+  if (reach.holders.length === 0) {
+    return '; знают: никто';
+  }
+
+  const holders = reach.holders.map((holderEntityId) => {
+    const entity = entityMap.get(holderEntityId);
+
+    return entity === undefined ? holderEntityId : normalizeInlineText(entity.label);
+  });
+
+  return `; знают: ${holders.join(', ')}`;
 }
 
 function formatCanonEntityRef(entity: StoryEntityRow): string {

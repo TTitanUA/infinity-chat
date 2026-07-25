@@ -1122,6 +1122,51 @@ describe('StorySceneCompletionReviewScreen', () => {
     ).toBeInTheDocument();
   });
 
+  // 0049: у события канона появился охват знания. По умолчанию его знают только участники сцены;
+  // автор может расширить до мирознаемого — и это должно доехать до apply.
+  it('shows the canon-event reach and lets the author widen it to the whole world', async () => {
+    const base = completionReview();
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReview({
+        canonEvents: [
+          {
+            ...base.canonEvents[0]!,
+            reachJson: { all: false, holders: ['character-anna', 'hero'] },
+          },
+        ],
+      }),
+    );
+
+    renderCompletionReviewScreen();
+    await switchToTab('Канон');
+
+    const canonSection = await screen.findByRole('region', { name: 'События канона' });
+    expect(within(canonSection).getByText('Знают: участники сцены (2)')).toBeInTheDocument();
+
+    const reachSelect = within(canonSection).getByLabelText('Кто узнает о событии');
+    expect(reachSelect).toHaveValue('scene');
+
+    fireEvent.change(reachSelect, { target: { value: 'world' } });
+
+    expect(within(canonSection).getByText('Знают: все')).toBeInTheDocument();
+
+    fireEvent.click(within(canonSection).getByRole('button', { name: 'Применить канон' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          step: 'canon-events',
+          canonEvents: [
+            expect.objectContaining({
+              id: 'canon-proposal-1',
+              reachJson: { all: true, holders: [] },
+            }),
+          ],
+        }),
+      );
+    });
+  });
+
   it('shows the empty-by-design note for canon events inside the merged canon tab', async () => {
     vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
       completionReviewWithCodexCandidates({ canonEvents: [] }),

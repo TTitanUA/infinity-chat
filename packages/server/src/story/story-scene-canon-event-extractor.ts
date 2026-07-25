@@ -9,6 +9,7 @@ import {
   storyCompletionCanonEventSchema,
   type StoryCompletionCanonEvent,
 } from '@shared/story-completion';
+import { reachWorldKnown, type StoryReach } from '@shared/story-knowledge-reach';
 import {
   completeStoryCodexExtractionText,
   formatStoryCodexDirectoryForPrompt,
@@ -20,6 +21,7 @@ import {
   type StorySceneCodexDirectoryEntry,
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
+import { reachFromStorySceneWitnesses } from './story-scene-completion';
 import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
 
 /**
@@ -95,7 +97,14 @@ export function createStorySceneCanonEventExtractor(input: {
       // Ф1: промпт (buildStorySceneCanonEventExtractionPrompt) и парсер-срез двигаются синхронно —
       // оба читают кап из одного и того же request.turnCount через resolveStoryCanonEventMax.
       const max = resolveStoryCanonEventMax(request.turnCount);
-      const { events, droppedCount } = parseStorySceneCanonEventExtraction(rawText, directory, max);
+      // 0049: reach нового события выводим детерминированно из состава сцены (свидетели), а не
+      // спрашиваем у слабой локальной модели — она бы «кто об этом знает» не удержала.
+      const { events, droppedCount } = parseStorySceneCanonEventExtraction(
+        rawText,
+        directory,
+        max,
+        reachFromStorySceneWitnesses(request.storySettings),
+      );
 
       return {
         canonEvents: events,
@@ -203,6 +212,9 @@ export function parseStorySceneCanonEventExtraction(
   rawText: string,
   directory: readonly StorySceneCodexDirectoryEntry[],
   max: number = STORY_CANON_EVENT_MAX,
+  // 0049: охват знания события — кто узнает, что это произошло. Дефолт мирознаемый ради обратной
+  // совместимости существующих вызовов/тестов; боевой путь всегда передаёт свидетелей сцены.
+  reach: StoryReach = reachWorldKnown(),
 ): { readonly events: StoryCompletionCanonEvent[]; readonly droppedCount: number } {
   const rawEvents = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
     'events',
@@ -218,7 +230,7 @@ export function parseStorySceneCanonEventExtraction(
       continue;
     }
 
-    result.push(buildCanonEventCandidate(parsed.data, directory));
+    result.push(buildCanonEventCandidate(parsed.data, directory, reach));
   }
 
   // Ф1: видимость потерь — раньше slice(0, MAX) молча резал ХВОСТ ответа (промпт просит хронологию,
@@ -231,6 +243,7 @@ export function parseStorySceneCanonEventExtraction(
 function buildCanonEventCandidate(
   data: z.output<typeof canonEventExtractionSchema>,
   directory: readonly StorySceneCodexDirectoryEntry[],
+  reach: StoryReach,
 ): StoryCompletionCanonEvent {
   const entityLinks = dedupeEntityLinksById(
     (data.entities ?? []).flatMap((entry) => {
@@ -262,6 +275,7 @@ function buildCanonEventCandidate(
     storyTime: storyTime.length > 0 ? storyTime : null,
     sceneKey: null,
     entityLinks,
+    reachJson: { all: reach.all, holders: [...reach.holders] },
     decision: 'approved',
   });
 }

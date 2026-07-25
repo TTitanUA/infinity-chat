@@ -60,6 +60,8 @@ export function mergeStoryCompletionReview(
         ...(update.summary === undefined ? {} : { summary: update.summary }),
         ...(update.storyTime === undefined ? {} : { storyTime: update.storyTime }),
         ...(update.sceneKey === undefined ? {} : { sceneKey: update.sceneKey }),
+        // Переключатель охвата знания в ревью (0049): undefined → оставить выведенный reach.
+        ...(update.reachJson === undefined ? {} : { reachJson: update.reachJson }),
         ...(update.entityLinks === undefined ? {} : { entityLinks: update.entityLinks }),
       };
     }),
